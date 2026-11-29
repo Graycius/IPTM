@@ -1,0 +1,53 @@
+(function () {
+  'use strict';
+  const PREFIX='iptm-ui-picks-v2:';
+  const escapeKey=(s)=>String(s||'').slice(0,160);
+  const skipped=/^(?:csrf|_csrf|token|nonce|password|passphrase|secret|api_|recovery_|confirm|ack|explicit_optin|force|apply_sysctl|dnsbundle_|antidpi_console|sni_console)/i;
+  const reusable=/^(?:adlists\[\]|regex_presets\[\]|rethink_ids\[\]|source_ids\[\]|recommended_rules\[\]|selected_macs\[\])$/;
+  const explicit=['diag_level','diag_network'];
+  function init(){
+    let storage;try{storage=window.localStorage;}catch(_){return;}
+    if(!storage)return;
+    const page=(new URLSearchParams(location.search)).get('p')||'status';
+    const forms=[...document.querySelectorAll('form')];
+    const seenKeys=new Map();
+    forms.forEach(form=>{
+      if(!form.matches('form[method="post" i]'))return;
+      const action=form.querySelector('input[type="hidden"][name="action"]')?.value||'';
+      const postButtons=[...form.querySelectorAll('button[name="action"]')];
+      const actionLabel=action||postButtons.map(b=>b.value).join(',')||'form';
+      // Avoid storing user inputs, addresses, tokens or passwords. Only checkbox flags/radio and a few selectors.
+      const all=[...form.querySelectorAll('input[type="checkbox"],input[type="radio"],select')].filter(el=>el.name&&!skipped.test(el.name));
+      const fields=all.filter(el=>!el.disabled && (reusable.test(el.name)||explicit.includes(el.name))); 
+      if(!fields.length)return;
+      const base=PREFIX+escapeKey(page)+':'+escapeKey(actionLabel)+':'+escapeKey([...new Set(fields.map(el=>el.name))].join(','));
+      const occurrence=seenKeys.get(base)||0;seenKeys.set(base,occurrence+1);
+      const key=base+':'+occurrence;
+      let saved={};try{saved=JSON.parse(storage.getItem(key)||'{}');if(!saved||typeof saved!=='object')saved={};}catch(_){saved={};}
+      fields.forEach(el=>{
+        const id=el.name+'|'+(el.type==='checkbox'||el.type==='radio'?el.value:'select');
+        if(!Object.prototype.hasOwnProperty.call(saved,id))return;
+        if(el.type==='checkbox'||el.type==='radio')el.checked=saved[id]===true;
+        else if([...el.options].some(o=>o.value===saved[id]))el.value=saved[id];
+      });
+      fields.forEach(el=>el.dispatchEvent(new Event('change',{bubbles:true})));
+      function store(){
+        const values={};fields.forEach(el=>{
+          const id=el.name+'|'+(el.type==='checkbox'||el.type==='radio'?el.value:'select');
+          values[id]=el.type==='checkbox'||el.type==='radio'?el.checked:el.value;
+        });
+        try{storage.setItem(key,JSON.stringify(values));}catch(_){/* browser private mode */}
+      }
+      form.addEventListener('click',ev=>{if(ev.target instanceof Element && ev.target.closest('button[type="button"]'))setTimeout(store,0);});
+      form.addEventListener('change',event=>{if(fields.includes(event.target))store();});
+      // On apply/save, server data is the source of truth. Retain multi-choice lists
+      // (adlists, MACs, regex, source catalogs) for easy re-use, but discard other options.
+      form.addEventListener('submit',()=>{
+        const preserve=fields.filter(el=>/^(?:adlists\[\]|regex_presets\[\]|rethink_ids\[\]|source_ids\[\]|recommended_rules\[\]|selected_macs\[\])$/.test(el.name));
+        if(!preserve.length){try{storage.removeItem(key);}catch(_){}}
+        else{fields.splice(0,fields.length,...preserve);store();}
+      });
+    });
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
