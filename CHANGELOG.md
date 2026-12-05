@@ -1,3 +1,9 @@
+## 6.0.41 — Fix calibrazione CAKE
+
+- Corregge il comando `tc`: `unlimited` è un'opzione autonoma, non un valore di `bandwidth`.
+- Verifica entrambe le root prima della modifica; modifica soltanto il rate, mantiene IFB e opzioni CAKE; ripristino originale verificato anche per unità Gbit.
+- Messaggio UI coerente con la sospensione temporanea e con il watchdog. Nessuna modifica alle regole firewall.
+
 # IPTM 6.0.40 — Registro esplicito delle fasi firewall
 
 - Integra selettivamente il refactoring proposto nella 6.0.39 sulla base verificata 6.0.38. Registro di identificatori esatti e famiglie dinamiche delimitate, costanti simboliche, nessun fallback silenzioso per identificatori generati sconosciuti nelle catene principali IPv4 e DOCKER-USER. Fase calcolata una sola volta per sezione durante la normalizzazione.

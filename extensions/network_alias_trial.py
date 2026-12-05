@@ -28,7 +28,7 @@ import time
 import fabric_runtime as journal
 from multinic_manager import inventory, read_profile, validate, ValidationError
 
-VERSION = '6.0.40'
+VERSION = '6.0.41'
 STATE_DIR = Path('/var/lib/iptm-alias-trial')
 STATE = STATE_DIR/'state.json'
 LOCK = STATE_DIR/'lock'

@@ -74,7 +74,7 @@ case 'qos_calibrate_start': {
     if(!preg_match('/^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$/D',$iface)){flash('WAN calibrazione non valida.','err');break;}
     $_SESSION['iptm_qos_last_wan']=$iface;
     [$c,$o,$e]=priv('qos-engine',null,['calibrate-start',$iface]);$j=json_decode($o,true);
-    flash($c===0&&!empty($j['ok'])?'Misurazione avviata in un servizio separato. I limiti CAKE non cambiano.':'Avvio calibrazione respinto: '.herr((string)($j['error']??$e??$o)),$c===0&&!empty($j['ok'])?'ok':'err');
+    flash($c===0&&!empty($j['ok'])?(($j['mode']??'')==='cake-bandwidth-unlimited'?'Misurazione avviata: limiti CAKE temporaneamente sospesi, ripristino automatico protetto dal watchdog.':'Misurazione avviata senza shaping attivo.'):'Avvio calibrazione respinto: '.herr((string)($j['error']??$e??$o)),$c===0&&!empty($j['ok'])?'ok':'err');
     break;
 }
 

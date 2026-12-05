@@ -12,7 +12,7 @@ from command_transport import durable_replace
 from command_transport import capture, strict_json_loads
 import hashlib, json, os, pathlib, re, secrets, subprocess, sys, time
 
-VERSION='6.0.40'
+VERSION='6.0.41'
 BASE=pathlib.Path('/var/lib/iptm-qos-engine')
 LOCK=BASE/'lock';STAGE=BASE/'stage.json';STATE=BASE/'active.json'
 UNIT=pathlib.Path('/etc/systemd/system/iptm-qos-watchdog.service')
@@ -664,30 +664,49 @@ def root_cake_text(dev, handle):
     roots=qroots(dev)
     if len(roots)!=1 or roots[0].get('kind')!='cake' or roots[0].get('handle')!=handle:
         raise QosError('proprietà CAKE persa su '+dev)
-    return run(['tc','-d','qdisc','show','dev',dev]).stdout
+    output=run(['tc','-d','qdisc','show','dev',dev]).stdout
+    # Verify the same root in both observations; never match a child qdisc.
+    pattern=r'^qdisc\s+cake\s+'+re.escape(handle)+r'\s+(?:dev\s+[^\s]+\s+)?root(?:\s|$)'
+    lines=[line for line in output.splitlines() if re.match(pattern,line)]
+    if len(lines)!=1:raise QosError('dettagli root CAKE non verificabili su '+dev)
+    return lines[0]
 
 
 def check_cake_bandwidth(dev,handle,rate=None):
-    """Verify CAKE rate from tc detail, never infer it from configured settings."""
+    """Verify the actual root rate; tc may display Mbit or Gbit."""
+    from decimal import Decimal
     output=root_cake_text(dev,handle)
+    values=re.findall(r'\bbandwidth\s+(\S+)',output)
+    if len(values)!=1 or re.search(r'\bautorate-ingress\b',output):
+        raise QosError('modalità banda CAKE non verificabile su '+dev)
+    value=values[0]
     if rate is None:
-        if not re.search(r'\bbandwidth\s+unlimited\b',output,re.I):
-            raise QosError('CAKE unlimited non verificabile su '+dev)
+        if value!='unlimited':raise QosError('CAKE unlimited non verificabile su '+dev)
     else:
-        rx=r'\bbandwidth\s+'+re.escape(str(rate))+r'(?:Mbit|Mbit/s|Mbits)\b'
-        if not re.search(rx,output,re.I):
+        match=re.fullmatch(r'([0-9]{1,12}(?:\.[0-9]{1,9})?)([KMG]?bit)(?:/s|s)?',value,re.I)
+        scale={'bit':1,'kbit':1000,'mbit':1000000,'gbit':1000000000}
+        if not match or Decimal(match[1])*scale[match[2].lower()]!=rate*1000000:
             raise QosError('limite CAKE originale non verificabile su '+dev)
     return True
+
+
+def change_cake_rate(dev,handle,rate=None):
+    # unlimited is a standalone tc option, not a value for bandwidth.
+    # Changing only the rate preserves all existing non-rate CAKE options.
+    if rate is not None and (type(rate) is not int or not 1<=rate<=10000):
+        raise QosError('limite CAKE non valido')
+    root_cake_text(dev,handle)
+    opts=['unlimited'] if rate is None else ['bandwidth',str(rate)+'mbit']
+    run(['tc','qdisc','change','dev',dev,'root','handle',handle,'cake']+opts)
+    check_cake_bandwidth(dev,handle,rate)
 
 
 def set_unlimited(state):
     owned(state)
     if not verified_ingress_for_state(state):raise QosError('filtro IFB non verificato')
+    verify_cake_roots(state)  # both directions before any mutation
     for dev,handle in ((state['interface'],'5ca1:'),(state['ifb'],'5ca2:')):
-        opts=cake_opts(1,state)
-        opts[0:2]=['bandwidth','unlimited']
-        run(['tc','qdisc','change','dev',dev,'root','handle',handle,'cake']+opts)
-        check_cake_bandwidth(dev,handle)
+        change_cake_rate(dev,handle)
 
 
 def restore_cake_after_calibration(journal):
@@ -716,9 +735,7 @@ def restore_cake_after_calibration(journal):
     for dev,handle,rate in ((state['interface'],'5ca1:',state['up_mbit']),
                             (state['ifb'],'5ca2:',state['down_mbit'])):
         try:
-            root_cake_text(dev,handle)
-            run(['tc','qdisc','change','dev',dev,'root','handle',handle,'cake']+cake_opts(rate,state))
-            check_cake_bandwidth(dev,handle,rate)
+            change_cake_rate(dev,handle,rate)
         except QosError as exc:errors.append(dev+': '+str(exc))
     if errors:
         journal['recovery_error']='; '.join(errors)[:320]
