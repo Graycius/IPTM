@@ -22,10 +22,16 @@ function iptm_password_verify(string $pw, ?string $hash): bool {
     return $ok && is_string($hash) && $hash !== '';
 }
 
+/** Request-scoped nonce: never derive from session, user input or a persistent token. */
+function iptm_csp_nonce(): string {
+    static $nonce = null;
+    return $nonce ??= base64_encode(random_bytes(24));
+}
+
 /** Shared response hardening headers for HTML and JSON. */
 function iptm_security_headers(bool $html = true): void {
     if (!headers_sent()) {
-        header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'");
+        header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-".iptm_csp_nonce()."'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'");
         header('X-Frame-Options: DENY');
         header('X-Content-Type-Options: nosniff');
         header('Referrer-Policy: no-referrer');
@@ -380,6 +386,9 @@ function priv(string $cmd, ?string $in = null, array $args = []): array {
         : ($cmd === 'tool-status' ? 25.0 // dpkg-query + apt-cache + systemctl are bounded individually
         : (($cmd === 'maintenance' && ($args[0] ?? '') === 'preflight') ? 45.0
         : (($cmd === 'maintenance' || $cmd === 'security') ? 300.0 : ($readonly ? 12.0 : 180.0)))))));
+    if ($cmd==='security-stack' && ($args[0]??'')==='suricata-sources') $deadline=30.0;
+    if ($cmd==='rollback-run') $deadline=240.0;
+    if ($cmd==='su-update' || ($cmd==='security-stack' && in_array(($args[0]??''),['suricata-apply','suricata-refresh'],true))) $deadline=600.0;
     // Only small stable read-only status commands: avoid repeated sudo/systemctl
     // launches on old ARM hardware. Cache is request-local and invalidated by
     // every mutating priv() call; never cache stdin/output-heavy or failed jobs.
@@ -402,6 +411,33 @@ function priv(string $cmd, ?string $in = null, array $args = []): array {
 function sysctl_maintenance_apply_text(string $text): array { return priv('maintenance', $text, ['sysctl-apply', '--file', '-', '--apply']); }
 function rules_live(): string {
     return kc('rules', function () { $t = @file_get_contents(RULES_FILE); if ($t === false) { [$code, $o] = priv('cat'); $t = $code === 0 ? $o : ''; } return (string)$t; });
+}
+/** Read a bounded, ordinary local security file; only absence permits setup. */
+function iptm_read_local_state(string $path, int $limit = 2097152, bool $allowEmpty = false): ?string {
+    clearstatcache(true, $path);
+    $before = @lstat($path);
+    if ($before === false) {
+        if (is_link($path) || file_exists($path) || !is_readable(dirname($path)))
+            throw new RuntimeException('Archivio dati non verificabile');
+        return null;
+    }
+    if (($before['mode'] & 0170000) !== 0100000 || ($before['mode'] & 0022) || $before['nlink'] !== 1 || (!$allowEmpty && $before['size'] < 1) || $before['size'] > $limit)
+        throw new RuntimeException('Archivio dati non regolare, non protetto o eccessivo');
+    $fp = @fopen($path, 'rb');
+    if ($fp === false) throw new RuntimeException('Archivio dati non leggibile');
+    try {
+        $opened = fstat($fp);
+        foreach (['dev','ino','mode','nlink','size','mtime','ctime','uid'] as $key)
+            if ($opened === false || $opened[$key] !== $before[$key]) throw new RuntimeException('Archivio dati sostituito');
+        $raw = stream_get_contents($fp, $limit + 1);
+        $after = fstat($fp);
+        clearstatcache(true, $path);
+        $current = @lstat($path);
+        foreach (['dev','ino','mode','nlink','size','mtime','ctime','uid'] as $key)
+            if ($after === false || $current === false || $after[$key] !== $before[$key] || $current[$key] !== $before[$key]) throw new RuntimeException('Archivio dati modificato');
+        if (!is_string($raw) || strlen($raw) !== $before['size']) throw new RuntimeException('Archivio dati incompleto');
+        return $raw;
+    } finally { fclose($fp); }
 }
 function atomic_data_write(string $path, string $data, int $mode = 0600): bool {
     $dir = dirname($path);
@@ -429,12 +465,13 @@ function get_draft(): string {
     // A rename atomically replaces the draft: readers need no advisory lock on
     // the replaced inode. Save the observed revision for a compare-and-swap.
     $f = DATA_DIR . '/draft.rules';
-    $data = @file_get_contents($f);
-    if (!is_string($data)) $data = rules_live();
+    $data = iptm_read_local_state($f, 4194304, true);
+    if ($data === null) $data = rules_live();
     $GLOBALS['_draft_read_sha'] = hash('sha256', $data);
     return $data;
 }
 function put_draft(string $t): bool {
+    if (strlen($t) > 4194304) throw new RuntimeException('Bozza IPv4 oltre 4 MiB');
     // Lock a STABLE sidecar inode, not draft.rules (renamed on each write).
     // Compare while holding the lock: a POST revision check alone is racy.
     if (!is_dir(DATA_DIR) && !@mkdir(DATA_DIR, 0700, true) && !is_dir(DATA_DIR)) return false;
@@ -445,9 +482,8 @@ function put_draft(string $t): bool {
     }
     try {
         $f = DATA_DIR . '/draft.rules';
-        $cur = @file_get_contents($f);
-        if (!is_string($cur) && is_file($f)) return false; // read error, never overwrite
-        if (!is_string($cur)) $cur = rules_live();
+        $cur = iptm_read_local_state($f, 4194304, true);
+        if ($cur === null) $cur = rules_live();
         $expected = $GLOBALS['_draft_read_sha'] ?? null;
         if (is_string($expected) && !hash_equals($expected, hash('sha256', $cur))) {
             throw new RuntimeException('Conflitto: bozza modificata da un’altra richiesta. Ricarica prima di salvare.');
@@ -472,10 +508,8 @@ function iptm_draft_remove_if_same(string $expected, string $fam='4'): bool {
         throw new RuntimeException('Lock bozza non disponibile: mantenere la bozza');
     }
     try {
-        if (is_link($file)) throw new RuntimeException('Percorso bozza non sicuro');
-        if (!is_file($file)) return true;
-        $current=@file_get_contents($file);
-        if (!is_string($current)) return false;
+        $current=iptm_read_local_state($file, 4194304, true);
+        if ($current === null) return true;
         if (!hash_equals(hash('sha256',$expected),hash('sha256',$current))) return false;
         return @unlink($file);
     } finally { @flock($lock,LOCK_UN); @fclose($lock); }
@@ -485,10 +519,16 @@ function pending(): ?array {
     // Scadenza != completamento. Uno snapshot ancora presente dopo la scadenza
     // deve essere visibile e recuperabile, mai nascosto alla UI.
     $f = DATA_DIR . '/pending.json';
-    $raw = @file_get_contents($f);
-    if ($raw === false) return is_file($f) ? ['fam'=>'?', 'until'=>0, 'status'=>'recovery_required', 'invalid'=>true] : null;
-    $p = json_decode($raw, true);
-    if (!is_array($p) || !isset($p['until'], $p['fam']) || !is_numeric($p['until']) || !in_array($p['fam'], ['4','6'], true))
+    try {
+        $raw = iptm_read_local_state($f, 1048576);
+        if ($raw === null) return null;
+        $p = json_decode($raw, true, 64, JSON_THROW_ON_ERROR);
+    } catch (Throwable $e) {
+        return ['fam'=>'?', 'until'=>0, 'status'=>'recovery_required', 'invalid'=>true];
+    }
+    if (!is_array($p) || !isset($p['until'], $p['fam']) || !is_int($p['until']) || $p['until'] <= 0 || !in_array($p['fam'], ['4','6'], true))
+        return ['fam'=>'?', 'until'=>0, 'status'=>'recovery_required', 'invalid'=>true];
+    if (array_key_exists('txid',$p) && (!is_string($p['txid']) || !preg_match('/^(?:[a-f0-9]{32})?$/D',$p['txid'])))
         return ['fam'=>'?', 'until'=>0, 'status'=>'recovery_required', 'invalid'=>true];
     $p['status'] = time() >= (int)$p['until'] ? 'recovery_required' : 'pending';
     return $p;

@@ -75,9 +75,6 @@ function manual_map_row(array $row, array &$S): ?string {   // esprime una regol
         && ($f['i'] ?? '') === '' && !str_contains($raw, '! -i') && !str_starts_with($f['s'] ?? '', '127.')) {
         $l = $ls('manual_block'); if (!in_array($f['s'], $l, true)) $l[] = $f['s']; $S['manual_block'] = implode(' ', array_unique($l)); return 'Blocco IP → elenco «blocco manuale»';
     }
-    if ($row['t'] === 'filter' && $tg === 'ACCEPT' && preg_match($ip, $f['s'] ?? '') && $noport && ($f['p'] ?? '') === '') {
-        $l = $ls('manual_allow'); if (!in_array($f['s'], $l, true)) $l[] = $f['s']; $S['manual_allow'] = implode(' ', array_unique($l)); return 'Consenti IP → elenco «consenti manuale»';
-    }
     return null;
 }
 function manual_sem(array $M): array { return sem_model(parse_rules(ser($M))); }   // comportamento in forma normale

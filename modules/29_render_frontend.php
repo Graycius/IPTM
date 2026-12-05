@@ -219,12 +219,7 @@ foreach ($MENU as $g => [$gl, $sb]) foreach ($sb as $k => $l) {
 $p = $requestedPage; if (!isset($pages[$p], $IPTM_PAGE_HANDLERS[$p])) { $p = 'status'; $pageLabel = $MENU['overview'][1]['status']; } $grp = $pages[$p];
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && !is_file(DATA_DIR . '/settings.json') && !in_array($p, ['import', 'guide', 'zero'], true)) go(trim($draftTxt) !== '' ? 'p=import' : 'p=zero');
 $mod = $draftTxt !== rules_live();
-if ($_SERVER['REQUEST_METHOD'] === 'GET' && $requestedPage === $p && ($_GET['fragment'] ?? '') === $p && iptm_async_page($p)) {
-    header('Cache-Control: private, no-store'); header('X-Content-Type-Options: nosniff');
-    header('X-IPTM-Fragment: '.$p);
-    $handler = $IPTM_PAGE_HANDLERS[$p]; $handler(); exit;
-}
-echo '<!doctype html><html lang="it" data-theme="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>'.h($pageLabel).' · IPTM</title><script>document.documentElement.classList.add("js");</script><link rel="stylesheet" href="?iptm_asset=app.css&amp;v=' . APP_VERSION . '"></head><body class="iptm-console" data-iptm-role="'.h($_SESSION['role'] ?? 'viewer').'">';
+echo '<!doctype html><html lang="it" data-theme="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>'.h($pageLabel).' · IPTM</title><script nonce="'.h(iptm_csp_nonce()).'">document.documentElement.classList.add("js");</script><link rel="stylesheet" href="?iptm_asset=app.css&amp;v=' . APP_VERSION . '"></head><body class="iptm-console" data-iptm-role="'.h($_SESSION['role'] ?? 'viewer').'">';
 echo '<a class="skip-link" href="#main-content">Vai al contenuto</a><a class="skip-link skip-navigation" href="#primary-menu">Vai alla navigazione</a>';
 // One navigation tree, one page header and a persistent transaction entry point.
 $GROUP_ICONS = ['overview'=>'overview','uplink'=>'network','clients'=>'clients','dns'=>'dns','firewall'=>'shield','system'=>'settings'];
@@ -288,7 +283,8 @@ if ($pd = $headerPending) {
     if ($admin && !$recover && (int)($pd['until'] ?? 0)>time() && ($pd['health_ok'] ?? false) === true && !$healthTrial) echo '<form method=post data-iptm-layout="ui-ab79ea2b85">' . fh($trialBack) . '<input type=hidden name=action value=confirm><button class=g>✔ Conferma e salva</button></form>';
     elseif ($admin && !$recover && (int)($pd['until'] ?? 0)>time() && ($pd['health_ok'] ?? false) === true && $healthTrial) echo '<a class="btn g" href="?p=health#health-policy">Conferma nella pagina Salute</a>';
     if (!$recover && ($pd['health_ok'] ?? false) !== true) echo '<strong>Test non validati: conferma bloccata.</strong>';
-    if ($admin && !$healthTrial) echo '<form method=post data-iptm-layout="ui-ab79ea2b85">' . fh($trialBack) . '<input type=hidden name=action value=revert><button class=d>↩ Ripristina regole precedenti</button></form>';
+    if ($admin && !$healthTrial && empty($pd['invalid'])) echo '<form method=post data-iptm-layout="ui-ab79ea2b85">' . fh($trialBack) . '<input type=hidden name=action value=revert><input type=hidden name=recovery_txid value="'.h($pd['txid']??'').'"><button class=d>↩ Ripristina regole precedenti</button></form>';
+    elseif ($admin && !$healthTrial) echo '<p>Journal non valido: recupero da console necessario. Non cancellare pending.json.</p>';
     elseif ($admin) echo '<a class="btn d" href="?p=health#health-policy">Ripristina da Salute</a>';
     echo '</div>';
 }
@@ -310,12 +306,8 @@ $IPTM_RELATED = array_values(array_unique(array_filter($IPTM_RELATED,
 echo '<section class="iptm-page-body iptm-view-' . h($p) . '" id="iptm-page-body" aria-label="Funzioni ' . h($pageLabel) . '">';
 // Explicit registry keeps legacy ?p= routes stable while consolidating dispatch.
 // Only listed handlers are callable; request parameters never become PHP callables.
-if (iptm_async_page($p) && ($_GET['view'] ?? '') !== 'full') {
-    pg_async_skeleton($p, $pageLabel);
-} else {
-    $handler = $IPTM_PAGE_HANDLERS[$p];
-    $handler();
-}
+$handler = $IPTM_PAGE_HANDLERS[$p];
+$handler();
 echo '</section>';
 if ($p !== 'status' && $IPTM_RELATED) {
     echo '<nav class="iptm-workflows" aria-label="Funzioni correlate">';
@@ -325,4 +317,4 @@ if ($p !== 'status' && $IPTM_RELATED) {
     }
     echo '</nav>';
 }
-echo '</main></div><dialog id="iptm-command" class="iptm-command" aria-label="Ricerca rapida"><div class="iptm-command-top"><span aria-hidden="true">⌕</span><input id="iptm-command-input" type="search" autocomplete="off" placeholder="Cerca funzione o pagina…" aria-label="Cerca"><button type="button" id="iptm-command-close" class="iptm-icon-button" aria-label="Chiudi ricerca">✕</button></div><div class="iptm-command-caption">Seleziona una funzione per aprirla direttamente</div><div id="iptm-command-results" class="iptm-command-results" role="listbox" aria-label="Risultati ricerca"></div><div class="iptm-command-bottom"><span>↑ ↓ naviga</span><span>Invio apri</span><span>Esc chiudi</span></div></dialog><script>window.MODEL=' . (in_array($p, ['rules','rule','chains','wizard','raw','tracer','search','apply'], true) ? model_json() : '{}') . ';window.FH=' . json_encode(fh('p=rules'), JSON_HEX_TAG | JSON_HEX_AMP) . ';</script><script src="?iptm_asset=firewall.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=rules.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=wizard.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=forms.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=interface.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=diagnostics.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=domains.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=topology.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=charts.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=console.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=networkui.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=preferences.js&amp;v=' . APP_VERSION . '"></script></body></html>';
+echo '</main></div><dialog id="iptm-command" class="iptm-command" aria-label="Ricerca rapida"><div class="iptm-command-top"><span aria-hidden="true">⌕</span><input id="iptm-command-input" type="search" autocomplete="off" placeholder="Cerca funzione o pagina…" aria-label="Cerca"><button type="button" id="iptm-command-close" class="iptm-icon-button" aria-label="Chiudi ricerca">✕</button></div><div class="iptm-command-caption">Seleziona una funzione per aprirla direttamente</div><div id="iptm-command-results" class="iptm-command-results" role="listbox" aria-label="Risultati ricerca"></div><div class="iptm-command-bottom"><span>↑ ↓ naviga</span><span>Invio apri</span><span>Esc chiudi</span></div></dialog><script nonce="'.h(iptm_csp_nonce()).'">window.MODEL=' . (in_array($p, ['rules','rule','chains','wizard','raw','tracer','search','apply'], true) ? model_json() : '{}') . ';window.FH=' . json_encode(fh('p=rules'), JSON_HEX_TAG | JSON_HEX_AMP) . ';</script><script src="?iptm_asset=firewall.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=rules.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=wizard.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=forms.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=interface.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=diagnostics.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=domains.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=topology.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=charts.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=console.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=networkui.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=preferences.js&amp;v=' . APP_VERSION . '"></script></body></html>';

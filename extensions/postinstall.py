@@ -10,7 +10,7 @@ No tc, iptables, NetworkManager or DNS configuration writes are performed here.
 from __future__ import annotations
 from command_transport import capture
 import base64, importlib.util, json, os, pathlib, re, subprocess, sys, time
-VERSION='6.0.20'
+VERSION='6.0.40'
 ROOT=pathlib.Path('/usr/local/lib/iptables-manager')
 ENGINE=ROOT/f'web/releases/{VERSION}/extensions/qos_engine.py'
 UNIT=pathlib.Path('/etc/systemd/system/iptm-qos-watchdog.service')

@@ -1,43 +1,34 @@
 <?php
 // ===================== v3: EQUIVALENZA SEMANTICA, PREFLIGHT, IMPATTO, HARDENING =====================
-function sem_atoms(string $raw): array {   // espande liste come fa iptables (-s a,b) e multiport, per confrontare regole "uguali nel significato"
-    $f = rule_parse($raw); $lst = fn($v) => ($v !== '' && $v[0] !== '!' && str_contains($v, ',')) ? explode(',', $v) : [$v];
-    $o = [];
-    foreach ($lst($f['s']) as $s) foreach ($lst($f['d']) as $d) foreach ($lst($f['dports']) as $dp) foreach ($lst($f['sports']) as $sp) {
-        $g = $f; $g['s'] = $s; $g['d'] = $d; $g['dports'] = ''; $g['sports'] = ''; $g['dport'] = $dp !== '' ? $dp : $f['dport']; $g['sport'] = $sp !== '' ? $sp : $f['sport']; $o[] = rkey(rule_build($g));
-    }
-    return $o;
-}
-function sem_model(array $M): array {   // forma normale: stesso comportamento = stessa forma (ignora commenti, duplicati, regole irraggiungibili e ordine fra regole con lo stesso verdetto)
-    $o = []; $TERM = ['ACCEPT', 'DROP', 'REJECT'];
-    foreach ($M as $b) if ($b['k'] === 'table') {
-        $pol = []; foreach (BUILTIN[$b['name']] ?? [] as $c) $pol[$c] = 'ACCEPT'; $by = [];
-        foreach ($b['items'] as $it) { if ($it['t'] === 'chain' && isset($pol[$it['n']])) $pol[$it['n']] = $it['p']; elseif ($it['t'] === 'rule' && $it['on']) $by[rchain($it['r'])][] = $it['r']; }
-        $termCh = []; foreach ($by as $c => $rs) { $f = rule_parse(end($rs)); if (catchall($f) && in_array($f['target'], $TERM, true)) $termCh[$c] = 1; }
-        $rl = [];
-        foreach ($by as $c => $rs) {
-            $seq = [];
-            foreach ($rs as $raw) { $f = rule_parse($raw); foreach (sem_atoms($raw) as $k) $seq[] = [$k, $f['target'] . '|' . trim($f['targs'])]; if (catchall($f) && (in_array($f['target'], $TERM, true) || isset($termCh[$f['target']]))) break; }
-            $out = []; $run = []; $rt = null;
-            foreach ($seq as [$k, $t]) {
-                $tt = explode('|', $t)[0];
-                if ($t === $rt && in_array($tt, $TERM, true)) { $run[$k] = 1; continue; }
-                if ($run) { ksort($run); foreach (array_keys($run) as $x) $out[] = $x; $run = []; }
-                if (in_array($tt, $TERM, true)) { $run = [$k => 1]; $rt = $t; } else { $out[] = $k; $rt = null; }
-            }
-            if ($run) { ksort($run); foreach (array_keys($run) as $x) $out[] = $x; }
-            $rl[$c] = $out;
+// Conservative identity for the runtime inventory: no Cartesian expansion of
+// address/port lists and no reordering of stateful or unknown extensions.
+function sem_atoms(string $raw): array { return [$raw]; }
+function sem_model(array $M): array {
+    // Do not infer equivalence for stateful matches, goto, RETURN or opaque
+    // extension syntax. Retain the complete ordered rule stream per chain.
+    $o=[];
+    foreach($M as $b) {
+        if($b['k']!=='table') continue;
+        $pol=[];$rl=[];$opaque=[];
+        foreach($b['items'] as $it) {
+            if($it['t']==='chain') $pol[$it['n']]=$it['p'];
+            elseif($it['t']==='rule' && $it['on']) $rl[rchain($it['r'])][]=$it['r'];
+            elseif($it['t']==='c' && trim($it['x'])!=='' && !str_starts_with(trim($it['x']),'#')) $opaque[]=$it['x'];
         }
-        ksort($pol); ksort($rl); if ($rl || array_filter($pol, fn($p) => $p !== 'ACCEPT')) $o[$b['name']] = ['pol' => $pol, 'rules' => $rl];
+        ksort($pol);ksort($rl);
+        $o[$b['name']]=['pol'=>$pol,'rules'=>$rl,'opaque'=>$opaque,'closed'=>$b['closed']??true];
     }
-    ksort($o); return $o;
+    ksort($o);return $o;
 }
 function model_delta(string $a, string $b): array {   // [regole aggiunte, regole rimosse] fra due testi
     $f = function ($t) { $c = []; foreach (sem_model(parse_rules($t)) as $tb => $x) { foreach($x['pol'] as $ch=>$pol) if($pol!=='ACCEPT')$c["$tb|$ch|policy:$pol"]=1; foreach ($x['rules'] as $ch => $l) foreach ($l as $k) { $k2 = "$tb|$ch|$k"; $c[$k2] = ($c[$k2] ?? 0) + 1; } } return $c; };
     $A = $f($a); $B = $f($b); $ad = 0; $rm = 0; foreach ($B as $k => $n) $ad += max(0, $n - ($A[$k] ?? 0)); foreach ($A as $k => $n) $rm += max(0, $n - ($B[$k] ?? 0)); return [$ad, $rm];
 }
-function delta_msg(string $a, string $b): string { [$ad, $rm] = model_delta($a, $b); return ($ad || $rm) ? "ℹ Variazioni nella bozza: +$ad / −$rm regole." : 'ℹ Nessuna variazione effettiva delle regole.'; }
-function rules_equiv(string $a, string $b): bool { return sem_model(parse_rules($a)) == sem_model(parse_rules($b)); }
+function delta_msg(string $a, string $b): string { [$ad, $rm] = model_delta($a, $b); return ($ad || $rm) ? "ℹ Variazioni nella bozza: +$ad / −$rm regole." : 'ℹ Nessuna variazione nel conteggio delle regole; verificare anche ordine e policy.'; }
+function rules_equiv(string $a, string $b): bool {
+    try { $A=parse_rules($a);$B=parse_rules($b);iptm_validate_compile_model($A);iptm_validate_compile_model($B); } catch (Throwable $e) { return false; }
+    return sem_model($A) === sem_model($B);
+}
 /** Riconosce catene create da servizi runtime (Docker, CrowdSec, fail2ban, IOT_*, …). */
 function runtime_chain(string $n): bool {
     static $exact = null;
@@ -110,13 +101,33 @@ function dyn_owner(string $c): string {
     foreach (['DOCKER' => 'docker', 'f2b-' => 'fail2ban', 'crowdsec' => 'crowdsec-firewall-bouncer', 'ts-' => 'tailscaled', 'LIBVIRT' => 'libvirtd', 'ufw' => 'ufw', 'KUBE' => 'k3s', 'cali-' => 'calico'] as $p => $s) if (stripos($c, $p) === 0) return $s;
     return '';
 }
-function dyn_report(array $M): array {   // cosa c'è nel kernel ma non nella bozza (creato da altri programmi) e andrà perso al caricamento
-    $L = live_dump(); if (!$L['ok']) return ['ok' => false]; $dc = []; $dr = [];
-    foreach ($M as $b) if ($b['k'] === 'table') foreach ($b['items'] as $it) { if ($it['t'] === 'chain') $dc[$b['name']][$it['n']] = 1; elseif ($it['t'] === 'rule' && $it['on']) foreach (sem_atoms($it['r']) as $k) $dr[$b['name'] . '|' . rchain($it['r'])][$k] = 1; }
-    $chains = []; foreach ($L['chains'] as $t => $cs) foreach (array_keys($cs) as $c) if (!in_array($c, BUILTIN[$t] ?? [], true) && empty($dc[$t][$c])) $chains[$c] = ['t' => $t, 'n' => 0, 'owner' => dyn_owner($c)];
-    $hooks = 0;
-    foreach ($L['rules'] as $r) { if (isset($chains[$r['c']])) { $chains[$r['c']]['n']++; continue; } if (!isset($dr[$r['t'] . '|' . $r['c']][$r['k']]) && in_array($r['c'], BUILTIN[$r['t']] ?? [], true)) $hooks++; }
-    return ['ok' => true, 'chains' => $chains, 'hooks' => $hooks];
+function dyn_report(array $M): array {
+    $L=live_dump(); if (!$L['ok']) return ['ok'=>false];
+    $dc=[]; $dr=[];
+    foreach ($M as $b) if ($b['k']==='table') foreach ($b['items'] as $it) {
+        if ($it['t']==='chain') $dc[$b['name']][$it['n']]=true;
+        elseif ($it['t']==='rule' && $it['on']) {
+            $key=$it['r']; $table=$b['name'];
+            $dr[$table][$key]=($dr[$table][$key]??0)+1;
+        }
+    }
+    $chains=[];
+    foreach ($L['chains'] as $t=>$cs) foreach (array_keys($cs) as $c) {
+        if (!in_array($c,BUILTIN[$t]??[],true) && empty($dc[$t][$c]))
+            $chains[$t][$c]=['t'=>$t,'n'=>0,'owner'=>dyn_owner($c)];
+    }
+    $hooks=0;
+    foreach ($L['rules'] as $r) {
+        $t=$r['t']; $c=$r['c']; $key=$r['k'];
+        if (isset($chains[$t][$c])) { $chains[$t][$c]['n']++; continue; }
+        if (($dr[$t][$key]??0)>0) { $dr[$t][$key]--; continue; }
+        if (in_array($c,BUILTIN[$t]??[],true)) $hooks++;
+    }
+    // Preserve the public chain-name keyed shape; disambiguate only collisions.
+    $out=[]; $names=[];
+    foreach ($chains as $t=>$cs) foreach ($cs as $c=>$row) $names[$c]=($names[$c]??0)+1;
+    foreach ($chains as $t=>$cs) foreach ($cs as $c=>$row) $out[$names[$c]>1?$t.':'.$c:$c]=$row;
+    return ['ok'=>true,'chains'=>$out,'hooks'=>$hooks];
 }
 function post_conf(): array {
     [, $c] = priv('conf'); $o = ['services' => '', 'script' => ''];

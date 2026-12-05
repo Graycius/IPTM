@@ -170,8 +170,13 @@ case 'policy_export': {
         case 'update_url_apply': {
             $back = 'p=update';
             if (($_SESSION['role'] ?? '') !== 'admin') { flash('Solo admin.', 'err'); break; }
-            // Both paths deliberately calculate SHA-256 locally: no manual hash needed.
-            // An HTTP transport does NOT authenticate the release publisher.
+            // HTTP remains supported; a trusted independently supplied hash is
+            // mandatory for HTTP URLs. Reject non-scalar request fields first.
+            if ((isset($_POST['sha']) && !is_string($_POST['sha'])) ||
+                ($a === 'update_url_apply' && !is_string($_POST['package_url'] ?? null)) ||
+                (isset($_POST['force']) && !is_string($_POST['force']))) {
+                flash('Parametri aggiornamento non validi.', 'err'); break;
+            }
             $dir = DATA_DIR . '/update';
             if (is_link($dir) || (!is_dir($dir) && !@mkdir($dir, 0700, true)) || !is_dir($dir) || !is_writable($dir)) {
                 flash('Directory aggiornamenti non disponibile o non sicura.', 'err'); break;
@@ -206,10 +211,10 @@ case 'policy_export': {
                 }
             } else {
                 $f = $_FILES['pkg'] ?? null;
-                if (!$f || ($f['error'] ?? 1) !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) {
+                if (!is_array($f) || ($f['error'] ?? 1) !== UPLOAD_ERR_OK || !is_string($f['tmp_name'] ?? null) || !is_uploaded_file($f['tmp_name'])) {
                     flash('Caricamento non riuscito (file mancante o superiore al limite PHP).', 'err'); break;
                 }
-                if ($f['size'] < 100 || $f['size'] > 8 * 1048576) {
+                if (!is_int($f['size'] ?? null) || $f['size'] < 100 || $f['size'] > 8 * 1048576) {
                     flash('Pacchetto ZIP non valido o troppo grande (max 8 MiB).', 'err'); break;
                 }
                 if (!move_uploaded_file($f['tmp_name'], $path)) {

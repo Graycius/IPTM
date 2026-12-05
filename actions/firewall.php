@@ -95,7 +95,8 @@ case 'rule_op': {
             if (!is_string($input) || trim($input)==='' || strlen($input)>2097152) {flash('Bozza assente o troppo grande.', 'err'); break;}
             $program = IPTM_RELEASE_DIR . '/extensions/rules_optimizer.py';
             if (!is_file($program) || !is_readable($program)) {flash('Analizzatore non installato.', 'err'); break;}
-            $auditMode = ((string)($_POST['audit_mode'] ?? 'harden') === 'audit') ? 'audit' : 'harden';
+            $auditMode = $_POST['audit_mode'] ?? 'audit';
+            if (!is_string($auditMode) || !in_array($auditMode,['audit','harden'],true)) {flash('Modalità di analisi non valida.','err');break;}
             [$rc, $out, $err] = run(['/usr/bin/python3','-B',$program,$auditMode], $input, 18.0, 6*1024*1024);
             $res = json_decode($out, true);
             if ($rc !== 0 || !is_array($res) || empty($res['ok']) || !isset($res['draft']) || !is_string($res['draft'])) {
@@ -105,7 +106,7 @@ case 'rule_op': {
             // Read-only path: no disk writes, no draft backup, no kernel effects.
             if ($auditMode === 'audit') {
                 $_SESSION['iptm_rules_audit'] = [
-                    'findings' => (array)($res['findings'] ?? []),
+                    'findings' => array_slice((array)($res['findings'] ?? []),0,100),
                     'changes' => [],
                     'before' => (int)($res['original_rules'] ?? 0),
                     'after' => (int)($res['original_rules'] ?? 0),
@@ -118,8 +119,9 @@ case 'rule_op': {
             if (strlen($draft) > 2097152 || !str_contains($draft,'*filter') || !str_contains($draft,'COMMIT')) {
                 flash('La bozza proposta non supera i controlli minimi.', 'err'); break;
             }
-            $origM = parse_rules($draft);
-            if (!is_array($origM) || !$origM) {flash('Bozza non analizzabile dal modello IPTM.', 'err'); break;}
+            if (!hash_equals(hash('sha256',$input),(string)($res['source_sha256']??''))) {flash('Identità del sorgente non verificata.','err');break;}
+            try { $origM=parse_rules($draft); iptm_validate_compile_model($origM); }
+            catch (Throwable $e) {flash('Bozza non valida: '.herr($e->getMessage()),'err');break;}
             // Exact pre-import draft backup. Never overwrite the running rules.
             $dir = DATA_DIR . '/backups';
             if (is_link($dir) || (!is_dir($dir) && !@mkdir($dir, 0700, true))) {
@@ -207,36 +209,34 @@ case 'rule_op': {
                 unset($_SESSION['iptm_live_cleanup']);flash('Analisi runtime non riuscita: '.herr((string)($j['error']??$e??$o)),'err');break;
             }
             $_SESSION['iptm_live_cleanup']=['sha256'=>$j['plan_sha256'],'created'=>time(),'findings'=>array_slice($j['findings']??[],0,50),'count'=>count($j['findings']??[])];
-            flash('Analisi kernel: '.count($j['findings']??[]).' duplicati consecutivi in catene IPTM. Nessuna modifica effettuata.');
+            flash('Analisi kernel: '.count($j['findings']??[]).' candidati informativi DROP in catene con nome IPTM. Nessuna modifica effettuata.');
             break;
         }
         case 'live_rules_apply': {
-            $back='p=apply';$saved=$_SESSION['iptm_live_cleanup']??null;
-            $sha=(string)($_POST['plan_sha256']??'');
-            if (!is_array($saved)||time()-(int)($saved['created']??0)>180||!preg_match('/^[a-f0-9]{64}$/D',$sha)||
-                !hash_equals((string)$saved['sha256'],$sha)) {
-                flash('Conferma non valida o anteprima scaduta. Nessuna modifica.','err');break;
-            }
-            [$c,$o,$e]=priv('live-rule-cleanup',null,['apply',$sha]);$j=json_decode($o,true);
+            $back='p=apply';
             unset($_SESSION['iptm_live_cleanup']);
-            if($c!==0||empty($j['ok'])) {flash('Pulizia runtime respinta: '.herr((string)($j['error']??$e??$o)),'err');break;}
-            audit('live_rules_cleanup n='.(int)($j['removed']??0));
-            flash('Pulizia runtime: eliminati '.(int)($j['removed']??0).' duplicati consecutivi. Snapshot salvato in /var/lib/iptm-live-rule-cleanup.','ok');
+            flash('Pulizia diretta nel kernel non disponibile: usa la bozza e Applica con rollback. Nessuna modifica effettuata.','err');
             break;
         }
         case 'rules_cleanup_scan': {
             $sc = rules_cleanup_scan($M);
+            $sc['source_sha256'] = hash('sha256', ser($M));
+            $sc['findings'] = array_slice($sc['findings'], 0, 40);
+            $sc['incompatible'] = array_slice($sc['incompatible'], 0, 12);
             $_SESSION['rules_cleanup'] = $sc;
             flash('Analisi pulizia: ' . (int)$sc['total'] . ' voci trovate. Rivedi e applica le categorie scelte.');
             $back = 'p=apply'; break;
         }
         case 'rules_cleanup_apply': {
-            $cats = (array)($_POST['cats'] ?? []);
-            $allowed = ['duplicate','unreachable','bad_target','incompatible','missing_chain','disabled','noisy','orphan_chain'];
-            $cats = array_values(array_intersect($cats, $allowed));
+            $back='p=apply';
+            $preview=$_SESSION['rules_cleanup']['source_sha256']??null;
+            if (!is_string($preview) || !hash_equals($preview, hash('sha256', ser($M)))) { flash('Bozza modificata o anteprima mancante: ripeti analisi.', 'err'); break; }
+            $cats = $_POST['cats'] ?? [];
+            if (!is_array($cats) || count($cats)>2 || array_filter($cats, fn($v)=>!is_string($v)||!in_array($v,['duplicate','disabled'],true))) { flash('Categoria di pulizia non valida.', 'err'); break; }
+            $cats = array_values(array_unique($cats));
             if (!$cats) { flash('Seleziona almeno una categoria da rimuovere.', 'err'); $back = 'p=apply'; break; }
-            $inc = !empty($_POST['include_managed']);
-            $res = rules_cleanup_apply($M, $cats, $inc);
+            if (!empty($_POST['include_managed'])) { flash('Le sezioni gestite non possono essere ripulite automaticamente.', 'err'); $back='p=apply'; break; }
+            $res = rules_cleanup_apply($M, $cats, false);
             save_model();
             unset($_SESSION['rules_cleanup']);
             audit('rules_cleanup ' . implode(',', $cats) . ' n=' . $res['removed']);
@@ -275,7 +275,7 @@ case 'rule_op': {
             foreach (['lan_if', 'wan_if'] as $k) { $V[$k] = trim((string)($_POST[$k] ?? '')); if (!v_ok('if', $V[$k])) $err = true; }
             $V['lan_prefix'] = preg_replace('/\s+/', '', (string)($_POST['lan_prefix'] ?? '')); if (!v6_prefixes_ok($V['lan_prefix'])) $err = true;
             $V['ssh_port'] = trim((string)($_POST['ssh_port'] ?? '22')); if (!v_ok('port', $V['ssh_port']) || $V['ssh_port'] === '') $err = true; $V['ports'] = trim((string)($_POST['ports'] ?? '')); if (!v_ok('ports', $V['ports'])) $err = true;
-            foreach (['icmp', 'dhcp6', 'ssh', 'log', 'crowdsec', 'bogon', 'ssh_rl', 'wg_on', 'wg_input', 'wg_lan'] as $k) $V[$k] = empty($_POST[$k]) ? 0 : 1; $V['on'] = 1;
+            foreach (['icmp', 'dhcp6', 'ssh', 'log', 'crowdsec', 'bogon', 'ssh_rl', 'wg_on', 'wg_input', 'wg_lan', 'wg_internet'] as $k) $V[$k] = empty($_POST[$k]) ? 0 : 1; $V['on'] = 1;
             $V['wg_prefix'] = preg_replace('/\s+/', '', (string)($_POST['wg_prefix'] ?? '')); if ($V['wg_prefix'] !== '' && !v6_prefixes_ok($V['wg_prefix'])) $err = true;
             $V['wg_if'] = trim((string)($_POST['wg_if'] ?? 'wg0')); if (!v_ok('if', $V['wg_if'])) $err = true;
             $V['wg_port'] = trim((string)($_POST['wg_port'] ?? '51820')); if (!v_ok('port', $V['wg_port']) || $V['wg_port'] === '') $err = true;
@@ -312,10 +312,10 @@ case 'rule_op': {
         case 'v6_reset': if (!v6_reset_draft()) { flash('Impossibile scartare bozza IPv6.', 'err'); break; } flash('Bozza IPv6 scartata.'); break;
         case 'rules_compact_safe': {
             $res = rules_cleanup_apply($M, ['duplicate'], false); save_model(); audit('rules_compact_safe n=' . $res['removed']);
-            flash('Compattazione sicura della bozza: rimossi ' . (int)$res['removed'] . ' duplicati esatti fuori dai blocchi gestiti. Nessuna regola con semantica diversa è stata accorpata.'); $back = 'p=apply'; break;
+            flash('Compattazione conservativa della bozza: rimossi ' . (int)$res['removed'] . ' DROP incondizionati consecutivi identici fuori dai blocchi gestiti.'); $back = 'p=apply'; break;
         }
         case 'confirm': { if (iptm_health_policy_marker_read() !== null) { flash('Conferma della policy in prova solo da Sistema → Salute DietPi.', 'err'); $back='p=health'; break; } $e = confirm_pending(); flash($e ?: 'Confermato e salvato su file.', $e ? 'err' : 'ok'); break; }
-        case 'revert': { if (iptm_health_policy_marker_read() !== null) { flash('Ripristino della policy in prova dalla pagina Salute DietPi.', 'err'); $back='p=health'; break; } $e = revert_pending(); flash($e ?: 'Ripristinato lo stato precedente.', $e ? 'err' : 'ok'); break; }
+        case 'revert': { if (iptm_health_policy_marker_read() !== null) { flash('Ripristino della policy in prova dalla pagina Salute DietPi.', 'err'); $back='p=health'; break; } $tx = $_POST['recovery_txid'] ?? null; if (!is_string($tx)) { flash('Ricarica la pagina prima di ripristinare.', 'err'); break; } $e = revert_pending($tx); flash($e ?: 'Ripristino firewall completato. Verifica SSH, DNS e LAN.', $e ? 'err' : 'ok'); break; }
         case 'raw_save': {
             $tx = str_replace("\r\n", "\n", (string)($_POST['txt'] ?? ''));
             if (!put_draft($tx)) throw new RuntimeException('Impossibile salvare il testo della bozza.');

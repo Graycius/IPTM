@@ -75,9 +75,9 @@ function pg_crowdsec() {
 
     if ($tab === 'ecosistema') {
         if(!$ro){
-            echo '<section class="card"><h3>Importazione multipla feed CrowdSec</h3><p class="mut">Scarica fino a 8 feed HTTPS approvati, deduplica IP/CIDR ed esclude indirizzi non pubblici. Le decisioni richiedono una conferma SHA-256 separata e hanno durata limitata.</p>';
+            echo '<section class="card"><h3>Importazione multipla feed CrowdSec</h3><p class="mut">Scarica fino a 8 feed HTTPS approvati, deduplica IP/CIDR ed esclude indirizzi non pubblici. Le decisioni richiedono una conferma SHA-256 separata e hanno durata limitata. In caso di esito incerto, ulteriori importazioni sono bloccate fino alla verifica amministrativa del journal: non ripetere alla cieca.</p>';
             echo '<form method="post">'.fh('p=crowdsec&t=ecosistema').'<input type="hidden" name="action" value="cs_feed_stage">';
-            echo '<label>URL HTTPS (uno per riga)<textarea name="feed_urls" rows="5" required maxlength="2000" placeholder="https://raw.githubusercontent.com/.../feed.txt"></textarea></label>';
+            echo '<label>URL HTTPS (uno per riga)<textarea name="feed_urls" rows="5" required maxlength="2016" placeholder="https://raw.githubusercontent.com/.../feed.txt"></textarea></label>';
             echo '<label>Durata<select name="feed_duration"><option>1h</option><option selected>4h</option><option>12h</option><option>24h</option><option>48h</option></select></label><button class="s">Scarica, filtra e prepara anteprima</button></form>';
             $feed=$_SESSION['iptm_feed_plan']??null;
             if(is_array($feed)&&time()-(int)($feed['created']??0)<900){

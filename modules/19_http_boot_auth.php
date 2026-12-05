@@ -27,7 +27,7 @@ if ($uin !== '' && !ip_in_nets(preg_replace('/^::ffff:/', '', $_SERVER['REMOTE_A
 $authF = DATA_DIR . '/auth.json'; $tokF = DATA_DIR . '/setup-token.txt';
 
 function shell_page(string $title, string $body): string {
-    return '<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>' . h($title) . '</title><link rel="stylesheet" href="?iptm_asset=app.css&amp;v=' . APP_VERSION . '"><div class="wrap narrow">' . $body . '</div>';
+    return '<!doctype html><html lang="it"><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>' . h($title) . '</title><link rel="stylesheet" href="?iptm_asset=app.css&amp;v=' . APP_VERSION . '"></head><body><main class="wrap narrow">' . $body . '</main></body></html>';
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -57,7 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if ($a === 'setup' && !users_get() && is_file($tokF)) {
         $pw = (string)($_POST['pw'] ?? '');
-        if (!hash_equals(trim((string)file_get_contents($tokF)), trim((string)($_POST['token'] ?? '')))) flash('Codice di setup errato.', 'err');
+        if (($setupToken = trim((string)iptm_read_local_state($tokF,4096))) === '' || !hash_equals($setupToken, trim((string)($_POST['token'] ?? '')))) flash('Codice di setup errato.', 'err');
         elseif (strlen($pw) < MIN_PW || $pw !== ($_POST['pw2'] ?? '')) flash('Password troppo corta (min ' . MIN_PW . ') o diversa dalla conferma.', 'err');
         else { users_put(['admin' => ['hash' => iptm_password_hash($pw), 'role' => 'admin', 'totp' => '']]); @unlink($tokF); flash('Password impostata: accedi.'); }
         go();
@@ -66,15 +66,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $ff = DATA_DIR . '/fails.json'; $ip = (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown');
         $flock = fopen($ff . '.lock', 'c');
         if (!$flock || !flock($flock, LOCK_EX)) { if (is_resource($flock)) fclose($flock); http_response_code(503); exit('Rate-limit temporaneamente non disponibile'); }
-        $stored = is_file($ff) ? @file_get_contents($ff) : null;
-        $decoded = is_string($stored) ? json_decode($stored,true,64) : [];
+        try { $stored = iptm_read_local_state($ff); $decoded = $stored === null ? [] : json_decode($stored,true,64,JSON_THROW_ON_ERROR); }
+        catch (Throwable $e) { flock($flock, LOCK_UN); fclose($flock); http_response_code(503); exit('Storico dei tentativi non verificabile: login sospeso'); }
         if (!is_array($decoded)) { flock($flock, LOCK_UN); fclose($flock); http_response_code(503); exit('Storico dei tentativi non valido: login sospeso, non azzerato'); }
         $fl = iptm_login_failures_prune($decoded,time(),$ip);
         $fl[$ip] ??= [];
         if (count($fl[$ip]) >= 5) { flock($flock, LOCK_UN); fclose($flock); flash('Troppi tentativi: riprova tra 10 minuti.', 'err'); go(); }
         $U = users_get(); $nm = strtolower(trim((string)($_POST['user'] ?? 'admin'))) ?: 'admin'; $u = $U[$nm] ?? null;
         $okp = iptm_password_verify((string)($_POST['pw'] ?? ''), is_array($u) ? (string)($u['hash'] ?? '') : null); $oko = $okp && $u && (empty($u['totp']) || totp_ok($u['totp'], (string)($_POST['otp'] ?? '')));
-        if ($oko) { flock($flock, LOCK_UN); fclose($flock); session_regenerate_id(true); $_SESSION['u'] = $nm; $_SESSION['role'] = in_array($u['role'] ?? '', ['admin', 'viewer'], true) ? $u['role'] : 'viewer'; $_SESSION['csrf'] = bin2hex(random_bytes(32)); $_SESSION['t'] = time(); audit('login'); notify('login', "Accesso di $nm da $ip"); go('p=status'); }
+        if ($oko) { flock($flock, LOCK_UN); fclose($flock); if (!session_regenerate_id(true)) { http_response_code(503); exit('Sessione non rinnovabile'); } $_SESSION['u'] = $nm; $_SESSION['role'] = in_array($u['role'] ?? '', ['admin', 'viewer'], true) ? $u['role'] : 'viewer'; $_SESSION['csrf'] = bin2hex(random_bytes(32)); $_SESSION['t'] = time(); audit('login'); notify('login', "Accesso di $nm da $ip"); go('p=status'); }
         $fl[$ip][] = time();
         $payload = json_encode($fl);
         if (!is_string($payload) || !atomic_data_write($ff, $payload, 0600)) { flock($flock, LOCK_UN); fclose($flock); http_response_code(503); exit('Impossibile aggiornare il rate-limit'); }
@@ -84,7 +84,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 function flashes(): string {
-    $o = ''; foreach ($_SESSION['flash'] ?? [] as [$t, $m]) $o .= '<div class="msg ' . $t . '">' . h($m) . '</div>'; unset($_SESSION['flash']); return $o ? '<div id=toasts>' . $o . '</div>' : '';
+    $o = ''; foreach ($_SESSION['flash'] ?? [] as [$t, $m]) {
+        $type = in_array($t, ['ok','err','warn'], true) ? $t : 'err';
+        $o .= '<div class="msg ' . $type . '" role="' . ($type === 'err' ? 'alert' : 'status') . '">' . h($m) . '</div>';
+    } unset($_SESSION['flash']); return $o ? '<div id=toasts>' . $o . '</div>' : '';
 }
 if (!users_get()) {
     // Created owner-only from the start (temp file 0600 + atomic rename): no window in which the

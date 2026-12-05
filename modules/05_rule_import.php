@@ -37,11 +37,15 @@ const OPT_LABEL = ['antispoof' => 'Anti-spoofing loopback', 'spoof_on' => 'Sorge
 function rules_cleanup_scan(array $M): array {
     $BUILTIN_T = ['ACCEPT','DROP','REJECT','RETURN','QUEUE','DNAT','SNAT','MASQUERADE','REDIRECT','LOG','ULOG','NFLOG','MARK','CONNMARK','TOS','DSCP','TCPMSS','CT','CHECKSUM','SET','NETMAP','TEE','IDLETIMER','AUDIT','CLASSIFY','NFQUEUE','TRACE','RATEEST','NOTRACK','SYNPROXY','TARPIT','SECMARK','CONNSECMARK','HMARK','LED','TPROXY','TCPOPTSTRIP'];
     $BAD_TARGET = ['PORTSCAN','PSCAN','SCAN']; // target non supportati / deprecati tipici di guide vecchie
-    $findings = []; // list of [cat, severity, table, chain, idx, raw, why, managed]
+    $findings = []; // findings are advisory unless explicitly marked removable
+    $activeChains = [];
+    $itemCount = 0;
     $defined = []; // table => chain => 1
     foreach ($M as $ti => $b) {
         if (($b['k'] ?? '') !== 'table') continue;
         $tn = $b['name'];
+        $itemCount += count($b['items']);
+        if ($itemCount > 30000) throw new RuntimeException('Bozza oltre il limite di analisi pulizia');
         foreach (BUILTIN[$tn] ?? [] as $bc) $defined[$tn][$bc] = 1;
         foreach ($b['items'] as $it) {
             if ($it['t'] === 'chain') $defined[$tn][$it['n']] = 1;
@@ -49,66 +53,67 @@ function rules_cleanup_scan(array $M): array {
     }
     // target/match disponibili sul kernel (best-effort; in CLI web può non vedere /proc)
     $missingTg = []; $missingM = [];
-    $availT = []; $availM = [];
-    foreach (['/proc/net/ip_tables_targets', '/proc/net/ip6_tables_targets'] as $f) {
-        if (!is_file($f)) continue;
-        foreach (preg_split('/\s+/', trim((string)@file_get_contents($f))) as $x) if ($x !== '') $availT[$x] = 1;
-    }
-    foreach (['/proc/net/ip_tables_matches', '/proc/net/ip6_tables_matches'] as $f) {
-        if (!is_file($f)) continue;
-        foreach (preg_split('/\s+/', trim((string)@file_get_contents($f))) as $x) if ($x !== '') $availM[$x] = 1;
-    }
     // arricchisce con helper compat (sudo) se disponibile
     $probeT = ['TARPIT','SYNPROXY','NOTRACK','CT','SET','REJECT','DNAT','SNAT','MASQUERADE','TCPMSS','MARK','NFQUEUE'];
     $probeM = ['recent','conntrack','state','limit','hashlimit','multiport','set','rpfilter','mac','addrtype','comment','tcp','udp','icmp','connlimit','u32','cgroup'];
     try {
         $args = array_merge(array_map(fn($x) => 't:' . $x, $probeT), array_map(fn($x) => 'm:' . $x, $probeM));
-        [, $co] = priv('compat', null, $args);
+        [$rc, $co] = priv('compat', null, $args);
+        if ($rc !== 0) $co = '';
         foreach (explode("
 ", (string)$co) as $l) {
             $x = preg_split('/\s+/', trim($l));
-            if (($x[0] ?? '') === 'target' && ($x[2] ?? '') === 'ok') $availT[$x[1]] = 1;
             if (($x[0] ?? '') === 'target' && ($x[2] ?? '') === 'missing') $missingTg[$x[1]] = 1;
-            if (($x[0] ?? '') === 'match' && ($x[2] ?? '') === 'ok') $availM[$x[1]] = 1;
             if (($x[0] ?? '') === 'match' && ($x[2] ?? '') === 'missing') $missingM[$x[1]] = 1;
         }
     } catch (Throwable $e) { /* ignore */ }
-    foreach ($probeT as $tg) {
-        if (!isset($availT[$tg]) && !isset($missingTg[$tg]) && $availT) {
-            // se abbiamo letto /proc e non c'è, marca missing (tranne target core quasi sempre presenti)
-            if (!in_array($tg, ['REJECT','DNAT','SNAT','MASQUERADE','CT','SET','MARK','TCPMSS'], true)) $missingTg[$tg] = 1;
-        }
-    }
+    // Absence from /proc only means not currently listed, not unsupported.
     foreach ($M as $ti => $b) {
         if (($b['k'] ?? '') !== 'table') continue;
         $tn = $b['name'];
         $items = $b['items'];
-        $seen = []; // chain => previous active rule (conservative, adjacent only)
-        $term = []; // chain => true after catchall terminal
+        $previous = null;
+        $term = [];
+        $region = null;
         foreach ($items as $i => $it) {
-            if ($it['t'] !== 'rule') continue;
+            if ($it['t'] !== 'rule') {
+                $previous = null;
+                if ($it['t'] === 'c') {
+                    $marker = trim($it['x']);
+                    if (preg_match('/^# (>>>|<<<) IPTM:([A-Za-z0-9_.-]+)(?:\s.*)?$/D', $marker, $mm)) {
+                        if ($mm[1] === '>>>') {
+                            if ($region !== null) throw new RuntimeException('Marcatori IPTM annidati');
+                            $region = $mm[2];
+                        } else {
+                            if ($region !== $mm[2]) throw new RuntimeException('Marcatori IPTM non corrispondenti');
+                            $region = null;
+                        }
+                    } elseif (preg_match('/^# (?:>>>|<<<) IPTM:/', $marker)) throw new RuntimeException('Marcatore IPTM non valido');
+                }
+                continue;
+            }
+            $managed = $region !== null;
             $raw = $it['r'];
             $on = !empty($it['on']);
             $f = rule_parse($raw);
             $ch = $f['chain'] ?: '?';
             $tg = $f['target'] ?: '';
-            $managed = in_region($items, $i);
             $base = ['ti' => $ti, 'i' => $i, 't' => $tn, 'c' => $ch, 'raw' => $raw, 'managed' => $managed, 'on' => $on];
 
             // disabled rules left around (optional noise)
             if (!$on) {
+                $previous = null;
                 $findings[] = $base + ['cat' => 'disabled', 'sev' => 'info', 'why' => 'Regola disattivata: candidata a rimozione se non serve più'];
                 continue;
             }
 
-            // duplicate exact (canonical key)
-            $key = trim($raw);
-            $pure = in_array($tg, ['ACCEPT','DROP','REJECT'], true)
-                && !preg_match('/(?:^|\s)(?:-m\s+(?!(?:tcp|udp|icmp|multiport|conntrack|state|comment)(?:\s|$))|--(?:set|update|remove|rcheck|limit|hashlimit|statistic)\b)/', $raw);
-            $duplicate = $pure && ($seen[$ch] ?? null) === $key;
-            $seen[$ch] = $pure ? $key : null;
+            $activeChains[$tn][$ch] = true;
+            // Deliberately narrow: no stateful match, comment parser or unknown extension.
+            $pure = $tn === 'filter' && !$managed && preg_match('/^-A [A-Za-z0-9_.:-]{1,28} -j DROP$/D', $raw) === 1;
+            $duplicate = $pure && $previous === $raw;
+            $previous = $pure ? $raw : null;
             if ($duplicate) {
-                $findings[] = $base + ['cat' => 'duplicate', 'sev' => 'warn', 'why' => 'Duplicato esatto di una regola precedente nella stessa catena'];
+                $findings[] = $base + ['cat' => 'duplicate', 'sev' => 'warn', 'why' => 'DROP incondizionato identico alla riga immediatamente precedente'];
                 continue;
             }
 
@@ -117,7 +122,7 @@ function rules_cleanup_scan(array $M): array {
                 $findings[] = $base + ['cat' => 'unreachable', 'sev' => 'warn', 'why' => 'Irraggiungibile: dopo una regola catch-all (ACCEPT/DROP/REJECT) nella stessa catena'];
                 continue;
             }
-            if (catchall($f) && in_array($tg, ['ACCEPT','DROP','REJECT'], true)) $term[$ch] = true;
+            if (preg_match('/^-A [A-Za-z0-9_.:-]{1,28} -j (?:ACCEPT|DROP|REJECT)$/D', $raw)) $term[$ch] = true;
 
 
             // bad / obsolete targets
@@ -164,6 +169,7 @@ function rules_cleanup_scan(array $M): array {
                 $findings[] = $base + ['cat' => 'noisy', 'sev' => 'info', 'why' => 'LOG su tutto il traffico senza -m limit: può riempire il journal'];
             }
         }
+        if ($region !== null) throw new RuntimeException('Sezione IPTM senza chiusura');
     }
     // orphan user chains IPTM-* never jumped to and not in standard path
     $jumped = [];
@@ -185,21 +191,22 @@ function rules_cleanup_scan(array $M): array {
             if (in_array($n, BUILTIN[$b['name']] ?? [], true)) continue;
             if (!empty($jumped[$b['name']][$n])) continue;
             // empty chain with no rules and never referenced
-            $hasRules = false;
-            foreach ($b['items'] as $it2) {
-                if ($it2['t'] === 'rule' && !empty($it2['on']) && rchain($it2['r']) === $n) { $hasRules = true; break; }
-            }
+            $hasRules = !empty($activeChains[$b['name']][$n]);
             if (!$hasRules) {
                 $findings[] = ['ti' => $ti, 'i' => $i, 't' => $b['name'], 'c' => $n, 'raw' => ':' . $n, 'managed' => false, 'on' => true, 'cat' => 'orphan_chain', 'sev' => 'info', 'why' => "Catena «{$n}» senza regole e mai referenziata"];
             }
         }
     }
-    $byCat = [];
-    foreach ($findings as $f) $byCat[$f['cat']] = ($byCat[$f['cat']] ?? 0) + 1;
+    $byCat = []; $removable = [];
+    foreach ($findings as $f) {
+        $byCat[$f['cat']] = ($byCat[$f['cat']] ?? 0) + 1;
+        if (!$f['managed'] && in_array($f['cat'], ['duplicate','disabled'], true)) $removable[$f['cat']] = ($removable[$f['cat']] ?? 0) + 1;
+    }
     $incompat = array_values(array_filter($findings, fn($f) => in_array($f['cat'], ['incompatible', 'bad_target', 'missing_chain'], true)));
     return [
         'findings' => $findings,
         'by_cat' => $byCat,
+        'removable_by_cat' => $removable,
         'total' => count($findings),
         'incompatible' => $incompat,
         'incompatible_n' => count($incompat),
@@ -207,30 +214,28 @@ function rules_cleanup_scan(array $M): array {
     ];
 }
 
-/** Rimuove dalla bozza le findings selezionate per categoria. Non tocca le regioni gestite salvo se $includeManaged. */
+/** Rimuove soltanto DROP incondizionati duplicati e righe disattivate manuali. */
 function rules_cleanup_apply(array &$M, array $cats, bool $includeManaged = false): array {
+    if ($includeManaged || !$cats || array_diff($cats, ['duplicate','disabled'])) {
+        throw new RuntimeException('Categoria di pulizia non ammessa: revisione manuale necessaria');
+    }
+    iptm_validate_compile_model($M);
     $scan = rules_cleanup_scan($M);
     $want = array_fill_keys($cats, true);
-    // collect indices per table, descending
-    $del = []; // ti => [i,…]
+    $del = [];
     $done = [];
     foreach ($scan['findings'] as $f) {
-        if (empty($want[$f['cat']])) continue;
-        if (!empty($f['managed']) && !$includeManaged) continue;
-        // non eliminare definizioni chain built-in
-        if (($f['cat'] ?? '') === 'orphan_chain' && in_array($f['c'] ?? '', BUILTIN[$f['t']] ?? [], true)) continue;
-        if (in_array($f['i'], $del[$f['ti']] ?? [], true)) continue;
-        $del[$f['ti']][] = $f['i'];
+        if (!isset($want[$f['cat']]) || !empty($f['managed'])) continue;
+        if (isset($del[$f['ti']][$f['i']])) continue;
+        $del[$f['ti']][$f['i']] = true;
         $done[] = $f;
     }
-    foreach ($del as $ti => $idxs) {
-        $idxs = array_values(array_unique($idxs));
-        rsort($idxs, SORT_NUMERIC);
-        foreach ($idxs as $i) {
-            if (!isset($M[$ti]['items'][$i])) continue;
-            array_splice($M[$ti]['items'], $i, 1);
-        }
+    $next = $M;
+    foreach ($del as $ti => $indices) {
+        $next[$ti]['items'] = array_values(array_diff_key($next[$ti]['items'], $indices));
     }
+    iptm_validate_compile_model($next);
+    $M = $next;
     return ['removed' => count($done), 'items' => $done];
 }
 

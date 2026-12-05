@@ -203,7 +203,7 @@ function pg_progs() {
     }
     echo '</table></div>';
     if (!$ro && !$running) echo '<p class=sticky><button class=g form=qform>▶ Installa selezionati (coda)</button></p>';
-    if ($running) echo '<script>setTimeout(function(){location.reload()},4000)</script>';
+    if ($running) echo '<p role="status">Installazione in corso. <a class="btn s" href="?p=progs">Aggiorna stato</a></p>';
     echo '</div>';
 }
 function cs_decisions(): array {

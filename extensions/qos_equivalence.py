@@ -9,6 +9,7 @@ import json
 import math
 import pathlib
 import sys
+from command_transport import strict_json_loads, read_regular
 
 REQUIRED_SCENARIOS=('idle','saturated_upload','saturated_download','bidirectional','interactive_under_load')
 METRICS={'rtt_p95_ms':(1.15,3.0), 'rtt_p99_ms':(1.20,5.0),
@@ -25,7 +26,7 @@ def valid_num(x):
 def evaluate(report):
     """Reject incomplete or incomparable reports, rather than inferring parity."""
     if not isinstance(report,dict):raise ValueError('report must be an object')
-    if report.get('schema')!=1:raise ValueError('unsupported schema')
+    if type(report.get('schema')) is not int or report['schema']!=1:raise ValueError('unsupported schema')
     if not isinstance(report.get('link_id'),str) or len(report['link_id'])<8:raise ValueError('link id missing')
     if not isinstance(report.get('hardware_profile'),str) or not report['hardware_profile']:
         raise ValueError('hardware profile missing')
@@ -51,6 +52,7 @@ def evaluate(report):
             ref=baseline[metric];got=candidate[metric]
             if metric in LOWER_BETTER:
                 threshold=max(ref*factor,ref+allowance)
+                if not math.isfinite(threshold):raise ValueError('metric threshold overflow: '+metric)
                 passed=got<=threshold
             else:
                 threshold=ref*factor
@@ -66,9 +68,8 @@ if __name__=='__main__':
     try:
         if len(sys.argv)!=2:raise ValueError('Usage: qos_equivalence.py measurements.json')
         path=pathlib.Path(sys.argv[1])
-        if path.stat().st_size>512*1024:raise ValueError('report too large')
-        data=json.loads(path.read_text())
-        print(json.dumps(evaluate(data),sort_keys=True))
+        data=strict_json_loads(read_regular(path.absolute(),limit=512*1024))
+        print(json.dumps(evaluate(data),sort_keys=True,allow_nan=False))
     except (OSError,ValueError,TypeError) as e:
         print(json.dumps({'comparison_complete':False,'accepted_comparison':False,'error':str(e)}))
         sys.exit(2)

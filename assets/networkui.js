@@ -18,7 +18,8 @@
       if(!accessibleName(field)){
         const dd=field.closest('.dd');
         const label=dd?.querySelector(':scope > label, :scope > .mut');
-        const name=(label?.textContent || field.getAttribute('title') || field.getAttribute('placeholder') ||
+        const cell=field.closest('td');const header=cell?.closest('table')?.rows[0]?.cells[cell.cellIndex];
+        const name=(label?.textContent || (header?.tagName==='TH'?header.textContent:'') || field.getAttribute('title') || field.getAttribute('placeholder') ||
           field.name?.replace(/\[|\]|[_-]+/g,' ').trim() || field.type || 'Campo').trim();
         field.setAttribute('aria-label',name.slice(0,140));
       }
@@ -45,6 +46,7 @@
       table.dataset.iptmHeadings='1';
       const head=table.querySelector('thead');
       if(head)for(const th of head.querySelectorAll('th:not([scope])'))th.scope='col';
+      else {const first=table.rows[0];if(first&&[...first.cells].every(c=>c.tagName==='TH'))for(const th of first.cells)if(!th.hasAttribute('scope'))th.scope='col';}
     }
     for(const alert of node.querySelectorAll('.msg.err,.alert.err')){
       if(!alert.hasAttribute('role'))alert.setAttribute('role','alert');
@@ -110,6 +112,6 @@
   command?.addEventListener('close',()=>{
     commandInput?.setAttribute('aria-expanded','false');
     commandInput?.removeAttribute('aria-activedescendant');
-    doc.getElementById('iptm-open-search')?.focus();
+    
   });
 })();

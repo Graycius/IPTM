@@ -14,6 +14,10 @@ import re
 import shutil
 import stat
 import sys
+from datetime import datetime, timezone
+from command_transport import strict_json_loads
+from network_audit import trusted_directory
+from traffic_observer import eve_owners
 
 EVE_PATHS=(Path('/var/log/suricata/eve.json'), Path('/var/log/suricata/fast.json'))
 MAX_EVE=1024*1024
@@ -31,7 +35,7 @@ def bounded_json(raw):
     if raw is None or len(raw)>524288:
         return None
     try:
-        return json.loads(raw)
+        return strict_json_loads(raw)
     except (ValueError,TypeError):
         return None
 
@@ -40,38 +44,53 @@ def crowdsec_summary():
     """Aggregate without exporting subjects, IPs, decisions or PII."""
     decisions=bounded_json(execute(['cscli','decisions','list','-o','json']))
     alerts=bounded_json(execute(['cscli','alerts','list','-o','json']))
-    def rows(value):
-        if isinstance(value,list):return [v for v in value if isinstance(v,dict)]
+    def rows(value, field):
         if isinstance(value,dict):
-            for name in ('decisions','alerts','items'):
-                if isinstance(value.get(name),list):return rows(value[name])
-        return []
-    dl=rows(decisions); al=rows(alerts)
+            value=value.get(field, value.get('items'))
+        if not isinstance(value,list) or not all(isinstance(v,dict) for v in value):
+            return None
+        return value
+    dl=rows(decisions,'decisions'); al=rows(alerts,'alerts')
     origins=collections.Counter(); scenarios=collections.Counter()
-    for d in dl[:1000]:
-        value=str(d.get('origin','unknown'))[:72]
-        if SAFE_NAME.fullmatch(value):origins[value]+=1
-    for a in al[:1000]:
-        value=str(a.get('scenario','unknown'))[:110]
-        if SAFE_NAME.fullmatch(value):scenarios[value]+=1
-    return {'available':decisions is not None or alerts is not None,
-            'decisions_count':len(dl) if decisions is not None else None,
-            'alerts_count':len(al) if alerts is not None else None,
+    for items, field, counter, limit in ((dl,'origin',origins,72),(al,'scenario',scenarios,110)):
+        for item in (items or [])[:1000]:
+            value=item.get(field)
+            if isinstance(value,str) and len(value)<=limit and SAFE_NAME.fullmatch(value):
+                counter[value]+=1
+    return {'available':dl is not None or al is not None,
+            'decisions_count':len(dl) if dl is not None else None,
+            'alerts_count':len(al) if al is not None else None,
             'origins':origins.most_common(8),'scenarios':scenarios.most_common(8),
-            'privacy':'aggregate-only'}
+            'partial':dl is None or al is None or len(dl)>1000 or len(al)>1000,
+            'complete_inventory':False,'privacy':'aggregate-only'}
 
 
 def safe_tail(path,max_bytes=MAX_EVE):
     """Refuse symlinks, non-regular and group/world-writable log files."""
-    fd=os.open(path,os.O_RDONLY|os.O_NONBLOCK|os.O_NOFOLLOW|os.O_CLOEXEC)
+    if type(max_bytes) is not int or not 1<=max_bytes<=MAX_EVE:
+        raise ValueError('Limite EVE non valido')
+    path=Path(path)
+    owners=eve_owners()
+    parent=trusted_directory(path.parent,owners=owners)
     try:
-        st=os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_mode&0o022:
-            raise ValueError('proprietà/permessi EVE non sicuri')
-        os.lseek(fd,max(0,st.st_size-max_bytes),os.SEEK_SET)
-        data=os.read(fd,max_bytes)
-        return data.split(b'\n')[1:] if st.st_size>max_bytes else data.split(b'\n')
-    finally:os.close(fd)
+        fd=os.open(path.name,os.O_RDONLY|os.O_NONBLOCK|os.O_NOFOLLOW|os.O_CLOEXEC,dir_fd=parent)
+        with os.fdopen(fd,'rb') as handle:
+            before=os.fstat(handle.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_uid not in owners or before.st_nlink!=1 or before.st_mode&0o022:
+                raise ValueError('proprietà/permessi EVE non sicuri')
+            start=max(0,before.st_size-max_bytes)
+            handle.seek(start)
+            data=handle.read(before.st_size-start)
+            after=os.fstat(handle.fileno())
+            current=os.stat(path.name,dir_fd=parent,follow_symlinks=False)
+            def identity(st):return (st.st_dev,st.st_ino,st.st_uid,st.st_mode,st.st_nlink)
+            if (len(data)!=before.st_size-start or identity(before)!=identity(after) or identity(after)!=identity(current)
+                    or after.st_size<before.st_size or (after.st_size==before.st_size and after.st_mtime_ns!=before.st_mtime_ns)):
+                raise ValueError('EVE cambiato durante lettura')
+    finally:os.close(parent)
+    if start:data=data.partition(b'\n')[2]
+    if data and not data.endswith(b'\n'):data=data.rpartition(b'\n')[0]
+    return data.splitlines()
 
 
 def analyze_eve(lines):
@@ -79,25 +98,29 @@ def analyze_eve(lines):
     severity=collections.Counter(); hours=collections.Counter(); events=0; invalid=0
     for line in lines:
         if not line or len(line)>131072:continue
-        try: row=json.loads(line)
+        try: row=strict_json_loads(line)
         except (ValueError,UnicodeError):invalid+=1;continue
         if not isinstance(row,dict) or row.get('event_type')!='alert':continue
         alert=row.get('alert')
         if not isinstance(alert,dict):continue
         events+=1
-        try:sid=int(alert.get('signature_id',0))
-        except (TypeError,ValueError):sid=0
+        sid=alert.get('signature_id',0)
+        if type(sid) is not int:sid=0
         if 0<sid<2**32:signatures[sid]+=1
-        category=str(alert.get('category','unknown'))[:72]
-        if SAFE_NAME.fullmatch(category):categories[category]+=1
-        try:sev=int(alert.get('severity',0))
-        except (ValueError,TypeError):sev=0
+        category=alert.get('category')
+        if isinstance(category,str) and len(category)<=72 and SAFE_NAME.fullmatch(category):categories[category]+=1
+        sev=alert.get('severity',0)
+        if type(sev) is not int:sev=0
         if 1<=sev<=4:severity[sev]+=1
-        timestamp=str(row.get('timestamp',''))
-        if re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d.*',timestamp):hours[timestamp[:13]]+=1
+        timestamp=row.get('timestamp')
+        if isinstance(timestamp,str) and len(timestamp)<=64:
+            try:
+                stamp=datetime.fromisoformat(timestamp.replace('Z','+00:00'))
+                if stamp.tzinfo is not None:hours[stamp.astimezone(timezone.utc).strftime('%Y-%m-%dT%H')]+=1
+            except (ValueError,OverflowError):pass
     return {'events':events,'invalid_lines':invalid,'severities':sorted(severity.items()),
             'top_sids':signatures.most_common(12),'categories':categories.most_common(8),
-            'hour_buckets':sorted(hours.items())[-12:],'privacy':'no IP addresses or payloads'}
+            'hour_buckets':sorted(hours.items())[-12:],'privacy':'no IP addresses or payloads','complete_inventory':False,'hour_timezone':'UTC'}
 
 
 def suricata_summary():
@@ -118,7 +141,8 @@ def network_summary():
             parts=line.split(':',2)
             if len(parts)==3 and all(re.fullmatch('[A-Za-z0-9_. -]{1,80}',p) for p in parts):
                 devices.append({'device':parts[0],'type':parts[1],'state':parts[2]})
-    return {'available':raw is not None,'devices':devices,
+    return {'available':raw is not None,'devices':devices,'complete_inventory':False,
+            'partial':raw is not None and len(devices)!=len(raw.splitlines()),
             'checkpoint':'NetworkManager D-Bus checkpoint required for activation',
             'credentials':'never exported'}
 

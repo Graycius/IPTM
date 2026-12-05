@@ -6,36 +6,57 @@ function audit(string $m): void {
     $f = DATA_DIR . '/audit.log';
     @file_put_contents($f, date('c') . "\t" . me() . "\t" . ($_SERVER['REMOTE_ADDR'] ?? '-') . "\t" . '[rid=' . iptm_request_id() . '] ' . str_replace(["\t", "\n", "\r", "\0"], ' ', $m) . "\n", FILE_APPEND | LOCK_EX);
 }
+function iptm_users_validate(array $u): array {
+    if (!$u || count($u) > 4096) throw new RuntimeException('Archivio utenti vuoto o eccessivo: configurazione bloccata');
+    $admins = 0;
+    foreach ($u as $name => $entry) {
+        if (!preg_match('/^[a-z0-9_.-]{2,20}$/D', (string)$name) || !is_array($entry) ||
+            !is_string($entry['hash'] ?? null) || strlen($entry['hash']) > 1024 ||
+            (password_get_info($entry['hash'])['algoName'] ?? 'unknown') === 'unknown' ||
+            !in_array($entry['role'] ?? null, ['admin','viewer'], true) ||
+            !is_string($entry['totp'] ?? '') || !preg_match('/^(?:[A-Z2-7]{16,128}={0,6})?$/Di', $entry['totp'] ?? ''))
+            throw new RuntimeException('Record utente non valido: autenticazione bloccata');
+        if ($entry['role'] === 'admin') $admins++;
+    }
+    if (!$admins) throw new RuntimeException('Nessun amministratore valido: autenticazione bloccata');
+    return $u;
+}
 function users_get(): array {
     $f = DATA_DIR . '/users.json';
-    if (is_file($f)) {
-        $raw = @file_get_contents($f);
-        if (!is_string($raw)) throw new RuntimeException('Utenti non leggibili');
-        $u = json_decode($raw, true);
-        if (!is_array($u)) throw new RuntimeException('File utenti non valido: correzione manuale necessaria');
+    $raw = iptm_read_local_state($f);
+    if ($raw !== null) {
+        try { $object = json_decode($raw, false, 64, JSON_THROW_ON_ERROR); $u = json_decode($raw, true, 64, JSON_THROW_ON_ERROR); }
+        catch (JsonException $e) { throw new RuntimeException('Archivio utenti JSON non valido', 0, $e); }
+        if (!$object instanceof stdClass || !is_array($u)) throw new RuntimeException('Archivio utenti non valido');
+        $u = iptm_users_validate($u);
         $GLOBALS['_users_read_sha'] = hash('sha256', $raw);
         return $u;
     }
     $GLOBALS['_users_read_sha'] = hash('sha256', '');
-    $a = DATA_DIR . '/auth.json';
-    if (is_file($a)) {
-        $h = (json_decode((string)file_get_contents($a), true)['hash'] ?? '');
-        if ($h) { $u = ['admin' => ['hash' => $h, 'role' => 'admin', 'totp' => '']]; users_put($u); return $u; }
+    $legacy = iptm_read_local_state(DATA_DIR . '/auth.json');
+    if ($legacy !== null) {
+        try { $record = json_decode($legacy, true, 64, JSON_THROW_ON_ERROR); }
+        catch (JsonException $e) { throw new RuntimeException('Archivio autenticazione legacy non valido', 0, $e); }
+        if (!is_array($record) || !is_string($record['hash'] ?? null)) throw new RuntimeException('Archivio autenticazione legacy non valido');
+        $u = ['admin' => ['hash' => $record['hash'], 'role' => 'admin', 'totp' => '']];
+        users_put($u);
+        return $u;
     }
     return [];
 }
 function users_put(array $u): void {
+    iptm_users_validate($u);
     if (!is_dir(DATA_DIR) && !@mkdir(DATA_DIR, 0700, true) && !is_dir(DATA_DIR)) throw new RuntimeException('Directory utenti non disponibile');
     $f = DATA_DIR . '/users.json';
-    $data = json_encode($u, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
-    $lock = @fopen(DATA_DIR . '/users.lock', 'c');
-    if (!$lock || !@flock($lock, LOCK_EX)) throw new RuntimeException('Lock utenti non disponibile');
+    $data = json_encode((object)$u, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
+    $lockPath = DATA_DIR . '/users.lock';
+    if (is_link($lockPath) || (file_exists($lockPath) && !is_file($lockPath))) throw new RuntimeException('Lock utenti non regolare');
+    $lock = @fopen($lockPath, 'c');
+    if (!$lock || !@flock($lock, LOCK_EX)) { if (is_resource($lock)) fclose($lock); throw new RuntimeException('Lock utenti non disponibile'); }
     try {
-        $prev = @file_get_contents($f);
-        if (!is_string($prev) && is_file($f)) throw new RuntimeException('Utenti non leggibili');
-        if (!is_string($prev)) $prev = '';
+        $prev = iptm_read_local_state($f) ?? '';
         $expected = $GLOBALS['_users_read_sha'] ?? null;
-        if ($expected !== null && !hash_equals($expected, hash('sha256', $prev)))
+        if (!is_string($expected) || !hash_equals($expected, hash('sha256', $prev)))
             throw new RuntimeException('Conflitto utenti: un altro amministratore ha modificato gli account. Ricarica.');
         if (!atomic_data_write($f, $data, 0600)) throw new RuntimeException('Scrittura utenti fallita');
         $GLOBALS['_users_read_sha'] = hash('sha256', $data);

@@ -9,7 +9,7 @@ import hashlib,json,os,pathlib,stat,sys,time,urllib.error,urllib.parse,urllib.re
 
 URL='https://raw.githubusercontent.com/serverless-dns/blocklists/main/config.json'
 CACHE=pathlib.Path('/var/cache/iptm-rethinkdns/catalog.json')
-USER_AGENT='IPTM-catalog-check/6.0.20'
+USER_AGENT='IPTM-catalog-check/6.0.40'
 MAX_AGE=24*3600
 MAX_CACHE=2*1024*1024
 

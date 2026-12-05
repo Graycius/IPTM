@@ -42,11 +42,13 @@ function iptm_bootstrap_default_scopes(bool $probe): array {
     $out = '';
     $deadline = microtime(true) + 2.0;
     $running = true;
+    $observedExit = null;
     while (microtime(true) < $deadline) {
         $chunk = fread($pipes[1], 8192);
         if (is_string($chunk) && $chunk !== '') $out .= $chunk;
         $st = proc_get_status($proc);
         $running = !empty($st['running']);
+        if (!$running && isset($st['exitcode']) && $st['exitcode'] >= 0) $observedExit = $st['exitcode'];
         if (!$running || strlen($out) > 262144) break;
         usleep(20000);
     }
@@ -60,6 +62,7 @@ function iptm_bootstrap_default_scopes(bool $probe): array {
     if (is_string($rest)) $out .= $rest;
     fclose($pipes[1]);
     $code = proc_close($proc);
+    if ($code === -1 && $observedExit !== null) $code = $observedExit;
     if ($code !== 0 || $out === '' || strlen($out) > 262144) return [$v4, $v6];
     $seen4 = ['127.0.0.0/8' => true];
     $seen6 = ['::1/128' => true];
@@ -139,8 +142,8 @@ unset($__v6, $__provided, $__valid, $__net, $__match, $__nets4, $__explicit4);
 define('ROLLBACK_SECS', $__wi('ROLLBACK_SECS', 60, 10, 3600));      // secondi per confermare dopo "Applica"
 define('MIN_PW', $__wi('MIN_PW', 10, 8, 128));
 define('IDLE_SECS', $__wi('IDLE_SECS', 1800, 60, 86400));           // scadenza della sessione per inattivita'
-const APP_VERSION = '6.0.20';
-const APP_BUILD = '20261129.10.iptm-6.0.20';
+const APP_VERSION = '6.0.40';
+const APP_BUILD = '20261205.17.iptm-6.0.40';
 const SETTINGS_SCHEMA = 46;   // versione schema settings.json (migrazioni in S_load)
 define('HELPER', $__wp('HELPER', '/usr/local/sbin/iptm-helper'));   // creato da install-dietpi.sh (operazioni root)
 define('BIN_IP', $__wp('BIN_IP', '/usr/sbin/ip'));

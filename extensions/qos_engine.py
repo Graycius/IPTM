@@ -9,10 +9,10 @@ from __future__ import annotations
 
 from command_transport import durable_replace
 
-from command_transport import capture
+from command_transport import capture, strict_json_loads
 import hashlib, json, os, pathlib, re, secrets, subprocess, sys, time
 
-VERSION='6.0.20'
+VERSION='6.0.40'
 BASE=pathlib.Path('/var/lib/iptm-qos-engine')
 LOCK=BASE/'lock';STAGE=BASE/'stage.json';STATE=BASE/'active.json'
 UNIT=pathlib.Path('/etc/systemd/system/iptm-qos-watchdog.service')
@@ -42,8 +42,8 @@ def run(args,*,check=True,timeout=10):
     return r
 
 def jcmd(args):
-    try:v=json.loads(run(args).stdout)
-    except json.JSONDecodeError as e:raise QosError('JSON di tc/ip non valido') from e
+    try:v=strict_json_loads(run(args).stdout)
+    except ValueError as e:raise QosError('JSON di tc/ip non valido') from e
     if not isinstance(v,list) or not all(isinstance(row,dict) for row in v):
         raise QosError('risposta tc/ip non valida: attesa lista di oggetti')
     return v
@@ -157,10 +157,10 @@ def validate(obj):
     if not isinstance(obj,dict) or set(obj)-{'interface','up_mbit','down_mbit','diffserv','nat','wash','ack_filter','overhead','timeout'}:
         raise QosError('schema QoS non valido')
     iface=obj.get('interface')
-    if not isinstance(iface,str) or not NIC.fullmatch(iface):raise QosError('interfaccia richiesta')
+    if not isinstance(iface,str) or not NIC.fullmatch(iface) or iface=='lo':raise QosError('interfaccia richiesta')
     for key in ('up_mbit','down_mbit'):
         if type(obj.get(key)) is not int or not 1<=obj[key]<=10000:raise QosError(key+' non valido')
-    if obj.get('diffserv','diffserv4') not in DIFFSERV:raise QosError('diffserv non valido')
+    if not isinstance(obj.get('diffserv','diffserv4'),str) or obj.get('diffserv','diffserv4') not in DIFFSERV:raise QosError('diffserv non valido')
     for key in ('nat','wash','ack_filter'):
         if type(obj.get(key,False)) is not bool:raise QosError(key+' booleano richiesto')
     if type(obj.get('overhead',0)) is not int or not -64<=obj.get('overhead',0)<=256:
@@ -356,21 +356,21 @@ def ingress_policy(iface):
     destination CIDR. Status is persisted for the UI and the watchdog.
     """
     file=POLICY_ACTIVE
-    if file.is_symlink():
-        raise QosError('profilo DSCP simbolico: controllo manuale richiesto')
-    if not file.exists():return [],'not-configured'
-    st=file.stat()
-    if not file.is_file() or st.st_uid or (st.st_mode & 0o077):
-        raise QosError('profilo DSCP persistente non protetto')
     import importlib.util
     policy_file=pathlib.Path(__file__).with_name('qos_policy.py')
     spec=importlib.util.spec_from_file_location('iptm_qos_policy_ingress',policy_file)
     policy=importlib.util.module_from_spec(spec);spec.loader.exec_module(policy)
-    raw=json.loads(file.read_text())
-    if not isinstance(raw,dict):raise QosError('profilo DSCP non valido')
-    if raw.get('interface')!=iface:return [],'other-interface'
-    normalized=policy.validate_active(raw)
-    if not policy.matches_owned(raw):
+    try:
+        raw=policy.load(file)
+        if raw is None:return [],'not-configured'
+        normalized=policy.validate_active(raw)
+    except (policy.PolicyError,OSError,ValueError) as exc:
+        raise QosError('profilo DSCP persistente non valido: '+str(exc)) from exc
+    if normalized['interface']!=iface:return [],'other-interface'
+    try:owned_profile=policy.matches_owned(raw)
+    except (policy.PolicyError,OSError,ValueError) as exc:
+        raise QosError('verifica proprietà DSCP non riuscita: '+str(exc)) from exc
+    if not owned_profile:
         # The on-disk profile is not proof of live kernel ownership. Preserve
         # both the foreign chain and network connectivity. DSCP classification
         # is disabled only for this CAKE transaction (not firewall egress).
@@ -481,11 +481,27 @@ def install_topology(obj):
         raise QosError('IFB redirect o filtri applicativi non verificati')
     return True
 
+def validate_staged(obj,digest,now=None):
+    fields={'interface','up_mbit','down_mbit','diffserv','nat','wash','ack_filter','overhead','timeout'}
+    metadata={'ifindex','mac','original_root','ifb','created','version','digest'}
+    if not isinstance(obj,dict) or set(obj)!=fields|metadata:
+        raise QosError('struttura piano QoS non valida')
+    created=obj['created'];now=time.time() if now is None else now
+    if type(created) is not int or not 0 <= now-created <= 600 or obj['version']!=VERSION:
+        raise QosError('piano QoS scaduto, futuro o di altra release')
+    data=validate({k:obj[k] for k in fields})
+    if (type(obj['ifindex']) is not int or obj['ifindex']<=0 or not isinstance(obj['mac'],str)
+            or not obj['mac'] or not isinstance(obj['original_root'],str) or obj['original_root'] not in DEFAULT
+            or obj['ifb']!=ifb_name(data['interface'])):
+        raise QosError('topologia piano QoS non valida')
+    expected=hashlib.sha256(json.dumps({k:v for k,v in obj.items() if k!='digest'},sort_keys=True).encode()).hexdigest()
+    if not isinstance(digest,str) or not HEX.fullmatch(digest) or obj['digest']!=digest or expected!=digest:
+        raise QosError('contenuto piano QoS diverso da quello approvato')
+    return dict(obj)
+
 def activate(digest):
+    obj=validate_staged(read(STAGE),digest)
     guard_ready()
-    obj=read(STAGE)
-    if not obj or not HEX.fullmatch(digest) or obj.get('digest')!=digest or time.time()-obj.get('created',0)>600:
-        raise QosError('piano non valido o scaduto')
     if (read(STATE) or {}).get('state') in ('applying','pending','confirmed','rollback-failed','rolling-back'):
         raise QosError('un altro profilo è già attivo')
     owner=foreign_qos_owner(obj['interface'])
@@ -1277,7 +1293,7 @@ def main(args):
         if args==['stage']:
             data=sys.stdin.buffer.read(8193)
             if len(data)>8192:raise QosError('JSON troppo grande')
-            return plan(json.loads(data))
+            return plan(strict_json_loads(data))
         if len(args)==2 and args[0]=='apply':return activate(args[1])
         if len(args)==2 and args[0]=='confirm' and TOKEN.fullmatch(args[1]):return confirm(args[1])
         if len(args)==2 and args[0]=='rollback' and TOKEN.fullmatch(args[1]):

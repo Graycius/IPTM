@@ -1,10 +1,11 @@
 (function(){
 'use strict';
 function one(node,key){if(!node||node.dataset[key]==='1')return false;node.dataset[key]='1';return true;}
+let tableSequence=0;
 function searchableReadOnlyTable(table){
  // Do not hide editable rows: a filtered-out checkbox could otherwise be
  // accidentally submitted. Search only large read-only data sets.
- const rows=[...table.querySelectorAll(':scope > tbody > tr')];
+ const rows=[...table.querySelectorAll(':scope > tbody > tr')].filter(row=>row.querySelector('td'));
  if(rows.length<16||table.querySelector('input,select,textarea,button,[contenteditable]'))return;
  if(table.dataset.iptmSearch==='1')return;
  const wrapper=table.closest('.iptm-table-scroll,.iptm-rule-table-scroll');
@@ -13,13 +14,13 @@ function searchableReadOnlyTable(table){
  const tools=document.createElement('div');tools.className='iptm-table-tools';tools.setAttribute('role','search');
  const label=document.createElement('label'),input=document.createElement('input'),out=document.createElement('output');
  const heading=table.caption?.textContent?.trim()||table.getAttribute('aria-label')||table.closest('.card')?.querySelector('h2,h3')?.textContent?.trim()||'Tabella';
- let index=0,id;do{id='iptm-table-filter-'+index++;}while(document.getElementById(id));
+ let id;do{id='iptm-table-filter-'+(++tableSequence);}while(document.getElementById(id));
  label.htmlFor=id;label.textContent='Filtra '+heading;
  input.id=id;input.type='search';input.placeholder='Cerca nelle righe';input.setAttribute('aria-label','Filtra '+heading);
  out.setAttribute('aria-live','polite');
  const normalize=text=>String(text||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('it');
  const values=rows.map(row=>normalize(row.textContent));
- const update=()=>{let n=0;const query=normalize(input.value.trim());rows.forEach((row,i)=>{const visible=!query||values[i].includes(query);row.hidden=!visible;if(visible)n++;});out.textContent=n+' / '+rows.length+' righe';};
+ const update=()=>{let n=0;const query=normalize(input.value.trim());rows.forEach((row,i)=>{const visible=!query||values[i].includes(query);if(row.hidden===visible)row.hidden=!visible;if(visible)n++;});out.textContent=n+' / '+rows.length+' righe';};
  input.addEventListener('input',update);
  tools.append(label,input,out);wrapper.before(tools);update();
 }
@@ -60,6 +61,7 @@ function pihole(){
  const f=document.getElementById('plImport');if(!f||!one(f,'iptmPiholeReady'))return;
 
 const read=document.getElementById('plRead');
+if(!read||!read.elements.pihole_api_url||!read.elements.pihole_api_password)return;
 const checks=[...f.querySelectorAll('input[name="adlists[]"]')],cnt=document.getElementById('plCount'),search=document.getElementById('plFilter');
 const rethinkChecks=[...f.querySelectorAll('input[name="rethink_ids[]"]')],rethinkCount=document.getElementById('plRethinkCount');
 const rethinkFilter=document.getElementById('plRethinkFilter'),rethinkStateFilter=document.getElementById('plRethinkStateFilter');
@@ -104,7 +106,8 @@ function updateStatus(entries,groups){
  for(const [selector,group] of [['.plItem','adlists'],['.plRegexItem','regex'],['.plRethinkItem','rethink']]){
   f.querySelectorAll(selector).forEach(el=>{
    const id=el.querySelector('input[type="checkbox"]')?.value;
-   const raw=entries?.[group]?.[id];
+   const groupData=entries && Object.hasOwn(entries,group)?entries[group]:null;
+   const raw=groupData && Object.hasOwn(groupData,id)?groupData[id]:null;
    const state=groups && ['active','disabled','present','new'].includes(raw)?raw:'unknown';
    el.dataset.state=state;
    const badge=el.querySelector('.plStatus');if(badge){badge.dataset.state=state;badge.textContent=stateLabel[state];}
@@ -115,41 +118,44 @@ function updateStatus(entries,groups){
  return totals;
 }
 const cachedNode=document.getElementById('plReadStatus');
+let previewRevision=0,previewRequest=null;
 let verified=false;
 if(cachedNode?.dataset.iptmSavedStatus && cachedNode.dataset.iptmStatusUrl===read?.elements.pihole_api_url.value){
  try{updateStatus(JSON.parse(cachedNode.dataset.iptmSavedStatus),true);verified=true;}catch(_e){}
 }
 if(!verified)updateStatus(null,false);
-read?.elements.pihole_api_url.addEventListener('input',()=>{
- if(read.elements.pihole_api_url.value!==cachedNode?.dataset.iptmStatusUrl) updateStatus(null,false);
-});
+function invalidatePreview(){
+ previewRevision++;previewRequest?.abort();updateStatus(null,false);
+ if(cachedNode)cachedNode.textContent='Parametri modificati: verifica nuovamente le liste.';
+}
+read.elements.pihole_api_url.addEventListener('input',invalidatePreview);
+read.elements.pihole_api_password.addEventListener('input',invalidatePreview);
+window.addEventListener('pagehide',()=>{previewRevision++;previewRequest?.abort();});
 f.addEventListener('submit',e=>{
- // Transient in-page credential reuse: no storage, no new network request.
- if(read && !f.elements.pihole_api_password.value &&
-    read.elements.pihole_api_password.value &&
-    f.elements.pihole_api_url.value===read.elements.pihole_api_url.value){
-   f.elements.pihole_api_password.value=read.elements.pihole_api_password.value;
- }
  const err=document.getElementById('plImportError');
- err.hidden=true;err.textContent='';
+ if(err){err.hidden=true;err.textContent='';}
 });
 const status=document.getElementById('plReadStatus');
 document.getElementById('plLoad')?.addEventListener('click',async()=>{
- status.textContent='Verifica in corso…';const b=document.getElementById('plLoad');b.disabled=true;
+ if(document.body.dataset.iptmRole!=='admin'||previewRequest)return;
+ const revision=++previewRevision,request=new AbortController();previewRequest=request;
+ const timeout=setTimeout(()=>request.abort(),60000);
+ updateStatus(null,false);status.textContent='Verifica in corso…';const b=document.getElementById('plLoad');b.disabled=true;status.setAttribute('aria-busy','true');
  try{
   const fd=new FormData(read);fd.append('read_preview','1');
-  const r=await fetch(location.pathname+location.search,{method:'POST',body:fd,credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(60000)});
-  const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'HTTP '+r.status);
+  const r=await fetch(location.pathname+location.search,{method:'POST',body:fd,credentials:'same-origin',cache:'no-store',redirect:'error',signal:request.signal});
+  if(!r.ok||!/^application\/json\b/i.test(r.headers.get('content-type')||''))throw Error('Risposta non valida');
+  const j=await r.json();if(revision!==previewRevision)return;
+  if(request.signal.aborted)throw Error('Tempo scaduto');
+  if(j?.ok!==true||!j.catalog_status||typeof j.catalog_status!=='object'||Array.isArray(j.catalog_status))throw Error('Risposta non valida');
   const totals=updateStatus(j.catalog_status,true);
   status.textContent='Verifica completata: '+(totals.active+totals.disabled+totals.present)+' elementi già presenti, '+totals.new+' da aggiungere (adlist, regex, RethinkDNS). Verde = attivo, ambra = disattivato. Nessuna lista modificata.';
-  f.elements.pihole_api_url.value=read.elements.pihole_api_url.value;
-  if(!f.elements.pihole_api_password.value)
-    f.elements.pihole_api_password.value=read.elements.pihole_api_password.value;
-  status.textContent+=' Credenziali trasferite nel modulo di importazione solo per questa pagina.';
+  status.textContent+=' Per importare, controlla separatamente endpoint e credenziali del modulo di importazione.';
  }catch(e){
+  if(revision!==previewRevision)return;
   updateStatus(null,false);
-  status.textContent='Verifica non riuscita: '+e.message+'. Nessuna lista segnata come presente senza una lettura autenticata. Se HTTP 401: genera una password applicativa nelle impostazioni Pi-hole v6 e ripeti la verifica.';
- }finally{b.disabled=false;}
+  status.textContent='Verifica non riuscita. Controlla la sessione e le credenziali Pi-hole, poi riprova.';
+ }finally{clearTimeout(timeout);if(previewRequest===request){previewRequest=null;b.disabled=false;status.removeAttribute('aria-busy');}}
 });
 }
 function dnsFlow(){
@@ -167,78 +173,6 @@ function qosCountdown(){
  function tick(){const n=Math.max(0,Math.ceil((until-Date.now())/1000));e.textContent=n?n+' s':'Scaduto: verifica rollback';if(!n)clearInterval(timer);}
  const timer=setInterval(tick,1000);tick();
 }
-// Short, contextual help for form controls that did not have a description.
-// Titles are available on hover; focus or tap exposes the same text below the field.
-const IPTM_FIELD_HINTS=[
- [/^interfaccia( principale| primaria)?$/i,'Seleziona la scheda che deve usare questo servizio.'],
- [/^scheda|^nic$/i,'Scegli una scheda rilevata dal sistema.'],
- [/^indirizzo ip|^ipv4|^ip server|^address$/i,'Indirizzo IPv4 della rete, con prefisso CIDR quando richiesto.'],
- [/alias|aggiuntivo/i,'Secondo indirizzo IP sulla stessa interfaccia, senza aggiungere un gateway.'],
- [/^gateway|^router$/i,'Indirizzo del router usato dai dispositivi di questa rete.'],
- [/^inizio pool/i,'Primo indirizzo che il server DHCP può assegnare.'],
- [/^fine pool/i,'Ultimo indirizzo assegnabile dal DHCP.'],
- [/dhcp secondario/i,'Distribuisce indirizzi solo sulla rete secondaria selezionata.'],
- [/dhcp primario|pi-hole primario/i,'Usa il DHCP di Pi-hole sull’interfaccia principale.'],
- [/dns distribuito/i,'Indirizzo del server DNS che verrà comunicato ai client.'],
- [/^dns$|server dns/i,'Server utilizzato per risolvere i nomi di dominio.'],
- [/^wan|uscita internet/i,'Collegamento utilizzato per raggiungere Internet.'],
- [/^lan/i,'Rete locale dei dispositivi.'],
- [/^vlan|^vid/i,'Identificativo numerico VLAN dello switch o dell’interfaccia.'],
- [/^pvid/i,'VLAN assegnata ai pacchetti in ingresso privi di tag.'],
- [/tagged/i,'VLAN trasportate con tag 802.1Q, separate da virgole.'],
- [/^porta|^porte/i,'Seleziona le porte fisiche coinvolte nella configurazione.'],
- [/^bond|bonding/i,'Unisce porte compatibili in una singola interfaccia logica.'],
- [/^bridge/i,'Collega più porte all’interno della stessa rete locale.'],
- [/^stp/i,'Riduce il rischio di loop Layer 2 quando sono presenti più collegamenti.'],
- [/^lacp/i,'Usa solo se lo switch è configurato per aggregazione 802.3ad.'],
- [/^zona/i,'Gruppo di rete a cui applicare regole di accesso.'],
- [/^policy|^azione predefinita/i,'Consenti o blocca il traffico secondo la regola scelta.'],
- [/^priorit[aà]/i,'Le connessioni con priorità maggiore sono preferite quando disponibili.'],
- [/^capacit[aà]|^velocit[aà]/i,'Velocità stimata del collegamento, in Mbit/s.'],
- [/^upload/i,'Limite della velocità in uscita, in Mbit/s.'],
- [/^download/i,'Limite della velocità in ingresso, in Mbit/s.'],
- [/^ack/i,'Riduce il traffico degli ACK dove compatibile.'],
- [/^diffserv/i,'Distribuisce il traffico nelle classi di priorità CAKE.'],
- [/^overhead/i,'Compensa i byte aggiunti dal collegamento fisico.'],
- [/^nat/i,'Traduce gli indirizzi delle reti private verso l’uscita.'],
- [/^porta (esterna|interna)/i,'Porta del servizio a cui si applica la regola NAT.'],
- [/^indirizzo destinazione/i,'Indirizzo del dispositivo a cui inoltrare il traffico.'],
- [/^mac/i,'Indirizzo hardware rilevato o registrato per il dispositivo.'],
- [/^tipo dispositivo/i,'Categoria identificata nell’inventario, usata per suggerire le policy.'],
- [/^internet/i,'Consente o blocca l’accesso del dispositivo a Internet.'],
- [/^dot|^quic|^vpn/i,'Imposta la policy per questo protocollo o servizio.'],
- [/^seleziona|^attiva/i,'Abilita la scelta in questo profilo.'],
- [/^nome/i,'Nome riconoscibile utilizzato per identificare l’elemento.'],
- [/^durata|^intervallo/i,'Tempo di validità o frequenza dell’operazione.'],
- [/^limite/i,'Soglia oltre la quale la regola viene applicata.']
-];
-function helpFor(label,control){
- const raw=String(label||'').replace(/\s+/g,' ').trim().slice(0,90);
- for(const [pattern,explain] of IPTM_FIELD_HINTS)if(pattern.test(raw))return explain;
- if(control.type==='checkbox'||control.type==='radio')return 'Abilita questa scelta nel profilo corrente.';
- if(control.tagName==='SELECT')return 'Scegli il valore da usare per '+raw+'.';
- if(control.type==='number')return 'Inserisci il valore numerico richiesto per '+raw+'.';
- return 'Inserisci il valore di '+raw+'. Controlla le modifiche prima di salvarle.';
-}
-function optionDescriptions(scope=document){
- for(const label of scope.querySelectorAll('label')){
-  if(!one(label,'iptmHelpReady'))continue;
-  const control=label.querySelector('input:not([type=hidden]),select,textarea') ||
-    (label.htmlFor ? document.getElementById(label.htmlFor) : null);
-  if(!control || control.type==='hidden' || control.closest('.iptm-table-scroll'))continue;
-  if(control.hasAttribute('aria-describedby') || control.hasAttribute('aria-description') ||
-     label.querySelector('.iptm-hint,.mut,small,[data-iptm-help]'))continue;
-  let raw=label.querySelector(':scope > span')?.textContent || label.textContent || control.name;
-  raw=raw.replace(/\s+/g,' ').trim();
-  if(!raw || raw.length>80)continue;
-  const explain=helpFor(raw,control);
-  control.setAttribute('aria-description',explain);
-  if(!control.title)control.title=explain;
-  const tip=document.createElement('span');tip.className='iptm-field-help';tip.textContent=explain;
-  tip.setAttribute('data-iptm-help','');label.append(tip);
- }
-}
-
 function applicationSelection(){
  const form=document.getElementById('iptm-app-selection');if(!form||!one(form,'iptmAppSelection'))return;
  const rows=[...form.querySelectorAll('tr')].filter(r=>r.querySelector('.acb'));
@@ -249,53 +183,20 @@ function applicationSelection(){
  const select=document.createElement('button');select.type='button';select.className='s';select.textContent='Seleziona risultati visibili';
  const clear=document.createElement('button');clear.type='button';clear.className='s';clear.textContent='Deseleziona risultati visibili';
  const normalize=v=>String(v).toLocaleLowerCase('it').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ const indexed=rows.map(row=>({row,text:normalize(row.textContent)}));
  function update(){const q=normalize(input.value.trim());let shown=0,checked=0;
-  for(const row of rows){row.hidden=!!q&&!normalize(row.textContent).includes(q);if(!row.hidden)shown++;if(row.querySelector('.acb').checked)checked++;}
+  for(const {row,text} of indexed){row.hidden=!!q&&!text.includes(q);if(!row.hidden)shown++;if(row.querySelector('.acb').checked)checked++;}
   if(q)for(const detail of form.querySelectorAll('details'))if([...detail.querySelectorAll('tr')].some(r=>!r.hidden&&r.querySelector('.acb')))detail.open=true;
   count.textContent=shown+' risultati · '+checked+' profili selezionati (anche nascosti)';
  }
  function changeVisible(value){for(const row of rows){const box=row.querySelector('.acb');if(!row.hidden&&row.getClientRects().length&&!box.disabled)box.checked=value;}update();}
  select.addEventListener('click',()=>changeVisible(true));clear.addEventListener('click',()=>changeVisible(false));input.addEventListener('input',update);
- form.addEventListener('change',update);form.addEventListener('click',e=>{if(e.target.closest('button[type=button]'))queueMicrotask(update);});
+ form.addEventListener('change',update);form.addEventListener('iptm:selection-change',update);form.addEventListener('click',e=>{if(e.target.closest('button[type=button]'))queueMicrotask(update);});
  toolbar.append(label,input,select,clear,count);form.prepend(toolbar);update();
 }
 function hydrate(scope=document){
- const tasks=[['tables',()=>tables(scope)],['policy',policy],['pihole',pihole],['dns',dnsFlow],['qos',qosCountdown],['search',panelSearch],['help',()=>optionDescriptions(scope)],['apps',applicationSelection]];
- for(const [name,task] of tasks){try{task();}catch(error){console.warn('IPTM UI '+name,error);}}
-}
-function fragments(){
- for(const root of document.querySelectorAll('[data-fragment],[data-iptm-fragment]')){
-  if(!one(root,'iptmFragmentReady'))continue;
-  const page=root.dataset.fragment||root.dataset.iptmFragment;if(!page)continue;
-  const card=root.dataset.fragment?document.querySelector('.iptm-loading'):null;
-  let ctrl=null;
-  async function load(){
-   ctrl?.abort();const request=new AbortController();ctrl=request;
-   if(card){card.hidden=false;const state=card.querySelector('[role=status]');if(state)state.textContent='Caricamento dati…';}
-   else root.textContent='Caricamento diagnostica…';
-   const url=new URL(location.href);url.searchParams.set('p',page);url.searchParams.set('fragment',page);
-   const timeout=setTimeout(()=>request.abort(),20000);
-   try{
-    const res=await fetch(url.toString(),{credentials:'same-origin',cache:'no-store',signal:request.signal,headers:{'X-IPTM-Fragment':'1'}});
-    if(!res.ok)throw Error('HTTP '+res.status);
-    if(res.headers.get('X-IPTM-Fragment')!==page)throw Error('Sessione scaduta o risposta non valida: carica la pagina completa');
-    const html=await res.text();if(request.signal.aborted||ctrl!==request)return;
-    if(!html.trim()||/^\s*(?:<!doctype html|<html[\s>])/i.test(html))throw Error('Sessione scaduta o risposta non valida: ricarica la pagina');
-    root.innerHTML=html;
-    if(card)card.hidden=true;
-    hydrate(root);
-    document.dispatchEvent(new CustomEvent('iptm:fragment-ready',{detail:{page}}));
-   }catch(e){
-    if(request.signal.aborted&&ctrl!==request)return;
-    const message=e.name==='AbortError'?'tempo scaduto':('HTTP/servizio: '+String(e.message||e));
-    if(card){const state=card.querySelector('[role=status]');if(state)state.textContent='Dati non disponibili ('+message+'). Puoi continuare a usare il menu.';}
-    else{root.replaceChildren();const label=document.createElement('span');label.textContent='Diagnostica non disponibile ('+message+'). ';
-      const retry=document.createElement('button');retry.type='button';retry.className='s';retry.textContent='Riprova';retry.addEventListener('click',load);root.append(label,retry);}
-   }finally{clearTimeout(timeout);}
-  }
-  card?.querySelector('[data-async-retry]')?.addEventListener('click',load);
-  load();
- }
+ const tasks=[['tables',()=>tables(scope)],['policy',policy],['pihole',pihole],['dns',dnsFlow],['qos',qosCountdown],['search',panelSearch],['apps',applicationSelection]];
+ for(const [name,task] of tasks){try{task();}catch(error){console.warn('IPTM: componente non disponibile: '+name);}}
 }
 document.addEventListener('change',e=>{
  const input=e.target;
@@ -314,5 +215,5 @@ document.addEventListener('click',e=>{
   input.checked=choice==='all'||(choice==='suggested'&&input.dataset.iotHint==='1');
  }
 });
-hydrate();fragments();
+hydrate();
 })();

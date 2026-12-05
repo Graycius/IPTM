@@ -14,7 +14,7 @@ function model_json(): string {
             $o[$b['name']][$ch]['p'] ??= '-'; $o[$b['name']][$ch]['r'][] = [$cnt[$ch], act_label($f['target'])[1] . ' ' . describe($f) . ($it['on'] ? '' : ' (disattivata)')];
         }
     }
-    return json_encode($o, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP);
+    return json_encode($o, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}';
 }
 
 function pg_rules() {
@@ -207,25 +207,25 @@ function pg_apply() {
         // --- Pulizia regole obsolete / inutili ---
     $cl = $_SESSION['rules_cleanup'] ?? null;
     echo '<div class=card data-iptm-layout="ui-0e001e227c"><h3>Pulizia regole</h3>';
-    echo '<p class=mut>Trova e rimuove dalla <b>bozza</b> regole duplicate, irraggiungibili, target incompatibili/obsoleti (es. PORTSCAN), salti a catene mancanti, regole disattivate e catene orfane. Non applica al kernel finché non fai «Applica».</p>';
-    echo '<div class="card"><h4>Pulizia delle regole nel kernel (non nella bozza)</h4>';
-    echo '<p class="mut">Rimuove esclusivamente duplicati <b>consecutivi identici</b> nelle catene IPTM_*, lasciando intatti CrowdSec, Suricata, Docker, INPUT/FORWARD e catene di terzi. La conferma richiede una nuova verifica dello snapshot e salva il backup root-only.</p>';
+    echo '<p class=mut>Analizza la bozza. La rimozione automatica riguarda soltanto DROP incondizionati consecutivi identici fuori dalle sezioni gestite e regole manuali disattivate. Tutte le altre segnalazioni richiedono revisione manuale.</p>';
+    echo '<div class="card"><h4>Analisi delle regole nel kernel (sola lettura)</h4>';
+    echo '<p class="mut">Mostra candidati DROP consecutivi in catene con nome IPTM_*. La pulizia diretta è sospesa perché una lettura e una cancellazione separata non sono atomiche. Usa la bozza e Applica con rollback.</p>';
     echo '<form method="post">'.fh('p=apply').'<input type="hidden" name="action" value="live_rules_scan"><button class="s">Analizza regole runtime IPv4/IPv6</button></form>';
     $live=$_SESSION['iptm_live_cleanup']??null;
     if(is_array($live)&&time()-(int)($live['created']??0)<180){
-        echo '<p><b>'.(int)$live['count'].'</b> duplicati runtime candidati.</p>';
+        echo '<p><b>'.(int)$live['count'].'</b> candidati informativi runtime.</p>';
         if(!empty($live['count'])){
             echo '<table><thead><tr><th>IP</th><th>Tabella</th><th>Catena</th><th>Posizione</th></tr></thead><tbody>';
             foreach($live['findings'] as $r)echo '<tr><td>'.h($r['family']??'').'</td><td>'.h($r['table']??'').'</td><td>'.h($r['chain']??'').'</td><td>'.(int)($r['number']??0).'</td></tr>';
-            echo '</tbody></table><form method="post">'.fh('p=apply').'<input type="hidden" name="action" value="live_rules_apply"><input type="hidden" name="plan_sha256" value="'.h($live['sha256']).'"><button class="d">Esegui pulizia runtime</button></form>';
+            echo '</tbody></table>';
         }
     }
     echo '</div>';
     echo '<form method=post class=ops>' . fh('p=apply') . '<input type=hidden name=action value=rules_cleanup_scan><button class=s>🧹 Analizza bozza</button></form>';
-    if (($_SESSION['role'] ?? 'viewer') !== 'viewer') echo '<form method=post class=ops data-iptm-layout="mt8">' . fh('p=apply') . '<input type=hidden name=action value=rules_compact_safe><button class=g>Compatta: rimuovi solo duplicati esatti</button></form>';
+    if (($_SESSION['role'] ?? 'viewer') !== 'viewer') echo '<form method=post class=ops data-iptm-layout="mt8">' . fh('p=apply') . '<input type=hidden name=action value=rules_compact_safe><button class=g>Compatta: solo DROP incondizionati consecutivi</button></form>';
     if ($cl && is_array($cl)) {
         $labels = [
-            'duplicate' => 'Duplicate esatte',
+            'duplicate' => 'DROP consecutivi identici',
             'unreachable' => 'Irraggiungibili (dopo catch-all)',
             'bad_target' => 'Target obsoleti (PORTSCAN…)',
             'incompatible' => 'Target non disponibili nel kernel',
@@ -255,13 +255,14 @@ function pg_apply() {
             echo '<form method=post>' . fh('p=apply') . '<input type=hidden name=action value=rules_cleanup_apply>';
             echo '<p>';
             foreach ($labels as $k => $lab) {
-                if (empty($cl['by_cat'][$k])) continue;
-                $chk = in_array($k, ['duplicate','unreachable','bad_target','incompatible','missing_chain'], true) ? ' checked' : '';
-                echo '<label data-iptm-layout="ui-2d0d1ae7bd"><input type=checkbox name=cats[] value="' . h($k) . '"' . $chk . '> ' . h($lab) . ' (' . (int)$cl['by_cat'][$k] . ')</label> ';
+                if (empty($cl['removable_by_cat'][$k])) continue;
+                if (!in_array($k, ['duplicate','disabled'], true)) continue;
+                echo '<label data-iptm-layout="ui-2d0d1ae7bd"><input type=checkbox name=cats[] value="' . h($k) . '"> ' . h($lab) . ' (' . (int)$cl['removable_by_cat'][$k] . ')</label> ';
             }
             echo '</p>';
-            echo '<p><label><input type=checkbox name=include_managed value=1> Includi anche regole dentro blocchi gestiti IPTM (di solito no: verranno rigenerate)</label></p>';
-            echo '<p class=ops><button class=d>Rimuovi selezionate dalla bozza</button></p></form>';
+            echo '<p class=mut>Le sezioni gestite non vengono modificate. Le altre segnalazioni sono consultive.</p>';
+            if (!empty($cl['removable_by_cat'])) echo '<p class=ops><button class=d>Rimuovi selezionate dalla bozza</button></p>';
+            echo '</form>';
             echo '<details><summary>Dettaglio (prime 40)</summary><table><tr><th>Cat</th><th>Sev</th><th>Tabella/catena</th><th>Motivo</th><th>Regola</th></tr>';
             $n = 0;
             foreach ($cl['findings'] as $f) {
@@ -361,17 +362,17 @@ function pg_guide() {
 /** IPTM 5.30.9: one-click offline rules.v4 audit and in-memory hardening. */
 function pg_rulesaudit() {
     $admin = (($_SESSION['role'] ?? 'viewer') === 'admin');
-    echo '<div class="iptm-task-intro"><div><h2>Analizza e correggi rules.v4</h2>'
-        . '<p>Individua aperture e conflitti. Crea solo una bozza, senza modificare il firewall attivo.</p>'
+    echo '<div class="iptm-task-intro"><div><h2>Analizza e ottimizza rules.v4</h2>'
+        . '<p>Individua possibili aperture e conflitti. Le correzioni automatiche riguardano solo DROP terminali incondizionati consecutivi identici; le altre richiedono revisione. Nessuna modifica al firewall attivo.</p>'
         . '</div><a class="btn s" href="?p=rules">Regole</a></div>';
     if ($admin) {
-        echo '<section class="card"><h3>Nuova bozza sicura</h3><form method="post" enctype="multipart/form-data">'
+        echo '<section class="card"><h3>Analisi e bozza conservativa</h3><form method="post" enctype="multipart/form-data">'
             . fh('p=rulesaudit') . '<input type="hidden" name="action" value="rules_audit_import">'
             . '<label class="fl" for="iptm_rules_audit_file"><span>File rules.v4 (opzionale)</span>'
             . '<input id="iptm_rules_audit_file" type="file" name="rules_file" accept=".v4,.txt,text/plain" />'
             . '<small>Se non scegli un file, analizza la bozza corrente. Limite 2 MB.</small></label>'
             . '<div class="ops"><button class="btn s" type="submit" name="audit_mode" value="audit">Controlla soltanto</button>'
-            . '<button class="g" type="submit" name="audit_mode" value="harden">Crea bozza corretta</button></div></form></section>';
+            . '<button class="g" type="submit" name="audit_mode" value="harden">Crea bozza conservativa</button></div></form></section>';
     }
     // Quick, read-only cross-check of the CURRENT selected settings. This is
     // deliberately lightweight even on an Atom N450; the 500k matrix is an
@@ -394,7 +395,7 @@ function pg_rulesaudit() {
         if ($nb > 20) echo '<li>Altri ' . ($nb - 20) . ' avvisi: verifica le impostazioni di rete.</li>';
         echo '</ul>';
     }
-    echo '<p class="mut">Test di release: 2.097.152 combinazioni offline. La verifica non applica regole e non sostituisce il test con rollback sul sistema.</p></details>';
+    echo '<p class="mut">La verifica statica non applica regole e non sostituisce il collaudo con rollback sul sistema.</p></details>';
     $report = $_SESSION['iptm_rules_audit'] ?? null;
     if (!is_array($report)) return;
     $findings = (array)($report['findings'] ?? []);

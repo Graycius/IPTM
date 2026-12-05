@@ -32,7 +32,7 @@ def iptm_capture(argv, **options):
     if source.parent.name == 'runtime':
         module=source.parent.parent/'extensions'/'command_transport.py'
     else:
-        module=Path('/usr/local/lib/iptables-manager/web/releases/6.0.20/extensions/command_transport.py')
+        module=Path('/usr/local/lib/iptables-manager/web/releases/6.0.40/extensions/command_transport.py')
     if not module.is_file() or module.is_symlink():
         raise OSError('Trasporto IPTM assente o non sicuro')
     cached=getattr(iptm_capture,'_module',None)
@@ -340,7 +340,7 @@ def pihole_health():
             continue
         uri = f"{'https' if secure else 'http'}://{target}:{port}/admin/"
         try:
-            req = urllib.request.Request(uri, headers={'User-Agent':'IPTM-local-health/6.0.20'})
+            req = urllib.request.Request(uri, headers={'User-Agent':'IPTM-local-health/6.0.40'})
             handler = urllib.request.HTTPSHandler(context=ssl._create_unverified_context()) if secure else urllib.request.HTTPHandler()
             client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(), handler)
             with client.open(req, timeout=2.0) as response:
@@ -449,7 +449,7 @@ def parse_oui(text):
 
 def update_oui():
     if os.geteuid()!=0: raise ValueError('aggiornamento vendor riservato a root')
-    req=urllib.request.Request(IEEE_OUI,headers={'User-Agent':'IPTM-security/6.0.20'})
+    req=urllib.request.Request(IEEE_OUI,headers={'User-Agent':'IPTM-security/6.0.40'})
     class SecureRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, request, fp, code, msg, headers, newurl):
             url=urllib.parse.urlsplit(newurl)
@@ -1073,7 +1073,7 @@ def mac_policy_plan(data):
         for ip in source_ips[mac]:
             add('nat',f'-A POSTROUTING -s {ip}/32 -o {wan} -j MASQUERADE')
         for typ in (133,135,136):
-            v6.append(f'-A INPUT {match} -p ipv6-icmp --icmpv6-type {typ} -j ACCEPT')
+            v6.append(f'-A INPUT {match} -p ipv6-icmp --icmpv6-type {typ} -m hl --hl-eq 255 -j ACCEPT')
         v6.append(f'-A INPUT {match} -j REJECT')
         v6.append(f'-A FORWARD {match} -j REJECT')
     if len(rules)>450: raise ValueError('policy oltre limite regole; dividere il gruppo')

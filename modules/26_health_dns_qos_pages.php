@@ -251,81 +251,115 @@ function pg_health_policy(): void {
     echo '<div class=ops><a class="btn s" href="?p=security">Policy dettagliata</a><a class="btn s" href="?p=apply">Diff regole e ripristino</a><a class="btn s" href="?p=piholehealth">Diagnostica Pi-hole</a><a class="btn s" href="?p=dnsaudit">Audit DNS</a></div></section>';
 }
 // IPTM 4: pg_health moved to modules/36_health_pages.php (loaded before POST controller).
-function iptm_zone_v6_merge(string $current, string $iface, array $rules, string $wan = ""): string {
-    if ($wan!=="" && (!iptm_policy_interface($wan)||$wan===$iface)) throw new RuntimeException("WAN IPv6 zona non valida");
-    if (strlen($current) > 2097152 || !preg_match('/^[A-Za-z0-9_.:-]{1,15}$/D',$iface)) throw new RuntimeException('Regole IPv6 o interfaccia non valide');
-    if (!str_contains($current, '*filter') || !preg_match('/(?m)^:INPUT [A-Z]+ \[.*\]$/', $current) ||
-        !preg_match('/(?m)^:FORWARD [A-Z]+ \[.*\]$/', $current)) throw new RuntimeException('Inizializza il firewall IPv6 dalla pagina IPv6 prima di creare la zona');
-    // A second zone replaces, never stacks stale chains or jumps from previous configuration.
-    $current = preg_replace('/(?m)^# IPTM6-ZONE-START\n.*?^# IPTM6-ZONE-END\n/s', '', $current, 1, $old);
-    $current=preg_replace('/(?ms)^# IPTM6-ZONE-CHAINS-START\n.*?^# IPTM6-ZONE-CHAINS-END\n/','',$current,1);
-    if (!is_string($current)) throw new RuntimeException('Blocco IPv6 precedente non valido');
-    if (str_contains($current, 'IPTM6-IOT-') || $old > 1) throw new RuntimeException('Vecchie regole IPTM6-IOT non riconosciute: intervenire manualmente');
-    foreach ($rules as $r) if (!is_string($r) || !preg_match('~^-A IPTM6-IOT-(?:IN|FWD) [-!a-zA-Z0-9_:/. ,]+$~D',$r))
-        throw new RuntimeException('Regola IPv6 non riconosciuta');
-    $lines = preg_split('/\r?\n/', $current);
-    $within = false; $start = -1; $chains = 0; $end = -1;
-    foreach ($lines as $i => $line) {
-        if ($line === '*filter') { if ($within) throw new RuntimeException('Sezioni filter duplicate'); $within = true; continue; }
-        if ($within && str_starts_with($line, ':')) { $start = $i + 1; $chains++; continue; }
-        if ($within && $line === 'COMMIT') { $end = $i; break; }
-        if ($within && !str_starts_with($line, ':') && $line !== '' && !str_starts_with($line, '#')) break;
+/** Remove one complete owned block; malformed or duplicate markers are not repaired silently. */
+function iptm_v6_strip_block(string $text,string $name): string {
+    $start='# IPTM6-'.$name.'-START';$end='# IPTM6-'.$name.'-END';
+    $a=substr_count($text,$start);$b=substr_count($text,$end);
+    if($a===0&&$b===0)return $text;
+    if($a!==1||$b!==1)throw new RuntimeException('Marcatori IPv6 duplicati o incompleti: '.$name);
+    $result=preg_replace('~(?ms)^'.preg_quote($start,'~').'\n.*?^'.preg_quote($end,'~').'(?:\n|$)~','',$text,1,$count);
+    if(!is_string($result)||$count!==1)throw new RuntimeException('Blocco IPv6 non valido: '.$name);
+    return $result;
+}
+function iptm_v6_filter_positions(array $lines): array {
+    $tables=array_keys($lines,'*filter',true);
+    if(count($tables)!==1)throw new RuntimeException('Serve una sola tabella IPv6 filter.');
+    $start=$tables[0];$end=null;$lastChain=null;$seenRule=false;$chains=[];
+    for($i=$start+1;$i<count($lines);$i++) {
+        $line=$lines[$i];
+        if($line==='COMMIT'){$end=$i;break;}
+        if(preg_match('/^:([A-Za-z0-9_.:-]+) (?:ACCEPT|DROP|-) \[\d+:\d+\]$/D',$line,$m)) {
+            if($seenRule||isset($chains[$m[1]]))throw new RuntimeException('Dichiarazioni IPv6 filter non valide.');
+            $chains[$m[1]]=true;$lastChain=$i;continue;
+        }
+        if(str_starts_with($line,'-A ')){$seenRule=true;continue;}
+        if($line!==''&&!str_starts_with($line,'#'))throw new RuntimeException('Direttiva IPv6 filter non riconosciuta.');
     }
-    if ($end < 0) { // Re-find COMMIT if normal rules occurred after chain declarations.
-        for ($i=$start; $i<count($lines); $i++) if ($lines[$i] === 'COMMIT') { $end=$i; break; }
+    if($end===null||$lastChain===null||!isset($chains['INPUT'],$chains['FORWARD'],$chains['OUTPUT']))throw new RuntimeException('Tabella IPv6 filter incompleta.');
+    $marker=array_keys($lines,'# IPTM6-ZONE-INSERT',true);
+    if(count($marker)!==1||$marker[0]<=$lastChain||$marker[0]>=$end)throw new RuntimeException('Rigenera prima la bozza IPv6 con il nuovo scheletro.');
+    $spi=[];
+    foreach(['INPUT','FORWARD'] as $chain) {
+        $indices=array_keys($lines,'-A '.$chain.' -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT',true);
+        if(count($indices)!==1||$indices[0]<=$lastChain||$indices[0]>=$marker[0])throw new RuntimeException('SPI IPv6 non riconosciuto: rigenerare la bozza.');
+        $spi[]=$indices[0];
     }
-    if ($start < 0 || $end < $start || !$chains) throw new RuntimeException('Sezione ip6tables filter non standard');
-    // Chain definitions must precede any -A rule, including rules inserted by IPTM.
-    $defs=['# IPTM6-ZONE-CHAINS-START',':IPTM6-IOT-IN - [0:0]',':IPTM6-IOT-FWD - [0:0]','# IPTM6-ZONE-CHAINS-END'];
-    array_splice($lines,$start,0,$defs);
-    $insert=['# IPTM6-ZONE-START'];
-    if ($wan!=='') $insert[]='-A FORWARD -i '.$wan.' -o '.$iface.' -m conntrack --ctstate NEW -j DROP';
-    $insert[]='-A FORWARD -o '.$iface.' -m conntrack --ctstate NEW -j REJECT --reject-with icmp6-adm-prohibited';
-    $insert[]='-A INPUT -i '.$iface.' -j IPTM6-IOT-IN';
-    $insert[]='-A FORWARD -i '.$iface.' -j IPTM6-IOT-FWD';
-    $insert=array_merge($insert,$rules,['# IPTM6-ZONE-END']);
-    $marker=array_search('# IPTM6-ZONE-INSERT',$lines,true);
-    if ($marker===false) throw new RuntimeException('Rigenera prima la bozza IPv6 con il nuovo scheletro.');
-    array_splice($lines,$marker+1,0,$insert);
+    return [$lastChain+1,min($spi),$marker[0]+1];
+}
+function iptm_zone_v6_merge(string $current, string $iface, array $rules, string $wan = ''): string {
+    if(!iptm_policy_interface($iface)||($wan!==''&&(!iptm_policy_interface($wan)||$wan===$iface)))throw new RuntimeException('Interfacce IPv6 zona non valide.');
+    if(strlen($current)>2097152||!$rules||count($rules)>110)throw new RuntimeException('Regole IPv6 zona non valide.');
+    $current=str_replace("\r\n","\n",$current);
+    if(str_contains($current,'# IPTM6-MAC-'))throw new RuntimeException('Policy MAC IPv6 già presente: rimuoverla in modo controllato.');
+    foreach(['ZONE','ZONE-CHAINS','ZONE-EARLY'] as $block)$current=iptm_v6_strip_block($current,$block);
+    if(str_contains($current,'IPTM6-IOT-'))throw new RuntimeException('Vecchie regole IPTM6-IOT non riconosciute.');
+    $last=[];$rows=[];
+    foreach($rules as $rule) {
+        if(!is_string($rule)||!preg_match('~^-A (IPTM6-IOT-(?:IN|FWD))(?: [-!a-zA-Z0-9_:/. ,]+)? -j (?:ACCEPT|DROP|REJECT(?: --reject-with icmp6-adm-prohibited)?)$~D',$rule,$m))throw new RuntimeException('Regola IPv6 zona non riconosciuta.');
+        $chain=$m[1];$last[$chain]=$rule;
+        // The early hook handles only original-direction ESTABLISHED packets. Permit
+        // them only under the same exact conditions as newly authorized packets.
+        if(str_ends_with($rule,'-j ACCEPT')&&str_contains($rule,'--ctstate NEW')) {
+            if(!preg_match('/--ctstate NEW(?:,ESTABLISHED)? -j ACCEPT$/D',$rule))throw new RuntimeException('Stato policy IPv6 zona non valido.');
+            $rule=preg_replace('/--ctstate NEW(?:,ESTABLISHED)? -j ACCEPT$/D','--ctstate NEW,ESTABLISHED -j ACCEPT',$rule);
+        }
+        $rows[]=$rule;
+    }
+    foreach(['IPTM6-IOT-IN','IPTM6-IOT-FWD'] as $chain)if(!preg_match('/^-A '.preg_quote($chain,'/').' -j (?:DROP|REJECT(?: --reject-with icmp6-adm-prohibited)?)$/D',$last[$chain]??''))throw new RuntimeException('Catena IPv6 zona senza chiusura restrittiva.');
+    $lines=explode("\n",$current);[$defsAt,$spiAt,$normalAt]=iptm_v6_filter_positions($lines);
+    $normal=['# IPTM6-ZONE-START'];$early=['# IPTM6-ZONE-EARLY-START'];
+    if($wan!=='') {
+        $normal[]="-A FORWARD -i $wan -o $iface -m conntrack --ctstate NEW -j DROP";
+        $early[]="-A FORWARD -i $wan -o $iface -m conntrack --ctstate ESTABLISHED --ctdir ORIGINAL -j DROP";
+    }
+    $normal[]="-A FORWARD -o $iface -m conntrack --ctstate NEW -j REJECT --reject-with icmp6-adm-prohibited";
+    $early[]="-A FORWARD -o $iface -m conntrack --ctstate ESTABLISHED --ctdir ORIGINAL -j REJECT --reject-with icmp6-adm-prohibited";
+    foreach(['INPUT'=>'IN','FORWARD'=>'FWD'] as $chain=>$suffix) {
+        $normal[]="-A $chain -i $iface -j IPTM6-IOT-$suffix";
+        $early[]="-A $chain -i $iface -m conntrack --ctstate ESTABLISHED --ctdir ORIGINAL -j IPTM6-IOT-$suffix";
+    }
+    $normal=array_merge($normal,$rows,['# IPTM6-ZONE-END']);$early[]='# IPTM6-ZONE-EARLY-END';
+    array_splice($lines,$normalAt,0,$normal);array_splice($lines,$spiAt,0,$early);
+    array_splice($lines,$defsAt,0,['# IPTM6-ZONE-CHAINS-START',':IPTM6-IOT-IN - [0:0]',':IPTM6-IOT-FWD - [0:0]','# IPTM6-ZONE-CHAINS-END']);
     return implode("\n",$lines);
 }
 
-/** Managed, replay-safe IPv6 rules for MAC policy without VLAN; only draft editing. */
+/** Managed, replay-safe IPv6 MAC rules, with early established-flow revocation. */
 function iptm_mac_v6_merge(string $current, array $rules): string {
-    if (strlen($current)>2097152 || count($rules)<1 || count($rules)>256) throw new RuntimeException('Bozza IPv6 o piano MAC non valido');
-    if (str_contains($current, '# IPTM6-ZONE-START') || str_contains($current, 'IPTM6-IOT-'))
-        throw new RuntimeException('Esiste una policy IPv6 per zona: rimuovila e applica il rollback prima di passare alla modalità MAC');
-    $current = preg_replace('/(?ms)^# IPTM6-MAC-START\n.*?^# IPTM6-MAC-END\n?/', '', $current, 1);
-    if (!is_string($current) || str_contains($current, '# IPTM6-MAC-START')) throw new RuntimeException('Bozza IPv6 MAC non riconosciuta');
-    foreach ($rules as $r) if (!is_string($r) || !preg_match('/^-A (?:INPUT|FORWARD) -i [A-Za-z0-9_.:-]{1,15} -m mac --mac-source (?:[a-f0-9]{2}:){5}[a-f0-9]{2} (?:-p ipv6-icmp --icmpv6-type (?:133|135|136) -j ACCEPT|-j REJECT)$/D',$r))
-        throw new RuntimeException('Regola MAC IPv6 fuori elenco consentito');
-    $lines=preg_split('/\r?\n/',$current);
-    $filter=false;$start=-1;$end=-1;$lastChain=-1;
-    foreach ($lines as $i=>$line) {
-        if ($line==='*filter') {if ($filter) throw new RuntimeException('Tabella IPv6 filter duplicata');$filter=true;$start=$i;continue;}
-        if (!$filter) continue;
-        if ($line==='COMMIT') {$end=$i;break;}
-        if (preg_match('/^:[A-Za-z0-9_.:-]+ /',$line)) $lastChain=$i;
+    if(strlen($current)>2097152||!$rules||count($rules)>256)throw new RuntimeException('Bozza IPv6 o piano MAC non valido.');
+    $current=str_replace("\r\n","\n",$current);
+    if(str_contains($current,'# IPTM6-ZONE-START')||str_contains($current,'IPTM6-IOT-'))throw new RuntimeException('Esiste una policy IPv6 per zona.');
+    foreach(['MAC','MAC-EARLY'] as $block)$current=iptm_v6_strip_block($current,$block);
+    $rows=[];$early=['# IPTM6-MAC-EARLY-START'];
+    foreach($rules as $rule) {
+        if(!is_string($rule)||!preg_match('/^-A (?:INPUT|FORWARD) -i ([A-Za-z0-9_.:-]{1,15}) -m mac --mac-source (?:[a-f0-9]{2}:){5}[a-f0-9]{2} (?:-p ipv6-icmp --icmpv6-type (?:133|135|136)(?: -m hl --hl-eq 255)? -j ACCEPT|-j REJECT)$/D',$rule,$m)||!iptm_policy_interface($m[1]))throw new RuntimeException('Regola MAC IPv6 fuori elenco consentito.');
+        if(str_ends_with($rule,'-j ACCEPT')&&!str_contains($rule,'--hl-eq'))$rule=str_replace(' -j ACCEPT',' -m hl --hl-eq 255 -j ACCEPT',$rule);
+        $rows[]=$rule;
+        // MAC mode explicitly blocks IPv6 regardless of which endpoint initiated the flow.
+        $early[]=str_replace('--ctstate ESTABLISHED --ctdir ORIGINAL','--ctstate ESTABLISHED,RELATED',iptm_zone_established_rule($rule));
     }
-    if ($start<0 || $end<0 || $lastChain<0 || $lastChain>=$end) throw new RuntimeException('Bozza IPv6 filter incompleta');
-    $insert=array_merge(['# IPTM6-MAC-START'],$rules,['# IPTM6-MAC-END']);
-    $marker=array_search('# IPTM6-ZONE-INSERT',$lines,true);
-    if ($marker===false) throw new RuntimeException('Rigenera prima la bozza IPv6 con il nuovo scheletro.');
-    array_splice($lines,$marker+1,0,$insert);
+    $early[]='# IPTM6-MAC-EARLY-END';
+    $lines=explode("\n",$current);[, $spiAt,$normalAt]=iptm_v6_filter_positions($lines);
+    array_splice($lines,$normalAt,0,array_merge(['# IPTM6-MAC-START'],$rows,['# IPTM6-MAC-END']));
+    array_splice($lines,$spiAt,0,$early);
     return implode("\n",$lines);
 }
 
 /** Preserve the saved managed zone or MAC policy when regenerating the base. */
 function iptm_v6_preserve_managed(string $old, string $new, string $wan=''): string {
-    if (str_contains($old,'IPTM6-IOT-')) {
-        if (!preg_match('/(?ms)^# IPTM6-ZONE-START\n(.*?)^# IPTM6-ZONE-END\s*$/m',$old,$m) || !preg_match('/(?m)^-A INPUT -i ([A-Za-z0-9_.:-]{1,15}) -j IPTM6-IOT-IN$/',$m[1],$i)) throw new RuntimeException('Zona IPv6 precedente non riconosciuta: nessuna modifica.');
+    $old=str_replace("\r\n","\n",$old);
+    if(str_contains($old,'IPTM6-IOT-')&&str_contains($old,'# IPTM6-MAC-'))throw new RuntimeException('Policy IPv6 zona e MAC sovrapposte: nessuna modifica.');
+    // Validate all owned block boundaries before taking the preserved rows.
+    foreach(['ZONE','ZONE-CHAINS','ZONE-EARLY','MAC','MAC-EARLY'] as $name)iptm_v6_strip_block($old,$name);
+    if(str_contains($old,'IPTM6-IOT-')) {
+        if(!preg_match('/(?ms)^# IPTM6-ZONE-START\n(.*?)^# IPTM6-ZONE-END\s*$/m',$old,$m)||!preg_match('/(?m)^-A INPUT -i ([A-Za-z0-9_.:-]{1,15}) -j IPTM6-IOT-IN$/',$m[1],$i))throw new RuntimeException('Zona IPv6 precedente non riconosciuta: nessuna modifica.');
         $rows=array_values(preg_grep('/^-A IPTM6-IOT-(?:IN|FWD) /',explode("\n",$m[1])));
-        if (!$rows) throw new RuntimeException('Zona IPv6 priva di regole.');
-        foreach ($rows as &$r) if (str_ends_with($r,'-j ACCEPT') && !str_contains($r,'ipv6-icmp') && !str_contains($r,'--sport 546 --dport 547')) $r=iptm_new_rule($r); unset($r);
+        if(!$rows)throw new RuntimeException('Zona IPv6 priva di regole.');
+        foreach($rows as &$rule)if(str_ends_with($rule,'-j ACCEPT')&&!str_contains($rule,'ipv6-icmp')&&!str_contains($rule,'--sport 546 --dport 547'))$rule=iptm_new_rule($rule);unset($rule);
         return iptm_zone_v6_merge($new,$i[1],$rows,$wan);
     }
-    if (str_contains($old,'# IPTM6-MAC-START')) {
-        if (!preg_match('/(?ms)^# IPTM6-MAC-START\n(.*?)^# IPTM6-MAC-END\s*$/m',$old,$m)) throw new RuntimeException('Policy MAC IPv6 precedente non riconosciuta: nessuna modifica.');
+    if(str_contains($old,'# IPTM6-MAC-START')) {
+        if(!preg_match('/(?ms)^# IPTM6-MAC-START\n(.*?)^# IPTM6-MAC-END\s*$/m',$old,$m))throw new RuntimeException('Policy MAC IPv6 precedente non riconosciuta: nessuna modifica.');
         return iptm_mac_v6_merge($new,array_values(array_filter(explode("\n",$m[1]))));
     }
     return $new;
@@ -492,7 +526,7 @@ function iptm_page_update(): void {   // distribuzione nativa modulare
             $current = ($ver === APP_VERSION);
             echo '<tr><td><code>'.h($ver).'</code>'.($current ? ' <span class="b b-ACCEPT">attiva</span>' : '').'</td><td>';
             if (!$ro && !$current) {
-                echo '<form method="post" class="ops" onsubmit="return confirm(\'Ripristinare la release '.h($ver).'? Verrà usato force e un journal di recovery.\');">'
+                echo '<form method="post" class="ops" data-iptm-confirm="Ripristinare questa release? Verranno usati force e un journal di recovery.">'
                     . fh('p=update')
                     . '<input type="hidden" name="action" value="release_rollback">'
                     . '<input type="hidden" name="target_version" value="'.h($ver).'">'
@@ -614,7 +648,7 @@ function pg_manual() {   // analisi delle regole manuali: conversione verificata
     if ($A['drift']) echo '<div class="msg err">I blocchi generati nella bozza non coincidono con le impostazioni (modificati a mano?): la conversione li rigenera dalle impostazioni.</div>';
     if (!$ro && $A['total']) {
         echo '<form method=post>' . fh('p=manual') . '<input type=hidden name=action value=manual_convert>';
-        echo '<p><button type=button class=s onclick="document.querySelectorAll(\'.mcb\').forEach(c=>c.checked=true)">Seleziona tutto</button> <button type=button class=s onclick="document.querySelectorAll(\'.mcb\').forEach(c=>c.checked=false)">Nessuna</button></p>';
+        echo '<p><button type=button class=s data-iptm-bulk="manual-on">Seleziona tutto</button> <button type=button class=s data-iptm-bulk="manual-off">Nessuna</button></p>';
         if ($A['opts'] || $rowsOpt) {
             echo '<h3>Sostituibili con opzioni già presenti</h3><table>';
             foreach ($A['opts'] as $o) echo '<tr><td><input type=checkbox class=mcb name="sel[]" value="' . h($o['id']) . '" checked></td><td><b>Opzione «' . h(implode(' · ', $o['titles'])) . '»</b> <small class=mut>(' . h($o['opt']) . ')</small><br><small class=mut>sostituisce ' . count($o['rows']) . ' regole: ' . h(implode(' ; ', array_slice($o['rows'], 0, 3))) . (count($o['rows']) > 3 ? ' …' : '') . '</small></td><td><span class="b b-ACCEPT">esatta</span></td></tr>';
@@ -861,8 +895,8 @@ function pg_devices() {
     if ($admin && array_filter($rows, static fn($x) => $x['mac'] !== '')) {
         echo '<form id=iotbulk method=post data-iptm-layout="ui-c45e284a36">' . fh('p=devices') . '<input type=hidden name=action value=iot_classify_many>';
         echo '<label>Classifica i selezionati: ' . sel('kind', $classLabels, 'unknown') . '</label> <button class=g>Salva selezione</button> '
-            . '<button class=s type=button onclick="document.querySelectorAll(&quot;#dtab .iot-bulk-cb&quot;).forEach(x=>x.checked=true)">Seleziona tutti</button> '
-            . '<button class=s type=button onclick="document.querySelectorAll(&quot;#dtab .iot-bulk-cb&quot;).forEach(x=>x.checked=false)">Nessuno</button>';
+            . '<button class=s type=button data-iptm-bulk="iot-on">Seleziona tutti</button> '
+            . '<button class=s type=button data-iptm-bulk="iot-off">Nessuno</button>';
         echo '<progress class=iptm-progress hidden></progress><span role=status class=mut></span></form>';
     }
     echo '<p class=mut>' . count($rows) . ' dispositivi unificati · ' . count(array_filter($rows, static fn($x) => $x['kind'] === 'iot')) . ' classificati IoT. Se un dispositivo possiede più indirizzi, vengono mostrati nella stessa riga. I flag di filtro generano solo una bozza IPv4: verificare e applicare con rollback. I dispositivi sulla stessa rete L2 che non attraversano DietPi non vengono filtrati.</p>';
@@ -948,7 +982,7 @@ function pg_ips() {
 
     if ($tab === 'ecosistema') {
         if(!$ro){
-            echo '<section class="card"><h3>Fonti Suricata · gestione transazionale</h3><p class="mut">Gestione operativa tramite suricata-update; dopo la modifica vengono ricostruite e testate le regole senza reload automatico in caso di errore.</p>';
+            echo '<section class="card"><h3>Fonti Suricata · gestione transazionale</h3><p class="mut">Prima di modificare le sorgenti viene creato uno snapshot privato. Il reload è sempre manuale. In caso di esito incerto, gli aggiornamenti IPTM sono bloccati fino al recupero amministrativo.</p>';
             echo '<form method="post">'.fh('p=ips&t=ecosistema').'<input type="hidden" name="action" value="su_source_stage">';
             echo '<label>Nome fonte (es. et/open)<input required maxlength="96" name="source_name" pattern="[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+" placeholder="et/open"></label>';
             echo '<label>Operazione<select name="source_mode"><option value="enable">Abilita</option><option value="disable">Disabilita</option></select></label><button class="s">Anteprima sorgente</button></form>';
@@ -992,7 +1026,7 @@ function pg_ips() {
             echo '<form method=post class=ops data-iptm-layout="mt10">' . fh('p=ips&t=stato') . '<input type=hidden name=action value=su_svc>';
             echo sel('act', ['restart' => 'Riavvia', 'reload' => 'Ricarica', 'start' => 'Avvia', 'stop' => 'Ferma', 'status' => 'Stato'], 'restart');
             echo ' <button class=s>Esegui</button></form>';
-            echo '<form method=post class=ops>' . fh('p=ips&t=stato') . '<input type=hidden name=action value=su_update><button class=g>Aggiorna regole (suricata-update)</button></form>';
+            echo '<form method=post class=ops>' . fh('p=ips&t=stato') . '<input type=hidden name=action value=su_update><button class=g>Aggiorna e valida regole (reload manuale)</button></form>';
             echo '<p class=mut>L\'aggiornamento scarica le regole dalle sorgenti abilitate e tenta il reload a caldo.</p>';
         }
     }
@@ -1019,24 +1053,13 @@ function pg_ips() {
     }
 
     if ($tab === 'sorgenti') {
-        [$c, $o] = priv('su-sources');
-        $parts = preg_split('/^### /m', trim($o));
-        $en = $av = '';
-        foreach ($parts as $part) {
-            if (str_starts_with($part, 'enabled')) $en = trim(substr($part, strlen('enabled')));
-            if (str_starts_with($part, 'available')) $av = trim(substr($part, strlen('available')));
-        }
-        echo '<p class=mut>Gestione sorgenti di <code>suricata-update</code>. Dopo enable/disable esegui «Aggiorna regole» nella scheda Stato.</p>';
-        echo '<h3>Sorgenti abilitate</h3><pre>' . h($en !== '' ? $en : '(nessuna o comando non disponibile)') . '</pre>';
-        if (!$ro) {
-            echo '<form method=post class=ops>' . fh('p=ips&t=sorgenti') . '<input type=hidden name=action value=su_source_enable>';
-            echo '<input name=name list=susrc placeholder="et/open oppure oisf/trafficid" required data-iptm-layout="ui-45435946ea"> <button class=g>Abilita sorgente</button></form>';
-            echo '<form method=post class=ops>' . fh('p=ips&t=sorgenti') . '<input type=hidden name=action value=su_source_disable>';
-            echo '<input name=name placeholder="nome sorgente da disabilitare" required data-iptm-layout="ui-45435946ea"> <button class=s>Disabilita sorgente</button></form>';
-            $suggest = ['et/open', 'oisf/trafficid', 'sslbl/ssl-fp-blacklist', 'et/pro'];
-            echo '<datalist id=susrc>'; foreach ($suggest as $s) echo '<option value="' . h($s) . '">'; echo '</datalist>';
-            echo '<p class=mut>Esempi: ' . implode(', ', array_map(fn($s) => '<code>' . h($s) . '</code>', $suggest)) . '</p>';
-        }
+        [$c, $o] = priv('security-stack',null,['suricata-sources']);
+        $status=$c===0?json_decode($o,true):null;
+        $en=is_array($status)&&($status['ok']??false)===true?(string)($status['sources']??''):'Inventario non disponibile';
+        [$rc,$raw]=priv('su-sources');$av=$rc===0?substr($raw,0,12000):'Catalogo non disponibile';
+        if(is_array($status)&&($status['pending']??false)===true)echo '<p class="msg err">Recupero Suricata pendente: aggiornamenti bloccati.</p>';
+        echo '<p class=mut>Le modifiche delle sorgenti richiedono <a href="?p=ips&amp;t=ecosistema">anteprima e conferma in Integrazioni</a>.</p>';
+        echo '<h3>Sorgenti abilitate</h3><pre>' . h($en !== '' ? $en : '(nessuna sorgente nominativa abilitata)') . '</pre>';
         echo '<h3>Sorgenti disponibili (anteprima)</h3><pre data-iptm-layout="ui-73faaab036">' . h($av !== '' ? $av : '—') . '</pre>';
     }
 
@@ -1513,8 +1536,8 @@ function pg_lists() {
     $t .= '<h3>Blocco per Paese (GeoIP)</h3>' . dd_radio($S, 'geo_on', 'Blocca i Paesi indicati', 'Liste da ipdeny.com, aggiornate ogni giorno.') . dd_in($S, 'geo_codes', 'Codici Paese', 'CN,RU', 'Codici ISO a 2 lettere separati da virgola.', '300px');
     $ch = ''; foreach (GEO_NAMES as $c => $nm) $ch .= '<a href="#" class=chip data-fill=geo_codes data-v="' . $c . '" data-add=1>' . $c . ' ' . h($nm) . '</a>';
     $t .= dd('Scelta rapida', $ch) . dd('Direzione', sel('geo_dir', ['both' => 'entrambe', 'in' => 'solo ingresso', 'out' => 'solo uscita'], $S['geo_dir']));
-    $t .= '<h3>Regole per nome di dominio (FQDN)</h3><label class=fl><span>Una regola per riga: nome azione host…</span><textarea name=fqdn_rules rows=4 placeholder="social block facebook.com instagram.com&#10;aggiornamenti allow deb.debian.org">' . h($S['fqdn_rules'] ?? '') . '</textarea><small>Azione <b>block</b> (scarta il traffico in transito verso quegli host) o <b>allow</b> (consente prima delle liste). I nomi vengono risolti ogni 1 ora in indirizzi IPv4: i siti dietro CDN condivisi possono coinvolgere altri servizi. Nome: lettere/numeri, max 12.</small></label>';
-    $t .= '<h3>Lista bianca</h3><label class=fl><span>IP/reti sempre consentiti</span><textarea name=manual_allow rows=2 placeholder="192.0.2.10 198.51.100.0/24">' . h($S['manual_allow'] ?? '') . '</textarea><small>Valutata prima di CrowdSec, liste e blocco manuale (INPUT e FORWARD): utile per non bloccare mai i tuoi IP di gestione.</small></label>';
+    $t .= '<h3>Regole per nome di dominio (FQDN)</h3><label class=fl><span>Una regola per riga: nome azione host…</span><textarea name=fqdn_rules rows=4 placeholder="social block facebook.com instagram.com&#10;aggiornamenti allow deb.debian.org">' . h($S['fqdn_rules'] ?? '') . '</textarea><small>Azione <b>block</b> (scarta il traffico in transito verso quegli host) o <b>allow</b> (esclude dalle liste IP destinazione, senza autorizzare il transito). I nomi vengono risolti ogni 1 ora in indirizzi IPv4: i siti dietro CDN condivisi possono coinvolgere altri servizi. Nome: lettere/numeri, max 12.</small></label>';
+    $t .= '<h3>Lista bianca</h3><label class=fl><span>IP/reti esclusi dalle liste sorgente</span><textarea name=manual_allow rows=2 placeholder="192.0.2.10 198.51.100.0/24">' . h($S['manual_allow'] ?? '') . '</textarea><small>Eccezione alle liste IP sorgente; non autorizza servizi, non scavalca blocchi manuali, CrowdSec diretto o isolamento.</small></label>';
     $t .= '<h3>Blocco manuale</h3><label class=fl><span>IP/reti sempre bloccati</span><textarea name=manual_block rows=3 placeholder="203.0.113.7 198.51.100.0/24">' . h($S['manual_block']) . '</textarea><small>Si alimenta anche dai pulsanti ⛔ nelle pagine Log, Connessioni e IPS.</small></label>';
     echo '<div class=card><h2>Alias · Liste · GeoIP</h2>' . '<form method=post class=acc>' . fh('p=lists') . '<input type=hidden name=action value=lists_apply>' . $t . '<p class=sticky><button>💾 Salva e aggiorna le liste</button> <span class=mut>Il download avviene in background.</span></p></form>
 <h3>Stato delle liste</h3><pre>' . h(trim($st) ?: 'nessuna lista scaricata') . '</pre><form method=post>' . fh('p=lists') . '<input type=hidden name=action value=lists_refresh><button class=s>↻ Aggiorna ora</button></form></div>';
@@ -1562,7 +1585,7 @@ function pg_v6() {
        . '<form method=post class=acc>' . fh('p=v6') . '<input type=hidden name=rev6 value=' . h($v6Rev) . '><input type=hidden name=action value=v6_save><h3>Opzioni</h3>' .
         dd('Modo', sel('mode', ['host' => 'Host (non inoltra)', 'router' => 'Router (inoltra LAN → WAN)'], $V['mode'])) . dd('Interfaccia LAN', sel('lan_if', array_merge(['' => '—'], array_combine($if, $if)), $V['lan_if'])) . dd('Interfaccia WAN', sel('wan_if', array_merge(['' => '—'], array_combine($if, $if)), $V['wan_if'])) .
         dd('Prefissi peer WireGuard IPv6', '<input name=wg_prefix value="' . h($V['wg_prefix'] ?? '') . '" data-iptm-layout="mw420">', 'Necessari per accesso IPv6 dal tunnel; separati da virgola.') . dd('Prefissi fidati', '<input name=lan_prefix value="' . h($V['lan_prefix']) . '" data-iptm-layout="mw420">', 'Separati da virgola (es. fe80::/10,2001:db8:1::/64). Da questi prefissi si accede ai servizi.') .
-        dd('Servizi', $ck('icmp', 'ICMPv6 (necessario)') . $ck('dhcp6', 'DHCPv6 client') . $ck('ssh', 'SSH') . $ck('log', 'Log scarti') . $ck('crowdsec', 'CrowdSec IPv6') . $ck('bogon', 'Scarta ULA/documentazione dal WAN') . $ck('ssh_rl', 'Limite tentativi SSH')) . dd('WireGuard IPv6 / NAT66', $ck('wg_on', 'Consenti traffico WireGuard IPv6') . '<label class=fl><span>Interfaccia VPN</span>' . sel('wg_if', $wgOpts, (string)$V['wg_if']) . '</label><label class=fl><span>Porta UDP WireGuard</span><input name=wg_port value="' . h((string)$V['wg_port']) . '" data-iptm-layout="ui-ebb13c75de"></label>' . $ck('wg_input', 'I client raggiungono il router') . $ck('wg_lan', 'I client raggiungono LAN e Internet'), 'Attivala se il server DietPi-WireGuard usa IPv6/NAT66 e il firewall IPv6 IPTM è attivo. La porta deve coincidere con quella del server.') . dd('Set CrowdSec IPv6', '<input name=cs_sets value="' . h($V['cs_sets']) . '" data-iptm-layout="mw420">', 'Set del bouncer (crowdsec6-blacklists-0 … -3). Devono esistere al momento dell\'applicazione.') . dd('Porta SSH', '<input name=ssh_port value="' . h($V['ssh_port']) . '" data-iptm-layout="ui-ebb13c75de">') . dd('Altre porte TCP', '<input name=ports value="' . h($V['ports']) . '" placeholder="80,443" data-iptm-layout="mw240">') .
+        dd('Servizi', $ck('icmp', 'ICMPv6 (necessario)') . $ck('dhcp6', 'DHCPv6 client') . $ck('ssh', 'SSH') . $ck('log', 'Log scarti') . $ck('crowdsec', 'CrowdSec IPv6') . $ck('bogon', 'Scarta ULA/documentazione dal WAN') . $ck('ssh_rl', 'Limite tentativi SSH')) . dd('WireGuard IPv6 / NAT66', $ck('wg_on', 'Consenti traffico WireGuard IPv6') . '<label class=fl><span>Interfaccia VPN</span>' . sel('wg_if', $wgOpts, (string)$V['wg_if']) . '</label><label class=fl><span>Porta UDP WireGuard</span><input name=wg_port value="' . h((string)$V['wg_port']) . '" data-iptm-layout="ui-ebb13c75de"></label>' . $ck('wg_input', 'I client raggiungono il router') . $ck('wg_lan', 'I client raggiungono la LAN') . $ck('wg_internet','WireGuard → Internet IPv6 (solo router con WAN distinta)'), 'Attivala se il server DietPi-WireGuard usa IPv6/NAT66 e il firewall IPv6 IPTM è attivo. La porta deve coincidere con quella del server.') . dd('Set CrowdSec IPv6', '<input name=cs_sets value="' . h($V['cs_sets']) . '" data-iptm-layout="mw420">', 'Set del bouncer (crowdsec6-blacklists-0 … -3). Devono esistere al momento dell\'applicazione.') . dd('Porta SSH', '<input name=ssh_port value="' . h($V['ssh_port']) . '" data-iptm-layout="ui-ebb13c75de">') . dd('Altre porte TCP', '<input name=ports value="' . h($V['ports']) . '" placeholder="80,443" data-iptm-layout="mw240">') .
         '<p><button>💾 Genera la bozza IPv6</button></p></form><h3>Regole IPv6 (bozza)</h3><form method=post>' . fh('p=v6') . '<input type=hidden name=rev6 value=' . h($v6Rev) . '><input type=hidden name=action value=v6_raw><textarea name=txt rows=18 spellcheck=false>' . h($txt) . '</textarea>' . '<div class="ops iptm-action-toolbar">' . iptm_trial_timeout_field('6') . '<button class=s>Salva testo</button>
 <button class=s name=action value=v6_test>Salva e verifica sintassi</button><button class=g name=action value=v6_apply'.(($v6KernelDisabled || pending())?' disabled title="IPv6 disabilitato o transazione in corso"':'').'>Applica in prova</button><button class=d name=action value=v6_reset>Scarta bozza</button></div></form></div>';
 }
@@ -1591,7 +1614,7 @@ function pg_zero() {
     $pre = $SS ? zero_prefill(array_merge(S_def(), $SS)) : [];
     $if = sys_ifaces(); $nets = []; foreach ($if as $n => $a) foreach ($a as $x) $nets[net_of($x)] = $n; $sv = []; foreach (ZSVC as $k => $v) $sv[$k] = $v[0];
     echo '<div class="card"><h2>Wizard dell’intero sistema — controlli preliminari</h2><p>Prima di generare una bozza controlla il gateway, i servizi e l’accesso di recupero. Le domande successive includono LAN, WAN, NAT, DNS, DHCP, WireGuard, Docker, CrowdSec, liste IP, log, IPv6 e porte amministrative. I valori non rilevabili vanno confermati manualmente.</p><div class="ops"><a class="btn s" href="?p=piholehealth">Pi-hole web e DNS</a><a class="btn s" href="?p=health">Audit DietPi e Lynis</a><a class="btn s" href="?p=crowdsec&t=logaudit">CrowdSec e log</a><a class="btn s" href="?p=health#health-policy">Preflight &amp; Commit · Salute</a></div><p class="mut">Il wizard prepara soltanto la bozza, senza riavviare servizi, installare software, toccare sysctl o applicare regole.</p></div>';
-    echo '<div class="iptm-task-intro"><div><span class="iptm-eyebrow">CONFIGURAZIONE / SETUP</span><h2>Configurazione guidata completa</h2><p>Controlla rete, servizi, DNS, regole e protezioni prima di generare una bozza. La procedura non applica automaticamente regole al firewall.</p></div><a class="btn s" href="?p=apply">Stato applicazione</a></div><div class="iptm-safety-note" role="note"><strong>Prima di iniziare</strong><span>Verifica LAN, SSH e porte della console IPTM e di Pi-hole. Dopo la creazione della bozza controlla le differenze e usa «Applica ora» quando la bozza è pronta.</span></div><div class="card iptm-wizard-surface" id=zero><div class=steps id=zprog aria-label="Avanzamento configurazione"></div><div id=zbody aria-live=polite></div></div><script>window.ZERO=' . json_encode(['ifaces' => array_map(fn($a) => implode(', ', $a), $if), 'nets' => $nets, 'svcs' => $sv, 'bl' => array_map(fn($b) => $b[0], BL_PRESETS), 'geo' => GEO_NAMES, 'fh' => fh('p=apply'), 'pre' => $pre, 'pre_src' => $src], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) . ';</script>';
+    echo '<div class="iptm-task-intro"><div><span class="iptm-eyebrow">CONFIGURAZIONE / SETUP</span><h2>Configurazione guidata completa</h2><p>Controlla rete, servizi, DNS, regole e protezioni prima di generare una bozza. La procedura non applica automaticamente regole al firewall.</p></div><a class="btn s" href="?p=apply">Stato applicazione</a></div><div class="iptm-safety-note" role="note"><strong>Prima di iniziare</strong><span>Verifica LAN, SSH e porte della console IPTM e di Pi-hole. Dopo la creazione della bozza controlla le differenze e usa «Applica ora» quando la bozza è pronta.</span></div><div class="card iptm-wizard-surface" id=zero><div class=steps id=zprog aria-label="Avanzamento configurazione"></div><div id=zbody aria-live=polite></div></div><script nonce="'.h(iptm_csp_nonce()).'">window.ZERO=' . json_encode(['ifaces' => array_map(fn($a) => implode(', ', $a), $if), 'nets' => $nets, 'svcs' => $sv, 'bl' => array_map(fn($b) => $b[0], BL_PRESETS), 'geo' => GEO_NAMES, 'fh' => fh('p=apply'), 'pre' => $pre, 'pre_src' => $src], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) . ';</script>';
 }
 function pg_admin() {
     $U = users_get(); $me = $U[me()] ?? ['role' => 'viewer', 'totp' => '']; $adm = ($me['role'] ?? 'viewer') === 'admin'; $N = notify_cfg(); [, $conf] = priv('conf'); [, $bk] = priv('backend'); $bk = trim($bk);

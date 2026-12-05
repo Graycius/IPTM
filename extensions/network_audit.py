@@ -8,15 +8,16 @@ No automatic gateway, DHCP, primary bond or managed-client route changes.
 """
 from __future__ import annotations
 
-from command_transport import capture
+from command_transport import capture, strict_json_loads, acquire_domain_lock
 
 import hashlib
-import fcntl
+import fnmatch
 import time
 import tomllib
 import ipaddress
 import json
 import os
+import pwd
 from pathlib import Path
 import re
 import shutil
@@ -25,9 +26,11 @@ import subprocess
 import sys
 from typing import Any
 
-VERSION = '6.0.20'
+VERSION = '6.0.40'
 MAX_FILES = 384
 MAX_FILE_BYTES = 256 * 1024
+MAX_SCAN_ENTRIES = 20000
+MAX_SCAN_ISSUES = 50
 IFACE_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}$')
 CONFIG_GROUPS: dict[str, tuple[str, ...]] = {
     'dietpi-ifupdown': ('etc/network/interfaces', 'etc/network/interfaces.d/*', 'boot/dietpi.txt',
@@ -121,7 +124,8 @@ def _json_command(argv: list[str]) -> Any:
     if rc:
         return []
     try:
-        return json.loads(output)
+        result = strict_json_loads(output)
+        return result if isinstance(result, list) and all(isinstance(row, dict) for row in result) else []
     except ValueError:
         return []
 
@@ -131,52 +135,188 @@ def _intf_refs(data: str, names: set[str]) -> list[str]:
     return sorted(n for n in names if re.search(r'(?<![A-Za-z0-9_.:-])'+re.escape(n)+r'(?![A-Za-z0-9_.:-])', data))
 
 
-def read_config_snapshot(root,relative):
-    parts=relative.split('/')
-    if not parts or any(x in ('','.','..') for x in parts):raise ValueError('Percorso non valido')
-    fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+def trusted_directory(path: Path, *, create=False, private=False, owners=(0,)) -> int:
+    """Open a root-controlled directory chain; reject symlinks in every component."""
+    path = Path(path)
+    if not path.is_absolute() or '..' in path.parts:
+        raise ValueError('Percorso directory non valido')
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    fd = os.open('/', flags)
     try:
-        for part in parts[:-1]:
-            child=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
-            os.close(fd);fd=child
-        child=os.open(parts[-1],os.O_RDONLY|os.O_NONBLOCK|os.O_NOFOLLOW,dir_fd=fd)
-        try:
-            st=os.fstat(child)
-            if not stat.S_ISREG(st.st_mode) or st.st_uid!=0 or st.st_mode&0o022 or st.st_size>MAX_FILE_BYTES:raise ValueError('File non sicuro')
-            with os.fdopen(child,'rb',closefd=False) as stream:data=stream.read(MAX_FILE_BYTES+1)
-            end=os.fstat(child)
-            if len(data)>MAX_FILE_BYTES or len(data)!=st.st_size or (st.st_mtime_ns,st.st_ctime_ns,st.st_size)!=(end.st_mtime_ns,end.st_ctime_ns,end.st_size):raise ValueError('File modificato durante lettura')
-            return data
-        finally:os.close(child)
-    finally:os.close(fd)
-
-
-def scan_files(root: Path = Path('/'), interface_names: set[str] | None = None) -> list[dict]:
-    """Known networking configs only; no recursive /etc walk, no content in output.
-
-    Race protection: skip symlinks, special files, oversized and non-root-owned
-    files. Unlike a backup, this inventory never exposes passwords or keys.
-    """
-    names = {x for x in (interface_names or set()) if isinstance(x, str) and IFACE_RE.fullmatch(x)}
-    found: list[dict] = []
-    seen: set[str] = set()
-    for group, patterns in CONFIG_GROUPS.items():
-        for pattern in patterns:
-            for path in sorted(root.glob(pattern)):
-                if len(found) >= MAX_FILES:
-                    return found
-                rel = path.relative_to(root).as_posix()
-                if rel in seen or path.is_symlink() or not path.is_file():
-                    continue
-                seen.add(rel)
+        for part in path.parts[1:]:
+            st = os.fstat(fd)
+            if st.st_uid not in owners or (st.st_mode & 0o022 and not (st.st_uid == 0 and st.st_mode & stat.S_ISVTX)):
+                raise ValueError('Antenato directory non controllato da root')
+            try:
+                child = os.open(part, flags, dir_fd=fd)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                # Only create below a non-writable parent, never a shared directory.
+                if st.st_mode & 0o022:
+                    raise ValueError('Creazione sotto directory condivisa non consentita')
                 try:
-                    content=read_config_snapshot(root,rel)
-                except (PermissionError, OSError, ValueError):
+                    os.mkdir(part, 0o700, dir_fd=fd)
+                    os.fsync(fd)
+                except FileExistsError:
+                    pass
+                child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        st = os.fstat(fd)
+        if st.st_uid not in owners or st.st_mode & (0o077 if private else 0o022):
+            raise ValueError('Directory non controllata da root o non privata')
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _file_identity(st):
+    return (st.st_dev, st.st_ino, st.st_mode, st.st_uid, st.st_gid,
+            st.st_nlink, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def read_root_file(root: Path, relative: str, *, max_bytes=MAX_FILE_BYTES, private=False, owners=(0,)):
+    """Read exact bytes, including valid empty files, through verified descriptors."""
+    if not isinstance(relative, str) or '\\' in relative or any(ord(c)<32 or ord(c)==127 for c in relative):
+        raise ValueError('Percorso non valido')
+    relative.encode('utf-8', 'strict')
+    parts = relative.split('/')
+    if not parts or any(x in ('', '.', '..') for x in parts):
+        raise ValueError('Percorso non valido')
+    fd = trusted_directory(Path(root).joinpath(*parts[:-1]), owners=owners)
+    try:
+        child = os.open(parts[-1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+        with os.fdopen(child, 'rb') as stream:
+            before = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(before.st_mode) or before.st_uid not in owners or before.st_nlink != 1
+                    or before.st_mode & (0o077 if private else 0o022)
+                    or not 0 <= before.st_size <= max_bytes):
+                raise ValueError('File non regolare, non protetto o troppo grande')
+            data = stream.read(max_bytes + 1)
+            after = os.fstat(stream.fileno())
+            current = os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)
+            if (len(data) != before.st_size or len(data) > max_bytes
+                    or _file_identity(before) != _file_identity(after)
+                    or _file_identity(after) != _file_identity(current)):
+                raise ValueError('File modificato durante lettura')
+            return data, before
+    finally:
+        os.close(fd)
+
+
+def read_config_snapshot(root, relative):
+    return read_root_file(root, relative)[0]
+
+
+def allowed_config_path(relative: str) -> bool:
+    parts = relative.split('/')
+    if any(x in ('', '.', '..') for x in parts):
+        return False
+    return any(len(pattern.split('/')) == len(parts)
+               and all(fnmatch.fnmatchcase(part, glob) for part, glob in zip(parts, pattern.split('/')))
+               for patterns in CONFIG_GROUPS.values() for pattern in patterns)
+
+
+class ScanLimit(ValueError):
+    pass
+
+
+def scan_files(root: Path = Path('/'), interface_names: set[str] | None = None, *, details=None) -> list[dict]:
+    """Bound every directory enumeration and report skipped configured candidates."""
+    names = {x for x in (interface_names or set()) if isinstance(x, str) and IFACE_RE.fullmatch(x)}
+    found = []
+    seen = set()
+    count = 0
+    issues = []
+    issue_count = 0
+
+    def issue(relative, reason):
+        nonlocal issue_count
+        issue_count += 1
+        if len(issues) < MAX_SCAN_ISSUES:
+            safe = relative.encode('utf-8', 'backslashreplace').decode('utf-8')
+            issues.append({'path': '/' + safe, 'reason': reason})
+
+    def candidates(prefix, pattern):
+        nonlocal count
+        part, *rest = pattern
+        relative = '/'.join(prefix)
+        # Do not use glob: it silently suppresses some enumeration errors and
+        # materialises entire directories before the result quota is enforced.
+        try:
+            fd = trusted_directory(root.joinpath(*prefix))
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError):
+            issue(relative, 'directory-non-verificabile')
+            return
+        try:
+            wildcard = any(c in part for c in '*?[')
+            if wildcard:
+                matched = []
+                with os.scandir(fd) as entries:
+                    for entry in entries:
+                        count += 1
+                        if count > MAX_SCAN_ENTRIES:
+                            raise ScanLimit('Limite enumerazione')
+                        if fnmatch.fnmatchcase(entry.name, part):
+                            matched.append(entry.name)
+                matches = sorted(matched)
+            else:
+                matches = [part]
+            for name in matches:
+                path = prefix + [name]
+                rel = '/'.join(path)
+                try:
+                    meta = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    if wildcard:
+                        issue(rel, 'file-scomparso-durante-inventario')
                     continue
-                found.append({'path': '/'+rel, 'category': group, 'bytes': len(content),
-                              'sha256': hashlib.sha256(content).hexdigest(),
-                              'interfaces': _intf_refs(content.decode('utf-8', 'replace'), names),
-                              'requires_review': bool(_intf_refs(content.decode('utf-8', 'replace'), names))})
+                except OSError:
+                    issue(rel, 'file-non-verificabile')
+                    continue
+                if rest:
+                    if not stat.S_ISDIR(meta.st_mode):
+                        issue(rel, 'directory-non-regolare')
+                    else:
+                        yield from candidates(path, rest)
+                elif stat.S_ISDIR(meta.st_mode) and wildcard:
+                    continue  # generic file patterns also encounter subdirectories
+                elif stat.S_ISREG(meta.st_mode):
+                    yield rel
+                else:
+                    issue(rel, 'file-non-regolare')
+        except OSError:
+            issue(relative, 'enumerazione-incompleta')
+        finally:
+            os.close(fd)
+
+    try:
+        for group, patterns in CONFIG_GROUPS.items():
+            for pattern in patterns:
+                for rel in candidates([], pattern.split('/')):
+                    if rel in seen:
+                        continue
+                    seen.add(rel)
+                    if len(seen) > MAX_FILES:
+                        raise ScanLimit('Limite file')
+                    try:
+                        content = read_config_snapshot(root, rel)
+                    except (OSError, ValueError):
+                        issue(rel, 'file-non-leggibile-o-non-sicuro')
+                        continue
+                    refs = _intf_refs(content.decode('utf-8', 'replace'), names)
+                    found.append({'path': '/' + rel, 'category': group, 'bytes': len(content),
+                                  'sha256': hashlib.sha256(content).hexdigest(),
+                                  'interfaces': refs, 'requires_review': bool(refs)})
+    except ScanLimit:
+        issue('', 'limite-inventario-superato')
+    if details is not None:
+        details.update(complete=issue_count == 0, issue_count=issue_count,
+                       issues=issues, entries_scanned=count)
     return found
 
 
@@ -218,7 +358,8 @@ def _l2_topology(links: list[dict]) -> list[dict]:
         if not isinstance(x,dict) or not isinstance(x.get('ifname'),str): continue
         ifname = x['ifname']
         if not IFACE_RE.fullmatch(ifname): continue
-        info = x.get('linkinfo') or {}
+        info = x.get('linkinfo')
+        if not isinstance(info,dict):info = {}
         result.append({'name': ifname, 'ifindex': x.get('ifindex'),
                        'master': x.get('master'), 'kind': info.get('info_kind') or x.get('link_type'),
                        'physical': x.get('physical') is True or (Path('/sys/class/net')/ifname/'device').exists(),
@@ -263,7 +404,7 @@ def topology_risks(links: list[dict], addresses: list[dict], kernel: dict) -> li
         name=addr.get('ifname')
         if not isinstance(name,str) or name not in bonding:continue
         nets=set()
-        for item in addr.get('addr_info',[])[:24]:
+        for item in (addr.get('addr_info') if isinstance(addr.get('addr_info'),list) else [])[:24]:
             if not isinstance(item,dict) or item.get('family')!='inet':continue
             try: nets.add(str(ipaddress.ip_interface(item['local']+'/'+str(item['prefixlen'])).network))
             except (ValueError, KeyError, TypeError):continue
@@ -283,14 +424,24 @@ def audit(*, root: Path = Path('/'), live: dict | None = None,
         listeners_rc, listeners = command(['ss', '-H', '-u', '-l', '-n', '-p'], timeout=3)
         live = {'links': links, 'addresses': addr, 'routes': route, 'rules': rules,
                 'dhcp_listeners': listeners if listeners_rc == 0 else None}
-    names = {x.get('ifname') for x in live.get('links', []) if isinstance(x,dict)}
-    names.discard(None)
-    paths = scan_files(root, names) if files is None else files
-    deps = {n: sorted({f['path'] for f in paths if n in f.get('interfaces', [])}) for n in names}
+    names = {x['ifname'] for x in live.get('links', []) if isinstance(x,dict)
+             and isinstance(x.get('ifname'),str) and IFACE_RE.fullmatch(x['ifname'])}
+    scan = {}
+    paths = scan_files(root, names, details=scan) if files is None else files
+    if files is not None:
+        scan = {'complete': len(paths) < MAX_FILES, 'issue_count': 0, 'issues': [], 'entries_scanned': 0}
+    deps = {n: [] for n in names}
+    for row in paths:
+        for name in set(row.get('interfaces', [])) & names:
+            deps[name].append(row['path'])
+    deps = {n: sorted(set(refs)) for n, refs in deps.items()}
     services = _services() if services is None else services
     active = [k for k,v in services.items() if v.get('active')]
     pihole = _pihole(root)
     warning = []
+    if not scan['complete']:
+        warning.append({'severity': 'block', 'code': 'config-inventory-incomplete',
+                        'message': 'Inventario configurazioni incompleto: snapshot e preflight bloccati'})
     network_owners = [k for k in ('NetworkManager','systemd-networkd','networking','dhcpcd') if k in active]
     if len(network_owners)>1:
         warning.append({'severity': 'block', 'code': 'manager-ownership',
@@ -304,7 +455,8 @@ def audit(*, root: Path = Path('/'), live: dict | None = None,
                         'message': 'Porta UDP 67 non verificata: non avviare un secondo server senza controllare i bind'})
     kernel = kernel_l2(root)
     warning.extend(topology_risks(live.get('links',[]),live.get('addresses',[]),kernel))
-    return {'schema': 1, 'version': VERSION, 'mode': 'read-only', 'scan_complete': len(paths)<MAX_FILES,
+    return {'schema': 1, 'version': VERSION, 'mode': 'read-only', 'scan_complete': scan['complete'], 'scan_issues': scan['issues'],
+            'scan_issue_count': scan['issue_count'], 'scan_entries': scan['entries_scanned'],
             'interfaces': _l2_topology(live.get('links',[])),
             'addresses': live.get('addresses',[])[:96], 'routes': live.get('routes',[])[:96],
             'rules': live.get('rules',[])[:96], 'services': services, 'active_services': active,
@@ -518,17 +670,22 @@ def validate_dhcp_reservations(
 
 
 PIHOLE_DHCP_CONFIG = Path('/etc/pihole/pihole.toml')
-IPTM_DHCP_STATE = Path('/var/lib/iptables-manager')
+IPTM_DHCP_STATE = Path('/var/lib/iptm-dhcp-reservations')
+DHCP_CONFIG_MAX = 2 * 1024 * 1024
+DHCP_ARG_MAX = 120 * 1024
 DHCP_MAC_RE = re.compile(r'^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$', re.I)
 
 
 def _dhcp_existing_hosts() -> list[str]:
     path = PIHOLE_DHCP_CONFIG
-    if path.is_symlink() or not path.is_file():
-        raise ValueError('Pi-hole: pihole.toml non disponibile o link simbolico; nessuna scrittura')
+    owners = {0}
     try:
-        with path.open('rb') as fh:
-            data = tomllib.load(fh)
+        owners.add(pwd.getpwnam('pihole').pw_uid)
+    except KeyError:
+        pass
+    try:
+        raw,_ = read_root_file(path.parent,path.name,max_bytes=DHCP_CONFIG_MAX,owners=owners)
+        data = tomllib.loads(raw.decode('utf-8','strict'))
         entries = data['dhcp']['hosts']
     except (OSError, ValueError, KeyError, TypeError, tomllib.TOMLDecodeError) as exc:
         raise ValueError('Pi-hole: impossibile leggere dhcp.hosts da pihole.toml in sicurezza') from exc
@@ -590,25 +747,33 @@ def _dhcp_merge_hosts(previous: list[str], requested: list[dict]) -> tuple[list[
     return merged, additions
 
 
+def _dhcp_payload(hosts: list[str]) -> str:
+    value=json.dumps(hosts,separators=(',', ':'),ensure_ascii=True)
+    if len(value.encode('utf-8')) > DHCP_ARG_MAX:
+        raise ValueError('Pi-hole: elenco troppo grande per la CLI; nessuna scrittura DHCP')
+    return value
+
+
 def _dhcp_write_backup(previous: list[str]) -> str:
-    base = IPTM_DHCP_STATE
-    if base.is_symlink() or not base.is_dir():
-        raise ValueError('IPTM: directory dati non verificabile; applicazione DHCP bloccata')
-    backup = base / 'backups' / 'dhcp-hosts'
-    for folder in (base / 'backups', backup):
-        if folder.is_symlink():
-            raise ValueError('IPTM: percorso backup DHCP non sicuro')
-        folder.mkdir(mode=0o700, exist_ok=True)
-        if not folder.is_dir():
-            raise ValueError('IPTM: directory backup DHCP non disponibile')
-    path = backup / ('hosts-' + str(int(time.time())) + '-' + os.urandom(6).hex() + '.json')
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
-    fd = os.open(path, flags, 0o600)
-    with os.fdopen(fd, 'w', encoding='utf-8') as file:
-        json.dump(previous, file, separators=(',', ':'), ensure_ascii=False)
-        file.flush()
-        os.fsync(file.fileno())
-    return str(path)
+    backup = IPTM_DHCP_STATE / 'backups'
+    dfd = trusted_directory(backup, create=True, private=True)
+    name = 'hosts-' + str(int(time.time())) + '-' + os.urandom(6).hex() + '.json'
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+        fd = os.open(name,flags,0o600,dir_fd=dfd)
+        try:
+            with os.fdopen(fd,'w',encoding='utf-8') as file:
+                os.fchmod(file.fileno(),0o600)
+                json.dump(previous,file,separators=(',', ':'),ensure_ascii=False)
+                file.flush()
+                os.fsync(file.fileno())
+            os.fsync(dfd)
+        except BaseException:
+            os.unlink(name,dir_fd=dfd)
+            raise
+    finally:
+        os.close(dfd)
+    return str(backup/name)
 
 
 def apply_dhcp_reservations(
@@ -629,6 +794,8 @@ def apply_dhcp_reservations(
     """
     if mode not in ('check', 'apply'):
         raise ValueError('DHCP reservation: mode deve essere check o apply')
+    if type(allow_in_pool) is not bool:
+        raise ValueError('DHCP reservation: allow_in_pool deve essere booleano')
     result = validate_dhcp_reservations(
         entries, address=address, start=start, end=end, gateway=gateway,
         allow_in_pool=allow_in_pool,
@@ -641,12 +808,12 @@ def apply_dhcp_reservations(
     if not shutil.which('pihole-FTL'):
         raise ValueError('DHCP reservation apply: pihole-FTL non trovato')
     base = IPTM_DHCP_STATE
-    if base.is_symlink() or not base.is_dir():
-        raise ValueError('IPTM: directory dati non disponibile, nessuna modifica DHCP')
-    lock_path = base / 'dhcp-reservations.lock'
-    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    os.close(trusted_directory(base,create=True,private=True))
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fd=acquire_domain_lock(base/'dhcp-reservations.lock',nonblocking=True)
+    except BlockingIOError as exc:
+        raise ValueError('IPTM: altra applicazione DHCP in corso; riprova') from exc
+    try:
         previous = _dhcp_existing_hosts()
         merged, additions = _dhcp_merge_hosts(previous, result['reservations'])
         result['hosts_preserved'] = len(previous)
@@ -656,6 +823,8 @@ def apply_dhcp_reservations(
             result['applied'] = True
             result['unchanged'] = True
             return result
+        next_payload=_dhcp_payload(merged)
+        previous_payload=_dhcp_payload(previous)
         # Ensure local FTL is reachable; its human-facing printout is NOT a
         # machine-readable array and cannot be used for lossless merge.
         probe_rc, _ = command(['pihole-FTL', '--config', 'dhcp.hosts'], timeout=5)
@@ -665,7 +834,7 @@ def apply_dhcp_reservations(
         result['backup'] = backup
         if _dhcp_existing_hosts() != previous:
             raise ValueError('Pi-hole: dhcp.hosts modificato durante il controllo; riprova')
-        rc, out = command(['pihole-FTL', '--config', 'dhcp.hosts', json.dumps(merged, separators=(',', ':'))], timeout=10)
+        rc, _ = command(['pihole-FTL', '--config', 'dhcp.hosts', next_payload], timeout=10)
         # Even a failing CLI command may have changed persistent config.
         try:
             effective = _dhcp_existing_hosts()
@@ -674,11 +843,11 @@ def apply_dhcp_reservations(
         if rc != 0 or effective != merged:
             if effective != previous and effective != merged:
                 raise ValueError('Pi-hole: modifica concorrente o inattesa; backup ' + backup + '. NON sovrascrivo modifiche esterne: controlla manualmente')
-            if effective == merged or (effective != previous):
-                rb_rc, _ = command(['pihole-FTL', '--config', 'dhcp.hosts', json.dumps(previous, separators=(',', ':'))], timeout=10)
+            if effective == merged:
+                rb_rc, _ = command(['pihole-FTL', '--config', 'dhcp.hosts', previous_payload], timeout=10)
                 if rb_rc != 0 or _dhcp_existing_hosts() != previous:
                     raise ValueError('Pi-hole: RIPRISTINO DHCP FALLITO; backup in ' + backup + '. Intervento da console necessario')
-            raise ValueError('Pi-hole: scrittura o verifica DHCP fallita, configurazione precedente preservata. ' + (out or '')[:140])
+            raise ValueError('Pi-hole: scrittura o verifica DHCP fallita, configurazione precedente preservata')
         result['applied'] = True
         return result
     except BlockingIOError as exc:
@@ -1324,7 +1493,7 @@ def main(argv: list[str]) -> int:
         try:
             raw=sys.stdin.buffer.read(4097)
             if len(raw)>4096:raise SafetyError('Richiesta troppo grande')
-            obj=json.loads(raw)
+            obj=strict_json_loads(raw)
             if argv[0]=='profile-save':res=nm_profile_save(argv[1],argv[2],obj)
             else:res=nm_bond_port(argv[0],argv[1],argv[2],obj)
             print(json.dumps(res,ensure_ascii=False));return 0
@@ -1360,18 +1529,20 @@ def main(argv: list[str]) -> int:
             print(json.dumps({'ok':False,'error':'DHCP reservation: input oltre 64 KiB'}))
             return 2
         try:
-            data=json.loads(raw)
+            data=strict_json_loads(raw)
             if not isinstance(data,dict):
                 raise ValueError('DHCP reservation: JSON oggetto richiesto')
             entries=data.get('reservations', data.get('hosts', []))
-            mode=str(data.get('mode') or 'check')
+            mode=data.get('mode','check')
+            if type(data.get('allow_in_pool',False)) is not bool:
+                raise ValueError('DHCP reservation: allow_in_pool deve essere booleano')
             result=apply_dhcp_reservations(
                 entries,
                 address=str(data.get('address') or ''),
                 start=str(data.get('start') or ''),
                 end=str(data.get('end') or ''),
                 gateway=str(data.get('gateway') or ''),
-                allow_in_pool=bool(data.get('allow_in_pool')),
+                allow_in_pool=data.get('allow_in_pool',False),
                 mode=mode,
             )
             print(json.dumps(result, ensure_ascii=False))
@@ -1385,7 +1556,7 @@ def main(argv: list[str]) -> int:
             print(json.dumps({'ok':False,'error':'DHCP: input oltre 8 KiB'}))
             return 2
         try:
-            data=json.loads(raw)
+            data=strict_json_loads(raw)
             if not isinstance(data,dict) or set(data) != {'primary','secondary'}:
                 raise ValueError('DHCP: formato non valido')
             result=validate_dhcp(data['primary'],data['secondary'])

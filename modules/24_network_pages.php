@@ -674,9 +674,9 @@ function pg_security() {
     echo '<div class="msg"><b>Preflight &amp; Commit sicurezza:</b> la procedura guidata interattiva è in <a href="?p=health#health-policy"><b>Sistema → Salute DietPi</b></a>. In questa pagina puoi gestire singole opzioni della policy; QoS rimane indipendente.</div>';
     global $M; echo iptm_policy_review_ui(ser($M),$S);
     echo '<div class="msg"><b>Modalità anti-disconnessione:</b> rpfilter raw limitato alle WAN distinte e verificate in modalità loose; disabilitati SYNPROXY, NOTRACK loopback e altre protezioni non sicure sulla WAN condivisa. Le vecchie bozze contenenti tali regole vengono rifiutate da Applica, anche con Forza. <a href="?p=apply">Controlla e rigenera la bozza</a>.</div>';
-    echo '<div class="card"><strong>SSH instabile?</strong> ' . 'Ripristina l’accesso dal PC che usa questa console. Non riavvia né sostituisce le regole firewall.'
+    echo '<div class="card"><strong>SSH instabile?</strong> ' . 'Analizza eventuali limiti SSH legacy e le eccezioni precedenti. Nessuna apertura automatica: correggi la policy nella bozza e applicala con rollback.'
         . '<form method="post">'.fh('p=security')
-        . '<button type="submit" class="s" name="action" value="ssh_continuity_recover">Recupera SSH da questo PC</button></form></div>';
+        . '<button type="submit" class="s" name="action" value="ssh_continuity_recover">Analizza continuità SSH</button></form></div>';
     $b = '<div class="card" style="margin-bottom:12px"><h3>Continuità rete</h3>'
        . '<p>Privilegia navigazione, DNS, risposte e accesso amministratore. Evita rate-limit generici nella bozza.</p>'
        . dd_radio($S, 'continuity_priority', 'Proteggi la connettività', 'Consigliato: attivo. Non annulla blocchi IoT, DoT/QUIC esplicitamente selezionati.')
@@ -759,11 +759,13 @@ function pg_security() {
 function svc_table(string $pk, array $rows, bool $fwd): string {
     $row = function ($i, $r) use ($pk, $fwd) {
         $n = fn($k) => $pk . '[' . $i . '][' . $k . ']'; $in = fn($k, $ph = '', $w = '110px') => '<td><input name="' . $n($k) . '" value="' . h($r[$k] ?? '') . '" placeholder="' . h($ph) . '" style="min-width:' . $w . '"></td>';
-        return '<tr><td><input type=checkbox name="' . $n('on') . '" value=1' . (!empty($r['on']) ? ' checked' : '') . '></td>' . $in('name', 'Nome', '130px') . $in('iif', 'ingresso') . ($fwd ? $in('oif', 'uscita') : '') . $in('src', 'sorgente', '140px') . $in('dst', 'destinazione', '140px') .
-            '<td><select name="' . $n('proto') . '">' . opts(['', 'tcp', 'udp', 'icmp', 'igmp'], $r['proto'] ?? '') . '</select></td>' . $in('ports', '22 o 80,443') . ($fwd ? $in('ct', 'RELATED,ESTABLISHED', '140px') : '<td><label><input type=checkbox name="' . $n('after') . '" value=1' . (!empty($r['after']) ? ' checked' : '') . '> dopo SSH</label></td>') .
+        return '<tr><td><input type=checkbox aria-label="Attiva regola" name="' . $n('on') . '" value=1' . (!empty($r['on']) ? ' checked' : '') . '></td>' . $in('name', 'Nome', '130px') . $in('iif', 'ingresso') . ($fwd ? $in('oif', 'uscita') : '') . $in('src', 'sorgente', '140px') . $in('dst', 'destinazione', '140px') .
+            '<td><select aria-label="Protocollo" name="' . $n('proto') . '">' . opts(['', 'tcp', 'udp', 'icmp', 'igmp'], $r['proto'] ?? '') . '</select></td>' . $in('ports', '22 o 80,443') .
+            '<td><select aria-label="Azione firewall" name="' . $n('act') . '">' . opts(['ACCEPT','DROP','REJECT'], $r['act'] ?? 'ACCEPT') . '</select></td>' .
+            $in('ct', 'NEW (predefinito)', '140px') . (!$fwd ? '<td><label><input type=checkbox name="' . $n('after') . '" value=1' . (!empty($r['after']) ? ' checked' : '') . '> secondo gruppo</label></td>' : '') .
             '<td><label><input type=checkbox name="' . $n('del') . '" value=1> elimina</label></td></tr>';
     };
-    $t = '<div data-iptm-layout="scroll"><table id=' . $pk . 'tab><tr><th>On</th><th>Nome</th><th>Interf. ingresso</th>' . ($fwd ? '<th>Interf. uscita</th>' : '') . '<th>Sorgente</th><th>Destinazione</th><th>Proto</th><th>Porte</th><th>' . ($fwd ? 'Stato conn.' : 'Ordine') . '</th><th></th></tr>';
+    $t = '<div data-iptm-layout="scroll" role="region" aria-label="Regole di servizio" tabindex="0"><table id=' . $pk . 'tab><tr><th>On</th><th>Nome</th><th>Interf. ingresso</th>' . ($fwd ? '<th>Interf. uscita</th>' : '') . '<th>Sorgente</th><th>Destinazione</th><th>Proto</th><th>Porte</th><th>Azione</th><th>Stato conn.</th>' . (!$fwd ? '<th>Ordine</th>' : '') . '<th></th></tr>';
     foreach ($rows as $i => $r) $t .= $row($i, $r);
     return $t . '</table></div><template id=' . $pk . 'tpl>' . $row('__i__', ['on' => 1]) . '</template><p><button type=button class=s data-tpl="#' . $pk . 'tpl" data-into="#' . $pk . 'tab">＋ Aggiungi riga</button></p>';
 }
@@ -772,7 +774,7 @@ function pg_router(): void {
     echo iptm_policy_review_ui(ser($M),$S);
     iptm_view_start('Accesso al router e transito','Distingui i servizi locali dalle connessioni tra LAN, VPN e WAN. Una subnet da sola non identifica l’interfaccia di ingresso.');
     echo '<p>'.iptm_view_link('setup','Controlla interfacce').' '.iptm_view_link('rulesaudit','Analizza bozza').'</p>';
-    $body='<h3>Servizi locali (INPUT)</h3><p>Traffico verso questo host. Le regole dopo SSH rispettano la precedenza dei limiti SSH.</p>'.svc_table('s_in',$S['svc_in'],false).'<h3>Transito (FORWARD)</h3><p>Traffico tra interfacce, VPN, LAN e WAN.</p>'.svc_table('s_fw',$S['svc_fwd'],true);
+    $body='<h3>Servizi locali (INPUT)</h3><p>Traffico verso questo host. I blocchi prioritari e le eccezioni di controllo precedono i servizi. DROP/REJECT espliciti prevalgono sulle aperture di servizio, anche SSH e anti-lockout; stato vuoto: NEW. I divieti espliciti su ESTABLISHED o RELATED precedono lo SPI. Verifica accesso amministrativo prima di applicare.</p>'.svc_table('s_in',$S['svc_in'],false).'<h3>Transito (FORWARD)</h3><p>Traffico tra interfacce, VPN, LAN e WAN. I divieti di servizio precedono le autorizzazioni di servizio e di zona, dopo le eccezioni di controllo. Le revoche esplicite su ESTABLISHED/RELATED precedono lo SPI. L’ordine è conservato all’interno di ciascun gruppo.</p>'.svc_table('s_fw',$S['svc_fwd'],true);
     echo s_form('router',$body,'p=router');iptm_view_end();
 }
 function pg_import() {

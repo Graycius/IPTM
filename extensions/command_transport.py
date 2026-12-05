@@ -21,6 +21,7 @@ import time
 MAX_STDOUT = 16 * 1024 * 1024
 MAX_STDERR = 2 * 1024 * 1024
 MAX_STATE_BYTES = 64 * 1024 * 1024
+MAX_STDIN = 32 * 1024 * 1024
 
 class OutputLimitError(OSError):
     def __init__(self, stream, prefix=b''):
@@ -29,7 +30,7 @@ class OutputLimitError(OSError):
         self.prefix = prefix
 
 
-def capture(argv, *, timeout, stdout_limit=MAX_STDOUT, stderr_limit=MAX_STDERR, env=None, encoding=None, retain_prefix=False, text=True, input_data=None, pass_fds=()):
+def capture(argv, *, timeout, stdout_limit=MAX_STDOUT, stderr_limit=MAX_STDERR, env=None, encoding=None, retain_prefix=False, text=True, input_data=None, pass_fds=(), input_limit=MAX_STDOUT):
     if not isinstance(argv, (list, tuple)) or not argv or not all(
         isinstance(arg, str) and '\0' not in arg for arg in argv
     ) or not argv[0]:
@@ -38,7 +39,9 @@ def capture(argv, *, timeout, stdout_limit=MAX_STDOUT, stderr_limit=MAX_STDERR, 
         raise ValueError('Timeout non valido')
     if any(type(n) is not int or not 0 < n <= MAX_STDOUT for n in (stdout_limit, stderr_limit)):
         raise ValueError('Limite output non valido')
-    if input_data is not None and (not isinstance(input_data, bytes) or len(input_data)>MAX_STDOUT):
+    if type(input_limit) is not int or not 1 <= input_limit <= MAX_STDIN:
+        raise ValueError('Limite input non valido')
+    if input_data is not None and (not isinstance(input_data, bytes) or len(input_data)>input_limit):
         raise ValueError('Input binario non valido o troppo grande')
     if not isinstance(pass_fds, tuple) or any(type(fd) is not int or fd<3 for fd in pass_fds):
         raise ValueError('Descrittori non validi')
@@ -55,6 +58,7 @@ def capture(argv, *, timeout, stdout_limit=MAX_STDOUT, stderr_limit=MAX_STDERR, 
                     os.set_blocking(stream.fileno(), False)
                     selector.register(stream, selectors.EVENT_READ, index)
                 offset=0
+                input_incomplete = False
                 if process.stdin is not None:
                     if input_data:
                         os.set_blocking(process.stdin.fileno(), False)
@@ -78,6 +82,7 @@ def capture(argv, *, timeout, stdout_limit=MAX_STDOUT, stderr_limit=MAX_STDERR, 
                             except (BlockingIOError, InterruptedError):
                                 continue
                             except BrokenPipeError:
+                                input_incomplete = offset < len(input_data)
                                 offset=len(input_data)
                             if offset == len(input_data):
                                 selector.unregister(key.fileobj)
@@ -103,6 +108,8 @@ def capture(argv, *, timeout, stdout_limit=MAX_STDOUT, stderr_limit=MAX_STDERR, 
             finally:
                 process.wait()
             raise
+    if code == 0 and input_incomplete:
+        raise OSError('Comando terminato con input non trasmesso integralmente')
     if not text:
         return subprocess.CompletedProcess(argv, code, *(bytes(buf) for buf in buffers))
     encoding = encoding or locale.getpreferredencoding(False)
@@ -173,6 +180,82 @@ def domain_lock(path, *, owner=0, nonblocking=False):
         os.close(fd)
 
 
+def strict_json_loads(data):
+    """Reject duplicate members, non-finite numbers and invalid Unicode."""
+    import json
+    def pairs(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise ValueError('Chiave JSON duplicata')
+            result[key] = value
+        return result
+    def finite(token):
+        value = float(token)
+        if not math.isfinite(value):
+            raise ValueError('Numero JSON non finito')
+        return value
+    def invalid_constant(token):
+        raise ValueError('Costante JSON non valida')
+    try:
+        result = json.loads(data, object_pairs_hook=pairs, parse_float=finite,
+                            parse_constant=invalid_constant)
+        # Iterate depth-first without allocating one tuple per member of a wide array.
+        def children(mapping):
+            for key, child in mapping.items():
+                key.encode('utf-8', 'strict')
+                yield child
+        stack = [iter((result,))]
+        while stack:
+            try:
+                value = next(stack[-1])
+            except StopIteration:
+                stack.pop()
+                continue
+            if len(stack) > 129:
+                raise ValueError('Documento JSON troppo annidato')
+            if isinstance(value, str):
+                value.encode('utf-8', 'strict')
+            elif isinstance(value, dict):
+                stack.append(children(value))
+            elif isinstance(value, list):
+                stack.append(iter(value))
+        return result
+    except (RecursionError, UnicodeError) as exc:
+        raise ValueError('Documento JSON non valido') from exc
+
+
+def read_regular(path, *, owner=None, private=False, limit=2*1024*1024, parent_owners=None):
+    """Bounded snapshot of a regular file, using no-follow path traversal."""
+    if type(limit) is not int or not 1 <= limit <= MAX_STATE_BYTES:
+        raise ValueError('Limite file non valido')
+    path = pathlib.Path(path)
+    dfd = open_directory(path.parent)
+    try:
+        parent = os.fstat(dfd)
+        if parent_owners is not None and (parent.st_uid not in parent_owners or parent.st_mode & 0o077):
+            raise ValueError('Directory non protetta')
+        fd = os.open(path.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dfd)
+        with os.fdopen(fd, 'rb') as stream:
+            before = os.fstat(stream.fileno())
+            forbidden = 0o077 if private else 0o022
+            if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or
+                    before.st_mode & forbidden or (owner is not None and before.st_uid != owner) or
+                    not 1 <= before.st_size <= limit):
+                raise ValueError('File non regolare, non protetto o eccessivo')
+            data = stream.read(limit + 1)
+            after = os.fstat(stream.fileno())
+            current = os.stat(path.name, dir_fd=dfd, follow_symlinks=False)
+            def identity(meta):
+                return (meta.st_dev, meta.st_ino, meta.st_uid, meta.st_mode, meta.st_nlink,
+                        meta.st_size, meta.st_mtime_ns, meta.st_ctime_ns)
+            if len(data) != before.st_size or identity(before) != identity(after) or identity(after) != identity(current):
+                raise ValueError('File modificato durante la lettura')
+            return data
+    finally:
+        os.close(dfd)
+
+
 def read_private_json(path, *, limit=2*1024*1024, owner=0):
     """Read a private JSON object from one verified descriptor, never a FIFO/symlink.
 
@@ -180,8 +263,6 @@ def read_private_json(path, *, limit=2*1024*1024, owner=0):
     actual read, not only the observed file size; reject concurrent in-place writes.
     Atomic replacement may safely return the old, complete snapshot.
     """
-    import json
-    import stat
     if type(limit) is not int or not 1 <= limit <= MAX_STATE_BYTES:
         raise ValueError('Limite documento non valido')
     path=pathlib.Path(path)
@@ -204,7 +285,7 @@ def read_private_json(path, *, limit=2*1024*1024, owner=0):
         after=os.fstat(stream.fileno())
         if len(data)>limit or len(data)!=before.st_size or (before.st_size,before.st_mtime_ns,before.st_ctime_ns)!=(after.st_size,after.st_mtime_ns,after.st_ctime_ns):
             raise ValueError('Documento modificato durante la lettura')
-    doc=json.loads(data)
+    doc=strict_json_loads(data)
     if not isinstance(doc,dict):raise ValueError('Documento JSON non valido: atteso oggetto')
     return doc
 
@@ -223,9 +304,7 @@ def durable_replace(path, data, *, mode=0o600, owner=0, group=None, create_only=
     serialize read/modify/write operations or promise a rollback after rename.
     Never traverse symlinks, overwrite special files or shared hardlinks.
     """
-    import pathlib
     import secrets
-    import stat
     path = pathlib.Path(path)
     if not path.is_absolute() or '..' in path.parts or not path.name:
         raise ValueError('Percorso stato non assoluto o ambiguo')
@@ -357,7 +436,7 @@ MUTATION_POLICY = {
     'network_alias_trial': frozenset({'apply'}),
     'network_runtime': frozenset({'apply','dhcp-stage','stage'}),
     'dns_tls_guard': frozenset({'apply','compat-apply'}),
-    'security_stack': frozenset({'crowdsec-stage','suricata-stage','crowdsec-apply','suricata-apply'}),
+    'security_stack': frozenset({'crowdsec-stage','suricata-stage','crowdsec-apply','suricata-apply','suricata-refresh'}),
     'sqm_uplink': frozenset({'apply','apply-multi'}),
     'multinic_manager': frozenset({'save','clear','legacy-retire'}),
     'antidpi_live': frozenset({'start','persist-enable'}),

@@ -2,18 +2,19 @@
 // Anti-DPI staged import: browser stays on the page while the privileged
 // worker finishes every HTTPS download. Expose only bounded domain chunks,
 // after authentication, and never mutate a profile or firewall via GET.
-if (($_SERVER['REQUEST_METHOD']??'')==='GET' && (string)($_GET['p']??'')==='dnsguard'
+if (($_SERVER['REQUEST_METHOD']??'')==='GET' && ($_GET['p']??'')==='dnsguard'
     && (isset($_GET['source_poll']) || isset($_GET['source_chunk']))) {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store, private');
     header('X-Content-Type-Options: nosniff');
     if (($_SESSION['role']??'viewer')!=='admin') {http_response_code(403);echo '{"ok":false,"error":"Accesso negato"}';exit;}
-    $engine=(string)($_GET['zapret_engine']??'');
+    $engine=$_GET['zapret_engine']??'';
     if(!in_array($engine,['zapret2','classic'],true)) {http_response_code(400);echo '{"ok":false,"error":"Motore non valido"}';exit;}
     if (isset($_GET['source_chunk'])) {
-        $token=(string)($_GET['source_token']??'');
-        $offset=(string)($_GET['source_offset']??'');
-        if (!preg_match('/^[a-f0-9]{24}$/D',$token) || !preg_match('/^(?:0|[1-9][0-9]{0,7})$/D',$offset)) {
+        $token=$_SERVER['HTTP_X_IPTM_JOB']??'';
+        if (!is_string($token)) { http_response_code(400); echo '{"ok":false,"error":"identificatore non valido"}'; exit; }
+        $offset=$_GET['source_offset']??'';
+        if (!is_string($offset) || !preg_match('/^[a-f0-9]{24}$/D',$token) || !preg_match('/^(?:0|[1-9][0-9]{0,7})$/D',$offset)) {
             http_response_code(400);echo '{"ok":false,"error":"Token o offset non valido"}';exit;
         }
         $command=['anti-dpi-sources','fetch',$token,$engine,$offset,'1000'];
@@ -58,15 +59,6 @@ if (($_SERVER['REQUEST_METHOD']??'')==='GET' && (string)($_GET['p']??'')==='diag
     echo $data;exit;
 }
 // ===================== STATO =====================
-// A read-only fragment must not hold the PHP session lock while parsing the
-// draft or invoking slow helper diagnostics; the session was authenticated above.
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
-    $fragment = $_GET['fragment'] ?? '';
-    if (is_string($fragment) && iptm_async_page($fragment)
-        && $fragment === ($_GET['p'] ?? '') && empty($_SESSION['settings_migrated']) && session_status() === PHP_SESSION_ACTIVE) {
-        session_write_close();
-    }
-}
 $draftTxt = get_draft(); $rev = hash('sha256',$draftTxt);
 // Safe-by-default lazy model: only audited read-only pages can skip
 // parsing the full firewall draft. Every unknown/legacy page preserves

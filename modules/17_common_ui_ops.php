@@ -1,16 +1,13 @@
 <?php
 
-/** Routes that support authenticated HTML fragments. */
-function iptm_async_page(string $page): bool {
-    return in_array($page, ['status','stats','dnsaudit','health','zones','topology','piholehealth'], true);
-}
 /** Compare the IPv6 draft with the persisted rules, not just file existence. */
 function iptm_ui_v6_draft_state(): string {
     $file = DATA_DIR.'/draft6.rules';
-    if (!is_file($file)) return 'clean';
-    $draft = @file_get_contents($file);
-    if (!is_string($draft)) return 'unknown';
-    try { [$rc,$saved] = priv('cat6'); }
+    try {
+        $draft = iptm_read_local_state($file, 4194304, true);
+        if ($draft === null) return 'clean';
+        [$rc,$saved] = priv('cat6');
+    }
     catch (Throwable $e) { return 'unknown'; }
     if ($rc !== 0 || !is_string($saved)) return 'unknown';
     return $draft === $saved ? 'clean' : 'changed';
@@ -492,9 +489,10 @@ function iptm_operator_insights(string $mode): void {
     if (!is_array($data) || empty($data['ok']) || empty($data['available'])) {
         echo '<p class="mut">Dati locali non disponibili. Nessuna modifica eseguita.</p></section>';return;
     }
+    if (!empty($data['partial'])) echo '<p class="mut">Campione parziale o acquisizione incompleta.</p>';
     if ($mode === 'crowdsec') {
-        echo '<div class="tiles">'.tile('Decisioni', isset($data['decisions_count'])?(string)(int)$data['decisions_count']:'—','Decisioni correnti')
-             .tile('Avvisi',isset($data['alerts_count'])?(string)(int)$data['alerts_count']:'—','Alert recenti').'</div>';
+        echo '<div class="tiles">'.tile('Decisioni', isset($data['decisions_count'])?(string)(int)$data['decisions_count']:'—','Decisioni restituite dal comando')
+             .tile('Avvisi',isset($data['alerts_count'])?(string)(int)$data['alerts_count']:'—','Avvisi restituiti dal comando').'</div>';
         foreach (['scenarios'=>'Scenari principali','origins'=>'Origini decisioni'] as $key=>$heading) {
             echo '<h4>'.h($heading).'</h4><table><tr><th>Categoria</th><th>Numero</th></tr>';
             foreach (array_slice((array)($data[$key]??[]),0,8) as $pair) {
@@ -505,7 +503,7 @@ function iptm_operator_insights(string $mode): void {
         }
     } elseif ($mode === 'suricata') {
         echo '<p>Eventi EVE analizzati: <b>'.(int)($data['events']??0).'</b> · righe non valide: '.(int)($data['invalid_lines']??0).'</p>';
-        foreach (['top_sids'=>'SID più frequenti','categories'=>'Categorie degli avvisi','hour_buckets'=>'Andamento orario'] as $key=>$heading) {
+        foreach (['top_sids'=>'SID più frequenti','categories'=>'Categorie degli avvisi','hour_buckets'=>'Andamento orario (UTC)'] as $key=>$heading) {
             echo '<h4>'.h($heading).'</h4><table><tr><th>Gruppo</th><th>Alert</th></tr>';
             foreach (array_slice((array)($data[$key]??[]),0,12) as $pair) {
                 if (!is_array($pair)||count($pair)!==2)continue;

@@ -254,23 +254,31 @@ def critical_triple_summary(options):
         f'{len(found)} gruppi di 3 funzioni a rischio, {total} scenari di schema coperti; NON provati su firewall/DNS reali.',
         'combinatorial/model')
 
+def _read_web_state(name, limit):
+    """Bounded snapshot of web-owned or root-owned diagnostic inputs."""
+    import pwd
+    from command_transport import read_regular
+    if name not in ('settings.json', 'draft.rules', 'draft6.rules'):
+        raise ValueError('Nome stato non previsto')
+    path = DRAFT_DIR / name
+    owners = {0}
+    try: owners.add(pwd.getpwnam('www-data').pw_uid)
+    except KeyError: pass
+    owner = path.lstat().st_uid
+    if owner not in owners:
+        raise ValueError('Proprietario stato non autorizzato')
+    return read_regular(path, owner=owner, limit=limit)
+
+
 def _safe_settings():
-    path=DRAFT_DIR/'settings.json'
-    if DRAFT_DIR.is_symlink() or not DRAFT_DIR.is_dir():return None,'Archivio impostazioni non disponibile'
+    from command_transport import strict_json_loads
     try:
-        fd=os.open(path,os.O_RDONLY|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_CLOEXEC',0))
-        try:
-            st=os.fstat(fd)
-            if not stat.S_ISREG(st.st_mode) or st.st_size>2_000_000 or st.st_mode&0o002:
-                return None,'Impostazioni non regolari, eccessive o accessibili in scrittura a tutti'
-            with os.fdopen(os.dup(fd),'rb') as handle: raw=handle.read(2_000_001)
-            if not raw or len(raw)>2_000_000:return None,'File impostazioni vuoto o eccessivo'
-            val=json.loads(raw)
-            if not isinstance(val,dict):return None,'Impostazioni non strutturate come oggetto'
-            return val,None
-        finally:os.close(fd)
-    except (FileNotFoundError,PermissionError):return None,'Impostazioni salvate non leggibili'
-    except (OSError,ValueError,UnicodeError):return None,'Impostazioni salvate non decodificabili'
+        val = strict_json_loads(_read_web_state('settings.json', 2_000_000))
+        if not isinstance(val, dict):
+            return None, 'Impostazioni non strutturate come oggetto'
+        return val, None
+    except (OSError, ValueError):
+        return None, 'Impostazioni non leggibili, non protette o non decodificabili'
 
 def _enabled(value):
     return value is True or value==1 or value=='1' or value=='true'
@@ -399,19 +407,15 @@ DRAFT_DIR=pathlib.Path('/var/lib/iptables-manager')
 LEVELS=('schema','preflight','isolated')
 
 def _safe_draft(name):
-    if DRAFT_DIR.is_symlink() or not DRAFT_DIR.is_dir():return None,'Directory bozza assente/non attendibile'
-    p=DRAFT_DIR/name
     try:
-        fd=os.open(p,os.O_RDONLY|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_CLOEXEC',0))
-        try:
-            st=os.fstat(fd)
-            if not stat.S_ISREG(st.st_mode) or not (0<st.st_size<=2_097_152):return None,'Bozza non regolare o oltre 2 MiB'
-            with os.fdopen(os.dup(fd),'rb') as f:data=f.read(2_097_153)
-            if len(data)>2_097_152 or b'\x00' in data:return None,'Dimensioni/contenuto della bozza non validi'
-            return data,None
-        finally:os.close(fd)
-    except FileNotFoundError:return None,'Nessuna bozza presente'
-    except (OSError,ValueError):return None,'Lettura sicura della bozza non disponibile'
+        data = _read_web_state(name, 2_097_152)
+        if b'\x00' in data:
+            return None, 'Contenuto della bozza non valido'
+        return data, None
+    except FileNotFoundError:
+        return None, 'Nessuna bozza presente'
+    except (OSError, ValueError):
+        return None, 'Bozza non regolare, non protetta o oltre 2 MiB'
 
 def _command(argv, timeout=5, content=None, maxsize=1000):
     try:
@@ -441,7 +445,10 @@ def ipv6_disabled_state():
             cmd.is_file() and bool(re.search(r'(?:^|\s)ipv6\.disable=1(?:\s|$)',cmd.read_text()[:4096])))
         if boot_disabled:
             iface=pathlib.Path('/proc/net/if_inet6')
-            return True if not iface.exists() or iface.stat().st_size==0 else False
+            # procfs reports st_size=0 even when entries exist. Read the actual table.
+            if not iface.exists():return True
+            with iface.open('r',encoding='ascii') as stream:
+                return not bool(stream.read(4096).strip())
         required=[path/'all'/'disable_ipv6',path/'default'/'disable_ipv6']
         if not all(p.is_file() for p in required):return None
         value=[p.read_text().strip() for p in required]

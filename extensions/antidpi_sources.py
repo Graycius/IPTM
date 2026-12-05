@@ -6,7 +6,7 @@ verified blocks. A privileged background job stages its output. Import is
 confirmed separately and never changes the active firewall or NFQUEUE state.
 """
 from __future__ import annotations
-import csv, hashlib, io, json, os, pathlib, re, secrets, subprocess, sys, tempfile, time
+import csv, hashlib, io, json, os, pathlib, re, secrets, subprocess, sys, tempfile, time, stat
 from contextlib import contextmanager
 import urllib.request, urllib.parse
 
@@ -129,7 +129,7 @@ def stage_file(token):
 def write_stage(token, names):
     """Stage a single root-owned UTF-8 hostlist, no JSON duplication per chunk."""
     directory()
-    content=('\n'.join(names)+'\n').encode('utf-8')
+    content=('\n'.join(names)+('\n' if names else '')).encode('utf-8')
     if len(content)>MAX_HOSTLIST:raise SourceError('Hostlist oltre il limite di sicurezza')
     dest=stage_file(token)
     if dest.is_symlink():raise SourceError('Hostlist simbolica rifiutata')
@@ -305,26 +305,30 @@ def fetch_chunk(token, engine, offset, limit=1500):
         # Offsets are BYTE offsets for a staged file; one bounded read per call.
         path=stage_file(token)
         if path.is_symlink():raise SourceError('Hostlist simbolica rifiutata')
-        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
         try:
             metadata=os.fstat(fd)
-            if metadata.st_uid!=0 or metadata.st_mode&0o077 or metadata.st_size!=job['stage_bytes'] or metadata.st_size>MAX_HOSTLIST:
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink!=1 or metadata.st_uid!=0 or metadata.st_mode&0o077 or metadata.st_size!=job['stage_bytes'] or metadata.st_size>MAX_HOSTLIST:
                 raise SourceError('File hostlist non protetto o modificato')
             if offset>metadata.st_size:raise SourceError('Offset raccolta non valido')
             collected=[];used=0
             with os.fdopen(fd,'rb',closefd=False) as inp:
+                if offset:
+                    inp.seek(offset-1)
+                    if inp.read(1)!=b'\n':raise SourceError('Offset non allineato alla riga')
                 inp.seek(offset)
                 while len(collected)<limit and used<256*1024:
                     line=inp.readline(260)
                     if not line:break
                     used+=len(line)
-                    try:domain=line.decode('utf-8').strip()
+                    if not line.endswith(b'\n'):raise SourceError('Riga hostlist incompleta')
+                    try:domain=line[:-1].decode('utf-8')
                     except UnicodeError as _cause322:raise SourceError('Hostlist non UTF-8') from _cause322
                     if not HOST.fullmatch(domain):raise SourceError('Dominio scaricato non valido')
                     collected.append(domain)
                 next_offset=inp.tell()
             return {'ok':True,'token':token,'state':'downloaded','offset':offset,
-                    'next':next_offset,'total':int(job['download_total']),
+                    'next':next_offset,'offset_unit':'bytes','total_bytes':metadata.st_size,'total':int(job['download_total']),
                     'done':next_offset==metadata.st_size,'domains':collected,'changes_live':False}
         finally:os.close(fd)
     # Support a preexisting in-memory staged job during a bridge migration.
@@ -335,7 +339,7 @@ def fetch_chunk(token, engine, offset, limit=1500):
     if any(not isinstance(x,str) or not HOST.fullmatch(x) for x in chunk):
         raise SourceError('Domini scaricati non validi')
     return {'ok':True,'token':token,'state':'downloaded','offset':offset,
-            'next':offset+len(chunk),'total':len(names),'done':offset+len(chunk)>=len(names),
+            'next':offset+len(chunk),'offset_unit':'records','total':len(names),'done':offset+len(chunk)>=len(names),
             'domains':chunk,'changes_live':False}
 
 

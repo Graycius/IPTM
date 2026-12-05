@@ -1,3 +1,156 @@
+# IPTM 6.0.40 — Registro esplicito delle fasi firewall
+
+- Integra selettivamente il refactoring proposto nella 6.0.39 sulla base verificata 6.0.38. Registro di identificatori esatti e famiglie dinamiche delimitate, costanti simboliche, nessun fallback silenzioso per identificatori generati sconosciuti nelle catene principali IPv4 e DOCKER-USER. Fase calcolata una sola volta per sezione durante la normalizzazione.
+- Ordine delle fasi note invariato, incluse regole personalizzate (80), zone gestite (55) e priorità interne. Le catene figlie conservano ancore e priorità originali. Nessuna riscrittura del generatore IPv6 o del backend di rollback della 6.0.38.
+- Versione e build allineate nei componenti nativi; manifest rigenerato. La 6.0.39 allegata non viene distribuita come aggiornamento autonomo.
+- Test offline; nessuna certificazione kernel o installazione reale DietPi.
+
+# IPTM 6.0.38 — Recupero firewall a watchdog scaduto
+
+- Corretto il blocco del pulsante di rollback dopo la scadenza del watchdog: non usa più il comando restore riservato ad Apply con timer attivo. Recupero manuale e automatico condividono il backend che legge esclusivamente lo snapshot della transazione corrispondente; test nativo prima del restore. Il lock è acquisito dal backend, non contemporaneamente dal chiamante PHP.
+- Journal e snapshot letti tramite descrittori, rifiuto di link/FIFO/file non protetti, verifica identità della transazione e dello snapshot (hash nei nuovi journal). Il journal viene rimosso soltanto dopo esito positivo del restore e controllo identità, con sincronizzazione directory. Il watchdog precedente non agisce su transazioni differenti. Segnalazioni separate per eventuali DROP CrowdSec non riconciliati e post-ripristino incompleto.
+- Nessuna modifica alle regole persistenti di avvio da questo percorso; nessuna apertura automatica SSH o disattivazione delle protezioni Apply. Native Update richiede ancora la chiusura del journal prima dell'installazione: su 6.0.37 già bloccata utilizzare dalla console il comando privilegiato rollback-run con famiglia e txid del journal corrente. Non cancellare pending.json manualmente.
+- Test offline con filesystem e lock reali, comandi netfilter simulati. Nessun collaudo kernel o installazione sul gateway.
+
+# IPTM 6.0.37 — UI condivisa, sicurezza e accessibilità
+
+- CSP script con nonce per risposta; rimosso unsafe-inline dagli script e convertiti gli handler HTML. Gli stili inline restano consentiti. Eliminato il reinserimento delle pagine HTML via fetch; sette viste tornano al rendering server completo, con possibile maggior TTFB. Nessuna modifica delle rotte o dei ruoli lato server. Login/setup HTML semantico, feedback persistente, navigazione e controlli da tastiera migliorati.
+- Rimosso il salvataggio delle selezioni operative nel browser; resta il tema. Anteprima Pi-hole con abort e controllo revisione, nessuna copia implicita delle credenziali tra form. Recupero download Anti-DPI esplicito, unione senza sovrascrittura automatica, token in header, offset e dimensioni verificati anche lato backend. Polling diagnostico sospeso quando la pagina è nascosta, interruzione richieste all'uscita e conservazione dei dettagli aperti. Filtri di tabelle in sola lettura indicizzati, form e template semplificati, correzioni di focus e layout condivise.
+- Test statici e di contratto dati su file temporanei e regressioni backend. Navigazione Chromium bloccata dalla policy dell'ambiente (ERR_BLOCKED_BY_ADMINISTRATOR), suite browser fornita ma non superata. Nessuna certificazione WCAG, verifica visiva completa, misura Core Web Vitals o deploy DietPi. Nessun aggiornamento dipendenze; supporto Native Update HTTP mantenuto.
+
+# IPTM 6.0.36 — sicurezza aggiornamenti Suricata
+
+- Unificati aggiornamento ordinario e modifica approvata delle sorgenti. Inventario nominativo mediante list-enabled-sources, senza corrispondenza per sottostringa né esposizione delle URL configurate. Verifica del percorso regole e del ruleset effettivamente incluso mediante --dump-config; test con --init-errors-fatal prima e dopo aggiornamento. Percorsi standard Debian richiesti; layout non riconosciuto rifiutato.
+- Snapshot privato di file regolari delle directory regole, sorgenti e configurazioni di primo livello, manifest SHA-256 e metadati, limiti 64 MiB/512 elementi/20 generazioni. Nessuna cancellazione automatica delle generazioni. Journal durevole esclusivo prima della mutazione. Controllo dell'inventario nominativo e digest del ruleset prima/dopo il test. Nessun reload automatico; esito incerto conserva journal e snapshot. Non ripristina automaticamente file o configurazioni esterne: recupero amministrativo da console, verifica delle sorgenti e di tutti i file effettivamente interessati, test nativo e archiviazione del journal solo dopo riconciliazione. Snapshot non globale, modifiche esterne non coordinate e file inclusi da altre directory fuori perimetro.
+- Eliminato percorso di modifica diretta delle sorgenti; comando storico rifiutato. Aggiornamento ordinario passa dal driver e dal lock software. Operazioni dedicate di configurazione e servizio bloccate con journal pendente, come riavvio tramite tool-svc e post-hook nominativo; installatore controlla presenza del journal all'avvio, ma non partecipa integralmente alla nuova transazione. Nessuna garanzia contro systemd, timer o amministratori esterni. Sessione di approvazione invalidata dopo tentativo; timeout web 600 s per applicazione/aggiornamento. Supporto HTTP Native Update, firewall, QoS, LDAP e dipendenze inalterati. Test offline e filesystem temporanei; nessun collaudo Suricata reale.
+
+# IPTM 6.0.35 — sicurezza feed e importazioni CrowdSec
+
+- Download feed già HTTPS: una sola risoluzione DNS per sorgente, verifica di tutti gli endpoint e connessione numerica senza nuova risoluzione; hostname originale per SNI, certificato e Host. Nessun proxy o redirect. Limiti URL, risposte DNS, tempo delle operazioni e dimensione; rifiuto di framing ambiguo, compressione non richiesta, risposta troncata con lunghezza dichiarata e feed non UTF-8. Il timeout DNS e la lettura delle intestazioni non sono una deadline assoluta; le route/NAT dell'host restano fuori dal controllo del downloader.
+- Importazione CrowdSec: journal esclusivo e sincronizzato prima del comando esterno; annullamento durevole dell'approvazione prima della rimozione del journal. Un esito incerto blocca nuove importazioni e anteprime. Dopo verifica indipendente delle decisioni, l'amministratore root deve archiviare il journal e invalidare l'eventuale piano obsoleto; nessun rollback indiscriminato. Stato privato: /var/lib/iptm-security-stack/crowdsec-import-pending.json. Non rimuovere il journal mentre un'importazione IPTM è in corso.
+- Limite aggregato delle voci verificato dopo ogni sorgente. Controller web: tipi e dimensione input, invalidazione dell'approvazione di sessione dopo ogni tentativo, indicazione UI del blocco in caso di esito incerto.
+- Native Update HTTP, firewall, QoS, LDAP e dipendenze inalterati. Test offline; nessuna connessione HTTPS esterna o importazione CrowdSec reale effettuata; necessario collaudo DietPi. Il rollback Suricata non è stato riscritto in questa release.
+
+# IPTM 6.0.34 — integrità piani e affidabilità dei report
+
+- CrowdSec e Suricata: digest dell'intero piano con revisione casuale univoca; rigenerare le anteprime storiche. JSON rigoroso e importazioni locali tramite descrittori verificati. Proxy ambientali disabilitati solo per il download dei feed già HTTPS; Native Update HTTP invariato.
+- Riepiloghi operativi: campioni dichiarati, struttura JSON rigorosa, conteggi non disponibili distinti da zero, file EVE con proprietario e percorso verificati, righe parziali escluse, aggregazione oraria UTC.
+- Connessioni per dispositivo: inventario vicini indisponibile non presentato come vuoto, associazioni IP/MAC ambigue escluse, campione limitato esplicito, classificazione per porta non applicativa.
+- Nessuna modifica alle regole firewall attive, LDAP o dipendenze; collaudo DietPi non eseguito.
+
+# IPTM 6.0.33 — recupero firewall e osservabilità privilegiata
+
+- Riscrittura del preparatore rollback: validazione di tabelle, catene, direttive, limiti e riferimenti IPSet; inventario interrogato al primo riferimento. Solo DROP CrowdSec diretti, positivi e a singolo set assente possono essere esclusi; le regole composte con dipendenze mancanti bloccano il recupero. Test nativo obbligatorio a valle.
+- Audit sudoers riscritto: letture da descrittori verificati, budget di scansione, continuazioni, include non risolti e troncamento espliciti. Nessuna modifica di sudoers; scansione testuale non equivale a verifica dei privilegi effettivi.
+- Osservatore Suricata e socket riscritto: finestre limitate, file regolari senza link, verifica identità durante lettura, eventi JSON rigorosi, esclusione delle righe EVE incomplete, conteggio per socket senza doppio conteggio del nome. Campioni storici, non inventario o enforcement L7.
+- Nessuna modifica diretta a firewall, LDAP, dipendenze o supporto HTTP. Nessun test nativo DietPi o verifica reale dei privilegi effettivi; collaudo necessario prima dell'uso in produzione.
+
+# IPTM 6.0.32 — inventario di rete, DHCP e recupero firewall
+
+- Inventario dei file di rete: letture da descrittori verificati, controllo proprietari, antenati, link, modifiche concorrenti e limiti di enumerazione. I file non verificabili rendono incompleto l’inventario, anziché sparire silenziosamente. Riferimenti alle interfacce calcolati una sola volta e indicizzati.
+- Snapshot di rete: allowlist dei percorsi, manifest JSON rigoroso, controllo dimensioni e hash, nuova scansione prima della pubblicazione, staging privato e fsync delle directory. Nessun ripristino automatico della configurazione delle NIC.
+- Rescue IPv4: controllo strutturale snapshot, manifest e dimensioni; controllo identità sudo e TTY per restore, compatibilità del salvataggio automatico prima di Applica. Prima di ogni mutazione, salvataggio verificato dello stato precedente. Se restore fallisce, tentativo di riapplicazione delle precedenti regole; merge IPSet non atomico, nessun flush automatico. Conservati fino a 20 snapshot pre-rescue; archiviazione manuale richiesta oltre il limite. Rotazione last-good non elimina la precedente generazione prima del fsync.
+- Trasporto processi: input limit esplicito, solo rescue utilizza il limite di 32 MiB anziché quello ordinario di 16 MiB. DHCP: parsing JSON/TOML rigoroso, allow_in_pool booleano, lock e backup root-private, limite payload CLI, nessun output FTL grezzo negli errori revisionati. Vecchi backup conservati.
+- HTTP e dipendenze inalterati, LDAP non modificato. Test offline e simulazioni; nessun collaudo DietPi, kernel, FTL o browser reale. Le operazioni rescue e DHCP non sono transazioni atomiche rispetto a processi esterni.
+
+# IPTM 6.0.31 — confini di manutenzione firewall
+
+- Analisi runtime dual-stack in sola lettura: nessuna cancellazione per posizione, nessuna reinserzione concorrente; il comando legacy apply è rifiutato. Una catena con prefisso IPTM non prova la proprietà.
+- Diagnosi SSH legacy in sola lettura: nessuna inserzione ACCEPT prima dei blocchi. Il vecchio comando repair conserva l’interfaccia ma non modifica il kernel; eccezioni storiche segnalate, non rimosse automaticamente.
+- Pulizia bozza limitata a DROP incondizionati consecutivi identici fuori dai blocchi gestiti e, su richiesta, regole manuali disattivate. Segnalazioni di incompatibilità, catene orfane, LOG, shadow rules e target obsoleti solo consultive.
+- Validazione struttura e marcatori; anteprima legata all’impronta della bozza, tipizzazione delle categorie. La scansione delle regioni e l’indice delle catene attive sono lineari; rimozioni in un unico passaggio per tabella. Sessione conserva solo esempi limitati.
+- Nessuna modifica delle regole attive durante l’aggiornamento; HTTP, LDAP e dipendenze inalterati. Test offline; collaudo DietPi, rollback e browser non eseguiti.
+
+# IPTM 6.0.30 — retention, rotazione archivi e integrità del recupero
+
+- Retention: JSON rigoroso e stato sconosciuto/non verificabile bloccante; protezione IPv6, SQM e Pi-hole bind aggiunta; puntatori report ambigui proteggono la categoria.
+- Cancellazione privilegiata: solo sotto antenati controllati da root; verifica identità completa, descrittori no-follow, hardlink e mount differenti esclusi. Le directory web/group-writable sono conservate, anche se contengono backup scaduti. Nessun chmod automatico.
+- Nomi automatici di snapshot e import DNS circoscritti; rotazione legacy solo per file DNS riconosciuti, senza percorso ricorsivo inutilizzato.
+- Budget: ranghi precalcolati, set di candidati, un solo ordinamento globale; sottrazione preventiva dei backup già selezionati per età. Scansioni limitate anche per nomi non corrispondenti e alberi complessivi; massimo 500 cancellazioni per ciclo.
+- Logrotate: configurazioni non riconosciute conservate e non eseguite dal worker retention; file di unità systemd letti con limite e no-follow.
+- Nessuna modifica alle regole firewall, LDAP, dipendenze o supporto HTTP. Nessuna cancellazione reale sul gateway. Non certificato per la produzione; test offline su fixture temporanee.
+
+# IPTM 6.0.29 — confini privilegiati, DNS e recupero Pi-hole
+
+- Trasporto processi: un successo con input non interamente trasmesso non è più accettato; controllo JSON depth-first a memoria ausiliaria proporzionale alla profondità.
+- Pi-hole: chiave privata verificata sul descrittore, creazione durevole ed esclusiva, ciphertext limitato e senza symlink; GnuPG con home temporanea. Nessuna credenziale nel report.
+- API Pi-hole: JSON rigoroso, validazione ID e sessione, risposte incomplete rifiutate; compensazione REST per richieste tentate con marcatore univoco. Nessuna garanzia di atomicità con client esterni.
+- Nuovi backup Unbound in /var/lib/iptm-unbound-hardening e snapshot REST in /var/lib/iptm-pihole-api, root-private; backup storici conservati.
+- Unbound: include esatto, lettura limitata, stato servizio verificabile, rollback con modo e gruppo conservati, nessuna sovrascrittura automatica in caso di modifica esterna rilevata.
+- Diagnostica: letture bounded e no-follow, rifiuto FIFO/hardlink, JSON rigoroso, tabella IPv6 procfs letta invece di usare st_size.
+- Nessun aggiornamento dipendenze o LDAP, HTTP conservato. Test offline e GnuPG reale su file temporanei; kernel, Pi-hole e Unbound reali non collaudati.
+
+# IPTM 6.0.28 — integrità QoS/DSCP
+
+- SHA dei piani DSCP e CAKE ricalcolato prima dell’applicazione; validazione timestamp, schema e topologia. Rigenerare piani della release precedente.
+- Rifiuto di priorità DSCP contrastanti su selettori CIDR sovrapposti nella stessa direzione (nuovi piani). Profili storici non riscritti.
+- Verifica hook DSCP su tutta la tabella mangle, inclusi goto; lettura privata limitata e JSON rigoroso per ingress e staging.
+- Separazione commit e pulizia post-commit DSCP; nessun flush della vecchia catena in pulizia ordinaria, conservazione se proprietà incerta. In caso di pubblicazione con durabilità incerta viene richiesto controllo manuale.
+- Validazione tipi e limiti dei report comparativi, senza certificazione delle misure.
+- Nessun deploy reale; HTTP e dipendenze inalterati.
+
+# IPTM 6.0.27 — revisione conservativa degli analizzatori
+
+- Nessuna rimozione automatica dei blocchi raw per una sovrapposizione con INPUT.
+- Nessun riordino automatico delle sezioni o modifica delle autorizzazioni SSH/Docker.
+- Deduplicazione limitata ai DROP incondizionati consecutivi identici, interni alla stessa sezione; regole stateful, manuali e con contatori espliciti conservate.
+- Intervalli di porta compatti, limiti anticipati e ricerca sovrapposizioni per unione di intervalli.
+- Inventario dinamico conservativo per tabella, molteplicità e identità testuale.
+- Audit web in sola lettura per default; validazione strutturale e impronta del sorgente prima di salvare una bozza.
+- Audit costi tokenizzato; nessuna modifica automatica di sicurezza.
+- HTTP e dipendenze inalterati. Nessun collaudo kernel o gateway reale.
+
+# IPTM 6.0.26 — terzo audit generatore (cumulativo dalla 6.0.20)
+
+- I divieti espliciti dei servizi precedono le aperture generiche, SSH/anti-lockout e i permessi di zona; le eccezioni di controllo restano anteriori. L'ordine interno ai gruppi è conservato; lo stato vuoto continua a significare NEW. Verificare attentamente l'accesso amministrativo.
+- DNS/DHCP/SSH: risoluzione alias prima della separazione delle porte riservate, inclusi intervalli e SSH personalizzato. DNS senza sorgente (anche alias universale) limitato a LAN fidate; altre porte mantenute. Nessun aggiornamento HTTP rimosso.
+- IoT VLAN/MAC: rivalutazione delle connessioni ESTABLISHED in direzione ORIGINAL prima dello SPI, secondo i criteri di zona. Le risposte conntrack sono conservate, senza cancellazione globale delle entry. Per MAC IPv6 il blocco riguarda ESTABLISHED e RELATED anche in direzione REPLY. NDP MAC richiede hop limit 255. Non è una revoca bidirezionale completa delle VLAN né una protezione L2.
+- IPv6: merge deterministico dei blocchi gestiti, marcatori e chiusure di catena verificati, sovrapposizioni zona/MAC rifiutate. Validazione dei tipi, limite prefissi e porta WAN WireGuard esplicita.
+- Il controllo applicazione rifiuta bozze IoT riconosciute come precedenti senza la nuova fase; rigenerare IPv4 e IPv6 prima dell'applicazione. Le regole attive restano invariate durante l'aggiornamento.
+- I riferimenti diretti ai set CrowdSec non vengono più rimossi quando il set è assente: inventario non disponibile o set mancante blocca il tentativo; verificare il bouncer e rigenerare la bozza. Non usare Forza per aggirare il controllo.
+- HTTP e aggiornamento HTTP mantenuti, nessun obbligo HTTPS, LDAP/dipendenze invariati, IPTM 7 escluso. Nessun collaudo kernel o certificazione di produzione. Le fixture sono esclusivamente di laboratorio.
+
+---
+
+# IPTM 6.0.25 — secondo audit del generatore (cumulativo dalla 6.0.20)
+
+- Isolamento IPv4 e controlli di uscita prima di ESTABLISHED/RELATED.
+- Eccezioni SMTP limitate alla catena di filtro, senza ACCEPT terminale; sorgenti e ingressi verificati.
+- Egress vincolato a LAN e uscita configurate; reti locali escluse dal solo filtro Internet.
+- Ospiti: catena di isolamento separata, eccezioni RETURN, autorizzazioni successive ai servizi espliciti. CGNAT e link-local protetti.
+- Regole esplicite FORWARD prima del permesso generale LAN/Internet; ordine interno delle regole di servizio mantenuto.
+- I permessi INPUT non disattivano automaticamente il filtro raw della WAN.
+- Conservazione della policy OUTPUT scelta dall'amministratore.
+- Validazione di impostazioni critiche e collisioni delle catene log-drop; DMZ limitata ai protocolli TCP/UDP.
+- IPv6: CrowdSec configurato ma non verificabile blocca la compilazione; modalità host senza permessi di transito WireGuard.
+- I form INPUT/FORWARD conservano ACCEPT/DROP/REJECT e stati espliciti; il controller rifiuta azioni mancanti o non valide.
+- Revoche esplicite ESTABLISHED/RELATED separate dai nuovi flussi e valutate prima dello SPI.
+- ACL: risoluzione alias dalla configurazione candidata, rifiuto di client/range/servizi/giorni/finestre non validi, limite espansione, termine temporale inclusivo corretto, KMP per confronto testuale nel singolo pacchetto e blocchi prima dello SPI. L'offset UTC resta fissato alla generazione e richiede rigenerazione dopo il cambio DST.
+
+Nessun aggiornamento dipendenze, nessuna modifica LDAP, HTTP mantenuto, nessuna introduzione IPTM 7. Le configurazioni attive non sono modificate durante l'audit. Le verifiche offline non certificano la compatibilità del kernel o la continuità del gateway reale. Le eccezioni di segmentazione non prevalgono su un isolamento esplicito tra subnet. Il filtro egress può ora bloccare anche sessioni già attive. I blocchi raw mantengono precedenza sui servizi pubblicati sulla WAN: controllare eventuali conflitti in preflight. Una policy OUTPUT DROP richiede permessi espliciti di uscita. 
+
+---
+
+# IPTM 6.0.24 — audit generatore firewall (cumulativo dalla 6.0.20)
+
+- Lista IP/FQDN: eccezioni ai feed, non permessi globali. Rigenerare e verificare le policy di servizio prima di applicare. Le vecchie sezioni globali sono rifiutate dal controllo IPv4.
+- Anti-spoof loopback e blocchi espliciti IP, feed, IoT/MAC, DoT e QUIC anticipati rispetto a SPI. Rimosso RETURN prematuro in DOCKER-USER.
+- DNAT e hairpin: vincolo porta originale e intersezione sorgenti; niente masquerade generico per il solo servizio destinazione.
+- Servizi: validazione campi e alias, SSH protetto anche con alias, limiti di espansione. Equivalenza conservativa: ordine e duplicati conservati; differenze sintattiche possono richiedere verifica manuale.
+- IPv6: prefissi non universali, interfacce esplicite, permessi LAN e Internet WireGuard indipendenti. Il nuovo Internet VPN IPv6 va abilitato espressamente. ND e DHCPv6 conservati.
+- Il pacchetto non applica automaticamente le nuove regole. Rigenerare le bozze IPv4 e IPv6 e verificare le differenze con rollback; aggiornamento HTTP invariato, nessuna modifica LDAP o dipendenze.
+- Verifiche offline mirate; non certificato su kernel DietPi. Nessuna garanzia di copertura WAF/L7 o compliance.
+
+# IPTM 6.0.23 — revisione cumulativa dalla 6.0.20
+
+- Mantenuta la linea IPTM 6, schema impostazioni 46. Nessuna migrazione a un altro motore.
+- Native Update: manifest rigoroso, snapshot limitati, protezione del caricamento web e delle reinstallazioni; verifica coerenza build. HTTP e firma facoltativa conservati.
+- Journal transazionali: stati non riconosciuti, documenti ambigui e marker non regolari impediscono nuove applicazioni. Nessuna cancellazione automatica delle prove pendenti.
+- Account locali e impostazioni: lettura verificata, protezione revisioni, ultimo amministratore obbligatorio, rifiuto schema futuro. Nessuna modifica LDAP.
+- Bozze IPv4/IPv6: letture limitate e protezione dai collegamenti; errori distinti dall’assenza; chiusura del lock anche in caso di acquisizione fallita.
+- Rilevamento ACL locale: gestione compatibile del codice uscita dei processi PHP.
+- Nessuna modifica delle dipendenze o del generatore di regole, a parte i controlli di lettura/schema impostazioni. Nessun aggiornamento automatico applicato al gateway reale.
+
 ## 6.0.20 — Correzione pacchetto Native Update
 
 - Allineati helper, loader, bootstrap, build, percorsi runtime e manifest alla stessa release.

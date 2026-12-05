@@ -22,6 +22,10 @@ function iptm_policy_findings(string $text, array $S = []): array {
         if($line==='COMMIT'){$tab='';$owned='';continue;}
         if(str_starts_with($line,'# >>> IPTM:')){$owned=explode(' ',substr($line,11),2)[0];continue;}
         if(str_starts_with($line,'# <<< IPTM:')){$owned='';continue;}
+        if ($tab==='filter' && preg_match('/^:(INPUT|FORWARD) ACCEPT /',$line,$pm))
+            $add('critico','Policy predefinita permissiva: '.$pm[1],'Un pacchetto non intercettato da alcuna regola viene accettato. Verificare regole terminali e abilitare policy DROP con rollback.','riga '.($index+1));
+        if ($tab==='filter' && preg_match('/^-A (INPUT|FORWARD) .*--match-set (iptm_allow|fq_[a-z0-9]+) (src|dst).* -j ACCEPT$/',$line))
+            $add('critico','Eccezione lista trasformata in permesso globale','L’indirizzo non costituisce un’autorizzazione di servizio. Rigenerare le sezioni gestite e verificare quelle manuali.','riga '.($index+1));
         if($tab!=='filter'||!preg_match('/^-A\s+(INPUT|FORWARD|\S+)\s+/',$line,$mm))continue;
         $chain=$mm[1];$at='riga '.($index+1).($owned!==''?' · IPTM:'.$owned:' · regola manuale');
         if($chain==='INPUT' && preg_match('/(?:^|\s)-j ACCEPT(?:\s|$)/',$line)){

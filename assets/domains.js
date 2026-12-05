@@ -47,8 +47,6 @@ function start(form){
  const profile=[...document.querySelectorAll('form')].find(f=>f.querySelector('input[name="zapret_op"][value="configure"]'));
  const profileDomains=profile?.querySelector('[name="zapret_domains"]');
  if(!known||!local||!upload||!notice||!submit||!progress||!report||!next||!profile||!profileDomains)return;
- const storageKey='iptm:antidpi:import-flags:v1:'+engine;
- const importedKey='iptm:antidpi:imported-token:v1:'+engine;
  const online=()=>[...form.querySelectorAll('input[name="source_ids[]"]')];
  const services=()=>[...known.querySelectorAll('[data-known-domains]')];
  GROUPS.forEach(([name,entries],gi)=>{
@@ -73,13 +71,8 @@ function start(form){
   const node=form.querySelector(`[data-antidpi-count="${key}"]`);
   if(node)node.textContent=`${inputs.filter(el=>el.checked).length} / ${inputs.length} selezionati`;
  }}
- function saveFlags(){counters();try{localStorage.setItem(storageKey,JSON.stringify({known:services().filter(x=>x.checked).map(x=>x.dataset.knownId),online:online().filter(x=>x.checked).map(x=>x.value),mode:mode?.value||'merge'}));}catch(_){}}
- function restoreFlags(){try{const j=JSON.parse(localStorage.getItem(storageKey)||'null');if(!j||typeof j!=='object')return;
-  const k=new Set(Array.isArray(j.known)?j.known:[]),o=new Set(Array.isArray(j.online)?j.online:[]);
-  services().forEach(x=>x.checked=k.has(x.dataset.knownId));online().forEach(x=>x.checked=o.has(x.value));
-  if(mode&&['merge','replace'].includes(j.mode))mode.value=j.mode;
- }catch(_){}}
- restoreFlags();counters();syncSelected();
+ function saveFlags(){counters();}
+ counters();syncSelected();
  form.querySelectorAll('[data-antidpi-all],[data-antidpi-none]').forEach(btn=>btn.addEventListener('click',()=>{
   const group=btn.dataset.antidpiAll||btn.dataset.antidpiNone;
   const checked=btn.hasAttribute('data-antidpi-all');
@@ -135,11 +128,18 @@ function start(form){
   }
  }
  async function receive(token,total){
-  let offset=0;const received=new Set();progress.hidden=false;progress.max=Math.max(1,total);
+  if(!Number.isSafeInteger(total)||total<0||total>MAX_BYTES/4)throw Error('Dimensione download non valida');
+  let offset=0,bytes=0,unit=null,expectedLimit=null;const received=new Set();progress.hidden=false;progress.max=Math.max(1,total);
   while(true){
-   const response=await json(endpoint({source_chunk:'1',source_token:token,source_offset:String(offset)}));
-   if(response.offset!==offset || !Array.isArray(response.domains) || response.next<=offset && !response.done)throw Error('Blocco download incoerente');
-   for(const name of response.domains){if(typeof name!=='string'||!domainRe.test(name))throw Error('Dominio scaricato non valido');received.add(name);}
+   const response=await json(endpoint({source_chunk:'1',source_offset:String(offset)}),{headers:{'X-IPTM-Job':token}});
+   if(response.token!==token||response.total!==total||response.offset!==offset||!Array.isArray(response.domains)||response.domains.length>1000||typeof response.done!=='boolean'||!Number.isSafeInteger(response.next)||!['bytes','records'].includes(response.offset_unit)||(!response.done&&!response.domains.length))throw Error('Blocco download incoerente');
+   if(unit!==null&&unit!==response.offset_unit)throw Error('Unità offset modificata');unit=response.offset_unit;
+   const limit=unit==='bytes'?response.total_bytes:total;
+   if(expectedLimit!==null&&limit!==expectedLimit)throw Error('Dimensione download modificata');expectedLimit=limit;
+   if(!Number.isSafeInteger(limit)||limit<0||limit>MAX_BYTES+1||response.next<offset||response.next>limit||response.done!==(response.next===limit))throw Error('Offset download incoerente');
+   let chunkBytes=0;
+   for(const name of response.domains){if(typeof name!=='string'||!domainRe.test(name)||received.has(name))throw Error('Dominio scaricato non valido o duplicato');chunkBytes+=name.length+1;received.add(name);}
+   bytes+=chunkBytes;if(bytes>MAX_BYTES+1||received.size>total||response.next-offset!==(unit==='bytes'?chunkBytes:response.domains.length))throw Error('Dimensione download incoerente');
    offset=response.next;progress.value=received.size;show(`Importazione nel riquadro domini: ${received.size}/${total}…`);
    if(response.done){if(received.size!==total)throw Error('Download parziale: conteggio non corrispondente');break;}
   }
@@ -153,7 +153,7 @@ function start(form){
  }
  async function submitJob(event){
   event.preventDefault();if(running)return;
-  running=true;submit.disabled=true;next.hidden=true;progress.hidden=false;progress.value=0;report.replaceChildren();
+  running=true;submit.disabled=true;const originalText=profileDomains.value,requestedMode=mode?.value||'merge';next.hidden=true;progress.hidden=false;progress.value=0;report.replaceChildren();
   show('Preparazione dei servizi selezionati e avvio download…');
   try{
    const val=name=>profile.querySelector(`[name="${name}"]`)?.value??'';
@@ -176,6 +176,7 @@ function start(form){
    showSources(state);
    const fetched=await receive(response.token,Number(state.download_total)||0);
    // Do not replace the text until the entire transfer and integrity checks finish.
+   if(profileDomains.value!==originalText||(mode?.value||'merge')!==requestedMode)throw Error('Profilo o modalità modificati durante il download: nessuna sostituzione automatica.');
    const before=parse(profileDomains.value);
    const result=(mode?.value||'merge')==='replace'?fetched:merge(before,fetched);
    if(!result.size)throw Error('Nessun dominio valido scaricato');
@@ -184,29 +185,32 @@ function start(form){
    downloaded=merge(downloaded,fetched);generated=merge(downloaded,servicesChosen());
    progress.value=progress.max;show(`Download terminati. ${fetched.size} domini raccolti, ${result.size} nel profilo. Controlla il riquadro e salva il profilo: Anti-DPI resta inattivo.`);
    next.hidden=false;next.focus();saveFlags();
-   try{localStorage.setItem(importedKey,response.token);}catch(_){}
+
   }catch(error){composing=false;show(error instanceof Error?error.message:'Errore importazione. Nessuna modifica live applicata.');}
   finally{running=false;submit.disabled=false;}
  }
  form.addEventListener('submit',submitJob);
- // Recover a server-side download after a reload without blocking the UI.
- json(endpoint({source_poll:'1'})).then(async s=>{
+ // Recover a server-side download only after an explicit user interaction.
+ const recover=create('button',{type:'button',className:'s'},'Recupera download precedente');
+ recover.hidden=true;notice.after(recover);
+ json(endpoint({source_poll:'1'})).then(s=>{
   if(!['queued','running','downloaded'].includes(s.state)||!/^[a-f0-9]{24}$/.test(s.token||''))return;
-  // The same completed job must not be re-injected after a normal profile save
-  // and subsequent page reload. Jobs that finished while the page was closed
-  // can still be recovered and inserted into the textarea.
-  try{if(s.state==='downloaded'&&localStorage.getItem(importedKey)===s.token)return;}catch(_){}
-  if(running)return;running=true;submit.disabled=true;
-  try{const done=await waitFor(s.token,s);showSources(done);
-   if(done.mode==='replace'&&(done.per_source||[]).some(x=>x.status==='error'))throw Error('Sostituzione incompleta: ripeti download o scegli Unisci');
+  if(!running){recover.hidden=false;show('Download precedente disponibile: recuperalo esplicitamente oppure avvia una nuova importazione.');}
+ }).catch(()=>{});
+ recover.addEventListener('click',async()=>{
+  if(running)return;running=true;submit.disabled=true;recover.disabled=true;const originalText=profileDomains.value;
+  try{
+   const s=await json(endpoint({source_poll:'1'}));
+   if(!['queued','running','downloaded'].includes(s.state)||!/^[a-f0-9]{24}$/.test(s.token||''))throw Error('Download precedente non disponibile');
+   const done=await waitFor(s.token,s);showSources(done);
    const fetched=await receive(s.token,Number(done.download_total)||0);
-   const result=done.mode==='replace'?fetched:merge(parse(profileDomains.value),fetched);
+   if(profileDomains.value!==originalText)throw Error('Profilo modificato durante il recupero: nessuna modifica automatica.');
+   const result=merge(parse(profileDomains.value),fetched);
    composing=true;renderList(profileDomains,result);composing=false;
    downloaded=merge(downloaded,fetched);generated=merge(downloaded,servicesChosen());
-   show(`${fetched.size} domini recuperati nel profilo. Salva il profilo per proseguire.`);next.hidden=false;
-   try{localStorage.setItem(importedKey,s.token);}catch(_){}
-  }catch(e){show(String(e.message||e));}finally{composing=false;running=false;submit.disabled=false;}
- }).catch(()=>{});
+   show(`${fetched.size} domini recuperati e uniti al profilo. Controlla e salva il profilo per proseguire.`);next.hidden=false;recover.hidden=true;
+  }catch(e){show(String(e.message||e));}finally{composing=false;running=false;submit.disabled=false;recover.disabled=false;}
+ });
 }
 document.querySelectorAll('form[data-antidpi-unified]').forEach(start);
 })();

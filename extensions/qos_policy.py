@@ -10,14 +10,14 @@ from __future__ import annotations
 
 from command_transport import durable_replace
 
-from command_transport import capture
+from command_transport import capture, strict_json_loads, StatePublishError
 import hashlib, ipaddress, json, os, pathlib, re, secrets, subprocess, sys, time
 BASE=pathlib.Path('/var/lib/iptm-qos-policy')
 PLAN=BASE/'plan.json'; ACTIVE=BASE/'active.json'
 IFACE=re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$')
 TOKEN=re.compile(r'^[a-f0-9]{64}$')
 CHAIN=re.compile(r'^IPTM_QP_[A-F0-9]{8}$')
-VERSION='6.0.20'
+VERSION='6.0.40'
 UNIT=pathlib.Path('/etc/systemd/system/iptm-qos-policy-restore.service')
 SCRIPT=f'/usr/local/lib/iptables-manager/web/releases/{VERSION}/extensions/qos_policy.py'
 DSCP={'realtime':46,'interactive':34,'normal':0,'background':8}
@@ -58,7 +58,7 @@ def validate(payload):
         if not isinstance(r,dict) or set(r)-{'protocol','port','source','priority','direction'} or set(r)&{'protocol','port','priority'}!={'protocol','port','priority'}:
             raise PolicyError('regola inattesa')
         proto=r['protocol'];port=r['port'];priority=r['priority'];source=r.get('source','');direction=r.get('direction','both')
-        if direction not in ('both','upload','download') or proto not in ('tcp','udp') or type(port) is not int or port<1 or port>65535 or priority not in DSCP:
+        if direction not in ('both','upload','download') or proto not in ('tcp','udp') or type(port) is not int or port<1 or port>65535 or not isinstance(priority,str) or priority not in DSCP:
             raise PolicyError('protocollo/porta/priorità non validi')
         if not isinstance(source,str):raise PolicyError('CIDR non valido')
         if source:
@@ -76,6 +76,33 @@ def validate(payload):
             seen.add((key,direction))
     return {'interface':iface,'rules':result}
 
+def validate_plan(plan, sha, now=None):
+    if not isinstance(plan,dict) or set(plan)!={'interface','rules','created','sha256'}:
+        raise PolicyError('struttura piano non valida')
+    created=plan['created']
+    now=time.time() if now is None else now
+    if type(created) is not int or not 0 <= now-created <= 600:
+        raise PolicyError('piano scaduto o data futura')
+    data=validate({'interface':plan['interface'],'rules':plan['rules']})
+    expected=signature(dict(data,created=created))
+    if not isinstance(sha,str) or not TOKEN.fullmatch(sha) or plan['sha256']!=sha or expected!=sha:
+        raise PolicyError('contenuto piano diverso da quello approvato')
+    validate_overlap(data['rules'])
+    return data
+
+
+def validate_overlap(rules):
+    # At most 40 rules: reject ambiguous priorities for overlapping selectors.
+    groups={}
+    for r in rules:
+        net=ipaddress.ip_network(r['source'] or '0.0.0.0/0')
+        for direction in (('upload','download') if r['direction']=='both' else (r['direction'],)):
+            entries=groups.setdefault((r['protocol'],r['port'],direction),[])
+            if any(net.overlaps(other) and priority!=r['priority'] for other,priority in entries):
+                raise PolicyError('priorità DSCP in conflitto su CIDR sovrapposti')
+            entries.append((net,r['priority']))
+
+
 def signature(obj):return hashlib.sha256(json.dumps(obj,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 
 def ipt(*args,check=True):return cmd('iptables','-w','5','-t','mangle',*args,check=check)
@@ -84,10 +111,9 @@ def chain_exists(chain):return ipt('-S',chain,check=False).returncode==0
 
 def links(iface,chain):
     """Canonical exact hook; any unexpected jump to chain is treated as foreign."""
-    lines=ipt('-S','POSTROUTING').stdout.splitlines()
+    lines=ipt('-S').stdout.splitlines()
     exact=f'-A POSTROUTING -o {iface} -j {chain}'
-    matching=[x for x in lines if re.search(r'(?:^| )-j '+re.escape(chain)+r'$',x)]
-    return len(matching)==1 and matching[0]==exact
+    return references(chain,lines)==[exact]
 
 def matches_owned(active):
     if not active:return False
@@ -187,6 +213,7 @@ def status():
 
 def stage(raw):
     data=validate(raw)
+    validate_overlap(data['rules'])
     data['created']=int(time.time());data['sha256']=signature(data)
     save(PLAN,data)
     return {'ok':True,'sha256':data['sha256'],'preview':data,'applied':False}
@@ -212,13 +239,14 @@ def apply(sha):
         if running and running.get('state') in ('pending','applying','confirmed','rollback-failed'):
             raise PolicyError('CAKE/IFB attivo: disabilitarlo in modo controllato prima di modificare le priorità')
     p=load(PLAN)
-    if not p or p.get('sha256')!=sha or time.time()-p.get('created',0)>600:raise PolicyError('piano scaduto o cambiato')
-    data=validate({'interface':p['interface'],'rules':p['rules']})
+    data=validate_plan(p,sha)
     old=load(ACTIVE)
-    if old and not matches_owned(old):raise PolicyError('topologia della policy precedente cambiata: nessuna modifica')
-    # Require the referenced egress interface to exist; no interface creation.
-    install_boot_service()
+    if old:
+        validate_active(old)
+        if not matches_owned(old):raise PolicyError('topologia della policy precedente cambiata: nessuna modifica')
+    # Validate interface before touching the persistent boot service.
     if cmd('ip','link','show','dev',data['interface'],check=False).returncode:raise PolicyError('WAN assente')
+    install_boot_service()
     new='IPTM_QP_'+secrets.token_hex(4).upper()
     if chain_exists(new):raise PolicyError('catena già esistente')
     ipt('-N',new)
@@ -236,19 +264,39 @@ def apply(sha):
         if old:
             ipt('-D','POSTROUTING','-o',old['interface'],'-j',old['chain'])
             old_detached=True
+        if not matches_owned(saved):raise PolicyError('nuovo profilo non verificato prima del commit')
         save(ACTIVE,saved)
-        PLAN.unlink(missing_ok=True)
-        if old:
-            # Post-commit cleanup is best effort; an unreferenced chain cannot
-            # change traffic. Avoid reverting an already committed new policy.
-            ipt('-F',old['chain'],check=False);ipt('-X',old['chain'],check=False)
-        return {'ok':True,'active':saved,'verified':matches_owned(saved)}
+    except StatePublishError as exc:
+        if exc.published:
+            # Rename happened; persistence after reboot is uncertain. Do not
+            # roll back live rules against the newly published active record.
+            raise PolicyError('profilo pubblicato, durabilità non verificata: controllare lo stato prima di riprovare') from exc
+        if old_detached:ipt('-A','POSTROUTING','-o',old['interface'],'-j',old['chain'],check=False)
+        if hooked:ipt('-D','POSTROUTING','-o',data['interface'],'-j',new,check=False)
+        ipt('-F',new,check=False);ipt('-X',new,check=False)
+        raise
     except Exception:
         if old_detached:
             ipt('-A','POSTROUTING','-o',old['interface'],'-j',old['chain'],check=False)
         if hooked:ipt('-D','POSTROUTING','-o',data['interface'],'-j',new,check=False)
         ipt('-F',new,check=False);ipt('-X',new,check=False)
         raise
+    # The active record has been committed. Cleanup must not revert it.
+    warnings=[]
+    try:PLAN.unlink(missing_ok=True)
+    except OSError:warnings.append('piano precedente non rimosso')
+    if old:
+        try:
+            snapshot=ipt('-S').stdout.splitlines()
+            body=live_chain_rules(old['chain'],snapshot)
+            if body is not None and not references(old['chain'],snapshot) and hashlib.sha256('\n'.join(body).encode()).hexdigest()==old['rules_digest']:
+                for rule in upload_rules(old['rules']):ipt('-D',old['chain'],*rule_args(rule))
+                ipt('-X',old['chain'])
+            else:warnings.append('catena precedente conservata: proprietà non verificata')
+        except (PolicyError,OSError,ValueError):warnings.append('pulizia catena precedente incompleta')
+    result={'ok':True,'active':saved,'verified':True}
+    if warnings:result['warning']='; '.join(warnings)
+    return result
 
 def live_chain_rules(chain, snapshot):
     """Read live mangle rules; do not mistake a missing chain for an iptables failure."""
@@ -371,8 +419,9 @@ def main(args):
         if args==['status']:return status()
         if args==['restore-boot']:return boot_restore()
         if args==['stage']:
-            raw=sys.stdin.buffer.read(12000)
-            return stage(json.loads(raw))
+            raw=sys.stdin.buffer.read(12001)
+            if len(raw)>12000:raise PolicyError('JSON troppo grande')
+            return stage(strict_json_loads(raw))
         if len(args)==2 and args[0]=='apply':return apply(args[1])
         if args==['disable']:return disable()
         raise PolicyError('uso: status | stage | apply SHA256 | disable | restore-boot')

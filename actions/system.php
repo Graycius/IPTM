@@ -118,8 +118,18 @@ case 'sec_preset': {
                     $rows = [];
                     foreach ((array)($_POST[$pk] ?? []) as $r) {
                         if (!is_array($r) || !empty($r['del'])) continue;
+                        // Preserve the submitted verdict. Unknown/missing verdicts fail closed
+                        // instead of rewriting an imported DROP/REJECT as ACCEPT.
+                        $bad=false;
+                        foreach(['name','iif','oif','src','dst','proto','ports','ct','act'] as $field)
+                            if (array_key_exists($field,$r) && !is_string($r[$field])) {$bad=true;break;}
+                        if ($bad || !isset($r['act']) || !in_array($r['act'],['ACCEPT','DROP','REJECT'],true) ||
+                            !in_array($r['proto']??'',['','tcp','udp','icmp','igmp'],true)) {
+                            $err[]='Azione, protocollo o campi servizio non validi ('.$pk.'). Ricaricare la pagina prima di salvare.';
+                            continue;
+                        }
                         $x = ['on' => empty($r['on']) ? 0 : 1, 'name' => trim((string)($r['name'] ?? '')), 'iif' => trim((string)($r['iif'] ?? '')), 'src' => trim((string)($r['src'] ?? '')), 'dst' => trim((string)($r['dst'] ?? '')),
-                            'proto' => in_array($r['proto'] ?? '', ['', 'tcp', 'udp', 'icmp', 'igmp'], true) ? $r['proto'] : '', 'ports' => trim((string)($r['ports'] ?? '')), 'ct' => strtoupper(trim((string)($r['ct'] ?? ''))), 'act' => 'ACCEPT'];
+                            'proto' => $r['proto']??'', 'ports' => trim((string)($r['ports'] ?? '')), 'ct' => strtoupper(trim((string)($r['ct'] ?? ''))), 'act' => $r['act']];
                         if ($fwd) $x['oif'] = trim((string)($r['oif'] ?? '')); else $x['after'] = empty($r['after']) ? 0 : 1;
                         if ($x['iif'] . $x['src'] . $x['dst'] . $x['proto'] . $x['ports'] . $x['ct'] . ($x['oif'] ?? '') === '') continue;
                         if (!v_ok('name', $x['name']) || !v_ok('if', $x['iif']) || !v_ok('if', $x['oif'] ?? '') || !v_netal($x['src'], $S) || !v_netal($x['dst'], $S) || !(v_ok('ports', $x['ports']) || preg_match('/^@[A-Za-z][A-Za-z0-9_-]{1,24}$/D', $x['ports'])) || !v_ok('ct', $x['ct']) || ($x['ports'] !== '' && !in_array($x['proto'], ['tcp', 'udp'], true))) { $err[] = 'riga «' . $x['name'] . '» (' . $pk . ')'; continue; }
@@ -132,11 +142,17 @@ case 'sec_preset': {
                 $rows = [];
                 foreach ((array)($_POST['a'] ?? []) as $r) {
                     if (!is_array($r) || !empty($r['del'])) continue;
-                    $x = ['on' => empty($r['on']) ? 0 : 1, 'name' => trim((string)($r['name'] ?? '')), 'clients' => trim((string)($r['clients'] ?? '')), 'days' => array_values(array_intersect(array_keys(DAYS), (array)($r['days'] ?? []))),
-                        'from' => trim((string)($r['from'] ?? '00:00')), 'to' => trim((string)($r['to'] ?? '24:00')), 'svc' => array_values(array_intersect(array_keys(SVC), (array)($r['svc'] ?? []))),
+                    $bad=false;
+                    foreach(['name','clients','from','to','custom','urls'] as $field)
+                        if (array_key_exists($field,$r) && !is_string($r[$field])) {$bad=true;break;}
+                    foreach(['days'=>array_keys(DAYS),'svc'=>array_keys(SVC)] as $field=>$allowed)
+                        if(isset($r[$field])&&(!is_array($r[$field])||array_filter($r[$field],fn($v)=>!is_string($v)||!in_array($v,$allowed,true)))) {$bad=true;break;}
+                    if($bad){$err[]='Criterio ACL: campi o valori non validi.';continue;}
+                    $x = ['on' => empty($r['on']) ? 0 : 1, 'name' => trim((string)($r['name'] ?? '')), 'clients' => trim((string)($r['clients'] ?? '')), 'days' => array_values(array_unique((array)($r['days'] ?? []))),
+                        'from' => trim((string)($r['from'] ?? '00:00')), 'to' => trim((string)($r['to'] ?? '24:00')), 'svc' => array_values(array_unique((array)($r['svc'] ?? []))),
                         'custom' => trim((string)($r['custom'] ?? '')), 'urls' => trim((string)($r['urls'] ?? ''))];
                     if ($x['name'] === '' && $x['clients'] === '' && !$x['svc'] && $x['custom'] === '' && $x['urls'] === '') continue;   // riga vuota del form: non è un criterio
-                    [, $bad] = acl_clients($x['clients']);
+                    [, $bad] = acl_clients($x['clients'],$S);
                     if (!v_ok('name', $x['name']) || !v_ok('time', $x['from']) || !v_ok('time', $x['to']) || $bad) { $err[] = 'criterio «' . $x['name'] . '»' . ($bad ? ' (client non valido: ' . $bad[0] . ')' : ''); continue; }
                     $rows[] = $x;
                 }

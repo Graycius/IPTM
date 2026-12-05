@@ -14,12 +14,14 @@ function init(){
  const root=document.getElementById('iptm-topology-svg');if(!root||root.dataset.ready)return;
  const source=document.getElementById('iptm-topology-data');if(!source)return;
  let data;try{data=JSON.parse(source.textContent);}catch{return;}
+ if(!data||typeof data!=='object'||Array.isArray(data))return;
+ data.can_edit=data.can_edit===true&&document.body.dataset.iptmRole==='admin';
  root.dataset.ready='1';
  const panel=document.getElementById('iptm-topology-panel'),issueEl=document.getElementById('iptm-topology-issues');
  const table=document.querySelector('#iptm-topology-table tbody'),search=document.getElementById('iptm-topo-search'),filter=document.getElementById('iptm-topo-filter');
  const list=v=>Array.isArray(v)?v.filter(x=>typeof x==='string'):[];
  const seen=new Set();
- const records=(Array.isArray(data?.nodes)?data.nodes:[]).filter(n=>{if(!n||typeof n.mac!=='string'||!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(n.mac)||seen.has(n.mac.toLowerCase()))return false;seen.add(n.mac.toLowerCase());return true;}).map(n=>({...n,kind:kinds.includes(n.kind)?n.kind:'unknown',vendor:typeof n.vendor==='string'?n.vendor:'',flags:[...new Set(list(n.flags))].filter(f=>Object.hasOwn(policyNames,f)),warnings:list(n.warnings),ips:list(n.ips),selected:!!n.selected}));
+ const records=(Array.isArray(data?.nodes)?data.nodes.slice(0,200):[]).filter(n=>{if(!n||typeof n.mac!=='string'||!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(n.mac)||seen.has(n.mac.toLowerCase()))return false;seen.add(n.mac.toLowerCase());return true;}).map(n=>({...n,kind:kinds.includes(n.kind)?n.kind:'unknown',vendor:typeof n.vendor==='string'?n.vendor:'',flags:[...new Set(list(n.flags))].filter(f=>Object.hasOwn(policyNames,f)),warnings:list(n.warnings),ips:list(n.ips),selected:!!n.selected}));
  const byMac=new Map(records.map(n=>[n.mac,n]));
  const state={active:null,page:0,zoom:1,positions:new Map(),issues:new Map()};
  const W=1160,H=784;
@@ -234,7 +236,9 @@ function init(){
  }
  function draw(){state.issues=calculateWarnings();const present=layout();drawMap(present);drawTable(present.output);renderPanel();drawIssues();drawPager(present.pageCount);}
  function select(mac){state.active=mac;draw();}
- search?.addEventListener('input',()=>{state.page=0;draw();});filter?.addEventListener('change',()=>{state.page=0;draw();});
+ let frame=0;const schedule=()=>{state.page=0;if(!frame)frame=requestAnimationFrame(()=>{frame=0;draw();});};
+ search?.addEventListener('input',schedule);filter?.addEventListener('change',schedule);
+ window.addEventListener('pagehide',()=>{if(frame){cancelAnimationFrame(frame);frame=0;}});
  document.getElementById('iptm-topo-reset')?.addEventListener('click',()=>{state.positions.clear();state.zoom=1;draw();});
  for(const [id,action]of [['iptm-topo-zoom-in',1.2],['iptm-topo-zoom-out',1/1.2]])document.getElementById(id)?.addEventListener('click',()=>{state.zoom=Math.max(.75,Math.min(1.8,state.zoom*action));draw();});
  const form=document.getElementById('iptm-topology-save');
@@ -249,10 +253,9 @@ function init(){
  });
  draw();
 }
-const observer=new MutationObserver(()=>{if(document.getElementById('iptm-topology-svg')&&!document.getElementById('iptm-topology-svg').dataset.ready)init();});
 function bootTopology(){
  if(!document.querySelector('.iptm-view-topology,#iptm-topology-svg'))return;
- init();observer.observe(document.body,{childList:true,subtree:true});
+ init();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bootTopology);
 else bootTopology();

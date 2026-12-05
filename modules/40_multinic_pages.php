@@ -236,7 +236,7 @@ function pg_multinic(): void {
             echo '<label>Reservation (una per riga: <code>mac ip [hostname]</code> oppure JSON)<textarea name="dhcp_reservations" rows="6" maxlength="60000" placeholder="aa:bb:cc:dd:ee:ff 192.168.1.50 laptop-soggiorno"></textarea></label>';
             echo '<label><input type="checkbox" name="allow_in_pool" value="1"> Consentire IP dentro il pool dinamico (solo avviso)</label>';
             echo '<p class="ops"><button class="s" type="submit" name="action" value="dhcp_reservations_check">Controlla</button> ';
-            echo '<button class="g" type="submit" name="action" value="dhcp_reservations_apply" onclick="return confirm(\'Scrivere queste reservation su Pi-hole (dhcp.hosts)?\');">Applica su Pi-hole</button></p></form></div>';
+            echo '<button class="g" type="submit" name="action" value="dhcp_reservations_apply" data-iptm-confirm="Scrivere queste prenotazioni su Pi-hole (dhcp.hosts)?">Applica su Pi-hole</button></p></form></div>';
 
             echo '<details class="iptm-dhcp-activate"><summary>Attivazione DHCP da console</summary><p>Prima configura e attiva la scheda con IP statico e verifica che Pi-hole resti sul master primario. Per l&#39;attivazione usa il terminale locale e conferma la separazione fisica delle reti.</p><code>sudo iptm-helper net-runtime install-guard</code><p>Prepara il piano con <code>net-runtime dhcp-stage</code>, quindi usa <code>apply HASH</code> e <code>confirm TOKEN</code> entro 180 secondi. Nessuna attivazione automatica da questa pagina.</p></details>';
         }

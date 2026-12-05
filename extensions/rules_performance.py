@@ -8,9 +8,9 @@ from __future__ import annotations
 from collections import Counter
 import json
 import sys
+from rules_optimizer import parse, MAX_INPUT, MAX_LINES
 
-MAX_BYTES = 2097152
-MAX_LINES = 30000
+MAX_BYTES = MAX_INPUT
 
 class AuditError(ValueError):
     pass
@@ -19,43 +19,33 @@ class AuditError(ValueError):
 def analyze(raw: str) -> dict:
     if not isinstance(raw, str) or not raw or len(raw.encode('utf-8')) > MAX_BYTES or '\x00' in raw:
         raise AuditError('Rules assenti, troppo grandi o non testuali')
-    lines=raw.splitlines()
-    if len(lines)>MAX_LINES:raise AuditError('Troppe regole')
-    stats=Counter()
-    chain_hits=Counter()
-    filter_table=False
-    table=None
-    checks=[]
-    seen=set()
-    duplicates=[]
-    rules=[]
-    for lineno,line in enumerate(lines,1):
-        t=line.strip()
-        if t.startswith('*'):
-            table=t[1:];filter_table=table=='filter'
-        if t=='COMMIT':filter_table=False;table=None
-        if not t.startswith('-A '):continue
-        parts=t.split()
-        if len(parts)<4:continue
-        chain=parts[1]
+    try:
+        _, rules, _, _, _ = parse(raw)
+    except ValueError as exc:
+        raise AuditError(str(exc)) from exc
+    stats=Counter(); chain_hits=Counter(); checks=[]; seen=set(); duplicates=[]; duplicate_total=0
+    for r in rules:
+        tok=r.tokens; target=r.target
         stats['rules']+=1
-        if len(rules)<15000:rules.append((lineno,chain,t))
-        chain_hits[chain]+=1
-        key=(table,t)
-        if key in seen and len(duplicates)<20:duplicates.append(lineno)
+        chain_hits[f'{r.table}/{r.chain}']+=1
+        key=(r.table,r.text)
+        if key in seen:
+            duplicate_total+=1
+            if len(duplicates)<20:duplicates.append(r.index+1)
         seen.add(key)
-        if '-j LOG' in t or '-j NFLOG' in t or '-j ULOG' in t:stats['logging']+=1
-        if '--match-set' in t:stats['ipset_lookups']+=1
-        if '-m hashlimit' in t:stats['hashlimit']+=1
-        if '-m recent' in t:stats['recent']+=1
-        if 'NFQUEUE' in t or '-j QUEUE' in t:stats['userspace_queue']+=1
-        if '-j TCPMSS' in t:stats['tcp_mss']+=1
-        if ' -p udp ' in f' {t} ' and '--dport 443' in t and '-j DROP' in t:stats['quic_block']+=1
-        if '-m string' in t or '-m layer7' in t:stats['payload_inspection']+=1
-        if '-j TARPIT' in t:stats['tarpit']+=1
-        if ' --hashlimit-above ' in t and ('kb/s' in t or 'mb/s' in t):stats['rate_drops']+=1
-        if t.startswith(('-A INPUT ','-A FORWARD ','-A OUTPUT ')) and '-j LOG' in t:stats['hot_path_logs']+=1
-        if filter_table and '--tcp-flags' in t and '-j LOG-DROP' in t:stats['tcp_flag_drop']+=1
+        if target in ('LOG','NFLOG','ULOG'):stats['logging']+=1
+        if '--match-set' in tok:stats['ipset_lookups']+=1
+        if 'hashlimit' in tok:stats['hashlimit']+=1
+        if 'recent' in tok:stats['recent']+=1
+        if target in ('NFQUEUE','QUEUE'):stats['userspace_queue']+=1
+        if target=='TCPMSS':stats['tcp_mss']+=1
+        if r.proto()=='udp' and r.has_port(443) and target=='DROP':stats['quic_block']+=1
+        if 'string' in tok or 'layer7' in tok:stats['payload_inspection']+=1
+        if target=='TARPIT':stats['tarpit']+=1
+        rate=r.option('--hashlimit-above')
+        if rate and any(unit in rate.lower() for unit in ('kb/s','mb/s')) and target in ('DROP','REJECT'):stats['rate_drops']+=1
+        if r.chain in ('INPUT','FORWARD','OUTPUT') and target=='LOG':stats['hot_path_logs']+=1
+        if r.table=='filter' and '--tcp-flags' in tok and target=='LOG-DROP':stats['tcp_flag_drop']+=1
     def add(code,level,title,detail,action,benefit):
         checks.append({'id':code,'priority':level,'title':title,'detail':detail,'recommendation':action,'security_tradeoff':benefit})
     if stats['rate_drops']:
@@ -76,7 +66,7 @@ def analyze(raw: str) -> dict:
     if stats['logging']>=15:
         add('logging','medio','Numerose regole di logging',
             'LOG/NFLOG può sovraccaricare CPU e disco sotto scansione o picchi.',
-            'Ridurre bl_log, logdrop_on e log_drop o alzare i limiti dei messaggi; mantenere solo eventi importanti.',
+            'Misurare e limitare la frequenza dei messaggi, conservando gli eventi necessari per audit.',
             'Meno log riduce tracciabilità e auditing; non disabilita i DROP stessi.')
     if stats['ipset_lookups']>=24:
         add('ipsets','medio','Molte verifiche IPSet per pacchetto',
@@ -95,7 +85,7 @@ def analyze(raw: str) -> dict:
             'Il TARPIT può avere un effetto deterrente limitato.')
     if duplicates:
         add('duplicates','basso','Regole testualmente duplicate',
-            f'{len(duplicates)} possibili duplicati alle righe: '+', '.join(map(str,duplicates[:8])),
+            f'{duplicate_total} possibili duplicati alle righe: '+', '.join(map(str,duplicates[:8])),
             'Valutare una singola occorrenza dopo verifica dell’ordine delle catene.',
             'Duplicati in catene diverse non devono essere unificati alla cieca.')
     if not checks:

@@ -373,9 +373,9 @@ function pg_apps() {
     if (!$found) {
         echo '<p class=mut>Nessun software del catalogo risulta installato o in ascolto. Puoi comunque abilitare voci dal catalogo completo sotto (es. Shelly/MQTT).</p>';
     } else {
-        echo '<p><button type=button class=s onclick="this.closest(\'.card\').querySelectorAll(\'.acb\').forEach(c=>c.checked=true)">Seleziona tutto</button> '
-            . '<button type=button class=s onclick="this.closest(\'.card\').querySelectorAll(\'.acb\').forEach(c=>c.checked=false)">Nessuna</button></p>';
-        echo '<p><button type=button class=s onclick="document.querySelectorAll(\'.acb[data-iptm-no-listener=1]\').forEach(c=>c.checked=false)">Deseleziona profili senza listener rilevato (solo selezione)</button></p>';
+        echo '<p><button type=button class=s data-iptm-bulk="apps-on">Seleziona tutto</button> '
+            . '<button type=button class=s data-iptm-bulk="apps-off">Nessuna</button></p>';
+        echo '<p><button type=button class=s data-iptm-bulk="apps-no-listener">Deseleziona profili senza listener rilevato (solo selezione)</button></p>';
         echo '<p class=mut>Verifica le voci prima di salvare: container e porte personalizzate potrebbero non essere rilevati.</p>';
         echo '<table><tr><th>Software</th><th>Categoria</th><th>Porte</th><th>Ambito</th><th>Stato</th></tr>';
         foreach ($found as $x) $row($x, true);

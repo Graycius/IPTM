@@ -2,7 +2,9 @@
 // ===================== MODELLO (parse / serializza) =====================
 function parse_rules(string $txt): array {
     static $memo = []; $mk = hash('sha256',$txt); if (isset($memo[$mk])) return $memo[$mk];
-    if (count($memo) > 8) array_shift($memo);
+    // Avoid retaining several large models in the request cache.
+    if (strlen($txt)>262144) return parse_rules_raw($txt);
+    if (count($memo)>=4) array_shift($memo);
     return $memo[$mk] = parse_rules_raw($txt);
 }
 function parse_rules_raw(string $txt): array {

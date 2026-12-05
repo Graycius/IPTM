@@ -7,7 +7,7 @@ No firewall modification, packet payload capture or persistent activity log.
 import collections
 import ipaddress
 import json
-from command_transport import capture, OutputLimitError
+from command_transport import capture, OutputLimitError, strict_json_loads
 import re
 import subprocess
 
@@ -30,13 +30,14 @@ def bounded_output(argv, limit, timeout):
 
 def parse_neighbours(raw):
     try:
-        entries=json.loads(raw)
+        entries=strict_json_loads(raw)
     except (ValueError,TypeError):
-        return {}
-    if not isinstance(entries,list):
-        return {}
+        raise ValueError("Inventario vicini JSON non valido")
+    if not isinstance(entries,list) or len(entries)>2048:
+        raise ValueError("Inventario vicini non valido o eccessivo")
     found={}
-    for row in entries[:2048]:
+    ambiguous=set()
+    for row in entries:
         if not isinstance(row,dict):
             continue
         ip,mac=row.get('dst'),row.get('lladdr')
@@ -49,13 +50,17 @@ def parse_neighbours(raw):
         except ValueError:
             continue
         if obj.is_private and not (obj.is_loopback or obj.is_unspecified or obj.is_multicast):
-            found[str(obj)]=mac.lower()
+            key=str(obj)
+            if key in found and found[key]!=mac.lower():ambiguous.add(key)
+            found[key]=mac.lower()
+    for key in ambiguous:found.pop(key,None)
     return found
 
 
 def neighbours():
     state, raw=bounded_output(['ip','-j','-4','neigh','show'],200000,3)
-    return parse_neighbours(raw) if state=='ok' else {}
+    if state!='ok':raise ValueError('Inventario vicini non disponibile')
+    return parse_neighbours(raw)
 
 
 def kernel_data():
@@ -75,7 +80,7 @@ def analyze(raw, mapping):
     totals = collections.defaultdict(lambda: {'connections': 0, 'tcp': 0, 'udp': 0, 'other_protocol': 0,
                                                'dns': 0, 'dot': 0, 'https': 0, 'other': 0})
     seen = 0
-    for line in raw.splitlines()[:MAX_ROWS]:
+    for line in raw.split("\n",MAX_ROWS)[:MAX_ROWS]:
         # Original-direction tuple only. Reply tuple often repeats src/dst and
         # must not count as an independent connection.
         m = re.search(r'\bsrc=(\d{1,3}(?:\.\d{1,3}){3})\s+dst=(\d{1,3}(?:\.\d{1,3}){3})\b', line)
@@ -94,19 +99,23 @@ def analyze(raw, mapping):
         item = totals[client]
         item['connections'] += 1
         item[proto if proto != 'other' else 'other_protocol'] += 1
-        item['dns' if port == 53 else 'dot' if port == 853 else 'https' if port == 443 else 'other'] += 1
+        item['dns' if proto in ('tcp','udp') and port == 53 else 'dot' if proto=='tcp' and port == 853 else 'https' if proto in ('tcp','udp') and port == 443 else 'other'] += 1
         seen += 1
     return [{'ip': ip, 'mac': mapping[ip], **stat} for ip, stat in sorted(
         totals.items(), key=lambda item: (-item[1]['connections'], ipaddress.ip_address(item[0])))[:40]], seen
 
 
 def main():
-    mapping = neighbours()
+    try:mapping = neighbours()
+    except ValueError:
+        print(json.dumps({"ok":False,"source":"neighbours-unavailable","partial":True,"devices":[]}))
+        return
     status, raw = kernel_data()
+    if status=="truncated" and not raw.endswith("\n"):raw=raw.rpartition("\n")[0]
     devices, connections = analyze(raw, mapping)
     print(json.dumps({'ok': status in ('kernel', 'netlink', 'truncated'), 'source': status,
                       'neighbours': len(mapping), 'connections': connections,
-                      'devices': devices, 'partial': status == 'truncated' or len(raw.splitlines()) > MAX_ROWS,
+                      'devices': devices, 'partial': True, 'complete_inventory': False,
                       'note': 'Solo connessioni tracciate e IP presenti in ip neigh. Nessuna attribuzione alle app Android. HTTPS non viene decifrato.'}))
 
 

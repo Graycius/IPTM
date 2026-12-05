@@ -9,7 +9,11 @@ function appendRow(template, target) {
  let n=1000;
  const names=Array.from(template.content.querySelectorAll('[name]'),e=>e.name);
  while(names.some(name=>used.has(name.replace(/__i__/g,String(n)))))n++;
- holder.insertAdjacentHTML('beforeend',template.innerHTML.replace(/__i__/g,String(n)));
+ const fragment=template.content.cloneNode(true);
+ for(const el of fragment.querySelectorAll('*')){
+  for(const attr of [...el.attributes])if(['name','id','for','aria-describedby','aria-labelledby','form'].includes(attr.name)&&attr.value.includes('__i__'))el.setAttribute(attr.name,attr.value.replace(/__i__/g,String(n)));
+ }
+ holder.append(fragment);
 }
 function adder(btn,tpl,cont){const b=q(btn),t=q(tpl),c=q(cont);if(b&&t&&c)b.addEventListener('click',()=>appendRow(t,c));}
 adder('#fadd','#ftpl','#ftab');adder('#padd','#ptpl','#plist');

@@ -8,6 +8,7 @@ Authenticated local ZIP uploads remain possible. Ed25519 signatures are optional
 """
 from __future__ import annotations
 import hashlib,json,os,pathlib,re,shutil,stat,subprocess,sys,tempfile,zipfile,tokenize,time,contextlib,io
+from command_transport import strict_json_loads as strict_loads, read_regular
 
 VERSION_RX=re.compile(r'[0-9]+(?:\.[0-9]+){1,3}\Z')
 PATH_RX=re.compile(r'(?:modules/[0-9]{2}_[a-z0-9_]+\.php|actions/[a-z_]+\.php|assets/[a-z]+\.(?:css|js)|extensions/[a-z0-9_]+\.py|runtime/iptm-[a-z-]+(?:\.py)?|loader/iptables-manager\.php|CHANGELOG\.md)\Z')
@@ -63,16 +64,47 @@ def read_verified_archive(path,sha):
     if not re.fullmatch(r'[a-f0-9]{64}',sha):raise UpdateError('SHA-256 non valido')
     # Hash and parse the same bounded immutable snapshot. Never reopen a
     # pathname after verification (upload replacement / concurrent rename).
-    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC)
     try:
         meta=os.fstat(fd)
-        if not stat.S_ISREG(meta.st_mode) or not 1<=meta.st_size<=18*1024*1024:
+        if not stat.S_ISREG(meta.st_mode) or meta.st_nlink!=1 or not 1<=meta.st_size<=18*1024*1024:
             raise UpdateError('Archivio non regolare o dimensione eccessiva')
         with os.fdopen(fd,'rb',closefd=False) as f:archive=f.read(18*1024*1024+1)
+        end=os.fstat(fd)
+        if len(archive)!=meta.st_size or (meta.st_mtime_ns,meta.st_ctime_ns,meta.st_nlink)!=(end.st_mtime_ns,end.st_ctime_ns,end.st_nlink):
+            raise UpdateError('Archivio modificato durante la lettura')
     finally:os.close(fd)
     if len(archive)>18*1024*1024 or hashlib.sha256(archive).hexdigest()!=sha:
         raise UpdateError('Hash archivio differente o dimensione eccessiva')
     return archive
+
+
+def pin_web_upload(source, destination, sha):
+    """Copy the exact authorised web ZIP, never follow or unlink a web path.
+
+    This is called by self-update with a generated name and a root-private
+    mktemp directory. The old cp command could follow a replaced ancestor or
+    block on a FIFO and could consume unlimited disk before checking size.
+    """
+    import pwd
+
+    if os.geteuid() != 0:
+        raise UpdateError('Copia aggiornamento richiede root')
+    source, destination = pathlib.Path(source), pathlib.Path(destination)
+    if (not source.is_absolute() or '..' in source.parts or source.parent.name != 'update' or
+            not re.fullmatch(r'package-[a-f0-9]{32}\.zip', source.name) or
+            not destination.is_absolute() or '..' in destination.parts or destination.name != 'package.zip' or
+            not isinstance(sha, str) or not re.fullmatch(r'[a-f0-9]{64}', sha)):
+        raise UpdateError('Percorsi copia aggiornamento non validi')
+    check_dir(destination.parent)
+    if destination.parent.stat().st_mode & 0o077:
+        raise UpdateError('Directory copia aggiornamento non privata')
+    uid = pwd.getpwnam('www-data').pw_uid
+    data = read_regular(source, owner=uid, private=True, limit=8*1024*1024, parent_owners={uid,0})
+    if hashlib.sha256(data).hexdigest() != sha:
+        raise UpdateError('SHA-256 del pacchetto diverso da quello autorizzato')
+    shared_transport().durable_replace(destination, data, mode=0o600, create_only=True)
+
 
 SIGNING_KEY=pathlib.Path('/etc/iptm-update-ed25519.pub')
 
@@ -118,6 +150,8 @@ def parse_package(path,sha,require_publisher=False):
         total=0
         for info in infos:
             name=info.filename
+            if info.orig_filename != name or info.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):
+                raise UpdateError('Nome o compressione ZIP non supportati')
             if (name!='native-manifest.json' and not PATH_RX.fullmatch(name)) or info.is_dir() or info.flag_bits&1:
                 raise UpdateError('Percorso archivio non consentito: '+name)
             if (info.external_attr>>16)&0o170000 not in (0,stat.S_IFREG):
@@ -126,8 +160,8 @@ def parse_package(path,sha,require_publisher=False):
             total+=info.file_size
             if total>18*1024*1024:raise UpdateError('Archivio espanso eccessivo')
         if z.testzip() is not None:raise UpdateError('CRC archivio non valido')
-        manifest=json.loads(z.read('native-manifest.json'))
-        if not isinstance(manifest,dict) or set(manifest)!= {'format','schema','version','sha256'} or manifest['format']!='iptm-native' or manifest['schema']!=1 or not isinstance(manifest['sha256'],dict):
+        manifest=strict_loads(z.read('native-manifest.json'))
+        if not isinstance(manifest,dict) or set(manifest)!= {'format','schema','version','sha256'} or manifest['format']!='iptm-native' or (type(manifest['schema']) is not int or manifest['schema']!=1) or not isinstance(manifest['sha256'],dict):
             raise UpdateError('Manifest native non valido')
         version=manifest['version']
         if not isinstance(version,str) or not VERSION_RX.fullmatch(version):raise UpdateError('Versione nativa non valida')
@@ -149,6 +183,13 @@ def parse_package(path,sha,require_publisher=False):
             if actions!={k for k in data if k.startswith('actions/')}:raise UpdateError('Controller diversi dal loader')
         if ("APP_VERSION = '"+version+"'" not in loader or
             not re.search(r'(?m)^# iptm-helper v'+re.escape(version)+r'(?:\s|$)',helper)):raise UpdateError('Versioni incoerenti in loader/helper')
+        bootstrap=data.get('modules/00_bootstrap.php',b'').decode('utf-8')
+        if not re.search(r"(?m)^const APP_VERSION = '"+re.escape(version)+r"';\s*$",bootstrap):raise UpdateError('Versione applicazione incoerente')
+        if tuple(map(int,version.split('.'))) >= (6,0,22):
+            app_build=re.search(r"(?m)^const APP_BUILD = '([^']+)';\s*$",bootstrap)
+            helper_build=re.search(r'(?m)^# iptm-helper v[^ ]+ \(build ([^ )]+)\)',helper)
+            if not app_build or not helper_build or app_build.group(1)!=helper_build.group(1):raise UpdateError('Build applicazione/helper incoerente')
+            if not all(name in data for name in ('assets/app.css','extensions/native_update.py','extensions/command_transport.py')):raise UpdateError('Componenti essenziali assenti')
         if '/web/releases/'+version not in loader:raise UpdateError('Loader native non punta alla propria release')
         if require_publisher: verify_publisher_signature(archive)
         return version,data
@@ -197,12 +238,12 @@ def verified_confirmed_qos(profile):
         check=subprocess.run(['/usr/bin/python3','-B',str(engine),'status'],
                              capture_output=True,text=True,timeout=20)
         if check.returncode:return False
-        data=json.loads(check.stdout)
+        data=strict_loads(check.stdout)
         if data.get('state')!='confirmed' or data.get('verified') is not True or data.get('interface')!=profile.get('interface'):return False
         adaptive=pathlib.Path('/var/lib/iptm-qos-engine/adaptive.json')
         if adaptive.exists():
             if adaptive.is_symlink() or not adaptive.is_file() or adaptive.stat().st_uid or adaptive.stat().st_mode&0o077:return False
-            if json.loads(adaptive.read_text()).get('trial') is not None:return False
+            if strict_loads(read_regular(adaptive,owner=0,private=True,limit=1024*1024)).get('trial') is not None:return False
         return True
     except (OSError,ValueError,subprocess.TimeoutExpired):return False
 
@@ -217,7 +258,9 @@ def preflight_network_transactions(target_version):
     if config.exists() or config.is_symlink():
         if config.is_symlink() or not config.is_file() or config.stat().st_uid!=0 or config.stat().st_mode&0o022:
             raise UpdateError('Configurazione web non protetta')
-        try: cfg=json.loads(config.read_text())
+        try:
+
+            cfg=strict_loads(read_regular(config,owner=0,limit=65536))
         except (OSError,ValueError) as exc: raise UpdateError('Configurazione web non valida') from exc
         if not isinstance(cfg,dict): raise UpdateError('Configurazione web non valida')
         data_dir=cfg.get('DATA_DIR',data_dir)
@@ -252,8 +295,10 @@ def preflight_network_transactions(target_version):
         if not p.exists() and not p.is_symlink(): continue
         if p.is_symlink() or not p.is_file() or p.stat().st_uid!=0 or p.stat().st_mode & 0o077:
             raise UpdateError('Journal rete non protetto: '+raw)
-        try:doc=json.loads(p.read_text())
-        except (ValueError,UnicodeError) as _cause256:raise UpdateError('Journal rete non valido: '+raw) from _cause256
+        try:
+
+            doc=strict_loads(read_regular(p,owner=0,private=True,limit=1024*1024))
+        except (OSError,ValueError,UnicodeError) as _cause256:raise UpdateError('Journal rete non valido: '+raw) from _cause256
         if not isinstance(doc,dict):raise UpdateError('Journal rete non valido: '+raw)
         if raw.endswith('/unshaped-calibration.json') and doc.get('state')=='pending':
             raise UpdateError('Calibrazione senza shaping in corso: attendere il ripristino CAKE')
@@ -262,11 +307,16 @@ def preflight_network_transactions(target_version):
 
 def journal_blocks_update(doc,target_version,raw):
     # A reinstall of the same version is also unsafe during a trial or rollback.
-    busy={'pending','applying','rolling-back','rollback-failed','reconciling','recovery_required'}
-    if any(doc.get(k) in busy for k in ('state','status')):return True
-    if 'confirmed' in (doc.get('state'),doc.get('status')) and doc.get('version')!=target_version:
+    if not isinstance(doc,dict):return True
+    states=[doc[k] for k in ('state','status') if k in doc]
+    # Only recognised terminal states are eligible. Conflicting state/status,
+    # missing fields, new or malformed journal formats require manual recovery.
+    if not states or any(type(v) is not str for v in states) or len(set(states))!=1:return True
+    state=states[0]
+    if state=='confirmed':
+        if doc.get('version')==target_version:return False
         return not (raw.endswith('/iptm-qos-engine/active.json') and doc.get('state')=='confirmed' and verified_confirmed_qos(doc))
-    return False
+    return state not in ('rolled-back','restored','completed','recovered','cancelled')
 
 def quarantine_failed_release(release, web, *, state=STATE, base=RELEASE_BASE):
     """Preserve a failed tree outside releases only after verified recovery.
@@ -304,7 +354,7 @@ def release_matches(root, data, version):
         if root.stat().st_mode & 0o005 != 0o005: return False
         expected = {k: hashlib.sha256(v).hexdigest() for k,v in data.items() if k.startswith(WEB_GROUPS)}
         manifest = root/'native-manifest.json'
-        if manifest.is_symlink() or json.loads(manifest.read_text()) != {'version':version,'sha256':expected}: return False
+        if manifest.is_symlink() or strict_loads(manifest.read_text()) != {'version':version,'sha256':expected}: return False
         actual = set()
         for path in root.rglob('*'):
             st = path.lstat()
@@ -375,7 +425,7 @@ def legacy_journal_web(state=STATE):
     marker=state/'pending.json'
     if marker.is_symlink() or not marker.is_file() or marker.stat().st_uid or marker.stat().st_mode&0o077 or marker.stat().st_size>16*1024*1024:
         raise UpdateError('Journal aggiornamento non protetto')
-    obj=json.loads(marker.read_text())
+    obj=strict_loads(marker.read_text())
     if not isinstance(obj,dict):raise UpdateError('Journal non valido')
     if obj.get('format')=='iptm.update.v1' and obj.get('phase')=='pending':
         rows=obj.get('files')
@@ -409,7 +459,7 @@ def legacy_precommit_health(version):
     manifest=root/'native-manifest.json'
     if manifest.is_symlink() or not manifest.is_file() or manifest.stat().st_uid or manifest.stat().st_mode&0o022:
         raise UpdateError('Manifest release non protetto')
-    meta=json.loads(manifest.read_text())
+    meta=strict_loads(manifest.read_text())
     if meta.get('version')!=version or not isinstance(meta.get('sha256'),dict):raise UpdateError('Manifest release non valido')
     data={}
     for name,digest in meta['sha256'].items():
@@ -432,7 +482,7 @@ def legacy_precommit_health(version):
 
 def previous_from_journal(web,state):
     import base64
-    j=json.loads((state/'pending.json').read_text())
+    j=strict_loads((state/'pending.json').read_text())
     if j.get('format')=='iptm.update.v1':
         rows=[r for r in j['files'] if r.get('target')==str(web) and r.get('present') is True]
         if len(rows)!=1:return None
@@ -456,7 +506,7 @@ def repair_release_modes(root, data, version):
     check_dir(root)
     expected={k:hashlib.sha256(v).hexdigest() for k,v in data.items() if k.startswith(WEB_GROUPS)}
     manifest=root/'native-manifest.json'
-    if manifest.is_symlink() or not manifest.is_file() or json.loads(manifest.read_text())!={'version':version,'sha256':expected}: return False
+    if manifest.is_symlink() or not manifest.is_file() or strict_loads(manifest.read_text())!={'version':version,'sha256':expected}: return False
     paths=list(root.rglob('*')); actual=set()
     for p in paths:
         st=p.lstat()
@@ -540,6 +590,7 @@ def _migrate(web,archive,sha,force):
         backup_started=False
         preserved=None
         published=False
+        created_release=False
         try:
             try:
                 checked_recovery(['stage','--state',str(STATE),'--web',str(web)])
@@ -553,6 +604,7 @@ def _migrate(web,archive,sha,force):
                     exchange_release(preserved,new_root)
                 else:
                     os.replace(candidate,new_root)
+                    created_release=True
                 published=True
                 for name,dest in RUNTIME.items():put_file(dest,data[name],0o755 if dest==HELPER else 0o644)
                 put_file(web,data['loader/iptables-manager.php'],0o644)
@@ -594,7 +646,7 @@ def _migrate(web,archive,sha,force):
                     recovered=True  # no root worker or loader was replaced
                 if recovered and published and preserved is not None:
                     exchange_release(preserved,new_root)
-                if recovered and published and preserved is None:
+                if recovered and created_release and preserved is None:
                     result=quarantine_failed_release(new_root,web)
                     print('IPTM failed release: '+result,file=sys.stderr,flush=True)
                 raise
@@ -609,7 +661,7 @@ def _migrate(web,archive,sha,force):
         try:
             r=subprocess.run(['/usr/bin/python3','-B',str(post),'ensure'],capture_output=True,text=True,timeout=100)
             if not r.returncode:
-                migration={'state':'completed','detail':json.loads(r.stdout)}
+                migration={'state':'completed','detail':strict_loads(r.stdout)}
             else:
                 migration={'state':'pending','detail':(r.stderr or r.stdout)[-600:]}
         except (OSError,ValueError,subprocess.TimeoutExpired) as e:
@@ -623,7 +675,7 @@ def _migrate(web,archive,sha,force):
             try:
                 result=subprocess.run(['/usr/bin/python3','-B',str(worker),'apply'],
                                       capture_output=True,text=True,timeout=45)
-                post_cleanup=json.loads(result.stdout) if result.returncode==0 else {
+                post_cleanup=strict_loads(result.stdout) if result.returncode==0 else {
                     'ok':False,'error':(result.stderr or result.stdout)[-400:]}
             except (OSError,ValueError,subprocess.TimeoutExpired) as exc:
                 post_cleanup={'ok':False,'error':str(exc)[:220]}
@@ -694,7 +746,7 @@ def verified_retired_tree(item):
     man=item/'native-manifest.json'
     if man.is_symlink() or not man.is_file() or man.stat().st_uid or man.stat().st_mode&0o022 or man.stat().st_size>256*1024:
         return False
-    metadata=json.loads(man.read_text())
+    metadata=strict_loads(man.read_text())
     if not isinstance(metadata,dict):return False
     hashes=metadata.get('sha256')
     if metadata.get('version')!=item.name or not isinstance(hashes,dict) or not hashes:return False
@@ -782,7 +834,7 @@ def cleanup_after_legacy_commit(version):
         with software_lock():
             if (STATE/'pending.json').exists() or not marker.is_file() or marker.is_symlink() or marker.stat().st_uid or marker.stat().st_mode&0o077:
                 return {'reason':'missing-or-pending-context'}
-            context=json.loads(marker.read_text())
+            context=strict_loads(marker.read_text())
             if context.get('current')!=version:return {'reason':'context-version-mismatch'}
             check=subprocess.run([str(HELPER),'version'],capture_output=True,text=True,timeout=15)
             if check.returncode or check.stdout.strip()!=version:return {'reason':'helper-version-mismatch'}
@@ -823,7 +875,7 @@ def pack_local_release(version, dest_zip, *, base=RELEASE_BASE):
     man=root/'native-manifest.json'
     if man.is_symlink() or not man.is_file():
         raise UpdateError('Manifest release assente')
-    metadata=json.loads(man.read_text())
+    metadata=strict_loads(man.read_text())
     if metadata.get('version')!=version or not isinstance(metadata.get('sha256'), dict):
         raise UpdateError('Manifest release non valido')
     hashes=metadata['sha256']
@@ -1231,6 +1283,8 @@ def manual_release_cleanup(mode, expected=None, versions=()):
 
 
 def main():
+    if len(sys.argv)==5 and sys.argv[1]=='pin-upload':
+        pin_web_upload(*sys.argv[2:]);return
     if len(sys.argv)>=3 and sys.argv[1]=='release-cleanup':
         mode=sys.argv[2]
         if len(sys.argv)==3 and mode in ('preview','apply','select-preview','migrate-preview','archive-preview'):result=manual_release_cleanup(mode)

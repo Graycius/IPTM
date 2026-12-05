@@ -7,25 +7,29 @@ case 'ssh_continuity_recover': {
     $client=(string)($_SERVER['REMOTE_ADDR']??'');
     $nets=(string)(S_get()['lan_nets']??'');
     if (!filter_var($client,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4) || !ip_in_nets($client,$nets)) {
-        flash('Recupero disponibile solo dal PC autorizzato nella LAN configurata.','err'); break;
+        flash('Diagnosi disponibile solo da un indirizzo nella LAN configurata.','err'); break;
     }
     [$rc,$o,$e]=priv('ssh-continuity',null,['repair',$client]);
     $j=json_decode($o,true);
-    if ($rc!==0 || !is_array($j) || empty($j['ok'])) {
-        flash('Ripristino SSH respinto: '.herr((string)($j['error']??$e??$o)),'err'); break;
+    if ($rc!==0 || !is_array($j) || empty($j['ok']) || ($j['readonly']??false)!==true || ($j['changed']??null)!==false) {
+        flash('Diagnosi SSH non riuscita: '.herr((string)($j['error']??$e??$o)),'err'); break;
     }
-    audit('SSH session continuity recovery from verified LAN client');
-    flash((string)($j['reason']??'Protezione SSH verificata.'),'ok');break;
+    audit('SSH continuity diagnostic (read-only)');
+    flash((string)($j['reason']??'Diagnosi SSH completata, nessuna modifica.'),'ok');break;
 }
 case 'cs_feed_stage': {
     $back='p=crowdsec&t=ecosistema';
     if(($_SESSION['role']??'viewer')!=='admin'){flash('Solo amministratore.','err');break;}
-    $urls=preg_split('/\r?\n/',trim((string)($_POST['feed_urls']??'')));
+    $rawUrls=$_POST['feed_urls']??null;$duration=$_POST['feed_duration']??'4h';
+    if(!is_string($rawUrls)||strlen($rawUrls)>2016||!is_string($duration)||!in_array($duration,['1h','4h','12h','24h','48h'],true)){
+        unset($_SESSION['iptm_feed_plan']);flash('Parametri feed non validi.','err');break;
+    }
+    $urls=preg_split('/\r?\n/',trim($rawUrls));
     $urls=array_values(array_unique(array_filter(array_map('trim',$urls),'strlen')));
     if(count($urls)<1||count($urls)>8||array_filter($urls,fn($u)=>strlen($u)>250)){
         flash('Selezionare 1-8 URL HTTPS di feed IP, massimo 250 caratteri.','err');break;
     }
-    $obj=['urls'=>$urls,'local_files'=>[],'duration'=>(string)($_POST['feed_duration']??'4h'),'reason'=>'iptm-feed'];
+    $obj=['urls'=>$urls,'local_files'=>[],'duration'=>$duration,'reason'=>'iptm-feed'];
     [$c,$out,$err]=priv('security-stack',json_encode($obj,JSON_THROW_ON_ERROR),['crowdsec-stage']);
     $v=json_decode($out,true);
     if($c!==0||!is_array($v)||empty($v['ok'])||!preg_match('/^[a-f0-9]{64}$/D',(string)($v['sha256']??''))){
@@ -36,13 +40,14 @@ case 'cs_feed_stage': {
 }
 case 'cs_feed_apply': {
     $back='p=crowdsec&t=ecosistema';$j=$_SESSION['iptm_feed_plan']??null;
-    $hash=(string)($_POST['feed_hash']??'');
+    $hash=$_POST['feed_hash']??'';
+    if(!is_string($hash)){unset($_SESSION['iptm_feed_plan']);flash('Hash piano non valido.','err');break;}
     if(($_SESSION['role']??'viewer')!=='admin'||!is_array($j)||time()-(int)($j['created']??0)>900||
        !preg_match('/^[a-f0-9]{64}$/D',$hash)||!hash_equals((string)($j['sha256']??''),$hash)){
         flash('Piano feed scaduto o hash diverso.','err');break;
     }
     [$c,$o,$e]=priv('security-stack',null,['crowdsec-apply',$hash]);$res=json_decode($o,true);
-    if($c===0&&!empty($res['ok']))unset($_SESSION['iptm_feed_plan']);
+    unset($_SESSION['iptm_feed_plan']); // Any attempted application requires a fresh approval.
     flash($c===0&&!empty($res['ok'])?'Decisioni CrowdSec importate tramite cscli, durata limitata.':
         'Importazione CrowdSec fallita: '.herr((string)($res['error']??$e??$o)),$c===0&&($res['ok']??false)===true?'ok':'err');break;
 }
@@ -59,13 +64,14 @@ case 'su_source_stage': {
     flash('Anteprima sorgente preparata, nessuna modifica alle regole.','ok');break;
 }
 case 'su_source_apply': {
-    $back='p=ips&t=ecosistema';$j=$_SESSION['iptm_suricata_source']??null;$hash=(string)($_POST['source_sha256']??'');
+    $back='p=ips&t=ecosistema';$j=$_SESSION['iptm_suricata_source']??null;$hash=$_POST['source_sha256']??'';
+    if(!is_string($hash)){unset($_SESSION['iptm_suricata_source']);flash('Hash sorgente non valido.','err');break;}
     if(($_SESSION['role']??'viewer')!=='admin'||!is_array($j)||time()-(int)($j['created']??0)>900||
        !preg_match('/^[a-f0-9]{64}$/D',$hash)||!hash_equals((string)($j['sha256']??''),$hash)){
         flash('Conferma sorgente non valida.','err');break;
     }
     [$c,$o,$e]=priv('security-stack',null,['suricata-apply',$hash]);$res=json_decode($o,true);
-    if($c===0&&!empty($res['ok']))unset($_SESSION['iptm_suricata_source']);
+    unset($_SESSION['iptm_suricata_source']);
     flash($c===0&&!empty($res['ok'])?'Sorgenti aggiornate e regole verificate con suricata -T. Reload resta manuale.':
         'Aggiornamento bloccato o fallito: '.herr((string)($res['error']??$e??$o)),$c===0&&($res['ok']??false)===true?'ok':'err');break;
 }
@@ -143,9 +149,15 @@ case 'cs_autodetect': {
         case 'cs_hub_update': { [$c, $o, $e] = priv('cs-hub-update'); audit('crowdsec hub update'); flash($c === 0 ? "Hub aggiornato:\n" . trim($o) : herr($o . $e), $c === 0 ? 'ok' : 'err'); $back = 'p=crowdsec'; break; }
         case 'cs_svc': { $act = (string)($_POST['act'] ?? 'restart'); $tgt = (string)($_POST['tgt'] ?? 'both'); [$c, $o, $e] = priv('cs-svc', null, [$act, $tgt]); audit("crowdsec svc $act $tgt"); flash($c === 0 ? "Servizio: $act ($tgt)\n" . trim($o) : herr($o . $e), $c === 0 ? 'ok' : 'err'); $back = 'p=crowdsec'; break; }
         case 'su_svc': { $act = (string)($_POST['act'] ?? 'restart'); [$c, $o, $e] = priv('su-svc', null, [$act]); audit("suricata svc $act"); flash($c === 0 ? "Suricata: $act\n" . trim($o) : herr($o . $e), $c === 0 ? 'ok' : 'err'); $back = 'p=ips'; break; }
-        case 'su_update': { [$c, $o, $e] = priv('su-update'); audit('suricata-update'); flash($c === 0 ? "Regole aggiornate:\n" . trim($o) : herr($o . $e), $c === 0 ? 'ok' : 'err'); $back = 'p=ips'; break; }
-        case 'su_source_enable': { $n = trim((string)($_POST['name'] ?? '')); [$c, $o, $e] = priv('su-source-enable', null, [$n]); audit("suricata enable-source $n"); flash($c === 0 ? trim($o) : herr($o . $e), $c === 0 ? 'ok' : 'err'); $back = 'p=ips&t=sorgenti'; break; }
-        case 'su_source_disable': { $n = trim((string)($_POST['name'] ?? '')); [$c, $o, $e] = priv('su-source-disable', null, [$n]); audit("suricata disable-source $n"); flash($c === 0 ? trim($o) : herr($o . $e), $c === 0 ? 'ok' : 'err'); $back = 'p=ips&t=sorgenti'; break; }
+        case 'su_update': {
+            $back='p=ips&t=stato';
+            if(($_SESSION['role']??'viewer')!=='admin'){flash('Solo amministratore.','err');break;}
+            [$c,$o,$e]=priv('su-update');$res=json_decode($o,true);
+            flash($c===0&&($res['ok']??false)===true?'Regole aggiornate e validate. Reload manuale.':'Aggiornamento rifiutato: '.herr((string)($res['error']??$e??$o)), $c===0&&($res['ok']??false)===true?'ok':'err');break;
+        }
+        case 'su_source_enable': case 'su_source_disable': {
+            $back='p=ips&t=ecosistema';flash('Usare anteprima e conferma della sorgente.','err');break;
+        }
         case 'su_iface': { $if = trim((string)($_POST['iface'] ?? '')); [$c, $o, $e] = priv('su-iface', null, [$if]); audit("suricata iface $if"); flash($c === 0 ? trim($o) : herr($o . $e), $c === 0 ? 'ok' : 'err'); $back = 'p=ips&t=config'; break; }
         case 'su_test': { [$c, $o, $e] = priv('su-test'); flash(($c === 0 ? "Test OK\n" : "Test fallito\n") . trim($o . $e), $c === 0 ? 'ok' : 'err'); $back = 'p=ips&t=config'; break; }
         case 'su_homenet': {
@@ -319,7 +331,7 @@ case 'cs_autodetect': {
                 !preg_match('/^[a-f0-9]{32}$/D',(string)($pd['txid']??'')) ||
                 !hash_equals((string)$pd['txid'],$txid))
                 throw new RuntimeException('Recupero assistito non autorizzato: conferma, scadenza o ID transazione non validi.');
-            $err=revert_pending(); // Stesso lock e watchdog; preflight snapshot obbligatorio.
+            $err=revert_pending($txid); // Recupero dello snapshot, anche a watchdog scaduto.
             if ($err!=='') throw new RuntimeException('Recupero non eseguito/verificato: '.$err);
             $marker=iptm_health_policy_marker_read();
             if (is_array($marker) && !empty($marker['token']) &&
@@ -347,7 +359,7 @@ case 'cs_autodetect': {
             if (empty($marker['token']) || empty($pd['txid']) ||
                 !hash_equals((string)$marker['token'],(string)$pd['txid']))
                 throw new RuntimeException('ID transazione non corrispondente: nessuna modifica effettuata; verificare da console.');
-            $err=revert_pending();
+            $err=revert_pending((string)$marker['token']);
             if ($err!=='') throw new RuntimeException('Rollback non verificato: '.$err);
             @unlink(iptm_health_policy_marker());
             $tx=$_SESSION['health_policy_active']??null;

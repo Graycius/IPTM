@@ -5,12 +5,13 @@ The rescue action can restore live IPv4 firewall rules; it never changes
 NetworkManager, interfaces, DHCP, routes or CAKE. Backups are root-only.
 """
 from __future__ import annotations
-from command_transport import capture
+from command_transport import capture, strict_json_loads
 import hashlib
 import subprocess
 import shutil
 import json
 import os
+import pwd
 from pathlib import Path
 import re
 import secrets
@@ -20,9 +21,10 @@ import tempfile
 import time
 import resource
 
-from network_audit import MAX_FILE_BYTES, MAX_FILES, audit, validate_dhcp
+from network_audit import (MAX_FILE_BYTES, MAX_FILES, audit, validate_dhcp,
+                           trusted_directory, read_root_file, allowed_config_path, scan_files)
 
-VERSION = '6.0.20'
+VERSION = '6.0.40'
 ROOT = Path('/')
 SNAPSHOTS = Path('/var/lib/iptm-network-guard/snapshots')
 ID_RE = re.compile(r'^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}$')
@@ -33,7 +35,7 @@ class GuardError(ValueError):
 
 
 def _safe_relative(name: str) -> tuple[str, ...]:
-    if not isinstance(name, str) or not name.startswith('/') or '\\' in name or '\x00' in name:
+    if not isinstance(name, str) or not name.startswith('/') or '\\' in name or any(ord(c)<32 or ord(c)==127 for c in name):
         raise GuardError('Percorso backup non valido')
     parts = tuple(name[1:].split('/'))
     if not parts or any(p in ('', '..', '.') for p in parts):
@@ -41,35 +43,48 @@ def _safe_relative(name: str) -> tuple[str, ...]:
     return parts
 
 
-def _safe_read(root: Path, absolute: str, *, max_bytes: int = MAX_FILE_BYTES) -> tuple[bytes, os.stat_result]:
-    """Read a root-owned regular file without following symlinks in any component."""
+def _safe_read(root: Path, absolute: str, *, max_bytes: int = MAX_FILE_BYTES, private=False) -> tuple[bytes, os.stat_result]:
     parts = _safe_relative(absolute)
-    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        for part in parts[:-1]:
-            next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
-            os.close(fd);fd = next_fd
-        file_fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-        try:
-            meta = os.fstat(file_fd)
-            if (not stat.S_ISREG(meta.st_mode) or meta.st_uid != 0 or
-                meta.st_size > max_bytes or meta.st_size < 0 or meta.st_mode & 0o022):
-                raise GuardError('File configurazione non idoneo al backup: '+absolute)
-            with os.fdopen(os.dup(file_fd), 'rb') as handle:
-                raw = handle.read(max_bytes + 1)
-            if len(raw) > max_bytes: raise GuardError('File configurazione troppo grande: '+absolute)
-            return raw, meta
-        finally:os.close(file_fd)
-    finally:os.close(fd)
+    return read_root_file(root, '/'.join(parts), max_bytes=max_bytes, private=private)
 
 
 def _private_directory(path: Path, create: bool = True) -> None:
-    if path.is_symlink(): raise GuardError('Directory snapshot simbolica non consentita')
-    if create: path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if not path.is_dir(): raise GuardError('Directory snapshot mancante')
-    meta = path.stat()
-    if meta.st_uid != 0 or meta.st_mode & 0o077:
-        raise GuardError('Directory snapshot non privata: richiede root:0700')
+    fd = trusted_directory(path, create=create, private=True)
+    os.close(fd)
+
+
+def _sync_directory(path: Path) -> None:
+    fd = trusted_directory(path)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _require_console():
+    # sudo may allocate a pseudo-TTY for web callers; terminal presence alone
+    # is not an authorization check. The supported web account is www-data.
+    if os.getuid() != 0 or os.geteuid() != 0:
+        raise GuardError('Richiesta console root')
+    caller = os.environ.get('SUDO_UID')
+    if caller is not None:
+        if not re.fullmatch(r'[0-9]{1,10}', caller):
+            raise GuardError('Identita sudo non verificabile')
+        if int(caller) != 0:
+            try:
+                account = pwd.getpwuid(int(caller))
+            except KeyError as exc:
+                raise GuardError('Identita sudo non verificabile') from exc
+            if account.pw_name in ('www-data', 'apache', 'nginx', 'nobody') or account.pw_shell.endswith(('/nologin', '/false')):
+                raise GuardError('Operazione riservata alla console amministrativa')
+    if not sys.stdin.isatty():
+        raise GuardError('Richiesta console root TTY')
+    try:
+        fd = os.open('/dev/tty', os.O_RDONLY | os.O_NOCTTY | os.O_CLOEXEC)
+    except OSError as exc:
+        raise GuardError('Richiesta console root per il recupero') from exc
+    else:
+        os.close(fd)
 
 
 def _write_private(path: Path, data: bytes) -> None:
@@ -99,14 +114,16 @@ def create_snapshot(report: dict, *, source: Path = ROOT, store: Path = SNAPSHOT
     _private_directory(store)
     stamp=time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
     ident=stamp+'-'+secrets.token_hex(6)
-    folder=store/ident
-    os.mkdir(folder,0o700)
+    folder=Path(tempfile.mkdtemp(prefix='.snapshot-', dir=store))
+    target_folder=store/ident
     try:
-        meta=[]; already=set()
+        meta=[]; already=set(); directories={folder}
         for row in entries:
             if not isinstance(row,dict):raise GuardError('Voce inventario non valida')
             rel=row.get('path')
             parts=_safe_relative(rel)
+            if not allowed_config_path('/'.join(parts)):
+                raise GuardError('Percorso fuori inventario di rete')
             if rel in already:raise GuardError('Duplicato inventario: '+rel)
             already.add(rel)
             expected=row.get('sha256')
@@ -114,32 +131,44 @@ def create_snapshot(report: dict, *, source: Path = ROOT, store: Path = SNAPSHOT
                 raise GuardError('Digest inventario assente: '+rel)
             raw,st=_safe_read(source, rel)
             digest=hashlib.sha256(raw).hexdigest()
-            if digest!=expected:raise GuardError('Configurazione cambiata durante il backup: '+rel)
+            if digest!=expected or type(row.get('bytes')) is not int or len(raw)!=row['bytes']:
+                raise GuardError('Configurazione cambiata durante il backup: '+rel)
             dest=folder/'files'
             for part in parts[:-1]:
                 dest=dest/part
-            dest.mkdir(parents=True,exist_ok=True,mode=0o700)
-            # All subdirectories are private even if umask is restrictive.
-            if any(p.is_symlink() for p in (folder/'files',dest)):raise GuardError('Directory backup simbolica')
+            _private_directory(dest)
+            directories.add(dest)
+            directories.update(p for p in dest.parents if folder in p.parents)
             target=dest/parts[-1]
             _write_private(target,raw)
             meta.append({'path':rel,'sha256':digest,'size':len(raw),
                          'source_mode':stat.S_IMODE(st.st_mode),'source_uid':st.st_uid,'source_gid':st.st_gid})
+        scan = {}
+        current = scan_files(source, details=scan)
+        expected_files = {r['path']: r['sha256'] for r in meta}
+        if not scan['complete'] or {r['path']: r['sha256'] for r in current} != expected_files:
+            raise GuardError('Inventario cambiato durante il backup: snapshot rifiutato')
         document={'schema':1,'version':VERSION,'id':ident,'created_utc':stamp,
                   'warning':'Backup root locale: include eventuali segreti; non pubblicare sul web',
                   'files':meta}
         data=json.dumps(document,sort_keys=True,separators=(',',':')).encode()
+        if len(data)>256*1024:
+            raise GuardError('Manifest snapshot oltre il limite')
         _write_private(folder/'manifest.json',data)
-        # Guard against incomplete writes when power is lost.
-        for p in (folder/'files',folder):
-            fd=os.open(p,os.O_DIRECTORY|os.O_RDONLY|os.O_NOFOLLOW)
-            try:os.fsync(fd)
-            finally:os.close(fd)
+        # Sync bottom-up, then publish the complete generation and its directory entry.
+        for path in sorted(directories, key=lambda x: len(x.parts), reverse=True):
+            _sync_directory(path)
+        if target_folder.exists() or target_folder.is_symlink():
+            raise GuardError('Identificativo snapshot gia esistente')
+        os.rename(folder,target_folder)
+        _sync_directory(store)
         return {'ok':True,'id':ident,'files':len(meta),'root_only':True,
                 'restored':False,'secrets_included':True,'live_changes':False}
     except BaseException:
-        import shutil
-        shutil.rmtree(folder)
+        # If publication already happened, keep the complete generation;
+        # the caller receives an error rather than an unearned durability claim.
+        if folder.exists():
+            shutil.rmtree(folder)
         raise
 
 
@@ -148,25 +177,31 @@ def verify_snapshot(ident: str, *, source: Path = ROOT, store: Path = SNAPSHOTS)
     _private_directory(store,create=False)
     folder=store/ident
     _private_directory(folder,create=False)
-    raw,_=_safe_read(folder,'/manifest.json',max_bytes=256*1024)
-    try:doc=json.loads(raw)
+    raw,_=_safe_read(folder,'/manifest.json',max_bytes=256*1024,private=True)
+    try:doc=strict_json_loads(raw)
     except (ValueError,UnicodeError) as e:raise GuardError('Manifest snapshot non valido') from e
-    if doc.get('schema') != 1 or doc.get('id') != ident or not isinstance(doc.get('files'),list):
+    if (not isinstance(doc,dict) or type(doc.get('schema')) is not int or doc['schema'] != 1
+            or doc.get('id') != ident or not isinstance(doc.get('files'),list)
+            or not 1 <= len(doc['files']) <= MAX_FILES):
         raise GuardError('Manifest snapshot incoerente')
     results=[]; paths=set()
     for row in doc['files']:
         if not isinstance(row,dict):raise GuardError('Voce manifest non valida')
-        path=row.get('path');_safe_relative(path)
+        path=row.get('path');parts=_safe_relative(path)
+        if not allowed_config_path('/'.join(parts)):
+            raise GuardError('Percorso manifest fuori inventario di rete')
+        if type(row.get('size')) is not int or not 0 <= row['size'] <= MAX_FILE_BYTES:
+            raise GuardError('Dimensione manifest non valida')
         if path in paths:raise GuardError('Voce duplicata nel manifest')
         paths.add(path);expected=row.get('sha256')
         if not isinstance(expected,str) or not re.fullmatch('[0-9a-f]{64}',expected):
             raise GuardError('Digest manifest malformato')
-        backup,_=_safe_read(folder/'files',path)
-        if hashlib.sha256(backup).hexdigest()!=expected:raise GuardError('Backup alterato: '+path)
+        backup,_=_safe_read(folder/'files',path,private=True)
+        if len(backup)!=row['size'] or hashlib.sha256(backup).hexdigest()!=expected:raise GuardError('Backup alterato: '+path)
         try:
             current,_=_safe_read(source,path)
             state='unchanged' if hashlib.sha256(current).hexdigest()==expected else 'modified'
-        except (OSError,GuardError):state='missing-or-unreadable'
+        except (OSError,ValueError):state='missing-or-unreadable'
         results.append({'path':path,'status':state})
     return {'ok':True,'id':ident,'files_checked':len(results),
             'unchanged':sum(x['status']=='unchanged' for x in results),
@@ -240,7 +275,7 @@ RESCUE_ROOT = Path('/var/lib/iptm-network-guard/rescue')
 def _rescue_command(argv, data=None, *, runner=None):
     call = runner or subprocess.run
     try:
-        p=capture(argv, input_data=data, text=False, timeout=18, stdout_limit=4*1024*1024) if runner is None else call(argv,input=data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+        p=capture(argv, input_data=data, input_limit=RESCUE_IPSET_MAX, text=False, timeout=18, stdout_limit=4*1024*1024) if runner is None else call(argv,input=data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                timeout=18,check=False)
     except (OSError,subprocess.TimeoutExpired) as exc:
         raise GuardError('Ripristino: comando non disponibile: '+argv[0]) from exc
@@ -294,21 +329,67 @@ def _rescue_capture_file(argv, dest: Path, *, max_bytes: int, runner=None) -> tu
     return digest.hexdigest(),size
 
 
+def _validate_ipv4_snapshot(raw: bytes) -> None:
+    if not isinstance(raw,bytes) or not 1 <= len(raw) <= RESCUE_IPTABLES_MAX or b'\0' in raw:
+        raise GuardError('Snapshot IPv4 non valido')
+    try:
+        text = raw.decode('utf-8', 'strict')
+    except UnicodeError as exc:
+        raise GuardError('Snapshot IPv4 non UTF-8') from exc
+    table = None
+    seen = set()
+    chains = {}
+    for line in text.splitlines():
+        if not line or line.startswith('#'):
+            continue
+        if line.startswith('*'):
+            if table is not None or line[1:] not in ('filter','nat','raw','mangle','security') or line in seen:
+                raise GuardError('Tabella snapshot non valida o duplicata')
+            table = line
+            seen.add(line)
+            chains = {}
+        elif line == 'COMMIT':
+            if table is None:
+                raise GuardError('COMMIT senza tabella')
+            if table == '*filter' and any(chains.get(c) not in ('ACCEPT','DROP') for c in ('INPUT','FORWARD','OUTPUT')):
+                raise GuardError('Catene filter obbligatorie assenti')
+            table = None
+        elif table is None:
+            raise GuardError('Direttiva fuori tabella')
+        else:
+            decl = re.fullmatch(r':(\S+) (ACCEPT|DROP|-) \[\d+:\d+\]', line)
+            rule = re.fullmatch(r'(?:\[\d+:\d+\] )?-A (\S+) (.+)', line)
+            if decl:
+                if decl[1] in chains:
+                    raise GuardError('Catena snapshot duplicata')
+                chains[decl[1]] = decl[2]
+            elif not rule or rule[1] not in chains:
+                raise GuardError('Regola snapshot non riconosciuta')
+    if table is not None or '*filter' not in seen:
+        raise GuardError('Snapshot IPv4 incompleto')
+
+
 def _rescue_read_folder(folder: Path):
     _private_directory(folder,create=False)
-    manifest_bytes,_=_safe_read(folder,'/manifest.json',max_bytes=8192)
-    meta=json.loads(manifest_bytes)
-    if meta.get('schema')!=1 or meta.get('kind')!='firewall-live' or\
-        set(meta.get('sha256',{}))!={'iptables.v4','ipsets.txt'}:
+    manifest_bytes,_=_safe_read(folder,'/manifest.json',max_bytes=8192,private=True)
+    meta=strict_json_loads(manifest_bytes)
+    names={'iptables.v4','ipsets.txt'}
+    if (not isinstance(meta,dict) or type(meta.get('schema')) is not int or meta['schema']!=1
+            or meta.get('kind')!='firewall-live' or type(meta.get('created_at')) is not int
+            or meta['created_at'] <= 0 or not isinstance(meta.get('sha256'),dict)
+            or not isinstance(meta.get('size'),dict) or set(meta['sha256'])!=names or set(meta['size'])!=names):
         raise GuardError('Snapshot rescue non valido')
     results={}
     for name in ('iptables.v4','ipsets.txt'):
-        raw,_=_safe_read(folder,'/'+name,max_bytes=RESCUE_IPSET_MAX if name=='ipsets.txt' else RESCUE_IPTABLES_MAX)
-        if hashlib.sha256(raw).hexdigest()!=meta['sha256'][name]:
-            raise GuardError('Integrità snapshot non verificata: '+name)
+        limit=RESCUE_IPSET_MAX if name=='ipsets.txt' else RESCUE_IPTABLES_MAX
+        size=meta['size'][name]; digest=meta['sha256'][name]
+        if type(size) is not int or not 0 <= size <= limit or not isinstance(digest,str) or not re.fullmatch('[0-9a-f]{64}',digest):
+            raise GuardError('Metadati snapshot non validi')
+        raw,_=_safe_read(folder,'/'+name,max_bytes=limit,private=True)
+        if len(raw)!=size or hashlib.sha256(raw).hexdigest()!=digest:
+            raise GuardError('Integrita snapshot non verificata: '+name)
         results[name]=raw
-    if b'*filter\n' not in results['iptables.v4'] or b'COMMIT\n' not in results['iptables.v4']:
-        raise GuardError('Regole IPv4 salvate non valide')
+    _validate_ipv4_snapshot(results['iptables.v4'])
     return meta,results
 
 
@@ -334,12 +415,13 @@ def rescue_save(*, root=RESCUE_ROOT, runner=None):
             # Must be an actual parseable-looking ruleset before committing anything.
             with (tmp/'iptables.v4').open('rb') as handle:
                 ipbytes=handle.read(RESCUE_IPTABLES_MAX+1)
-            if b'*filter\n' not in ipbytes or b'COMMIT\n' not in ipbytes:
-                raise GuardError('Firewall attivo non leggibile, snapshot rifiutato')
+            _validate_ipv4_snapshot(ipbytes)
             if shutil.which('ipset'):
                 sethash,setsize=_rescue_capture_file(['ipset','save'],tmp/'ipsets.txt',
                                                   max_bytes=RESCUE_IPSET_MAX,runner=runner)
             else:
+                if b'--match-set' in ipbytes:
+                    raise GuardError('IPSet richiesti ma utility non disponibile')
                 _write_private(tmp/'ipsets.txt',b'')
                 sethash=hashlib.sha256(b'').hexdigest();setsize=0
             manifest={'schema':1,'kind':'firewall-live','created_at':int(time.time()),
@@ -354,6 +436,8 @@ def rescue_save(*, root=RESCUE_ROOT, runner=None):
             for existing in (prior,current):
                 if existing.exists() or existing.is_symlink():
                     _rescue_read_folder(existing)
+            if prior.exists() and not current.exists():
+                raise GuardError('Ripristino: precedente presente senza last-good; recupero manuale richiesto')
             if prior.exists():os.replace(prior,old)
             try:
                 if current.exists():os.replace(current,prior)
@@ -364,10 +448,11 @@ def rescue_save(*, root=RESCUE_ROOT, runner=None):
             except BaseException:
                 if old.exists():os.replace(old,prior)
                 raise
-            if old.exists():shutil.rmtree(old)
-            dirfd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
-            try:os.fsync(dirfd)
-            finally:os.close(dirfd)
+            # Preserve the older generation until the new directory entries are durable.
+            _sync_directory(root)
+            if old.exists():
+                shutil.rmtree(old)
+                _sync_directory(root)
         finally:
             if tmp.exists():shutil.rmtree(tmp)
     finally:os.close(fd)
@@ -382,32 +467,76 @@ def rescue_read(*, root=RESCUE_ROOT):
 def rescue_restore(*, root=RESCUE_ROOT, runner=None, interactive=True):
     """Emergency restore of confirmed live firewall, never interface settings."""
     if interactive:
-        try:fd=os.open('/dev/tty',os.O_RDONLY|os.O_NOCTTY)
-        except OSError as exc:raise GuardError('Richiesta console root per il recupero') from exc
-        else:os.close(fd)
+        _require_console()
     _private_directory(root,create=False)
-    lock=root/'lock'
     from command_transport import acquire_domain_lock
-    fd=acquire_domain_lock(lock)
+    fd=acquire_domain_lock(root/'lock')
     try:
-        # Read under the same lock used for snapshot rotation.
         meta,parts=rescue_read(root=root)
-        if parts['ipsets.txt']:
-            _rescue_command(['ipset','restore','-exist'],parts['ipsets.txt'],runner=runner)
-        _rescue_command(['iptables-restore','--test'],parts['iptables.v4'],runner=runner)
-        # Capture the pre-rescue rules in a separate private file to allow recovery
-        # if a previously healthy snapshot no longer matches new runtime services.
+        # Capture and validate current firewall BEFORE any ipset mutation.
         old=_rescue_command(['iptables-save'],runner=runner)
-        if b'*filter\n' not in old or b'COMMIT\n' not in old:
-            raise GuardError('Regole correnti non recuperabili, ripristino annullato')
-        if (root/'pre-rescue.v4').exists() or (root/'pre-rescue.v4').is_symlink():
-            (root/'pre-rescue.v4').unlink()
-        _write_private(root/'pre-rescue.v4',old)
-        _rescue_command(['iptables-restore'],parts['iptables.v4'],runner=runner)
-        # The persistent rules are not overwritten automatically: this avoids
-        # interfering with netfilter-persistent and IP sets restored at boot.
+        _validate_ipv4_snapshot(old)
+        _rescue_command(['iptables-restore','--test'],old,runner=runner)
+        if shutil.disk_usage(root).free < RESCUE_IPSET_MAX + RESCUE_IPTABLES_MAX:
+            raise GuardError('Spazio insufficiente per lo snapshot pre-rescue')
+        generations=0
+        with os.scandir(root) as entries:
+            for i, entry in enumerate(entries, 1):
+                if i > 1000:
+                    raise GuardError('Troppi elementi nella directory rescue')
+                if entry.name.startswith('pre-rescue-'):
+                    generations+=1
+        if generations >= 20:
+            raise GuardError('Limite snapshot pre-rescue: archiviare manualmente le copie precedenti')
+        stage=Path(tempfile.mkdtemp(prefix='.pre-rescue-',dir=root))
+        pre=root/('pre-rescue-'+time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())+'-'+secrets.token_hex(6))
+        try:
+            _write_private(stage/'iptables.v4',old)
+            if parts['ipsets.txt'] or shutil.which('ipset'):
+                sethash,setsize=_rescue_capture_file(['ipset','save'],stage/'ipsets.txt',max_bytes=RESCUE_IPSET_MAX,runner=runner)
+            else:
+                _write_private(stage/'ipsets.txt',b'')
+                sethash,setsize=hashlib.sha256(b'').hexdigest(),0
+            before={'schema':1,'kind':'firewall-live','created_at':int(time.time()),
+                    'sha256':{'iptables.v4':hashlib.sha256(old).hexdigest(),'ipsets.txt':sethash},
+                    'size':{'iptables.v4':len(old),'ipsets.txt':setsize}}
+            _write_private(stage/'manifest.json',json.dumps(before,sort_keys=True).encode())
+            _rescue_read_folder(stage)
+            _sync_directory(stage)
+            if pre.exists() or pre.is_symlink():
+                raise GuardError('Identificativo pre-rescue gia esistente')
+            os.rename(stage,pre)
+            _sync_directory(root)
+        except BaseException:
+            if stage.exists():
+                shutil.rmtree(stage)
+            raise
+        # ipset restore -exist is a merge, not a transaction. Preserve the prior
+        # inventory and never flush shared sets to attempt an automatic undo.
+        sets_attempted=False
+        rules_attempted=False
+        try:
+            if parts['ipsets.txt']:
+                sets_attempted=True
+                _rescue_command(['ipset','restore','-exist'],parts['ipsets.txt'],runner=runner)
+            _rescue_command(['iptables-restore','--test'],parts['iptables.v4'],runner=runner)
+            rules_attempted=True
+            _rescue_command(['iptables-restore'],parts['iptables.v4'],runner=runner)
+        except (OSError,ValueError,GuardError,subprocess.TimeoutExpired,KeyboardInterrupt) as exc:
+            rollback='non-necessario'
+            if rules_attempted:
+                try:
+                    _rescue_command(['iptables-restore','--test'],old,runner=runner)
+                    _rescue_command(['iptables-restore'],old,runner=runner)
+                    rollback='regole-precedenti-riapplicate'
+                except (OSError,ValueError,GuardError,subprocess.TimeoutExpired):
+                    rollback='fallito-o-non-verificabile'
+            raise GuardError('Rescue fallito; rollback IPv4: '+rollback+
+                             '; IPSet: '+('possibili modifiche parziali, verifica manuale' if sets_attempted else 'non modificato')+
+                             '; snapshot precedente: '+pre.name) from exc
         return {'ok':True,'restored':'firewall-live','source_saved_at':meta['created_at'],
-                'manager_changes':False,'requires_persistence_review':True}
+                'manager_changes':False,'requires_persistence_review':True,
+                'ipset_merge_performed':sets_attempted,'pre_rescue_snapshot':pre.name}
     finally:os.close(fd)
 
 
@@ -432,15 +561,14 @@ def main(argv: list[str]) -> int:
         if argv == ['preflight']:
             print(json.dumps(preflight(audit()),ensure_ascii=False));return 0
         if argv == ['snapshot']:
-            if not sys.stdin.isatty():
-                raise GuardError('Snapshot consentito solo da console root TTY')
+            _require_console()
             print(json.dumps(create_snapshot(audit()),ensure_ascii=False));return 0
         if len(argv)==2 and argv[0]=='verify':
             print(json.dumps(verify_snapshot(argv[1]),ensure_ascii=False));return 0
         if argv == ['dhcp-preflight']:
             data=sys.stdin.buffer.read(MAX_REQUEST+1)
             if len(data)>MAX_REQUEST:raise GuardError('Input oltre 8KiB')
-            doc=json.loads(data)
+            doc=strict_json_loads(data)
             print(json.dumps(preflight(audit(),dhcp=doc),ensure_ascii=False));return 0
         raise GuardError('Uso: preflight|snapshot|verify ID|dhcp-preflight')
     except (GuardError,ValueError,TypeError,OSError) as e:

@@ -107,14 +107,6 @@ function stats_gather(): array {
 }
 
 
-function pg_async_skeleton(string $page, string $title): bool {
-    if (($_GET['fragment'] ?? '') === $page || ($_GET['view'] ?? '') === 'full') return false;
-    echo '<section class="card iptm-loading"><h2>' . h($title) . '</h2><p role=status aria-live=polite>Caricamento dati in corso. Il menu e le altre funzioni restano disponibili.</p>'
-       . '<div class=iptm-skeleton aria-hidden=true><i></i><i></i><i></i></div>'
-       . '<button type=button class="s" data-async-retry>Riprova</button> <a class="btn s" href="?p=' . h($page) . '&amp;view=full">Carica pagina completa</a></section>';
-    echo '<section id=iptm-async-content data-fragment="' . h($page) . '" aria-live=polite></section>';
-    return true;
-}
 
 function pg_stats() {
     $G = stats_gather();

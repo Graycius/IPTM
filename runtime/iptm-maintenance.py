@@ -6,7 +6,7 @@ SQLite tables after schema inspection; sysctl changes are restricted to an
 explicit allow-list and IPTM-owned configuration file.
 """
 from __future__ import annotations
-import argparse, atexit, base64, hashlib, stat, csv, datetime, fcntl, ipaddress, json, os, pathlib, re, shutil, sqlite3, subprocess, sys, tempfile, time, urllib.request, urllib.parse, urllib.error
+import argparse, atexit, base64, hashlib, stat, csv, datetime, fcntl, ipaddress, json, os, pathlib, re, secrets, shutil, sqlite3, subprocess, sys, tempfile, time, urllib.request, urllib.parse, urllib.error
 from contextlib import contextmanager
 from typing import Optional, List
 
@@ -18,7 +18,7 @@ def iptm_transport():
     if source.parent.name == 'runtime':
         module=source.parent.parent/'extensions'/'command_transport.py'
     else:
-        module=Path('/usr/local/lib/iptables-manager/web/releases/6.0.20/extensions/command_transport.py')
+        module=Path('/usr/local/lib/iptables-manager/web/releases/6.0.40/extensions/command_transport.py')
     if not module.is_file() or module.is_symlink():
         raise OSError('Trasporto IPTM assente o non sicuro')
     cached=getattr(iptm_capture,'_module',None)
@@ -46,10 +46,11 @@ def restore_syntax_probe(tool, path):
 
 
 DATA = pathlib.Path('/var/lib/iptables-manager')
-RETHINK_SCRIPT = pathlib.Path('/usr/local/lib/iptables-manager/web/releases/6.0.20/extensions/rethink_catalog.py')
+RETHINK_SCRIPT = pathlib.Path('/usr/local/lib/iptables-manager/web/releases/6.0.40/extensions/rethink_catalog.py')
 DB_CANDIDATES = [pathlib.Path('/etc/pihole/gravity.db'), pathlib.Path('/var/lib/pihole/gravity.db')]
 SYSCTL_FILE = pathlib.Path('/etc/sysctl.d/98-iptm-hardening.conf')
 BACKUP_DIR = DATA / 'backups' / 'maintenance'
+PIHOLE_API_BACKUP_DIR = pathlib.Path('/var/lib/iptm-pihole-api')
 
 def ookla_speedtest_present() -> bool:
     """Match the measurement engine policy: a native Ookla executable is required."""
@@ -236,16 +237,17 @@ def parse_domains(path):
         raw=p.read_text(encoding='utf-8-sig')
     vals=[]
     if p.suffix.lower()=='.json' and path!='-':
-        obj=json.loads(raw)
+        obj=iptm_transport().strict_json_loads(raw)
         if isinstance(obj,dict): obj=obj.get('domains',obj.get('whitelist',obj.get('allow',[])))
         if not isinstance(obj,list): raise ValueError('JSON whitelist deve contenere un array di domini')
         source=[]
         for item in obj:
             if isinstance(item,dict):
                 value=next((item[k] for k in ('domain','name','value','hostname') if k in item),None)
-                if value is None: raise ValueError('oggetto JSON senza campo domain/name/value')
-                source.append(str(value))
-            else: source.append(str(item))
+                if not isinstance(value,str): raise ValueError('oggetto JSON senza campo domain/name/value testuale')
+                source.append(value)
+            elif isinstance(item,str): source.append(item)
+            else: raise ValueError('Elemento whitelist JSON non testuale')
     elif p.suffix.lower()=='.csv' and path!='-':
         rows=list(csv.reader(raw.splitlines()))
         source=[]
@@ -804,14 +806,19 @@ class PiholeApiError(ValueError):
 class LocalPiholeAPI:
     """Pi-hole v6 API on an IP-literal loopback address only. No redirects/proxies."""
     def __init__(self, base, password=''):
-        uri=urllib.parse.urlsplit(base)
+        if not isinstance(base,str) or not base or any(ord(c)<=32 or ord(c)==127 for c in base):
+            raise PiholeApiError('Endpoint API non valido')
         try:
+            uri=urllib.parse.urlsplit(base)
             host=ipaddress.ip_address(uri.hostname or '')
         except ValueError as _cause810:
             raise PiholeApiError('Endpoint API: usa soltanto 127.0.0.1 o [::1]') from _cause810
-        if not host.is_loopback or uri.scheme!='http' or uri.username or uri.password or uri.query or uri.fragment or uri.path.rstrip('/') not in ('','/api'):
+        if not host.is_loopback or uri.scheme!='http' or uri.username is not None or uri.password is not None or uri.query or uri.fragment or uri.path.rstrip('/') not in ('','/api'):
             raise PiholeApiError('Sono consentite solo API Pi-hole HTTP su loopback, senza credenziali nell’URL')
-        port=uri.port or 80
+        try:
+            port=80 if uri.port is None else uri.port
+        except ValueError:
+            raise PiholeApiError('Porta API locale non valida') from None
         if port not in (80,8080,8081,8053,8088,8089): raise PiholeApiError('Porta API locale non consentita')
         hostname='[::1]' if host.version==6 else str(host)
         self.base=f'http://{hostname}:{port}/api'
@@ -835,7 +842,9 @@ class LocalPiholeAPI:
                 raw=resp.read((8*1024*1024 if json_required else 256*1024)+1)
                 if len(raw)>(8*1024*1024 if json_required else 256*1024): raise PiholeApiError('Risposta API troppo grande')
                 if json_required:
-                    result=json.loads(raw or b'{}')
+                    if not raw and resp.status==204 and method in ('POST','PUT','PATCH','DELETE'):
+                        return {}
+                    result=iptm_transport().strict_json_loads(raw)
                     if not isinstance(result,dict): raise PiholeApiError('JSON API inatteso')
                     return result
                 return {'status':resp.status, 'output_tail':raw[-1600:].decode('utf-8','replace')}
@@ -846,7 +855,9 @@ class LocalPiholeAPI:
             if ex.code == 401:
                 raise PiholeApiError('Pi-hole HTTP 401: sessione assente, scaduta o non autorizzata; nessuna lista modificata') from None
             raise PiholeApiError('API Pi-hole HTTP '+str(ex.code)) from None
-        except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError) as ex:
+        except PiholeApiError:
+            raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError) as ex:
             raise PiholeApiError('API locale non raggiungibile o risposta non valida ('+type(ex).__name__+')') from None
 
     def __enter__(self):
@@ -854,7 +865,7 @@ class LocalPiholeAPI:
             if self.password:
                 result=self.call('POST','/auth',{'password':self.password})
                 session=result.get('session',{})
-                if not isinstance(session,dict) or not session.get('valid') or not isinstance(session.get('sid'),str):
+                if not isinstance(session,dict) or session.get('valid') is not True or not isinstance(session.get('sid'),str) or not re.fullmatch(r'[!-~]{1,512}',session['sid']):
                     raise PiholeApiError('Autenticazione Pi-hole non riuscita')
                 self.sid=session['sid']
             # Do not confuse v5 admin/api.php or a reverse-proxy error page with the v6 API.
@@ -879,7 +890,10 @@ def _api_entries(payload, key, max_entries=40000):
         raise PiholeApiError('Risposta API Pi-hole non compatibile: '+key)
     data=payload[key]
     if len(data)>max_entries: raise PiholeApiError('Troppi record nella risposta API: interrompo')
-    return [x for x in data if isinstance(x,dict)]
+    required={'domains':('domain','kind','type'),'lists':('address',)}.get(key,())
+    if not all(isinstance(x,dict) and all(isinstance(x.get(k),str) and x[k] for k in required) for x in data):
+        raise PiholeApiError('Record API Pi-hole non valido: '+key)
+    return data
 
 
 def get_rethink_imports(ids):
@@ -902,12 +916,11 @@ def _api_parse_fields(payload):
     ids=payload.get('adlists',[])
     rxids=payload.get('regex_ids',[])
     rdids=payload.get('rethink_ids',[])
-    if (not isinstance(ids,list) or len(ids)>50 or len(ids)!=len(set(ids)) or
-        not all(isinstance(x,str) for x in ids) or
-        not isinstance(rxids,list) or len(rxids)>30 or len(rxids)!=len(set(rxids)) or
-        not all(isinstance(x,str) for x in rxids) or
-        not isinstance(rdids,list) or len(set(rdids))!=len(rdids) or
-        not all(isinstance(x,str) and re.fullmatch(r'rd[a-f0-9]{16}',x) for x in rdids)):
+    def valid_ids(values, limit):
+        return (isinstance(values,list) and len(values)<=limit and
+                all(isinstance(x,str) for x in values) and len(set(values))==len(values))
+    if (not valid_ids(ids,50) or not valid_ids(rxids,30) or not valid_ids(rdids,50) or
+        not all(re.fullmatch(r'rd[a-f0-9]{16}',x) for x in rdids)):
         raise PiholeApiError('Selezione adlist/regex non valida')
     catalogue={x[0]:x for x in CATALOG}
     presets={x['id']:x for x in regex_catalog()}
@@ -927,44 +940,57 @@ def _api_parse_fields(payload):
     return allow,ra,rd,[(k,catalogue[k][1]) for k in ids]+get_rethink_imports(rdids)
 
 
-def compensate_pihole_api(api, delta, applied, gravity_started=False):
-    """Best-effort selective REST compensation, NOT a global API transaction.
+def compensate_pihole_api(api, delta, attempted, transaction, gravity_started=False):
+    """Best-effort selective REST compensation, NOT a global transaction.
 
-    Only removes records the current import created and whose marker still
-    matches IPTM. Never restores a full snapshot over concurrent user changes.
-    Fail closed if Pi-hole becomes unreadable or any marker changes.
+    Include requests whose response failed: FTL may already have written them.
+    Only delete records with this import's unique marker. No global snapshot
+    restore, and no promise of isolation against independent API clients.
     """
     outcome={'attempted':True,'removed':{k:0 for k in delta},
              'complete':False,'manual_recovery':True,'gravity_may_have_changed':bool(gravity_started)}
-    planned={k:delta[k][:applied.get(k,0)] for k in ('whitelist','allow_regex','deny_regex','adlists')}
+    planned={k:delta[k][:attempted.get(k,0)] for k in ('whitelist','allow_regex','deny_regex','adlists')}
     routes={'whitelist':('allow','exact'),'allow_regex':('allow','regex'),'deny_regex':('deny','regex')}
+    deadline=time.monotonic()+90
+    def check_time():
+        if time.monotonic()>=deadline:
+            raise PiholeApiError('Tempo massimo recupero raggiunto')
+    def index(rows, key):
+        result={}
+        for row in rows:
+            result.setdefault(key(row),[]).append(row)
+        return result
+    def domain_key(row):
+        return row['type'],row['kind'],row['domain']
+    def list_key(row):
+        return row['address']
     try:
-        now_domains=_api_entries(api.call('GET','/domains'),'domains')
-        now_lists=_api_entries(api.call('GET','/lists'),'lists')
+        now_domains=index(_api_entries(api.call('GET','/domains'),'domains'),domain_key)
+        now_lists=index(_api_entries(api.call('GET','/lists'),'lists'),list_key)
         for key,(kind,typ) in routes.items():
             for item in planned[key]:
-                matches=[row for row in now_domains if row.get('domain')==item and
-                         row.get('kind')==typ and row.get('type')==kind]
+                check_time()
+                matches=now_domains.get((kind,typ,item),[])
                 if not matches:
-                    # POST may not have taken effect; absent entry is safe.
                     continue
-                if len(matches)!=1 or matches[0].get('comment')!='IPTM import (opt-in)':
+                if len(matches)!=1 or matches[0].get('comment')!='IPTM import (opt-in) '+transaction:
                     raise PiholeApiError('Record cambiato durante il recupero: '+key)
                 path='/domains/'+kind+'/'+typ+'/'+urllib.parse.quote(item,safe='')
                 api.call('DELETE',path,json_required=False,timeout=15)
                 outcome['removed'][key]+=1
         for ident,url in planned['adlists']:
-            matches=[row for row in now_lists if row.get('address')==url]
+            check_time()
+            matches=now_lists.get(url,[])
             if not matches: continue
-            if len(matches)!=1 or matches[0].get('comment')!='IPTM catalog: '+ident:
+            if len(matches)!=1 or matches[0].get('comment')!='IPTM catalog: '+ident+' '+transaction:
                 raise PiholeApiError('Adlist cambiata durante il recupero')
             api.call('DELETE','/lists/'+urllib.parse.quote(url,safe='')+'?type=block',json_required=False,timeout=15)
             outcome['removed']['adlists']+=1
-        final_domains=_api_entries(api.call('GET','/domains'),'domains')
-        final_lists=_api_entries(api.call('GET','/lists'),'lists')
-        domains_present=any(row.get('domain')==item and row.get('kind')==typ and row.get('type')==kind
-                            for key,(kind,typ) in routes.items() for item in planned[key] for row in final_domains)
-        lists_present=any(row.get('address')==url for _,url in planned['adlists'] for row in final_lists)
+        check_time()
+        final_domains={domain_key(row) for row in _api_entries(api.call('GET','/domains'),'domains')}
+        final_lists={list_key(row) for row in _api_entries(api.call('GET','/lists'),'lists')}
+        domains_present=any((kind,typ,item) in final_domains for key,(kind,typ) in routes.items() for item in planned[key])
+        lists_present=any(url in final_lists for _,url in planned['adlists'])
         outcome['complete']=not domains_present and not lists_present and not gravity_started
         outcome['manual_recovery']=not outcome['complete']
     except Exception as ex:
@@ -975,7 +1001,8 @@ def compensate_pihole_api(api, delta, applied, gravity_started=False):
 def pihole_api_json(_args):
     raw=sys.stdin.buffer.read(3*1024*1024+1)
     if len(raw)>3*1024*1024: raise PiholeApiError('Payload oltre 3 MiB')
-    payload=json.loads(raw.decode('utf-8') or '{}')
+    try:payload=iptm_transport().strict_json_loads(raw)
+    except ValueError:raise PiholeApiError('Payload JSON non valido') from None
     if not isinstance(payload,dict): raise PiholeApiError('Payload JSON non valido')
     mode=payload.get('mode','import')
     if mode not in ('read','import'): raise PiholeApiError('Operazione API non valida')
@@ -986,7 +1013,7 @@ def pihole_api_json(_args):
     if not password:
         # Password fetched only by the root worker: never returned to the web session.
         import importlib.util
-        credential_script=pathlib.Path('/usr/local/lib/iptables-manager/web/releases/6.0.20/extensions/pihole_credentials.py')
+        credential_script=pathlib.Path('/usr/local/lib/iptables-manager/web/releases/6.0.40/extensions/pihole_credentials.py')
         if credential_script.is_symlink() or not credential_script.is_file():
             raise PiholeApiError('Archivio credenziali IPTM non installato')
         st=credential_script.stat()
@@ -1059,10 +1086,11 @@ def pihole_api_json(_args):
         allow,ra,rd,lists=_api_parse_fields(payload)
         def existing(kind,typ):
             return {x['domain'] for x in current if x.get('kind')==kind and x.get('type')==typ and isinstance(x.get('domain'),str)}
+        existing_urls={x['address'] for x in existing_lists if isinstance(x.get('address'),str)}
         delta={'whitelist':sorted(set(allow)-existing('exact','allow')),
                'allow_regex':sorted(set(ra)-existing('regex','allow')),
                'deny_regex':sorted(set(rd)-existing('regex','deny')),
-               'adlists':[(ident,url) for ident,url in lists if url not in {x.get('address') for x in existing_lists}]}
+               'adlists':[(ident,url) for ident,url in lists if url not in existing_urls]}
         high=len(lists)>10
         plan={'requested':{'whitelist':len(allow),'allow_regex':len(ra),'deny_regex':len(rd),'adlists':len(lists)},
               'new':{k:len(v) for k,v in delta.items()},
@@ -1087,35 +1115,49 @@ def pihole_api_json(_args):
             if available_kb<131072 or free_bytes<268435456:
                 raise PiholeApiError('Memoria disponibile inferiore a 128 MiB o disco libero inferiore a 256 MiB: Gravity non avviato')
         deadline=time.monotonic()+180
-        with exclusive_lock(BACKUP_DIR/'pihole-api.lock'):
-            BACKUP_DIR.mkdir(parents=True,exist_ok=True,mode=0o700)
+        # The web data directory may be owned by www-data. Keep root locks
+        # and REST recovery snapshots in a separate protected directory.
+        PIHOLE_API_BACKUP_DIR.mkdir(mode=0o700,exist_ok=True)
+        transport=iptm_transport()
+        dfd=transport.open_directory(PIHOLE_API_BACKUP_DIR)
+        try:
+            meta=os.fstat(dfd)
+            if meta.st_uid!=0 or meta.st_mode&0o077:
+                raise PiholeApiError('Archivio recupero Pi-hole non protetto')
+        finally:os.close(dfd)
+        with transport.domain_lock(PIHOLE_API_BACKUP_DIR/'pihole-api.lock',nonblocking=True):
             # Reject concurrent edits between initial read and write (including another IPTM request).
             # Pi-hole FTL remains authoritative; these calls do not promise global atomicity.
             now_domains=_api_entries(api.call('GET','/domains'),'domains')
             now_lists=_api_entries(api.call('GET','/lists'),'lists')
             if now_domains!=current or now_lists!=existing_lists:
                 raise PiholeApiError('Liste Pi-hole modificate durante l’anteprima: ripeti importazione, nessuna scrittura effettuata')
+            # Unique marker ties compensation to this import, not a previous one.
+            transaction=secrets.token_hex(16)
             # Snapshot for manual recovery only: Pi-hole API has no multi-resource transaction.
-            fd,name=tempfile.mkstemp(prefix='pihole-api-before-',suffix='.json',dir=BACKUP_DIR)
+            fd,name=tempfile.mkstemp(prefix='pihole-api-before-',suffix='.json',dir=PIHOLE_API_BACKUP_DIR)
             os.fchmod(fd,0o600)
             try:
                 with os.fdopen(fd,'w',encoding='utf-8') as f:
-                    json.dump({'domains':current,'lists':existing_lists},f,ensure_ascii=False)
+                    json.dump({'domains':current,'lists':existing_lists,'transaction':transaction},f,ensure_ascii=False)
                     f.flush(); os.fsync(f.fileno())
             except BaseException:
                 pathlib.Path(name).unlink(missing_ok=True); raise
             applied={k:0 for k in delta}
+            attempted={k:0 for k in delta}
             try:
                 for k,path in (('whitelist','/domains/allow/exact'),('allow_regex','/domains/allow/regex'),('deny_regex','/domains/deny/regex')):
                     for value in delta[k]:
                         if time.monotonic()>deadline: raise PiholeApiError('Tempo massimo import raggiunto: verifica le voci aggiunte')
-                        api.call('POST',path,{'domain':value,'comment':'IPTM import (opt-in)','enabled':True,'groups':[0]})
+                        attempted[k]+=1
+                        api.call('POST',path,{'domain':value,'comment':'IPTM import (opt-in) '+transaction,'enabled':True,'groups':[0]})
                         applied[k]+=1
                 for ident,url in delta['adlists']:
                     if time.monotonic()>deadline: raise PiholeApiError('Tempo massimo import raggiunto: verifica le voci aggiunte')
                     # Restrict catalog addresses to HTTPS. Never forward arbitrary file:// URLs.
                     if urllib.parse.urlsplit(url).scheme!='https': raise PiholeApiError('URL adlist non HTTPS')
-                    api.call('POST','/lists?type=block',{'address':url,'comment':'IPTM catalog: '+ident,
+                    attempted['adlists']+=1
+                    api.call('POST','/lists?type=block',{'address':url,'comment':'IPTM catalog: '+ident+' '+transaction,
                                                           'enabled':not high,'groups':[0]})
                     applied['adlists']+=1
                 # Gravity is intentionally NOT automatically launched for big bulk selections.
@@ -1130,14 +1172,14 @@ def pihole_api_json(_args):
                 # A failed API write may already have reached FTL before the
                 # timeout. Record the outcome and compensate only verified
                 # IPTM-created entries, never the entire pre-import snapshot.
-                recovery=compensate_pihole_api(api,delta,applied,locals().get('gravity_started',False))
+                recovery=compensate_pihole_api(api,delta,attempted,transaction,locals().get('gravity_started',False))
                 emit({'ok':False,'committed':any(applied.values()),'partial':applied,'snapshot':name,
-                      'recovery':recovery,'error':str(exc),
+                      'recovery':recovery,'attempted':attempted,'outcome_uncertain':attempted!=applied,'transaction':transaction,'error':str(exc),
                       'note':'REST non transazionale: verificare Pi-hole. Interventi esterni, timeout e aggiornamento Gravity possono richiedere recupero manuale.'})
                 return 1
-            rotate_backup_files(BACKUP_DIR, r'pihole-api-before-.*\.json')
+            rotate_backup_files(PIHOLE_API_BACKUP_DIR, r'pihole-api-before-.*\.json')
             emit({'ok':True,'mode':'applied','api':'v6','changed':True,'inserted':applied,
-                  'staged_disabled':high,'gravity':gravity,'snapshot':name,
+                  'staged_disabled':high,'gravity':gravity,'snapshot':name,'transaction':transaction,
                   'note':'Nessuna modifica ad entry preesistenti; nessuna transazione globale garantita dall’API.'})
             return 0
 
