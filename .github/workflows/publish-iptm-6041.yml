@@ -1,0 +1,92 @@
+name: Publish IPTM 6.0.41
+on:
+  workflow_dispatch:
+    inputs:
+      remove_previous:
+        description: Remove previous 6.0.40 release after successful publication
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: iptm-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify archives, import and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REMOVE_PREVIOUS: ${{ inputs.remove_previous }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=v6.0.41
+          api="repos/$GITHUB_REPOSITORY"
+          release_id=$(gh api --paginate "$api/releases" --jq '.[] | select(.tag_name=="v6.0.41" and .draft==true) | .id')
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          assets=$(gh api "$api/releases/$release_id/assets?per_page=100")
+          for name in IPTM_6.0.41_UPDATE_DA_6.0.40.zip IPTM_6.0.41_COMPLETO.zip IPTM_6.0.41_SETUP_COMPLETO.zip; do
+            asset_id=$(jq -er --arg name "$name" '.[] | select(.name==$name and .state=="uploaded") | .id' <<< "$assets")
+            [[ "$asset_id" =~ ^[0-9]+$ ]]
+            gh api -H 'Accept: application/octet-stream' "$api/releases/assets/$asset_id" > "$RUNNER_TEMP/$name"
+          done
+          printf '%s  %s\n' 'f91b71837f669b364fa6a59f153c5463b04aafe66a07ac812cc848726c4dffb6' "$RUNNER_TEMP/IPTM_6.0.41_UPDATE_DA_6.0.40.zip" 'a98fe4e1331737dba3ab240cde5cd05be228824d75064795b0fbad9fa3779215' "$RUNNER_TEMP/IPTM_6.0.41_COMPLETO.zip" '2f7dcec88a1f7d63ebad96cc8ff3a3e180d19d45a5ee76937a6741d052bcf2ee' "$RUNNER_TEMP/IPTM_6.0.41_SETUP_COMPLETO.zip" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/iptm"
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import hashlib, json, pathlib, stat, sys, zipfile
+          root = pathlib.Path(sys.argv[1])
+          native = root / "IPTM_6.0.41_UPDATE_DA_6.0.40.zip"
+          def inspect(z, manifest_name, expected_count=None):
+              names = z.namelist()
+              assert len(names) == len(set(names))
+              if expected_count is not None:
+                  assert len(names) == expected_count
+              assert z.testzip() is None
+              manifest = json.loads(z.read(manifest_name))
+              assert set(names) == set(manifest["sha256"]) | {manifest_name}
+              for info in z.infolist():
+                  p = pathlib.PurePosixPath(info.filename)
+                  assert not p.is_absolute() and ".." not in p.parts and not info.is_dir()
+                  assert not stat.S_ISLNK(info.external_attr >> 16)
+                  if info.filename != manifest_name:
+                      assert hashlib.sha256(z.read(info)).hexdigest() == manifest["sha256"][info.filename], info.filename
+              return manifest
+          with zipfile.ZipFile(native) as z:
+              m = inspect(z, "native-manifest.json", 117)
+              assert m["format"] == "iptm-native" and m["schema"] == 1 and m["version"] == "6.0.41"
+              for name in z.namelist():
+                  assert pathlib.PurePosixPath(name).parts[0] in ("CHANGELOG.md", "native-manifest.json", "actions", "assets", "extensions", "loader", "modules", "runtime")
+              z.extractall(root / "iptm")
+          with zipfile.ZipFile(root / "IPTM_6.0.41_SETUP_COMPLETO.zip") as z:
+              inspect(z, "SETUP_SHA256.json", 150)
+              assert z.read("setup/native.zip") == native.read_bytes()
+          with zipfile.ZipFile(root / "IPTM_6.0.41_COMPLETO.zip") as z:
+              assert z.testzip() is None
+          PY
+          # Refuse to overwrite any existing version tag.
+          test -z "$(git ls-remote --tags origin "refs/tags/$tag")"
+          # Replace only the managed application sources.
+          git rm -r --ignore-unmatch -- CHANGELOG.md actions assets extensions loader modules runtime native-manifest.json
+          cp -a "$RUNNER_TEMP/iptm/." .
+          git add -- CHANGELOG.md actions assets extensions loader modules runtime native-manifest.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m "Import IPTM 6.0.41 Native Update"
+            git push origin HEAD:main
+          fi
+          commit=$(git rev-parse HEAD)
+          gh api "$api/releases/$release_id" -X PATCH -f target_commitish="$commit" -F draft=false -F prerelease=false -f make_latest=true >/dev/null
+          test "$(gh api "$api/releases/tags/$tag" --jq '.draft')" = false
+          test "$(gh api "$api/commits/$tag" --jq '.sha')" = "$commit"
+          if [[ "$REMOVE_PREVIOUS" == true ]]; then
+            old_id=$(gh api --paginate "$api/releases" --jq '.[] | select(.tag_name=="v6.0.40") | .id')
+            if [[ -n "$old_id" ]]; then
+              test "$old_id" = 470152065
+              gh api "$api/releases/$old_id" -X DELETE
+            fi
+          fi
