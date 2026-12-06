@@ -44,3 +44,14 @@ if(in_array($a,['device_history_capture','device_history_clear'],true)){
         catch(Throwable $e){flash('Operazione non riuscita: verificare inventario, archivio e intervallo minimo.','err');}
     }
 }
+
+if($a==='device_auto_config'){
+    $back='p=devices';
+    if(($_SESSION['role']??'viewer')!=='admin')flash('Operazione riservata agli amministratori.','err');
+    elseif(($_POST['confirm_auto']??null)!=='1'||!is_string($_POST['iface']??null))flash('Conferma o interfaccia mancante.','err');
+    elseif(!audit('intento '.$a))flash('Registro audit non disponibile.','err');
+    else{
+        try{iptm_auto_device_config($_POST['iface']);flash($_POST['iface']===''?'Storico automatico disattivato e cancellato.':'Storico automatico attivato.');}
+        catch(Throwable $e){flash('Operazione non riuscita completamente. Verificare stato e archivio dello storico.','err');}
+    }
+}

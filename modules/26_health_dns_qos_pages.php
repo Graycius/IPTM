@@ -1775,6 +1775,7 @@ function iptm_counter_history_panel(): void {
 
 function iptm_device_history_panel(): void {
     if(($_SESSION['role']??'viewer')!=='admin')return;
+    iptm_auto_device_panel();
     iptm_view_start('Storico associazioni IP/MAC','Acquisizione manuale dall’inventario MAC; massimo 12 campioni, 7 giorni al nuovo salvataggio, intervallo minimo 5 minuti. Cache e lease possono essere obsoleti. Nessuna quarantena automatica.');
     iptm_view_form('devices','device_history_capture');iptm_view_submit('Registra osservazione');
     iptm_view_form('devices','device_history_clear');
@@ -1790,5 +1791,31 @@ function iptm_device_history_panel(): void {
             if($d['rows'])iptm_view_table(['MAC','IP precedenti','IP successivi','Riscontro'],$d['rows'],'Variazioni (massimo 100)');
         }
     }catch(Throwable $e){iptm_view_error('Storico non disponibile o non valido.');}
+    iptm_view_end();
+}
+
+function iptm_auto_device_panel(): void {
+    iptm_view_start('Storico automatico cache vicini','Facoltativo, inizialmente disattivato. Un campione circa ogni ora sulla LAN dedicata, massimo 24 e 2 MiB. Nessuna scansione, nessun blocco; la cache non dimostra presenza. Attivazione o disattivazione azzera solo lo storico automatico.');
+    try{
+        $iface=iptm_auto_device_interface();$S=S_get();$lan=(string)($S['lan_if']??'');
+        echo '<p>Acquisizione: '.($iface===''?'Disattivata':h($iface)).'</p>';
+        iptm_view_form('devices','device_auto_config');
+        if($iface===''){
+            if(iptm_policy_interface($lan)&&$lan!==($S['wan_if']??'')&&isset(sys_ifaces()[$lan])){
+                echo '<input type="hidden" name="iface" value="'.h($lan).'"><label><input type="checkbox" name="confirm_auto" value="1" required> Attivo la raccolta locale delle associazioni IP/MAC su '.h($lan).'</label>';
+                iptm_view_submit('Attiva storico automatico');
+            }else echo '<p class="mut">Configurare prima la LAN dedicata.</p></form>';
+        }else{
+            echo '<input type="hidden" name="iface" value=""><label><input type="checkbox" name="confirm_auto" value="1" required> Confermo disattivazione e cancellazione dello storico automatico</label>';
+            iptm_view_submit('Disattiva e cancella','d');
+        }
+        if($iface!==''&&$iface!==$lan)echo '<p class="msg warn">La LAN configurata è cambiata. Disattivare lo storico e riattivarlo sulla nuova LAN.</p>';
+        $h=iptm_auto_device_history(iptm_read_local_state(DATA_DIR.'/auto-device-observations.json',2097152)??'[]');
+        $h=array_values(array_filter($h,static fn($s)=>$s['at']>time()-86400&&$s['at']<=time()+60));
+        $rows=[];foreach($h as $s)$rows[]=[date('Y-m-d H:i:s',$s['at']),count($s['items'])];
+        if($iface!==''&&(!$h||time()-end($h)['at']>7200))echo '<p class="msg warn">Campioni recenti non disponibili. Verificare il timer iptm-aggregate.</p>';
+        if($rows)iptm_view_table(['Ora locale','MAC associati'],$rows,'Campioni automatici');
+        if(count($h)>=2){$d=iptm_device_changes($h[count($h)-2],$h[count($h)-1]);echo '<p>'.(int)$d['total'].' variazioni osservate; assenza dalla cache non equivale a disconnessione.</p>';if($d['rows'])iptm_view_table(['MAC','IP precedenti','IP successivi','Riscontro'],$d['rows'],'Variazioni automatiche');}
+    }catch(Throwable $e){iptm_view_error('Storico automatico non disponibile o configurazione non valida.');}
     iptm_view_end();
 }

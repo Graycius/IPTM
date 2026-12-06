@@ -38,3 +38,5 @@ jobs:
         run: python3 tests/aggregate_observer_test.py
       - name: WAN runtime tests
         run: python3 tests/wan_runtime_test.py
+      - name: Device observation tests
+        run: python3 tests/automatic_device_test.py

@@ -304,7 +304,7 @@ def ensure_aggregate_observations():
             if path.exists() or path.is_symlink():
                 st=path.lstat()
                 if not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode&0o022 or st.st_nlink!=1 or st.st_size>16384 or desc not in path.read_text().splitlines():raise ValueError('unknown existing unit')
-        unit=f"[Unit]\n{desc}\n[Service]\nType=oneshot\nUser=www-data\nGroup=www-data\nExecStart=/usr/bin/python3 -I -B {worker} {data}\nTimeoutStartSec=20\nUMask=0077\nNoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=strict\nProtectHome=true\nReadWritePaths={data}\nRestrictAddressFamilies=AF_UNIX\nCapabilityBoundingSet=\n"
+        unit=f"[Unit]\n{desc}\n[Service]\nType=oneshot\nUser=www-data\nGroup=www-data\nExecStart=/usr/bin/python3 -I -B {worker} {data}\nTimeoutStartSec=20\nUMask=0077\nNoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=strict\nProtectHome=true\nReadWritePaths={data}\nRestrictAddressFamilies=AF_UNIX AF_NETLINK\nMemoryMax=96M\nCapabilityBoundingSet=\n"
         schedule=f"[Unit]\n{desc}\n[Timer]\nOnBootSec=2min\nOnUnitInactiveSec=5min\nUnit=iptm-aggregate.service\n[Install]\nWantedBy=timers.target\n"
         durable_replace(service,unit.encode(),mode=0o644)
         durable_replace(timer,schedule.encode(),mode=0o644)

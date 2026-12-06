@@ -257,3 +257,36 @@ function iptm_flow_tuple_observations(string $raw,string $filter=''): array {
     }
     return ['valid'=>$valid,'matched'=>$matched,'translated'=>$translated,'unknown'=>$unknown,'skipped'=>$skipped,'rows'=>$rows];
 }
+
+function iptm_auto_device_interface(): string {
+    $v=iptm_read_local_state(DATA_DIR.'/auto-device-interface',32,true);
+    if($v===null||$v==='')return '';
+    if(!preg_match('/^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$/D',$v)||$v==='lo')throw new RuntimeException('Interfaccia storico non valida.');
+    return $v;
+}
+function iptm_auto_device_config(string $iface): void {
+    $lock=iptm_identity_lock(DATA_DIR.'/auto-device-observations.json.lock',6.0);
+    try{
+        if($iface!==''){
+            $S=S_get();$lan=(string)($S['lan_if']??'');
+            if(!iptm_policy_interface($iface)||$iface!==$lan||$iface===($S['wan_if']??'')||!isset(sys_ifaces()[$iface]))throw new RuntimeException('Selezionare la LAN dedicata configurata.');
+        }
+        // Stop collection before clearing, even if a subsequent write fails.
+        if(!atomic_data_write(DATA_DIR.'/auto-device-interface','',0600))throw new RuntimeException('Disattivazione non riuscita.');
+        if(!atomic_data_write(DATA_DIR.'/auto-device-observations.json','[]',0600))throw new RuntimeException('Disattivato; cancellazione storico non riuscita.');
+        if($iface!==''&&!atomic_data_write(DATA_DIR.'/auto-device-interface',$iface,0600))throw new RuntimeException('Storico cancellato; attivazione non riuscita.');
+    }finally{flock($lock,LOCK_UN);fclose($lock);}
+}
+function iptm_auto_device_history(string $raw): array {
+    if(strlen($raw)>2097152)throw new RuntimeException('Storico troppo grande.');
+    $h=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
+    if(!is_array($h)||!array_is_list($h)||count($h)>24)throw new RuntimeException('Storico non valido.');
+    $last=0;
+    foreach($h as $s){
+        if(!is_array($s)||!is_int($s['at']??null)||$s['at']<=$last||!is_array($s['items']??null)||count($s['items'])>1000)throw new RuntimeException('Campione non valido.');
+        $rows=[];foreach($s['items'] as $mac=>$ips){if(!is_array($ips)||!array_is_list($ips)||!$ips)throw new RuntimeException('Indirizzi non validi.');$rows[]=['mac'=>$mac,'ips'=>$ips];}
+        if(iptm_device_observation($rows,$s['at'])!==$s)throw new RuntimeException('Campione non canonico.');
+        $last=$s['at'];
+    }
+    return $h;
+}

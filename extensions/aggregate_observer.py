@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Local aggregate observation worker. No sudo, sockets, IP addresses or payloads."""
 import fcntl
+import ipaddress
+import subprocess
 import json
 import os
 import pathlib
@@ -103,7 +105,9 @@ def checked_file(fd):
         raise ValueError('unprotected state')
     return st
 
-def persist(directory, sample):
+def persist(directory, sample, *, name=NAME, updater=update, enabled=None):
+    if name not in (NAME, 'auto-device-observations.json'):
+        raise ValueError('invalid state name')
     directory = pathlib.Path(directory)
     if not directory.is_absolute() or '..' in directory.parts:
         raise ValueError('invalid data directory')
@@ -114,12 +118,16 @@ def persist(directory, sample):
         st = os.fstat(dfd)
         if st.st_uid != os.geteuid() or st.st_mode & 0o022:
             raise ValueError('unprotected data directory')
-        lock = os.open(NAME+'.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600, dir_fd=dfd)
+        lock = os.open(name+'.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600, dir_fd=dfd)
         checked_file(lock)
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if enabled is not None:
+            sample = enabled(dfd)
+            if sample is None:
+                return False
         current = None
         try:
-            fd = os.open(NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dfd)
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dfd)
         except FileNotFoundError:
             history = []
         else:
@@ -130,7 +138,7 @@ def persist(directory, sample):
                 if len(raw) > LIMIT or len(raw) != current.st_size or after.st_mtime_ns != current.st_mtime_ns or after.st_ctime_ns != current.st_ctime_ns:
                     raise ValueError('invalid history read')
                 history = json.loads(raw)
-        new = update(history, sample)
+        new = updater(history, sample)
         if new == history:
             return False
         raw = json.dumps(new, separators=(',', ':'), sort_keys=False).encode()
@@ -143,14 +151,14 @@ def persist(directory, sample):
             f.flush()
             os.fsync(f.fileno())
         try:
-            latest = os.stat(NAME, dir_fd=dfd, follow_symlinks=False)
+            latest = os.stat(name, dir_fd=dfd, follow_symlinks=False)
         except FileNotFoundError:
             latest = None
         def identity(s):
             return None if s is None else (s.st_dev, s.st_ino, s.st_ctime_ns)
         if identity(latest) != identity(current):
             raise ValueError('history changed')
-        os.replace(tmp, NAME, src_dir_fd=dfd, dst_dir_fd=dfd)
+        os.replace(tmp, name, src_dir_fd=dfd, dst_dir_fd=dfd)
         tmp = None
         os.fsync(dfd)
         return True
@@ -162,6 +170,86 @@ def persist(directory, sample):
             os.close(lock)
         os.close(dfd)
 
+
+DEVICE_NAME = 'auto-device-observations.json'
+DEVICE_FLAG = 'auto-device-interface'
+MAC = re.compile(r'(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\Z')
+
+def neighbor_sample(raw, iface, at):
+    if len(raw) > LIMIT or not IFACE.fullmatch(iface):
+        raise ValueError('invalid neighbor source')
+    rows = json.loads(raw)
+    if not isinstance(rows, list) or len(rows) > 4000:
+        raise ValueError('invalid neighbor rows')
+    items = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError('invalid neighbor row')
+        if row.get('dev') != iface:
+            continue
+        states = row.get('state', [])
+        if not isinstance(states, list) or not any(s in ('REACHABLE','STALE','DELAY','PROBE','PERMANENT') for s in states):
+            continue
+        mac = row.get('lladdr', '')
+        if not isinstance(mac, str) or not MAC.fullmatch(mac) or mac == '00:00:00:00:00:00' or int(mac[:2], 16)&1:
+            continue
+        try:
+            ip = ipaddress.ip_address(row.get('dst', ''))
+        except ValueError:
+            continue
+        if ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_loopback:
+            continue
+        items.setdefault(mac, set()).add(ip.compressed)
+    if len(items)>1000 or any(len(v)>64 for v in items.values()):
+        raise ValueError('too many associations')
+    return {'at':at,'items':{k:sorted(v) for k,v in sorted(items.items())}}
+
+def device_update(history, sample):
+    if not isinstance(history,list) or len(history)>24:
+        raise ValueError('invalid device history')
+    last=0
+    for row in history+[sample]:
+        if not isinstance(row,dict) or set(row)!={'at','items'} or type(row['at']) is not int or row['at']<=0:
+            raise ValueError('invalid device sample')
+        if not isinstance(row['items'],dict) or len(row['items'])>1000:
+            raise ValueError('invalid associations')
+        for mac,ips in row['items'].items():
+            if not MAC.fullmatch(mac) or mac=='00:00:00:00:00:00' or int(mac[:2],16)&1 or not isinstance(ips,list) or not 1<=len(ips)<=64 or any(not isinstance(x,str) for x in ips) or ips!=sorted(set(ips)):
+                raise ValueError('invalid association')
+            for addr in ips:
+                ip=ipaddress.ip_address(addr)
+                if ip.compressed!=addr or ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_loopback:
+                    raise ValueError('invalid address')
+    for row in history:
+        if row['at']<=last:raise ValueError('invalid history order')
+        last=row['at']
+    if last and sample['at']-last<3300:
+        return history
+    new=([r for r in history if r['at']>sample['at']-86400]+[sample])[-24:]
+    while len(json.dumps(new,separators=(',',':')).encode())>LIMIT and len(new)>1:
+        new.pop(0)
+    return new
+
+def collect_enabled_devices(dfd):
+    # This callback is executed under the same lock as the web opt-out.
+    try:
+        fd=os.open(DEVICE_FLAG,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,dir_fd=dfd)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd,'rb') as f:
+        checked_file(f.fileno())
+        iface=f.read(32).decode('ascii').strip()
+    if iface=='':
+        return None
+    if not IFACE.fullmatch(iface) or iface=='lo':
+        raise ValueError('invalid configured interface')
+    # No probes, only a passive read of the existing neighbor cache.
+    cmd=['/usr/sbin/ip','-j','neigh','show','dev',iface]
+    # The service has a memory limit as well as a command timeout.
+    p=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=4,check=True)
+    return neighbor_sample(p.stdout,iface,int(time.time()))
+
+
 def main():
     if os.geteuid() == 0 or len(sys.argv) != 2:
         raise ValueError('unprivileged worker required')
@@ -172,6 +260,11 @@ def main():
     if not re.search(rb'^# iptm-helper v'+re.escape(version.encode())+rb'\s', header, re.M):
         return
     persist(sys.argv[1], collect())
+    try:
+        persist(sys.argv[1], None, name=DEVICE_NAME, updater=device_update, enabled=collect_enabled_devices)
+    except (ValueError,OSError,TypeError,subprocess.SubprocessError):
+        print('IPTM device observation: acquisition or state error',file=sys.stderr)
+        sys.exit(1)
 
 if __name__ == '__main__':
     try: main()
