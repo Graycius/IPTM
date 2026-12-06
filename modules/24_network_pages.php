@@ -859,6 +859,7 @@ function pg_forward(): void {
     $body.='</tbody></table></div><template id="ftpl">'.iptm_forward_row('__i__',['on'=>1]).'</template><p><button type="button" class="s" id="fadd">Aggiungi inoltro</button></p>';
     $body.='<h3>Accesso LAN al nome pubblico</h3>'.dd_radio($S,'loopback','NAT loopback','Consente l’accesso ai servizi inoltrati anche dalla LAN.');
     $body.='<h3>DMZ</h3><p class="msg warn">La DMZ può esporre servizi interni non protetti. Preferisci inoltri selettivi.</p>'.dd_radio($S,'dmz_on','Abilita DMZ').dd_in($S,'dmz_ip','IP host DMZ','192.168.1.50').dd_in($S,'dmz_excl','Porte escluse','22,80','Massimo 15 porte separate da virgola.');
+    $body.='<fieldset><legend>NAT statico 1:1 IPv4</legend><label class="fl">Associazioni (una per riga)<textarea name="nat11" maxlength="4096" rows="5" spellcheck="false">'.h(is_string($S['nat11']??'')?($S['nat11']??''):'').'</textarea></label><p class="mut">Formato: IPv4 esterno|IPv4 interno. Esempio: <code>192.0.2.10|192.168.1.10</code>. Solo WAN dedicata e indirizzi esterni già instradati verso il gateway, non assegnati al router. Nessuna assegnazione IP, proxy ARP, hairpin 1:1 o autorizzazione FORWARD automatica. Configurare separatamente i permessi desiderati. Le connessioni già tracciate possono mantenere la precedente traduzione.</p><label><input type="checkbox" name="nat11_confirm" value="1"> Confermo la modifica delle traduzioni statiche</label></fieldset>';
     echo s_form('forward',$body,'p=forward');iptm_view_end();
 }
 function iptm_access_card($index,array $policy): string {

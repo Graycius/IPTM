@@ -79,7 +79,17 @@ case 'sec_preset': {
                     if (!v_ok('name', $x['name']) || !v_ok('nets', $x['src']) || strpos($x['src'], ',') !== false || $x['eport'] === '' || !v_ok('ports', $x['eport']) || strpos($x['eport'], ',') !== false || $x['ip'] === '' || !v_ok('ip', $x['ip']) || !v_ok('port', $x['tport'])) { $err[] = 'riga «' . $x['name'] . '»'; continue; }
                     $rows[] = $x;
                 }
-                if ($sec === 'forward') $S['fwd'] = $rows;
+                if ($sec === 'forward'){
+                    $S['fwd']=$rows;
+                    $raw=$_POST['nat11']??null;
+                    if(!is_string($raw)||strlen($raw)>4096)$err[]='Modulo NAT 1:1 incompleto o non valido.';
+                    else{
+                        $raw=trim($raw);
+                        if(($S['nat11']??'')!==$raw&&($_POST['nat11_confirm']??null)!=='1')$err[]='Confermare esplicitamente la modifica NAT 1:1.';
+                        $S['nat11']=$raw;
+                        try{iptm_nat11_plan($S);}catch(Throwable $e){$err[]=$e->getMessage();}
+                    }
+                }
             }
             if ($sec === 'router') {
                 $timeRaw=$_POST['time_gate4']??null;

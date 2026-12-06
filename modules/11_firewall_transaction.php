@@ -266,7 +266,7 @@ function iptm_managed_policy_integrity(string $text,array $S,string $family): st
         if(($bad=iptm_acl6_integrity($text,$S))!=='')return $bad;
         return iptm_wg6_integrity($text,$S);
     }
-    foreach(['iptm_time_gate4_integrity','iptm_wg_profiles4_integrity','iptm_aggregate_integrity','iptm_mac_opt_integrity'] as $verify)
+    foreach(['iptm_nat11_integrity','iptm_time_gate4_integrity','iptm_wg_profiles4_integrity','iptm_aggregate_integrity','iptm_mac_opt_integrity'] as $verify)
         if(($bad=$verify($text,$S))!=='')return $bad;
     return '';
 }

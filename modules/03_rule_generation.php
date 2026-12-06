@@ -4,7 +4,7 @@
 //   # >>> IPTM:<id> ...   /   # <<< IPTM:<id>
 // dentro rules.v4. Il resto del file (le tue regole) non viene toccato.
 function S_def(): array {
-    return ['iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'time_gate4'=>'', 'time_gate_local4'=>'', 'wg_egress4'=>'', 'wg_egress6'=>'', 'wg_profiles4' => '', 'wg_profiles_enabled' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
+    return ['iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'time_gate4'=>'', 'time_gate_local4'=>'', 'wg_egress4'=>'', 'wg_egress6'=>'', 'wg_profiles4' => '', 'wg_profiles_enabled' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'nat11'=>'', 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
         'spi' => 0, 'antispoof' => 0, 'antispoof_mc' => 0, 'spoof_on' => 0, 'spoof_if' => '', 'spoof_nets' => '', 'invalid' => 0, 'blockping' => 0, 'ident' => 0, 'multicast' => 0,
         'icmp_limit' => 0, 'icmp_echo_rate' => '2/sec', 'icmp_echo_burst' => 5, 'icmp_other_rate' => '5/sec', 'icmp_other_burst' => 10, 'igmp_accept' => 0,
         'lan_tcp_accept' => 0, 'docker_accept' => 0, 'docker_nets' => '172.16.0.0/12', 'bcast_accept' => 0, 'dhcp_accept' => 1, 'coap_accept' => 0, 'lan_out_fwd' => 0, 'cs_set_match' => 0,
@@ -103,6 +103,63 @@ function iptm_lan_ingress(array $S): string {
 }
 /** Optional source-zone NAT map: every entry is an exact configured LAN CIDR,
  * with one explicitly allowed output. Unlisted sources remain untranslated. */
+
+/** Routed-address IPv4 1:1 NAT, without an address assignment or FILTER grant.
+ * Restrict to a dedicated WAN and nonlocal, distinct addresses. */
+function iptm_nat11_plan(array $S,?array $known=null): array {
+    $raw=$S['nat11']??'';
+    if(!is_string($raw)||strlen($raw)>4096)throw new RuntimeException('NAT 1:1: elenco non valido.');
+    if(trim($raw)==='')return [];
+    $wan=$S['wan_if']??'';$lan=$S['lan_if']??'';
+    if(!is_string($wan)||!is_string($lan)||!iptm_policy_interface($wan)||!iptm_policy_interface($lan)||$wan===$lan||!empty($S['single_nic'])||!in_array($wan,iptm_internet_egress_ifaces($S),true))throw new RuntimeException('NAT 1:1: WAN e LAN distinte obbligatorie.');
+    $known=$known??(function_exists('sys_ifaces')?sys_ifaces():[]);
+    if(!isset($known[$wan],$known[$lan])||!$known[$wan])throw new RuntimeException('NAT 1:1: interfacce non verificate.');
+    $nets=iptm_trusted_lan_nets((string)($S['lan_nets']??''));
+    if($nets==='')throw new RuntimeException('NAT 1:1: reti LAN assenti.');
+    $local=[];
+    foreach($known as $addresses)foreach((array)$addresses as $address)if(is_string($address))$local[explode('/',$address,2)[0]]=true;
+    $lines=preg_split('/\r?\n/',trim($raw));if(count($lines)>32)throw new RuntimeException('NAT 1:1: massimo 32 associazioni.');
+    $plan=['PREROUTING'=>[],'POSTROUTING'=>[],'IPTM-NAT11'=>[]];$external=[];$internal=[];
+    foreach(explode(',',$nets) as $net)if($net!=='')$plan['IPTM-NAT11'][]="-A IPTM-NAT11 -d $net -j RETURN";
+    foreach($lines as $line){
+        if(trim($line)==='')continue;
+        $pair=array_map('trim',explode('|',$line));
+        if(count($pair)!==2)throw new RuntimeException('NAT 1:1: formato esterno|interno.');
+        [$ext,$int]=$pair;
+        foreach($pair as $ip){
+            if(!filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4))throw new RuntimeException('NAT 1:1: usare indirizzi IPv4 singoli.');
+            $oct=explode('.',$ip);
+            if((int)$oct[0]===0||(int)$oct[0]===127||(int)$oct[0]>=224||($oct[0]==='169'&&$oct[1]==='254')||isset($local[$ip]))throw new RuntimeException('NAT 1:1: indirizzo locale, riservato o non unicast.');
+        }
+        if($ext===$int||isset($external[$ext])||isset($internal[$int])||iptm_scope_within_lan($ext,$nets)||!iptm_scope_within_lan($int,$nets))throw new RuntimeException('NAT 1:1: associazione duplicata o fuori perimetro.');
+        // A static mapping must never share a host with an auto-generated
+        // DNAT forwarding grant that lacks the original destination match.
+        foreach((array)($S['fwd']??[]) as $row)if(!empty($row['on'])&&($row['ip']??null)===$int)throw new RuntimeException('NAT 1:1: host interno già destinatario di un inoltro.');
+        if(!empty($S['dmz_on'])&&($S['dmz_ip']??null)===$int)throw new RuntimeException('NAT 1:1: host interno già destinatario DMZ.');
+        $external[$ext]=true;$internal[$int]=true;
+        $plan['PREROUTING'][]="-A PREROUTING -i $wan -d $ext -j DNAT --to-destination $int";
+        $plan['POSTROUTING'][]="-A POSTROUTING -s $int -o $wan -m conntrack --ctdir ORIGINAL -j IPTM-NAT11";
+        $plan['IPTM-NAT11'][]="-A IPTM-NAT11 -s $int -j SNAT --to-source $ext";
+    }
+    return $plan['PREROUTING']?$plan:[];
+}
+function iptm_nat11_integrity(string $text,array $S,?array $known=null): string {
+    try{
+        $plan=iptm_nat11_plan($S,$known);if(!$plan)return '';
+        $nat=iptm46_index($text)['nat']??[];
+        foreach($plan as $chain=>$rules){
+            $actual=$nat[$chain]['rules']??[];
+            if($chain==='IPTM-NAT11'){
+                if(($nat[$chain]['policy']??null)!=='-'||$actual!==$rules)throw new RuntimeException('catena SNAT alterata');
+            }else{
+                if(array_slice($actual,0,count($rules))!==$rules)throw new RuntimeException('precedenza '.$chain.' non conforme');
+                foreach($rules as $r)if(count(array_keys($actual,$r,true))!==1)throw new RuntimeException('traduzione duplicata');
+            }
+        }
+        return '';
+    }catch(Throwable $e){return 'NAT 1:1: '.$e->getMessage().'. Rigenera e verifica la bozza.';}
+}
+
 function iptm_nat_zone_map(array $S): array {
     $raw=$S['nat_zone_map']??'';
     if(!is_string($raw))throw new InvalidArgumentException('NAT per zona: formato non valido.');
@@ -1890,6 +1947,7 @@ function iptm_time_gate_extended(array $S,int $family,?array $V=null): array {
 }
 
 function gen_sections(array $S): array {
+    $nat11=iptm_nat11_plan($S);
     $extendedGate4=iptm_time_gate_extended($S,4);
     $timeGate4=iptm_time_gate4_plan($S);
     foreach([4,6] as $family)iptm_vpn_guard_plan($S,$family);
@@ -2555,6 +2613,8 @@ function gen_sections(array $S): array {
         if ($S['dns_ip'] === '' || !$lan) $warn[] = 'Redirect DNS: servono IP del DNS locale e reti LAN.';
         else { $r = []; foreach ($lan as $n) foreach (['udp', 'tcp'] as $p) $r[] = $J('-A PREROUTING', '-s ' . $n, '! -d ' . $S['dns_ip'], "-p $p --dport 53", '-j DNAT --to-destination ' . $S['dns_ip'] . ':53'); $add('dns-redir', 'Forza i client LAN a usare il DNS locale', 'nat', 'PREROUTING', 'top', 10, $r); }
     }
+    foreach($nat11 as $chain=>$rules)$add('nat11-'.strtolower($chain),'Traduzione statica IPv4 1:1','nat',$chain,'top',-1000,$rules);
+    if($nat11)$warn[]='NAT 1:1: indirizzi esterni instradati dal provider, nessun permesso FORWARD aggiunto. Verificare instradamento, policy e connessioni già esistenti.';
     // ---------- port forwarding / DMZ
     // Keep existing first-match order. Report overlaps instead of silently
     // rewriting intentional overrides or refusing legacy configurations.
@@ -3187,6 +3247,13 @@ function iptm_compile_model(array &$M, array $S, bool $allowDnsGuardRemoval = fa
         if($item['t']==='rule'){
             $target=rule_parse($item['r'])['target'];
             if(!in_array($target,['INPUT','OUTPUT','FORWARD'],true)&&isset($tg[$target]))throw new RuntimeException('Limite temporale: riferimento esterno alla catena riservata.');
+        }
+    }
+    if(!empty($S['nat11'])){
+        $ni=tb($M,'nat');
+        if($ni>=0)foreach($M[$ni]['items'] as $item){
+            if($item['t']==='chain'&&$item['n']==='IPTM-NAT11')throw new RuntimeException('NAT 1:1: catena riservata già presente.');
+            if($item['t']==='rule'&&preg_match('/(?:^|\s)(?:-j|--jump|-g|--goto)\s+IPTM-NAT11(?:\s|$)/',$item['r']))throw new RuntimeException('NAT 1:1: riferimento esterno alla catena riservata.');
         }
     }
     iptm_emit_sections($M, $secs);
