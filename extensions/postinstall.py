@@ -297,7 +297,7 @@ def ensure_aggregate_observations():
         if not stat.S_ISDIR(st.st_mode) or st.st_uid!=pwd.getpwnam('www-data').pw_uid or st.st_mode&0o022:raise ValueError('unprotected data path')
         from observation_units import observation_units
         units=observation_units(ENGINE.parent.parent,data)
-        for name in ('aggregate_observer.py','counter_observer.py','observation_units.py','portable_backup.py'):
+        for name in ('aggregate_observer.py','counter_observer.py','observation_units.py','portable_backup.py','ipfix_receiver.py'):
             worker=ENGINE.with_name(name);st=worker.lstat()
             if not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode&0o022 or st.st_nlink!=1:raise ValueError('unprotected worker')
         for name,(desc,content) in units.items():

@@ -1,4 +1,4 @@
-# IPTM 7.0.0 RC26 (6.99.26) — elaborato cumulativo di sviluppo e collaudo
+# IPTM 7.0.0 RC27 (6.99.27) — elaborato cumulativo di sviluppo e collaudo
 
 **Stato: release candidata, non stabile.** Il presente documento riunisce le funzionalità realizzate, i pacchetti e le prove, con i requisiti residui espliciti. Nessuna modifica al gateway di produzione. Non equivale alla chiusura dell'intera roadmap.
 
@@ -21,7 +21,7 @@
 | Area | Stato reale / criterio di chiusura |
 |---|---|
 | NAT 1:1 hairpin e proxy ARP | Hairpin sulla LAN primaria implementato e provato con ICMP in namespace; proxy ARP, ulteriori topologie e prove su host aperti |
-| NetFlow/IPFIX | Esportazione manuale snapshot IPFIX v10 dual-stack implementata; collector continuo, record scaduti, timeout, perdita dati, retention e interoperabilità con collector esterno aperti |
+| NetFlow/IPFIX | Ricevitore UDP continuo locale per i quattro template snapshot IPTM; aggregati 24h e discontinuità di sequenza. Export automatico dei flussi scaduti, template generici, NetFlow v9 e interoperabilità esterna ancora aperti |
 | Quarantena automatica | Implementata come limite preventivo FORWARD su VLAN dedicata, allowlist MAC esplicita, nessun ACCEPT, verifica IPv6; identità forte, accesso locale e isolamento L2 richiedono ulteriori controlli e test host |
 | Identificativi regole | UUID persistenti delle regole manuali IPv4 nella bozza e import/export delle regole attive; ID gruppi ACL e fingerprint per le generate, non UUID stabili delle espansioni o recupero dal kernel |
 | Contatori automatici per regola | Raccolta IPv4/IPv6 nel timer dedicato, 6 campioni/famiglia, massimo 24 ore e 2 MiB; verifica boot/layout/reset; collaudo del timer reale aperto |
@@ -44,7 +44,7 @@ Il timer dedicato acquisisce snapshot tramite iptables-save -c e ip6tables-save 
 
 ## Distribuzione candidata RC26
 
-Il builder `tools/build_rc26.py` crea un albero di distribuzione 6.99.26 a partire dal checkout, rigenera manifest e SHA-256, compone update nativo da RC25, setup pulito e sorgenti versionati. Il parser originale RC25 verifica il nuovo archivio e l'installer è sottoposto a verify-only e ai test di staging/recovery. Il ramo di sviluppo conserva il sorgente base RC25; la versione è stampata nell'albero di distribuzione, non in main. I timer aggregate e counter sono ora distinti e condividono il generatore delle unità fra setup e postinstall; i timer non applicano policy e rispettano il cambio release. L'installazione reale su DietPi non è verificata.
+Il builder `tools/build_rc26.py` crea un albero di distribuzione 6.99.27 a partire dal checkout, rigenera manifest e SHA-256, compone update nativo da RC25, setup pulito e sorgenti versionati. Il parser originale RC25 verifica il nuovo archivio e l'installer è sottoposto a verify-only e ai test di staging/recovery. Il ramo di sviluppo conserva il sorgente base RC25; la versione è stampata nell'albero di distribuzione, non in main. I timer aggregate e counter sono ora distinti e condividono il generatore delle unità fra setup e postinstall; i timer non applicano policy e rispettano il cambio release. L'installazione reale su DietPi non è verificata.
 
 La pipeline include inoltre un test di traffico ICMP in namespace isolati: verifica hairpin IPv4 senza concessione FORWARD implicita e transito IPv4/IPv6 consentito o negato secondo la whitelist VLAN. Il test usa un ingresso veth con il nome dell'interfaccia VLAN, non verifica tagging 802.1Q o switching L2 reale. Non è un collaudo DietPi.
 
@@ -60,13 +60,17 @@ L'editor IPv4 assegna UUID v4 alle regole manuali al primo salvataggio, conserva
 
 ## Consegna unica e verifica
 
-L'artifact `IPTM-RC26-candidate-packages` della pipeline contiene:
+L'artifact `IPTM-RC27-candidate-packages` della pipeline contiene:
 
-- `IPTM_7.0.0_RC26_UPDATE_DA_RC25.zip`: aggiornamento nativo, solo per base RC25;
-- `IPTM_7.0.0_RC26_SETUP_COMPLETO.zip`: setup pulito Debian 12/13 amd64;
-- `IPTM_7.0.0_RC26_SORGENTI.zip`: sorgenti distribuiti e strumento vault;
+- `IPTM_7.0.0_RC27_UPDATE_DA_RC25_RC26.zip`: aggiornamento nativo, per RC25/RC26; parser RC25 verificato;
+- `IPTM_7.0.0_RC27_SETUP_COMPLETO.zip`: setup pulito Debian 12/13 amd64;
+- `IPTM_7.0.0_RC27_SORGENTI.zip`: sorgenti distribuiti e strumento vault;
 - `ROADMAP.md`: questo elaborato;
 - `SHA256.txt`: impronte dei tre ZIP;
 - `BUILD_INFO.txt`: commit sorgente, versione e verifiche del builder.
 
 Controllare le impronte contro l'artifact SHA-256 separato e una fonte GitHub attendibile prima di usare i pacchetti. In una directory con i tre ZIP: `sha256sum -c SHA256.txt`. Per il setup, estrarre in una directory di laboratorio e usare `bash install.sh --verify-only`. Nessun pacchetto deve essere applicato al gateway operativo prima di prova su host isolato con accesso console, backup ripristinabile e piano di rollback. I risultati della pipeline sono pubblicati nella sezione Actions del repository per il commit indicato in BUILD_INFO.txt.
+
+## Ricevitore IPFIX locale continuo (RC27)
+
+Servizio `iptm-ipfix.service`, installato ma disabilitato. Avvio esplicito: `sudo systemctl enable --now iptm-ipfix.service`. Ascolta solo UDP 127.0.0.1:4739; accetta esclusivamente i template v10 256–259 del formato snapshot IPTM, con cache template per porta sorgente/dominio (massimo 32, scadenza 10 minuti), limite 8192 byte e 200 datagrammi/s. Conserva soltanto conteggi per minuto, record privi di accounting e discontinuità di sequenza per 24 ore in DATA_DIR. Non memorizza indirizzi, porte, byte di payload o datagrammi. Il mittente deve inviare messaggi IPFIX individuali (non l'intero file concatenato in un datagramma), stesso socket per template/dati. I test includono ricezione UDP reale su loopback. Non è un collector universale, non garantisce consegna UDP e non genera eventi di fine flusso. Il servizio non è ancora testato su DietPi.

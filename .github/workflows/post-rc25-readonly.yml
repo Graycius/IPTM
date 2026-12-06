@@ -61,6 +61,8 @@ jobs:
         run: command -v age >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y age)
       - name: Portable backup mount validation and real age round-trip
         run: sudo -n python3 -B tests/portable_backup_test.py
+      - name: Local IPFIX receiver tests
+        run: python3 tests/ipfix_receiver_test.py
       - name: Python syntax
         run: python3 -m compileall -q extensions tools tests
       - name: Kernel syntax in isolated namespace
@@ -76,13 +78,13 @@ jobs:
         with:
           name: IPTM-post-RC25-source-snapshot
           path: /tmp/iptm-source/
-      - name: Build and verify RC26 candidate native update and clean setup
-        run: python3 tools/build_rc26.py /tmp/iptm-rc26
+      - name: Build and verify RC27 candidate native update and clean setup
+        run: python3 tools/build_rc26.py /tmp/iptm-rc27
       - uses: actions/upload-artifact@v4
         with:
-          name: IPTM-RC26-candidate-packages
-          path: /tmp/iptm-rc26/
+          name: IPTM-RC27-candidate-packages
+          path: /tmp/iptm-rc27/
       - uses: actions/upload-artifact@v4
         with:
-          name: IPTM-RC26-SHA256
-          path: /tmp/iptm-rc26/SHA256.txt
+          name: IPTM-RC27-SHA256
+          path: /tmp/iptm-rc27/SHA256.txt

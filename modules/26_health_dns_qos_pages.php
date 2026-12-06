@@ -757,6 +757,16 @@ function pg_conns() {
     if ($c) { echo '<p class=mut>Non leggibili (serve il modulo nf_conntrack): ' . h($e) . '</p></div>'; return; }
     if(($_SESSION['role']??'viewer')==='admin'){
         echo '<p><a class="btn s" href="?dl=ipfix-snapshot">Esporta campione IPFIX v10</a> <span class="mut">Contiene IP e porte delle tuple originali TCP/UDP. Trasferire solo su rete di gestione fidata. Non è uno storico continuo e non sommare contatori di campioni successivi.</span></p>';
+        echo '<details><summary>Ricevitore IPFIX locale (facoltativo)</summary>';
+        try{
+            $raw=iptm_read_local_state(DATA_DIR.'/ipfix-receiver.json',262144,true);
+            $report=$raw===null?null:json_decode($raw,true,32,JSON_THROW_ON_ERROR);
+            if(!is_array($report)||($report['format']??null)!=='iptm-ipfix-summary-v1'||!is_int($report['at']??null)||!is_array($report['minutes']??null))throw new RuntimeException();
+            $age=time()-$report['at'];echo '<p>Ultimo aggiornamento: '.h(date('c',$report['at'])).'. '.($age<0||$age>90?'Dati non recenti: servizio non verificato.':'Dati recenti; non prova di recapito completo.').'</p>';
+            $rows=[];foreach(array_slice($report['minutes'],-60) as $r){if(is_array($r)&&count($r)===5&&count(array_filter($r,'is_int'))===5)$rows[]=[date('H:i',(int)$r[0]),$r[1],$r[2],$r[3],$r[4]];}
+            if($rows)iptm_view_table(['Ora locale','Messaggi','Record','Senza accounting','Discontinuità sequenza'],$rows,'Ultimi 60 intervalli osservati');
+        }catch(Throwable $e){echo '<p>Ricevitore non disponibile o non abilitato.</p>';}
+        echo '<p class="mut">UDP 127.0.0.1:4739, solo template snapshot IPTM 256–259, aggregati per minuto per 24 ore. Nessun IP o porta archiviati. UDP locale non autenticato; discontinuità non equivalgono a perdita certa. Attivazione da console; non è un exporter automatico di flussi scaduti.</p></details>';
         echo '<details'.(($_GET['tuple_audit']??null)==='1'?' open':'').'><summary>Analisi tuple originali e risposte (NAT)</summary><form method="get" class="ops"><input type="hidden" name="p" value="conns"><input type="hidden" name="tuple_audit" value="1"><label>Filtra IP in entrambe le tuple <input name="tuple_ip" maxlength="80" value="'.h(is_string($_GET['tuple_ip']??'')?substr($_GET['tuple_ip']??'',0,80):'').'"></label><button>Analizza campione</button></form>';
         if(($_GET['tuple_audit']??null)==='1'){
             try{
