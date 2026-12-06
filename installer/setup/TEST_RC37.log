@@ -1,0 +1,580 @@
+Sintassi actions/diagnostics.php | exit=0
+No syntax errors detected in /tmp/iptm37/actions/diagnostics.php
+
+Sintassi actions/dns.php | exit=0
+No syntax errors detected in /tmp/iptm37/actions/dns.php
+
+Sintassi actions/firewall.php | exit=0
+No syntax errors detected in /tmp/iptm37/actions/firewall.php
+
+Sintassi actions/identity.php | exit=0
+No syntax errors detected in /tmp/iptm37/actions/identity.php
+
+Sintassi actions/iot.php | exit=0
+No syntax errors detected in /tmp/iptm37/actions/iot.php
+
+Sintassi actions/network.php | exit=0
+No syntax errors detected in /tmp/iptm37/actions/network.php
+
+Sintassi actions/qos.php | exit=0
+No syntax errors detected in /tmp/iptm37/actions/qos.php
+
+Sintassi actions/security.php | exit=0
+No syntax errors detected in /tmp/iptm37/actions/security.php
+
+Sintassi actions/system.php | exit=0
+No syntax errors detected in /tmp/iptm37/actions/system.php
+
+Sintassi actions/update_backup.php | exit=0
+No syntax errors detected in /tmp/iptm37/actions/update_backup.php
+
+Sintassi extensions/aggregate_observer.py | exit=0
+
+Sintassi extensions/antidpi_live.py | exit=0
+
+Sintassi extensions/antidpi_sources.py | exit=0
+
+Sintassi extensions/command_transport.py | exit=0
+
+Sintassi extensions/compat6_readiness.py | exit=0
+
+Sintassi extensions/counter_observer.py | exit=0
+
+Sintassi extensions/device_insights.py | exit=0
+
+Sintassi extensions/dns_policy.py | exit=0
+
+Sintassi extensions/dns_tls_guard.py | exit=0
+
+Sintassi extensions/fabric_manager.py | exit=0
+
+Sintassi extensions/fabric_runtime.py | exit=0
+
+Sintassi extensions/firewall_recovery.py | exit=0
+
+Sintassi extensions/flow_interop.py | exit=0
+
+Sintassi extensions/host_config_backup.py | exit=0
+
+Sintassi extensions/ipfix_exporter.py | exit=0
+
+Sintassi extensions/ipfix_receiver.py | exit=0
+
+Sintassi extensions/ipset_optimization.py | exit=0
+
+Sintassi extensions/live_rule_cleanup.py | exit=0
+
+Sintassi extensions/maintenance_diagnostics.py | exit=0
+
+Sintassi extensions/multinic_manager.py | exit=0
+
+Sintassi extensions/native_update.py | exit=0
+
+Sintassi extensions/network_alias_trial.py | exit=0
+
+Sintassi extensions/network_audit.py | exit=0
+
+Sintassi extensions/network_guard.py | exit=0
+
+Sintassi extensions/network_runtime.py | exit=0
+
+Sintassi extensions/nm_control.py | exit=0
+
+Sintassi extensions/notification_worker.py | exit=0
+
+Sintassi extensions/observation_units.py | exit=0
+
+Sintassi extensions/observer_recovery.py | exit=0
+
+Sintassi extensions/operator_insights.py | exit=0
+
+Sintassi extensions/pihole_credentials.py | exit=0
+
+Sintassi extensions/portable_backup.py | exit=0
+
+Sintassi extensions/postinstall.py | exit=0
+
+Sintassi extensions/qos_engine.py | exit=0
+
+Sintassi extensions/qos_equivalence.py | exit=0
+
+Sintassi extensions/qos_policy.py | exit=0
+
+Sintassi extensions/retention_manager.py | exit=0
+
+Sintassi extensions/rethink_catalog.py | exit=0
+
+Sintassi extensions/retire_legacy_proxy.py | exit=0
+
+Sintassi extensions/root_privileges.py | exit=0
+
+Sintassi extensions/rules_optimizer.py | exit=0
+
+Sintassi extensions/rules_performance.py | exit=0
+
+Sintassi extensions/security_stack.py | exit=0
+
+Sintassi extensions/sqm_measure.py | exit=0
+
+Sintassi extensions/sqm_uplink.py | exit=0
+
+Sintassi extensions/ssh_continuity.py | exit=0
+
+Sintassi extensions/traffic_fabric.py | exit=0
+
+Sintassi extensions/traffic_observer.py | exit=0
+
+Sintassi extensions/traffic_policy.py | exit=0
+
+Sintassi extensions/upgrade_cleanup.py | exit=0
+
+Sintassi extensions/zapret2_manager.py | exit=0
+
+Sintassi extensions/zapret_manager.py | exit=0
+
+Sintassi loader/iptables-manager.php | exit=0
+No syntax errors detected in /tmp/iptm37/loader/iptables-manager.php
+
+Sintassi modules/00_bootstrap.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/00_bootstrap.php
+
+Sintassi modules/01_core_utilities.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/01_core_utilities.php
+
+Sintassi modules/02_rule_model.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/02_rule_model.php
+
+Sintassi modules/03_rule_generation.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/03_rule_generation.php
+
+Sintassi modules/04_system_probes.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/04_system_probes.php
+
+Sintassi modules/05_rule_import.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/05_rule_import.php
+
+Sintassi modules/06_manual_rules.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/06_manual_rules.php
+
+Sintassi modules/07_identity_audit.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/07_identity_audit.php
+
+Sintassi modules/08_alias_ipsets.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/08_alias_ipsets.php
+
+Sintassi modules/09_packet_tracer.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/09_packet_tracer.php
+
+Sintassi modules/10_net_devices_ips.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/10_net_devices_ips.php
+
+Sintassi modules/11_firewall_transaction.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/11_firewall_transaction.php
+
+Sintassi modules/12_policy_analysis.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/12_policy_analysis.php
+
+Sintassi modules/13_runtime_diagnostics.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/13_runtime_diagnostics.php
+
+Sintassi modules/14_system_advice.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/14_system_advice.php
+
+Sintassi modules/15_apps_services.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/15_apps_services.php
+
+Sintassi modules/16_statistics.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/16_statistics.php
+
+Sintassi modules/17_common_ui_ops.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/17_common_ui_ops.php
+
+Sintassi modules/18_integrations.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/18_integrations.php
+
+Sintassi modules/19_http_boot_auth.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/19_http_boot_auth.php
+
+Sintassi modules/20_download_backup.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/20_download_backup.php
+
+Sintassi modules/21_application_state.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/21_application_state.php
+
+Sintassi modules/22_actions_controller.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/22_actions_controller.php
+
+Sintassi modules/23_firewall_pages.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/23_firewall_pages.php
+
+Sintassi modules/24_network_pages.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/24_network_pages.php
+
+Sintassi modules/25_antivirus_pages.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/25_antivirus_pages.php
+
+Sintassi modules/26_health_dns_qos_pages.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/26_health_dns_qos_pages.php
+
+Sintassi modules/27_more_system_pages.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/27_more_system_pages.php
+
+Sintassi modules/28_system_monitoring.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/28_system_monitoring.php
+
+Sintassi modules/29_render_frontend.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/29_render_frontend.php
+
+Sintassi modules/30_features_core.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/30_features_core.php
+
+Sintassi modules/31_features_pages.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/31_features_pages.php
+
+Sintassi modules/32_diagnostics_pages.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/32_diagnostics_pages.php
+
+Sintassi modules/33_dns_wizard.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/33_dns_wizard.php
+
+Sintassi modules/34_qos_pages.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/34_qos_pages.php
+
+Sintassi modules/35_iot_zones_pages.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/35_iot_zones_pages.php
+
+Sintassi modules/36_health_pages.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/36_health_pages.php
+
+Sintassi modules/37_topology_page.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/37_topology_page.php
+
+Sintassi modules/38_visual_engine.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/38_visual_engine.php
+
+Sintassi modules/39_retention_pages.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/39_retention_pages.php
+
+Sintassi modules/40_multinic_pages.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/40_multinic_pages.php
+
+Sintassi modules/41_performance_pages.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/41_performance_pages.php
+
+Sintassi modules/42_policy_review.php | exit=0
+No syntax errors detected in /tmp/iptm37/modules/42_policy_review.php
+
+Sintassi runtime/iptm-crowdsec-audit.py | exit=0
+
+Sintassi runtime/iptm-dns-bundle.py | exit=0
+
+Sintassi runtime/iptm-iot-warden.py | exit=0
+
+Sintassi runtime/iptm-maintenance.py | exit=0
+
+Sintassi runtime/iptm-security.py | exit=0
+
+Sintassi runtime/iptm-traffic-av.py | exit=0
+
+Sintassi helper | exit=0
+
+acl6_schedule_test.php | exit=0
+OK: IPv6 scheduled restrictions
+
+acl_calendar_test.php | exit=0
+OK: calendar and device observations
+
+acl_identity_test.php | exit=0
+OK: stable ACL group identity
+
+advanced_readonly_test.php | exit=0
+OK: advanced read-only tests
+
+conntrack_pressure_test.php | exit=0
+OK: conntrack pressure transitions
+
+counter_observations_test.php | exit=0
+OK: counter observations
+
+cs_kernel_evidence_test.php | exit=0
+OK: bounded positive-only kernel evidence
+
+device_history_test.php | exit=0
+OK: device history and dual stack decision overlap
+
+forward_overlap_test.php | exit=0
+OK: managed DNAT overlap analysis
+
+ipfix_snapshot_test.php | exit=0
+OK: IPFIX snapshot encoding
+
+lab_decision_test.php | exit=0
+OK: 7 laboratory checks
+
+manual_rule_uuid_test.php | exit=0
+OK: manual and generated rule metadata
+
+nat11_test.php | exit=0
+OK: routed IPv4 1:1 NAT plan
+
+nat11_zones_test.php | exit=0
+OK: explicit connected zone hairpin and rejection cases
+
+network_candidate_test.php | exit=0
+OK: advanced network candidate validation
+
+network_inventory_test.php | exit=0
+OK: network inventory tests
+
+observation_units_test.php | exit=0
+OK: observation units status validation
+
+quarantine_vlan_test.php | exit=0
+OK: VLAN default-deny admission ceiling
+
+rc30_runtime_test.php | exit=0
+PASS table enumeration, timestamps and counters
+PASS chain enumeration and interchain order
+PASS policy change detected
+PASS rule comment preserved
+PASS target change detected
+PASS intrachain order detected
+PASS missing nat table detected
+PASS missing COMMIT rejected
+PASS duplicate table rejected
+PASS missing builtin rejected
+PASS unknown chain rejected
+PASS empty rejected
+PASS match accepted
+PASS drift table diagnosed
+PASS legacy pending refused
+PASS settling before baseline
+PASS unstable snapshot rejected
+PASS expired read rejected
+PASS contended lock diagnosed
+PASS reacquire after release
+PASS permissions distinguished
+
+rc32_cleanup_ui_test.php | exit=0
+OK preview expiration, escaped HTML, current group, complete list and captions
+
+rc33_manual_test.php | exit=0
+OK: conversione manuale con opzioni disabilitate incomplete, nessuna mutazione firewall
+
+rc33_ui_test.php | exit=0
+OK: campi, dipendenze, identificatori e notifiche
+
+route_flow_test.php | exit=0
+OK: routing selectors and conntrack tuples
+
+security_overlap_test.php | exit=0
+OK: exact IPv4 source overlap
+
+time_gate4_test.php | exit=0
+OK: IPv4 time ceilings
+
+time_gate_extended_test.php | exit=0
+OK: extended time ceilings
+
+vpn_egress_guard_test.php | exit=0
+OK: scoped VPN egress ceiling
+
+aggregate_observer_test.py | exit=0
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.008s
+
+OK
+
+automatic_device_test.py | exit=0
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.002s
+
+OK
+
+backup_retention_test.py | exit=0
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.005s
+
+OK
+
+bundle_vault_test.py | exit=0
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.006s
+
+OK
+
+counter_observer_test.py | exit=0
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.001s
+
+OK
+
+flow_interop_test.py | exit=0
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.001s
+
+OK
+
+host_config_backup_test.py | exit=0
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.007s
+
+OK
+
+incident_notification_test.py | exit=0
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.013s
+
+OK
+
+ipfix_exporter_test.py | exit=0
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.001s
+
+OK
+
+ipfix_receiver_test.py | exit=0
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.001s
+
+OK
+
+monitor_health_test.py | exit=0
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.012s
+
+OK
+
+observer_recovery_test.py | exit=0
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 0.001s
+
+OK
+
+pbr6_runtime_test.py | exit=0
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.002s
+
+OK
+
+portable_backup_test.py (3 test senza age) | exit=0
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.013s
+
+OK
+
+proxyarp_runtime_test.py | exit=0
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.001s
+
+OK
+
+rc32_cleanup_test.py | exit=0
+test_all_current_names_protected (__main__.Cleanup.test_all_current_names_protected) ... ok
+test_blocker (__main__.Cleanup.test_blocker) ... ok
+test_changed_digest_denied (__main__.Cleanup.test_changed_digest_denied) ... ok
+test_historical_report_not_mutated (__main__.Cleanup.test_historical_report_not_mutated) ... ok
+test_no_unknown_retirement (__main__.Cleanup.test_no_unknown_retirement) ... ok
+test_retirement_systemd_proof (__main__.Cleanup.test_retirement_systemd_proof) ... ok
+test_legacy_cleanup_and_warning (__main__.Postinstall.test_legacy_cleanup_and_warning) ... ok
+test_native_ensure_no_nested_software_lock (__main__.Postinstall.test_native_ensure_no_nested_software_lock) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.205s
+
+OK
+
+rc34_units_test.py | exit=0
+test_guard_real_file_migration_and_rollback (__main__.Migration.test_guard_real_file_migration_and_rollback) ... ok
+test_pending_blocks (__main__.Migration.test_pending_blocks) ... ok
+test_postcommit_calls_only_eligible_plan (__main__.Migration.test_postcommit_calls_only_eligible_plan) ... ok
+test_alias_and_dropin (__main__.Units.test_alias_and_dropin) ... ok
+test_all_36 (__main__.Units.test_all_36) ... ok
+test_custom_legacy_preserved (__main__.Units.test_custom_legacy_preserved) ... ok
+test_helper_commands_exist (__main__.Units.test_helper_commands_exist) ... ok
+test_historical_real_warning_preserved (__main__.Units.test_historical_real_warning_preserved) ... ok
+test_real_archival_in_fixture (__main__.Units.test_real_archival_in_fixture) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.035s
+
+OK
+
+rc35_helper_units_test.py | exit=0
+test_exact_templates (__main__.CompanionTests.test_exact_templates) ... ok
+test_legacy_wan_status (__main__.CompanionTests.test_legacy_wan_status) ... ok
+test_actual_argv (__main__.Tests.test_actual_argv) ... ok
+test_bad_command (__main__.Tests.test_bad_command) ... ok
+test_create_and_adopt (__main__.Tests.test_create_and_adopt) ... ok
+test_dropin (__main__.Tests.test_dropin) ... ok
+test_keep_existing_schedule (__main__.Tests.test_keep_existing_schedule) ... ok
+test_mask (__main__.Tests.test_mask) ... ok
+test_partial_pair (__main__.Tests.test_partial_pair) ... ok
+test_pending (__main__.Tests.test_pending) ... ok
+test_rollback (__main__.Tests.test_rollback) ... ok
+test_timeout (__main__.Tests.test_timeout) ... ok
+test_vendor (__main__.Tests.test_vendor) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.084s
+
+OK
+
+rc37_qos_companions_test.py | exit=0
+test_active (__main__.Migration.test_active) ... ok
+test_custom (__main__.Migration.test_custom) ... ok
+test_default_preserves_state (__main__.Migration.test_default_preserves_state) ... ok
+test_dropin (__main__.Migration.test_dropin) ... ok
+test_pending (__main__.Migration.test_pending) ... ok
+test_rollback (__main__.Migration.test_rollback) ... ok
+test_state_changes_mid_publication (__main__.Migration.test_state_changes_mid_publication) ... ok
+test_three_mixed_versions (__main__.Migration.test_three_mixed_versions) ... ok
+test_bad_rate (__main__.QosStates.test_bad_rate) ... ok
+test_failed_recovery (__main__.QosStates.test_failed_recovery) ... ok
+test_guard_not_current (__main__.QosStates.test_guard_not_current) ... ok
+test_handoff_journal (__main__.QosStates.test_handoff_journal) ... ok
+test_lock_pair (__main__.QosStates.test_lock_pair) ... ok
+test_no_state (__main__.QosStates.test_no_state) ... ok
+test_other_owner (__main__.QosStates.test_other_owner) ... ok
+test_pending_trial (__main__.QosStates.test_pending_trial) ... ok
+test_pending_unshaped (__main__.QosStates.test_pending_unshaped) ... ok
+test_running_calib (__main__.QosStates.test_running_calib) ... ok
+test_stable_states (__main__.QosStates.test_stable_states) ... ok
+test_symlink_state (__main__.QosStates.test_symlink_state) ... ok
+test_unverified_policy (__main__.QosStates.test_unverified_policy) ... ok
+test_unverified_topology (__main__.QosStates.test_unverified_topology) ... ok
+
+----------------------------------------------------------------------
+Ran 22 tests in 0.099s
+
+OK
+
+security_correlation_test.py | exit=0
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.001s
+
+OK
+
+wan_runtime_test.py | exit=0
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 0.003s
+
+OK
+

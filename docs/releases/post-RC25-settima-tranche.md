@@ -1,0 +1,3 @@
+# Settima tranche post-RC25
+
+Worker aggregato senza privilegi, timer post-commit ogni cinque minuti, massimo 288 campioni di 24 ore. Acquisisce gauge conntrack e contatori RX/TX per interfaccia senza IP, payload, socket o comandi shell. Interfacce virtuali non sommate. Scrittura atomica, lock e limiti. Version guard per rollback. UI amministrativa in Statistiche con indicatori mancanti e stale. Non è NetFlow/IPFIX, né storico per connessione, né collector automatico dei contatori per singola regola. Timer non installato sul gateway reale, pacchetti/manifest ancora da rigenerare. Test offline predisposti.

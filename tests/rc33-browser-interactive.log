@@ -1,0 +1,555 @@
+[
+  {
+    "width": 320,
+    "role": "admin",
+    "check": "no document overflow",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "admin",
+    "check": "associated label and help",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "admin",
+    "check": "radio group accessible name",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "admin",
+    "check": "form data unchanged",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "admin",
+    "check": "readonly mutation button",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "admin",
+    "check": "section index present",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "admin",
+    "check": "section index focus",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "admin",
+    "check": "table filter",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "admin",
+    "check": "table empty feedback",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "admin",
+    "check": "clear table filter",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "admin",
+    "check": "multiword search",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "admin",
+    "check": "keyboard selection",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "admin",
+    "check": "return focus search",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "admin",
+    "check": "active drawer",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "admin",
+    "check": "drawer closes and restores focus",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "admin",
+    "check": "no script exceptions",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "viewer",
+    "check": "no document overflow",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "viewer",
+    "check": "associated label and help",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "viewer",
+    "check": "radio group accessible name",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "viewer",
+    "check": "form data unchanged",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "viewer",
+    "check": "readonly mutation button",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "viewer",
+    "check": "section index present",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "viewer",
+    "check": "section index focus",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "viewer",
+    "check": "table filter",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "viewer",
+    "check": "table empty feedback",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "viewer",
+    "check": "clear table filter",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "viewer",
+    "check": "multiword search",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "viewer",
+    "check": "keyboard selection",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "viewer",
+    "check": "return focus search",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "viewer",
+    "check": "active drawer",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "viewer",
+    "check": "drawer closes and restores focus",
+    "ok": true
+  },
+  {
+    "width": 320,
+    "role": "viewer",
+    "check": "no script exceptions",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "admin",
+    "check": "no document overflow",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "admin",
+    "check": "associated label and help",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "admin",
+    "check": "radio group accessible name",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "admin",
+    "check": "form data unchanged",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "admin",
+    "check": "readonly mutation button",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "admin",
+    "check": "section index present",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "admin",
+    "check": "section index focus",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "admin",
+    "check": "table filter",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "admin",
+    "check": "table empty feedback",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "admin",
+    "check": "clear table filter",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "admin",
+    "check": "multiword search",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "admin",
+    "check": "keyboard selection",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "admin",
+    "check": "return focus search",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "admin",
+    "check": "active drawer",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "admin",
+    "check": "drawer closes and restores focus",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "admin",
+    "check": "no script exceptions",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "viewer",
+    "check": "no document overflow",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "viewer",
+    "check": "associated label and help",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "viewer",
+    "check": "radio group accessible name",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "viewer",
+    "check": "form data unchanged",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "viewer",
+    "check": "readonly mutation button",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "viewer",
+    "check": "section index present",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "viewer",
+    "check": "section index focus",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "viewer",
+    "check": "table filter",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "viewer",
+    "check": "table empty feedback",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "viewer",
+    "check": "clear table filter",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "viewer",
+    "check": "multiword search",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "viewer",
+    "check": "keyboard selection",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "viewer",
+    "check": "return focus search",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "viewer",
+    "check": "active drawer",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "viewer",
+    "check": "drawer closes and restores focus",
+    "ok": true
+  },
+  {
+    "width": 375,
+    "role": "viewer",
+    "check": "no script exceptions",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "admin",
+    "check": "no document overflow",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "admin",
+    "check": "associated label and help",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "admin",
+    "check": "radio group accessible name",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "admin",
+    "check": "form data unchanged",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "admin",
+    "check": "readonly mutation button",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "admin",
+    "check": "section index present",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "admin",
+    "check": "section index focus",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "admin",
+    "check": "table filter",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "admin",
+    "check": "table empty feedback",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "admin",
+    "check": "clear table filter",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "admin",
+    "check": "multiword search",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "admin",
+    "check": "keyboard selection",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "admin",
+    "check": "return focus search",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "admin",
+    "check": "no script exceptions",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "viewer",
+    "check": "no document overflow",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "viewer",
+    "check": "associated label and help",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "viewer",
+    "check": "radio group accessible name",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "viewer",
+    "check": "form data unchanged",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "viewer",
+    "check": "readonly mutation button",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "viewer",
+    "check": "section index present",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "viewer",
+    "check": "section index focus",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "viewer",
+    "check": "table filter",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "viewer",
+    "check": "table empty feedback",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "viewer",
+    "check": "clear table filter",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "viewer",
+    "check": "multiword search",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "viewer",
+    "check": "keyboard selection",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "viewer",
+    "check": "return focus search",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "role": "viewer",
+    "check": "no script exceptions",
+    "ok": true
+  }
+]
+PASS 92

@@ -20,7 +20,7 @@ function searchableReadOnlyTable(table){
  out.setAttribute('aria-live','polite');
  const clear=document.createElement('button');clear.type='button';clear.textContent='Azzera filtro';clear.addEventListener('click',()=>{input.value='';update();input.focus();});
  const normalize=text=>String(text||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('it');
- const update=()=>{let n=0;const query=normalize(input.value.trim());rows.forEach(row=>{const visible=!query||normalize(row.textContent).includes(query);if(row.hidden===visible)row.hidden=!visible;if(visible)n++;});out.textContent=n+' / '+rows.length+' righe';};
+ const update=()=>{let n=0;const query=normalize(input.value.trim());rows.forEach(row=>{const visible=!query||normalize(row.textContent).includes(query);if(row.hidden===visible)row.hidden=!visible;if(visible)n++;});out.textContent=n===0?'Nessun risultato · '+rows.length+' righe':n+' / '+rows.length+' righe';};
  input.addEventListener('input',update);
  tools.append(label,input,clear,out);wrapper.before(tools);update();
 }
@@ -28,8 +28,9 @@ function tables(scope){
  fieldGrids(scope);
  const page=document.getElementById('iptm-page-body');if(!page)return;
  for(const t of scope.querySelectorAll('table:not([data-iptm-enhanced])')){
-  if(!page.contains(t))continue;
+  if(!page.contains(t)||t.parentElement?.closest('table'))continue;
   t.dataset.iptmEnhanced='1';
+  if([...t.rows].slice(0,8).some(row=>row.cells.length>=4))t.classList.add('iptm-wide-data');
   let w=t.closest('.iptm-table-scroll,.iptm-rule-table-scroll,[data-iptm-layout="scroll"]');
   if(!w){w=document.createElement('div');w.className='iptm-table-scroll';t.before(w);w.append(t);}
   else if(w.matches('[data-iptm-layout="scroll"]'))w.classList.add('iptm-table-scroll');
@@ -197,8 +198,40 @@ function dependentSettings(){
  const update=()=>{const searching=!!document.getElementById('fw-policy-search')?.value.trim();for(const row of rows){const form=row.closest('form,fieldset');if(!form)continue;const control=(row.closest('form')||form).querySelector('input[role="switch"][name="'+row.dataset.iptm57Dependent+'"]');row.classList.toggle('iptm57-dependent-off',!!control&&!control.checked&&!searching);}};
  update();document.addEventListener('change',update);document.getElementById('fw-policy-search')?.addEventListener('input',update);
 }
+// RC33: accessibility and navigation shared by all page handlers.
+let uiSequence=0;
+function uniqueId(prefix){let id;do{id=prefix+(++uiSequence);}while(document.getElementById(id));return id;}
+function appendReference(node,attr,id){const ids=(node.getAttribute(attr)||'').split(/\s+/).filter(Boolean);if(!ids.includes(id))node.setAttribute(attr,[...ids,id].join(' '));}
+function fieldSemantics(scope){
+ for(const row of scope.querySelectorAll('.dd[data-iptm-field-row]')){
+  const label=row.querySelector(':scope > label'), body=row.querySelector(':scope > div');if(!label||!body)continue;
+  const controls=[...body.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]):not([type=image]),select,textarea')];
+  const help=body.querySelector(':scope > [data-iptm-field-help]');
+  if(controls.length===1){const control=controls[0];if(!control.id)control.id=uniqueId('iptm-control-');
+   if(!control.labels?.length&&!control.hasAttribute('aria-labelledby'))label.htmlFor=control.id;
+   if(!control.hasAttribute('aria-label')&&!control.hasAttribute('aria-labelledby')&&!control.labels?.length)appendReference(control,'aria-labelledby',label.id);
+   if(help)appendReference(control,'aria-describedby',help.id);
+  }else if(controls.length>1&&!body.hasAttribute('role')){body.setAttribute('role','group');body.setAttribute('aria-labelledby',label.id);if(help)body.setAttribute('aria-describedby',help.id);}
+ }
+ // Only label known field markup. Do not invent names from placeholders or table cells.
+ for(const field of scope.querySelectorAll('div.fl')){
+  const label=field.querySelector(':scope > span:first-child');const controls=[...field.querySelectorAll(':scope > input:not([type=hidden]):not([type=submit]):not([type=button]),:scope > select,:scope > textarea')];
+  if(!label||controls.length!==1||!label.textContent.trim())continue;
+  const control=controls[0];if(!control.hasAttribute('aria-label')&&!control.hasAttribute('aria-labelledby')&&!control.labels?.length){if(!label.id)label.id=uniqueId('iptm-field-');appendReference(control,'aria-labelledby',label.id);}
+  const help=field.querySelector(':scope > small');if(help){if(!help.id)help.id=uniqueId('iptm-help-');appendReference(control,'aria-describedby',help.id);}
+ }
+}
+function sectionIndex(){
+ const page=document.getElementById('iptm-page-body');if(!page||!one(page,'iptmSectionIndex'))return;
+ const headings=[...page.querySelectorAll('h2,h3')].filter(h=>h.textContent.trim()&&!h.closest('details,dialog,[hidden],template')&&h.getClientRects().length&& (h.parentElement===page||h.matches('.card > h2,.card > header > h2,.iptm-workspace-header > h2')));
+ if(headings.length<3||headings.length>60)return;
+ const details=document.createElement('details');details.className='iptm-section-index';const summary=document.createElement('summary');summary.textContent='In questa pagina ('+headings.length+' sezioni)';
+ const nav=document.createElement('nav');nav.setAttribute('aria-label','Sezioni della pagina');const list=document.createElement('ul');
+ for(const heading of headings){if(!heading.id)heading.id=uniqueId('iptm-section-');const item=document.createElement('li'),link=document.createElement('a');link.href='#'+encodeURIComponent(heading.id);link.textContent=heading.textContent.trim();link.addEventListener('click',()=>{if(!heading.hasAttribute('tabindex'))heading.tabIndex=-1;heading.focus({preventScroll:true});});item.append(link);list.append(item);}
+ nav.append(list);details.append(summary,nav);page.before(details);
+}
 function hydrate(scope=document){
- const tasks=[['dependent',dependentSettings],['tables',()=>tables(scope)],['policy',policy],['pihole',pihole],['dns',dnsFlow],['qos',qosCountdown],['apps',applicationSelection]];
+ const tasks=[['field semantics',()=>fieldSemantics(scope)],['section index',sectionIndex],['dependent',dependentSettings],['tables',()=>tables(scope)],['policy',policy],['pihole',pihole],['dns',dnsFlow],['qos',qosCountdown],['apps',applicationSelection]];
  for(const [name,task] of tasks){try{task();}catch(error){console.warn('IPTM: componente non disponibile: '+name);}}
 }
 document.addEventListener('change',e=>{

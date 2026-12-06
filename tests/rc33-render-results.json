@@ -1,0 +1,930 @@
+[
+  {
+    "route": "manual",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "manual",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "update",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "update",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "status",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "status",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "health",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "health",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "dnsaudit",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "dnsaudit",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "piholehealth",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "piholehealth",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "zones",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "zones",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "topology",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "topology",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "config",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "config",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "retention",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "retention",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "stats",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "PHP Warning:  is_executable(): open_basedir restriction in effect. File(/usr/sbin/conntrack) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/18_integrations.php on line 275\nPHP Warning:  is_executable(): open_basedir restriction in effect. File(/usr/bin/conntrack) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/18_integrations.php on line 275\nPHP Warning:  is_executable(): open_basedir restriction in effect. File(/sbin/conntrack) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/18_integrations.php on line 275\n",
+    "sandbox_warnings": 3
+  },
+  {
+    "route": "stats",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "PHP Warning:  is_executable(): open_basedir restriction in effect. File(/usr/sbin/conntrack) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/18_integrations.php on line 275\nPHP Warning:  is_executable(): open_basedir restriction in effect. File(/usr/bin/conntrack) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/18_integrations.php on line 275\nPHP Warning:  is_executable(): open_basedir restriction in effect. File(/sbin/conntrack) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/18_integrations.php on line 275\n",
+    "sandbox_warnings": 3
+  },
+  {
+    "route": "search",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "search",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "postcheck",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "postcheck",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "impact",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "impact",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "operations",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "operations",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "deviceinsights",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "deviceinsights",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "attacks",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "attacks",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "log",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "log",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "diag",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "diag",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "setup",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "setup",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "dns",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "dns",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "dnsguard",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "dnsguard",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "unbound",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "unbound",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "piholelists",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "piholelists",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "security",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "security",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "crowdsec",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "PHP Warning:  is_executable(): open_basedir restriction in effect. File(/usr/bin/cscli) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/27_more_system_pages.php on line 39\nPHP Warning:  is_executable(): open_basedir restriction in effect. File(/usr/local/bin/cscli) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/27_more_system_pages.php on line 39\n",
+    "sandbox_warnings": 2
+  },
+  {
+    "route": "crowdsec",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "PHP Warning:  is_executable(): open_basedir restriction in effect. File(/usr/bin/cscli) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/27_more_system_pages.php on line 39\nPHP Warning:  is_executable(): open_basedir restriction in effect. File(/usr/local/bin/cscli) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/27_more_system_pages.php on line 39\n",
+    "sandbox_warnings": 2
+  },
+  {
+    "route": "forward",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "forward",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "access",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "access",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "admin",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "admin",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "router",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "router",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "import",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "import",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "conns",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "conns",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "devices",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "devices",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "ips",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "ips",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "history",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "history",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "tracer",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "tracer",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "lists",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "lists",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "sqm",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "sqm",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "performance",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "performance",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "v6",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "v6",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "v6convert",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "v6convert",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "harden",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/ipv4/tcp_timestamps) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/ipv4/tcp_no_metrics_save) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/core/rmem_max) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/core/wmem_max) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/core/optmem_max) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/ipv4/tcp_rmem) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/ipv4/tcp_wmem) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/core/netdev_max_backlog) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/core/somaxconn) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/netfilter/nf_conntrack_max) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\n",
+    "sandbox_warnings": 10
+  },
+  {
+    "route": "harden",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/ipv4/tcp_timestamps) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/ipv4/tcp_no_metrics_save) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/core/rmem_max) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/core/wmem_max) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/core/optmem_max) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/ipv4/tcp_rmem) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/ipv4/tcp_wmem) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/core/netdev_max_backlog) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/core/somaxconn) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\nPHP Warning:  file_exists(): open_basedir restriction in effect. File(/proc/sys/net/netfilter/nf_conntrack_max) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/12_policy_analysis.php on line 376\n",
+    "sandbox_warnings": 10
+  },
+  {
+    "route": "advise",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "sedir restriction in effect. File(/usr/bin/docker) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 164\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/etc/systemd/system/docker.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/etc/systemd/system/docker.service.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/lib/systemd/system/docker.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/lib/systemd/system/docker.service.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/usr/lib/systemd/system/docker.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/usr/lib/systemd/system/docker.service.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_readable(): open_basedir restriction in effect. File(/proc/net/tcp) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 146\nPHP Warning:  is_readable(): open_basedir restriction in effect. File(/proc/net/tcp6) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 146\nPHP Warning:  is_readable(): open_basedir restriction in effect. File(/proc/net/udp) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 146\nPHP Warning:  is_readable(): open_basedir restriction in effect. File(/proc/net/udp6) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 146\n",
+    "sandbox_warnings": 10
+  },
+  {
+    "route": "advise",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "sedir restriction in effect. File(/usr/bin/docker) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 164\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/etc/systemd/system/docker.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/etc/systemd/system/docker.service.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/lib/systemd/system/docker.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/lib/systemd/system/docker.service.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/usr/lib/systemd/system/docker.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/usr/lib/systemd/system/docker.service.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_readable(): open_basedir restriction in effect. File(/proc/net/tcp) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 146\nPHP Warning:  is_readable(): open_basedir restriction in effect. File(/proc/net/tcp6) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 146\nPHP Warning:  is_readable(): open_basedir restriction in effect. File(/proc/net/udp) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 146\nPHP Warning:  is_readable(): open_basedir restriction in effect. File(/proc/net/udp6) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 146\n",
+    "sandbox_warnings": 10
+  },
+  {
+    "route": "system",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "system",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "progs",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "progs",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "apps",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/lib/systemd/system/libvirtd.service.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/usr/lib/systemd/system/libvirtd.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/usr/lib/systemd/system/libvirtd.service.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/usr/bin/docker) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 164\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/etc/systemd/system/docker.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/etc/systemd/system/docker.service.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/lib/systemd/system/docker.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/lib/systemd/system/docker.service.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/usr/lib/systemd/system/docker.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/usr/lib/systemd/system/docker.service.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\n",
+    "sandbox_warnings": 10
+  },
+  {
+    "route": "apps",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/lib/systemd/system/libvirtd.service.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/usr/lib/systemd/system/libvirtd.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/usr/lib/systemd/system/libvirtd.service.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/usr/bin/docker) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 164\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/etc/systemd/system/docker.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/etc/systemd/system/docker.service.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/lib/systemd/system/docker.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/lib/systemd/system/docker.service.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/usr/lib/systemd/system/docker.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\nPHP Warning:  is_file(): open_basedir restriction in effect. File(/usr/lib/systemd/system/docker.service.service) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/15_apps_services.php on line 157\n",
+    "sandbox_warnings": 10
+  },
+  {
+    "route": "vpn",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "vpn",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "multinic",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "multinic",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "monitor",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "PHP Warning:  is_readable(): open_basedir restriction in effect. File(/sys/class/thermal/thermal_zone0/temp) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/28_system_monitoring.php on line 216\n",
+    "sandbox_warnings": 1
+  },
+  {
+    "route": "monitor",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "PHP Warning:  is_readable(): open_basedir restriction in effect. File(/sys/class/thermal/thermal_zone0/temp) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/28_system_monitoring.php on line 216\n",
+    "sandbox_warnings": 1
+  },
+  {
+    "route": "avscan",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "PHP Warning:  is_executable(): open_basedir restriction in effect. File(/usr/bin/clamscan) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/25_antivirus_pages.php on line 166\nPHP Warning:  is_executable(): open_basedir restriction in effect. File(/usr/local/bin/clamscan) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/25_antivirus_pages.php on line 166\n",
+    "sandbox_warnings": 2
+  },
+  {
+    "route": "avscan",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "PHP Warning:  is_executable(): open_basedir restriction in effect. File(/usr/bin/clamscan) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/25_antivirus_pages.php on line 166\nPHP Warning:  is_executable(): open_basedir restriction in effect. File(/usr/local/bin/clamscan) is not within the allowed path(s): (/tmp/iptm33:<fixture-state>) in /tmp/iptm33/modules/25_antivirus_pages.php on line 166\n",
+    "sandbox_warnings": 2
+  },
+  {
+    "route": "traffic",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "traffic",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "rule",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "rule",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "chains",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "chains",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "raw",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "raw",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "apply",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "apply",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "guide",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "guide",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "rules",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "rules",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "rulesaudit",
+    "role": "admin",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  },
+  {
+    "route": "rulesaudit",
+    "role": "viewer",
+    "exit": 0,
+    "complete": true,
+    "errors": "",
+    "sandbox_warnings": 0
+  }
+]

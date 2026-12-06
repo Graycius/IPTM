@@ -15,7 +15,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE. */
-/* IPTM 6.99.25 | Bootstrap 5.3.6 CSS, offline. Native server-rendered forms. */
+/* IPTM 6.99.37 | Bootstrap 5.3.6 CSS, offline. Native server-rendered forms. */
 @layer priority, bootstrap, compatibility;
 @layer bootstrap {
 /*!
@@ -2338,21 +2338,21 @@ body.iptm-console .iptm-page-body .dd.iptm57-dependent-off{display:none}
  body.iptm-console .iptm-page-body .card{border-radius:12px!important;box-shadow:none!important}
 }
 
-/* 6.99.25: local workspace navigation, one primary entry per task family. */
+/* 6.99.37: local workspace navigation, one primary entry per task family. */
 .iptm58-workspace{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px;padding:8px;border:1px solid var(--bd,#d4d7e0);border-radius:8px;background:var(--card,#fff)}
 .iptm58-workspace a{display:inline-flex;align-items:center;min-height:44px;padding:8px 12px;border-radius:6px;color:var(--fg);text-decoration:none;font-weight:600;overflow-wrap:anywhere}
 .iptm58-workspace a.on{background:var(--iptm-nav-active);color:var(--fg);box-shadow:inset 0 0 0 2px var(--pri)}.iptm58-workspace a:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
 #iptm-secondary-index[hidden]{display:none!important}
 @media(max-width:480px){.iptm58-workspace a{flex:1 1 43%;font-size:13px}}
 
-/* IPTM 6.99.25: messages are ordinary page content, never overlays. */
+/* IPTM 6.99.37: messages are ordinary page content, never overlays. */
 #iptm-notices{position:static;display:block;width:100%;min-width:0;max-width:none;max-height:none;overflow:visible;margin:0 0 1rem;padding:0;}
 #iptm-notices h2{font-size:1rem;margin:0 0 .5rem;}
 #iptm-notices .msg{position:static;display:block;max-height:none;overflow:visible;overflow-wrap:anywhere;box-shadow:none;margin:0 0 .5rem;padding:.75rem;}
 #iptm-notices .iptm-notice-action{display:block;max-width:100%;}
 #iptm-notices .iptm-notice-action details{max-height:none;overflow:visible;}
 
-/* IPTM 6.99.25: coherent workspaces and shared form baselines. */
+/* IPTM 6.99.37: coherent workspaces and shared form baselines. */
 body.iptm-console .iptm58-workspace{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:6px;padding:8px;align-items:stretch}
 body.iptm-console .iptm58-workspace a{display:flex;align-items:center;justify-content:center;text-align:center;min-height:44px;min-width:0;line-height:1.35;white-space:normal;margin:0}
 body.iptm-console .iptm-page-body :is(.card,.hero,.tiles,.grid,.row,.ops,fieldset,form){min-width:0;max-width:100%;box-sizing:border-box}
@@ -2406,7 +2406,7 @@ body.iptm-console .iptm-page-body .iptm60-tool-actions{display:flex;flex-wrap:wr
 body.iptm-console .iptm-page-body .iptm60-tool-form{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0}
 body.iptm-console .iptm-page-body .iptm60-tool-form select{width:auto;max-width:100%}
 
-/* IPTM 6.99.25: single, prominent regeneration action. */
+/* IPTM 6.99.37: single, prominent regeneration action. */
 body.iptm-console .iptm-page-body .iptm61-regenerate{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px 24px;border-inline-start:4px solid var(--pri)}
 body.iptm-console .iptm61-regenerate h2{margin:0 0 8px}
 body.iptm-console .iptm61-regenerate p{margin:0;line-height:1.55}
@@ -2454,3 +2454,76 @@ body.iptm-console :is(#primary-menu,#main-content,#iptm-drawer-close,.iptm-comma
 .iptm-wg-flags{display:flex;flex-wrap:wrap;gap:1rem;margin:.75rem 0}
 .iptm-wg-flags label{display:flex;align-items:center;gap:.4rem}
 .iptm-wg-flags input{width:auto;min-width:0}
+
+/* RC32: cleanup inventory, shared across SQM and Update. */
+body.iptm-console .iptm-cleanup-summary{display:block;line-height:1.55;overflow-wrap:anywhere}
+body.iptm-console .iptm-cleanup-supported{margin-block:12px;min-width:0;max-width:100%}
+body.iptm-console .iptm-cleanup-supported>summary{cursor:pointer;min-height:44px;padding:10px 4px;box-sizing:border-box;overflow-wrap:anywhere}
+body.iptm-console .iptm-cleanup-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-block:12px;min-width:0}
+body.iptm-console .iptm-cleanup-actions>label{display:flex;align-items:flex-start;gap:8px;flex:1 1 260px;min-width:0;line-height:1.5;overflow-wrap:anywhere}
+body.iptm-console .iptm-cleanup-actions input[type=checkbox]{flex:0 0 auto;margin-top:3px}
+body.iptm-console .iptm-cleanup-actions button{min-height:44px;max-width:100%;white-space:normal}
+body.iptm-console .iptm-cleanup-supported>summary:focus-visible,body.iptm-console .iptm-cleanup-actions :is(button,input):focus-visible{outline:2px solid var(--pri);outline-offset:3px}
+@media(max-width:600px){body.iptm-console .iptm-cleanup-actions button{width:100%}}
+
+body.iptm-console .iptm-cleanup-unit-list{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:6px;margin-block:8px;min-width:0}
+body.iptm-console .iptm-cleanup-unit-list>li{padding:8px;border:1px solid var(--bd);border-radius:6px;min-width:0;overflow-wrap:anywhere;line-height:1.4}
+body.iptm-console .iptm-cleanup-unit-list>li>span{display:block;font-size:.875em;margin-top:3px}
+body.iptm-console .iptm-cleanup-candidates .iptm-table-scroll>table{min-width:500px;table-layout:auto}
+body.iptm-console .iptm-cleanup-candidates table :is(th,td):nth-child(2){min-width:112px;word-break:normal;overflow-wrap:normal}
+
+/* RC33 — consistent workbench primitives, scoped to the console and auth shell. */
+body.iptm-console .iptm-section-index{margin:0 0 16px;border:1px solid var(--bd);background:var(--card);border-radius:8px;min-width:0}
+body.iptm-console .iptm-section-index>summary{cursor:pointer;min-height:44px;padding:12px 16px;font-weight:650;line-height:1.4;color:var(--fg)}
+body.iptm-console .iptm-section-index ul{list-style:none;padding:0 12px 12px;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:4px}
+body.iptm-console .iptm-section-index a{display:block;padding:10px 8px;line-height:1.4;min-height:44px;overflow-wrap:anywhere;border-radius:6px;color:var(--pri);text-decoration:underline;text-underline-offset:3px}
+body.iptm-console .iptm-section-index a:hover{background:var(--code)}
+body.iptm-console .iptm-command-caption{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+body.iptm-console .iptm-command-caption output{color:var(--mut);font-variant-numeric:tabular-nums}
+body.iptm-console .iptm-notice-kind{display:inline-block;margin-inline-end:5px;font-weight:700}
+body.iptm-console .iptm-notice-message{line-height:1.55;overflow-wrap:anywhere;min-width:0}
+body.iptm-console .iptm-page-body :is(h2,h3,h4,[id]){scroll-margin-block-start:12px}
+body.iptm-console .iptm-page-body :is(.dd,.fl)>:is(label,span){overflow-wrap:anywhere}
+body.iptm-console .iptm-page-body .dd>div[role=group]{min-width:0;max-width:100%}
+body.iptm-console .iptm-page-body :is(.iptm-table-scroll,.iptm-rule-table-scroll)>table{min-width:min(100%,32rem);table-layout:auto}
+body.iptm-console .iptm-page-body :is(.iptm-table-scroll,.iptm-rule-table-scroll)>table :is(th,td){word-break:normal;overflow-wrap:break-word;line-height:1.45}
+body.iptm-console .iptm-page-body :is(.iptm-table-scroll,.iptm-rule-table-scroll)>table th{font-weight:650;text-align:start}
+body.iptm-console .iptm-page-body :is(.iptm-table-scroll,.iptm-rule-table-scroll)>table td:has(>code){overflow-wrap:anywhere}
+body.iptm-console .iptm-page-body :is(.iptm-table-scroll,.iptm-rule-table-scroll)>table caption{color:var(--mut);text-align:start;font-weight:600;white-space:normal}
+body.iptm-console .iptm-page-body pre{max-width:100%;overflow:auto;tab-size:4;overscroll-behavior-inline:contain}
+body.iptm-console .iptm-page-body :is(input,textarea,select):not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]){max-width:100%;box-sizing:border-box}
+body.iptm-console .iptm-page-body input[type=file]{min-width:0;width:100%;overflow:hidden}
+body.iptm-console .iptm-page-body .iptm-table-scroll:focus-visible,body.iptm-console .iptm-section-index a:focus-visible{outline:3px solid var(--pri);outline-offset:2px}
+body.iptm-auth-shell{background:var(--bg);color:var(--fg);min-height:100dvh;padding:clamp(12px,4vw,36px);box-sizing:border-box}
+body.iptm-auth-shell main.narrow{width:min(100%,480px);max-width:100%;margin:clamp(8px,6vh,60px) auto;padding:0;box-sizing:border-box}
+body.iptm-auth-shell .iptm-auth-brand{display:flex;align-items:center;gap:12px;margin:0 0 18px;flex-wrap:wrap}
+body.iptm-auth-shell .iptm-auth-brand strong{font-size:26px;letter-spacing:-.03em;color:var(--pri)}
+body.iptm-auth-shell .iptm-auth-brand span{color:var(--mut)}
+body.iptm-auth-shell :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select,textarea,button){min-height:44px;max-width:100%;box-sizing:border-box}
+body.iptm-auth-shell :is(input,button,a):focus-visible{outline:3px solid var(--pri);outline-offset:3px}
+@layer priority{
+ body.iptm-console .iptm-page-body :is(.fl,.dd>div)>:is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea){min-height:40px!important;font-size:inherit!important;box-sizing:border-box!important}
+ body.iptm-console .iptm-page-body :is(.iptm-table-scroll,.iptm-rule-table-scroll)>table :is(th,td){word-break:normal!important;overflow-wrap:break-word!important}
+ body.iptm-console .iptm-page-body .iptm-table-scroll>table td:has(>code){overflow-wrap:anywhere!important}
+ body.iptm-console .iptm-masthead :is(button,.iptm-command-open,.iptm-draft-state){min-height:44px!important}
+}
+@media(max-width:600px){
+ body.iptm-console .iptm-page-body :is(.iptm-table-scroll,.iptm-rule-table-scroll)>table.iptm-wide-data:not(.iptm-stats-ranking){min-width:520px;table-layout:auto}
+ body.iptm-console .iptm-page-body :is(.iptm-table-scroll,.iptm-rule-table-scroll)>table.iptm-wide-data :is(th,td){min-width:5rem}
+ body.iptm-console .iptm-page-body .iptm-stats-ranking :is(th,td){min-width:0}
+ body.iptm-console .iptm-page-body :is(.fl,.dd>div)>:is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea){font-size:16px!important}
+ body.iptm-console .iptm-section-index ul{grid-template-columns:minmax(0,1fr)}
+ body.iptm-console .iptm-page-body .ops>form{max-width:100%}
+ body.iptm-console .iptm-page-body :is(.ops,.iptm-workspace-actions,.iptm-simple-actions)>:is(button,.btn){max-width:100%;min-height:44px}
+}
+@media(max-width:359px){
+ body.iptm-console .iptm-masthead-left{gap:3px}
+ body.iptm-console .iptm-masthead .iptm-logo-glyph{display:none}
+ body.iptm-console .iptm-masthead .iptm-logo-word{display:inline;font-size:15px}
+ body.iptm-console .iptm-masthead .iptm-draft-short{display:inline;font-size:10px}
+ body.iptm-console .iptm-masthead .iptm-draft-dot{display:none}
+ body.iptm-console .iptm-masthead-actions{gap:3px}
+ body.iptm-console .iptm-masthead :is(.iptm-icon-button,.iptm-logout-button,.iptm-command-open){min-width:36px!important;padding:5px!important}
+}
+@media(forced-colors:active){body.iptm-console .iptm-nav-link.on,body.iptm-console .iptm58-workspace a.on{outline:2px solid Highlight;outline-offset:-2px}}
+@media(max-width:480px){body.iptm-console .iptm-page-body .iptm-workbench-chains{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,104px),1fr));gap:6px;overflow:visible}body.iptm-console .iptm-page-body .iptm-workbench-chains>a{min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal;min-height:44px}}

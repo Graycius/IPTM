@@ -1,0 +1,95 @@
+name: Import verified IPTM RC37 distribution
+on:
+  push:
+    branches: ['release/rc37']
+    paths: ['IPTM_7.0.0_RC37_GITHUB_UPLOAD.zip']
+permissions:
+  contents: write
+concurrency:
+  group: iptm-rc37-import
+  cancel-in-progress: false
+jobs:
+  import:
+    if: github.ref == 'refs/heads/release/rc37'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Verify and stage exact release contents
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, os, re, stat, subprocess, zipfile
+          from pathlib import Path, PurePosixPath
+          root = Path.cwd()
+          name = 'IPTM_7.0.0_RC37_GITHUB_UPLOAD.zip'
+          package = root/name
+          def require(ok, message):
+              if not ok: raise SystemExit(message)
+          def git(*args):
+              return subprocess.check_output(['git', *args], text=True).strip()
+          require(git('rev-parse','HEAD') == os.environ['EVENT_SHA'], 'Unexpected checkout')
+          before = os.environ['BEFORE']
+          require(bool(re.fullmatch(r'[0-9a-f]{40}',before)), 'Invalid previous ref')
+          require(git('diff','--name-only',before,'HEAD').splitlines() == [name], 'Upload only the prepared archive')
+          require(package.is_file() and not package.is_symlink() and package.stat().st_size < 10*1024*1024, 'Invalid archive')
+          require(hashlib.sha256(package.read_bytes()).hexdigest() == '67ce77c5379836fb76bd18b2a4dbf41c4de8998a13ea3dc46ae8ea0ea3a213f7', 'Wrong archive SHA256')
+          allowed = re.compile(r'(?:CHANGELOG\.md|README\.md|native-manifest\.json|\.github/workflows/post-rc25-readonly\.yml|(?:actions|assets|docs/releases|extensions|installer|loader|modules|releases|runtime|tests|tools)/[A-Za-z0-9_./-]+)')
+          with zipfile.ZipFile(package) as z:
+              infos = z.infolist()
+              names = [i.filename for i in infos]
+              require(len(names) == 100 and len(set(names)) == 100 and sum(i.file_size for i in infos) == 9521555, 'Unexpected archive inventory')
+              require(z.testzip() is None, 'Invalid archive CRC')
+              for i in infos:
+                  path = PurePosixPath(i.filename)
+                  mode = i.external_attr >> 16
+                  require(allowed.fullmatch(i.filename) and not path.is_absolute() and '..' not in path.parts and str(path) == i.filename, 'Forbidden path')
+                  require(stat.S_IFMT(mode) == stat.S_IFREG and not i.is_dir() and not (i.flag_bits & 1), 'Invalid member type')
+                  dst = root/path
+                  require(not dst.is_symlink() and all(not p.is_symlink() for p in dst.parents if p != root.parent), 'Symlink path')
+                  data = z.read(i)
+                  if i.filename.startswith('.github/'):
+                      require(dst.read_bytes() == data, 'Workflow differs from verified release; refusing workflow mutation')
+                      continue
+                  dst.parent.mkdir(parents=True, exist_ok=True)
+                  dst.write_bytes(data)
+                  runtime_exec = {'runtime/iptm-crowdsec-audit.py','runtime/iptm-dns-bundle.py','runtime/iptm-iot-warden.py','runtime/iptm-maintenance.py','runtime/iptm-security.py'}
+                  dst.chmod(0o755 if mode & 0o111 or i.filename in runtime_exec else 0o644)
+              for i in infos:
+                  require((root/i.filename).read_bytes() == z.read(i), 'Extracted bytes mismatch: '+i.filename)
+              for n in names:
+                  subprocess.run(['git','add','--',n],check=True)
+          subprocess.run(['git','rm','--',name,'docs/releases/RC37-PUBLICATION-PENDING.md'],check=True)
+          print('Verified exact 100-file release archive and executable runtime modes.')
+          PY
+      - name: Verify native archive, installed source bytes and distribution checksums
+        run: |
+          python3 tools/verify_rc37_distribution.py
+          find modules actions loader tests -name '*.php' -print0 | xargs -0 -n1 php -l >/dev/null
+          python3 -m compileall -q extensions tools tests
+          bash -n runtime/iptm-helper
+          sudo -n python3 -B tests/rc37_qos_companions_test.py
+      - name: Verify installer and recovery without deploying
+        run: |
+          mkdir -p /tmp/iptm-rc37-setup
+          unzip -q releases/IPTM_7.0.0_RC37_SETUP_COMPLETO.zip -d /tmp/iptm-rc37-setup
+          bash /tmp/iptm-rc37-setup/install.sh --verify-only
+          sudo -n python3 -B /tmp/iptm-rc37-setup/setup/test_setup.py
+      - name: Commit and push only to the release branch
+        env:
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch origin refs/heads/release/rc37
+          test "$(git rev-parse FETCH_HEAD)" = "$EVENT_SHA"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git diff --cached --check -- . ':!installer/setup/TEST_RC37.log'
+          git commit -m 'release: IPTM 7.0.0 RC37 - cumulative native migration and verified packages'
+          git push origin HEAD:refs/heads/release/rc37
+          git rev-parse HEAD

@@ -204,9 +204,9 @@ $IPTM_NAV_ICONS = [
     'config'=>'download','log'=>'rule','health'=>'pulse','retention'=>'tools','admin'=>'access',
 ];
 foreach($MENU as $menuGroup)foreach($menuGroup[1] as $menuRoute=>$originalLabel)$MENU_ALIASES[$menuRoute]=trim(($MENU_ALIASES[$menuRoute]??'').' '.$originalLabel);
-$menu_link = static function (string $route, string $label, bool $active=false) use (&$MENU_ALIASES, $IPTM_NAV_ICONS): string {
+$menu_link = static function (string $route, string $label, bool $active=false, bool $parent=false) use (&$MENU_ALIASES, $IPTM_NAV_ICONS): string {
     return '<a class="iptm-nav-link'.($active?' on':'').'" href="?p='.rawurlencode($route).'"'.
-           ($active?' aria-current="page"':'').' title="'.h(iptm_page_description($route)).'"'.
+           ($active?($parent?' aria-current="location"':' aria-current="page"'):'').' title="'.h(iptm_page_description($route)).'"'.
            ' data-route="'.h($route).'" data-label="'.h(strtolower($label.' '.($MENU_ALIASES[$route] ?? ''))).'">'.
            '<span class="iptm-nav-icon" aria-hidden="true">'.iptm_svg_icon($IPTM_NAV_ICONS[$route] ?? 'circle').'</span>'.
            '<span>'.h($label).'</span></a>';
@@ -321,14 +321,14 @@ unset($menuEntry);
 foreach($MENU as $key=>$entry) if(!$entry[1]) unset($MENU[$key]);
 // A missing settings file never blocks diagnostics, import or emergency recovery.
 $mod = $draftTxt !== rules_live();
-echo '<!doctype html><html lang="it" data-theme="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>'.h($pageLabel).' · IPTM</title><script nonce="'.h(iptm_csp_nonce()).'">document.documentElement.classList.add("js");</script><link rel="stylesheet" href="?iptm_asset=app.css&amp;v=' . APP_VERSION . '"></head><body class="iptm-console" data-iptm-role="'.h($_SESSION['role'] ?? 'viewer').'">';
+echo '<!doctype html><html lang="it" data-theme="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>'.h($pageLabel).' · IPTM</title><script nonce="'.h(iptm_csp_nonce()).'">document.documentElement.classList.add("js");</script><link rel="stylesheet" href="?iptm_asset=app.css&amp;v=' . APP_VERSION . '"></head><body class="iptm-console" data-iptm-role="'.h($_SESSION['role'] ?? 'viewer').'" data-iptm-page="'.h($p).'">';
 echo '<a class="skip-link" href="#main-content">Vai al contenuto</a><a class="skip-link skip-navigation" href="#primary-menu">Vai alla navigazione</a>';
 // One navigation tree, one page header and a persistent transaction entry point.
 $GROUP_ICONS = ['overview'=>'overview','uplink'=>'network','dns'=>'dns','firewall'=>'shield','vpn'=>'lock','qos'=>'activity','protection'=>'shield','clients'=>'clients','services'=>'devices','system'=>'settings','apply'=>'check'];
 $admin = ($_SESSION['role'] ?? '') === 'admin';
 echo '<header class="top iptm-masthead navbar" role="banner"><div class="iptm-masthead-left">';
 echo '<button id="burger" class="s sm nav-toggle iptm-icon-button" type="button" aria-controls="side" aria-expanded="false" aria-label="Apri il menu di navigazione">☰</button>';
-echo '<a href="?p=status" class="iptm-logo" aria-label="IPTM · Panoramica"><span class="iptm-logo-glyph">'.iptm_svg_icon('shield').'</span><span class="iptm-logo-word">IPTM</span></a><span class="iptm-version">'.h(APP_VERSION === '6.99.25' ? '7.0.0 RC6 (6.99.25)' : APP_VERSION).'</span></div>';
+echo '<a href="?p=status" class="iptm-logo" aria-label="IPTM · Panoramica"><span class="iptm-logo-glyph">'.iptm_svg_icon('shield').'</span><span class="iptm-logo-word">IPTM</span></a><span class="iptm-version">'.h(preg_match('/^6\.99\.([0-9]+)$/D',APP_VERSION,$releaseMatch) ? '7.0.0 RC'.$releaseMatch[1].' ('.APP_VERSION.')' : APP_VERSION).'</span></div>';
 echo '<div class="iptm-masthead-center"><button class="iptm-command-open" type="button" id="iptm-open-search" aria-label="Cerca una funzione" aria-haspopup="dialog" aria-controls="iptm-command">'.iptm_svg_icon('search').'<span>Cerca</span><kbd>Ctrl K</kbd></button></div>';
 $headerPending = pending();
 $v6State = iptm_ui_v6_draft_state();
@@ -345,16 +345,16 @@ echo '<nav class="primary-nav" aria-label="Sezioni di IPTM"><div id="primary-men
 foreach ($MENU as $g=>[$gl,$sub]) {
     echo '<details class="mg mg-'.h($g).($grp===$g?' iptm-area-current':'').'" data-iptm-nav-group="'.h($g).'"><summary class="gt"><span class="iptm-group-icon">'.iptm_svg_icon($GROUP_ICONS[$g]).'</span><span>'.h($gl).'</span></summary><div class="iptm-area-links">';
     // All routes remain reachable even without JavaScript, including advanced tools.
-    foreach ($sub as $route=>$label) echo $menu_link($route,$IPTM_WORKSPACE_LABELS[$route]??$MENU_LABELS[$route]??$label,$route===$workspace);
+    foreach ($sub as $route=>$label) echo $menu_link($route,$IPTM_WORKSPACE_LABELS[$route]??$MENU_LABELS[$route]??$label,$route===$workspace,$route!==$p);
     echo '</div></details>';
 }
 echo '</div></nav></aside>';
 echo '<div id=iptm-secondary-index hidden>';
 foreach($IPTM_WORKSPACES as $root=>$children) foreach($children as $route=>$label) echo $menu_link($route,$MENU_LABELS[$route]??$label,false);
 echo '</div>';
-echo '<button type="button" id="navBackdrop" class="nav-backdrop" tabindex="-1" aria-hidden="true" hidden></button>';
+echo '<button type="button" id="navBackdrop" class="nav-backdrop" tabindex="-1" aria-hidden="true" aria-label="Chiudi navigazione" hidden></button>';
 echo '<main id="main-content" class="wrap2 container-fluid" tabindex="-1" aria-label="Contenuto principale">';
-echo '<div class="iptm-content-topline"><div class="iptm-page-path"><a href="?p=status">IPTM</a><span aria-hidden="true">/</span><span>'.h($MENU[$grp][0]).'</span></div><span class="iptm-access-label">'.($admin?'Amministrazione':'Sola lettura').'</span></div>';
+echo '<div class="iptm-content-topline"><div class="iptm-page-path" role="navigation" aria-label="Percorso corrente"><a href="?p=status">IPTM</a><span aria-hidden="true">/</span><span>'.h($MENU[$grp][0]).'</span></div><span class="iptm-access-label">'.($admin?'Amministrazione':'Sola lettura').'</span></div>';
 echo '<div class="iptm-section-heading"><div class="iptm-heading-copy"><h1>'.h($pageLabel).'</h1><p class="iptm-view-description">'.h(iptm_page_description($p)).'</p></div></div>';
 if(isset($IPTM_WORKSPACES[$workspace])) {
     $tabs=[$workspace=>($IPTM_WORKSPACE_ROOT_LABELS[$workspace]??$MENU_LABELS[$workspace]??$workspace)]+$IPTM_WORKSPACES[$workspace];
@@ -408,7 +408,7 @@ echo '<section class="iptm-page-body iptm-view-' . h($p) . '" id="iptm-page-body
 $handler = $IPTM_PAGE_HANDLERS[$p];
 $handler();
 echo '</section>';
-echo '</main></div><dialog id="iptm-command" class="iptm-command" aria-label="Ricerca rapida"><div class="iptm-command-top"><span aria-hidden="true">⌕</span><input id="iptm-command-input" type="search" autocomplete="off" placeholder="Cerca funzione o pagina…" aria-label="Cerca"><button type="button" id="iptm-command-close" class="iptm-icon-button" aria-label="Chiudi ricerca">✕</button></div><div class="iptm-command-caption">Apri una funzione</div><div id="iptm-command-results" class="iptm-command-results" role="listbox" aria-label="Risultati ricerca"></div><div class="iptm-command-bottom"><span>↑ ↓ naviga</span><span>Invio apri</span><span>Esc chiudi</span></div></dialog><script nonce="'.h(iptm_csp_nonce()).'">window.MODEL=' . (in_array($p, ['rules','rule','chains','raw','tracer','search','apply'], true) ? model_json() : '{}') . ';window.FH=' . json_encode(fh('p=rules'), JSON_HEX_TAG | JSON_HEX_AMP) . ';</script>';
+echo '</main></div><dialog id="iptm-command" class="iptm-command" aria-label="Ricerca rapida"><div class="iptm-command-top"><span aria-hidden="true">⌕</span><input id="iptm-command-input" type="search" autocomplete="off" placeholder="Cerca funzione o pagina…" aria-label="Cerca"><button type="button" id="iptm-command-close" class="iptm-icon-button" aria-label="Chiudi ricerca">✕</button></div><div class="iptm-command-caption"><span>Apri una funzione</span><output id="iptm-command-count" aria-live="polite"></output></div><div id="iptm-command-results" class="iptm-command-results" role="listbox" aria-label="Risultati ricerca"></div><div class="iptm-command-bottom"><span>↑ ↓ naviga</span><span>Invio apri</span><span>Esc chiudi</span></div></dialog><script nonce="'.h(iptm_csp_nonce()).'">window.MODEL=' . (in_array($p, ['rules','rule','chains','raw','tracer','search','apply'], true) ? model_json() : '{}') . ';window.FH=' . json_encode(fh('p=rules'), JSON_HEX_TAG | JSON_HEX_AMP) . ';</script>';
 foreach (['firewall.js', 'rules.js', 'wizard.js', 'forms.js', 'interface.js', 'diagnostics.js', 'domains.js', 'topology.js', 'charts.js', 'console.js', 'networkui.js', 'preferences.js'] as $asset) {
     echo '<script src="?iptm_asset='.rawurlencode($asset).'&amp;v='.h(APP_VERSION).'"></script>';
 }

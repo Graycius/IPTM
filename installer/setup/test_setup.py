@@ -26,7 +26,7 @@ class Config(unittest.TestCase):
     def test_archive(self):
         raw=I.verified_archive();self.assertEqual(hashlib.sha256(raw).hexdigest(),I.SHA)
         with tempfile.TemporaryDirectory() as d:
-            nu,data=I.package(raw,P(d));self.assertEqual(len(data),118);self.assertEqual(nu.RUNTIME,I.RUNTIME)
+            nu,data=I.package(raw,P(d));self.assertEqual(len(data),len(json.loads((BASE.parent/'sorgenti/native-manifest.json').read_text())['sha256']));self.assertEqual(nu.RUNTIME,I.RUNTIME)
     def test_archive_tamper(self):
         with tempfile.TemporaryDirectory() as d:
             p=P(d);(p/'native.zip').write_bytes(b'wrong')
@@ -91,7 +91,7 @@ class Recovery(unittest.TestCase):
 class RC25(unittest.TestCase):
     def test_notification_unprivileged(self):
         unit=I.notification_service().decode()
-        for item in ('User=www-data','Group=www-data','NoNewPrivileges=true','ProtectSystem=strict','CapabilityBoundingSet=', '6.99.25/extensions/notification_worker.py','ReadWritePaths=/var/lib/iptables-manager'):
+        for item in ('User=www-data','Group=www-data','NoNewPrivileges=true','ProtectSystem=strict','CapabilityBoundingSet=', '6.99.37/extensions/notification_worker.py','ReadWritePaths=/var/lib/iptables-manager'):
             self.assertIn(item,unit)
         self.assertIn('Unit=iptm-notification.service',I.notification_timer().decode())
     def test_manifest_exact_sources(self):
@@ -99,7 +99,7 @@ class RC25(unittest.TestCase):
         with zipfile.ZipFile(BASE/'native.zip') as z:
             self.assertEqual(z.testzip(),None)
             manifest=json.loads(z.read('native-manifest.json'))
-            self.assertEqual(manifest['version'],'6.99.25')
+            self.assertEqual(manifest['version'],'6.99.37')
             for k,h in manifest['sha256'].items():
                 self.assertEqual(hashlib.sha256((BASE.parent/'sorgenti'/k).read_bytes()).hexdigest(),h)
                 self.assertEqual(z.read(k),(BASE.parent/'sorgenti'/k).read_bytes())
@@ -149,6 +149,7 @@ class RC25(unittest.TestCase):
                 token=values['DATA']/'setup-token.txt';self.assertEqual(token.stat().st_uid,pwd.getpwnam('www-data').pw_uid);self.assertEqual(stat.S_IMODE(token.stat().st_mode),0o600)
                 self.assertEqual(json.loads((values['INSTALL']/'installed.json').read_text())['version'],I.VERSION)
                 self.assertTrue(any(c[-1]=='driver-check' for c in calls));self.assertTrue(any(c[-1]=='iptm-notification.timer' and '--now' in c for c in calls))
+                self.assertTrue(any(c[-1]=='iptm-aggregate.timer' and '--now' in c for c in calls));self.assertTrue(any(c[-1]=='iptm-rule-counter.timer' and '--now' in c for c in calls))
                 self.assertFalse(any(c[-1]=='ensure-units' or c[0] in ('apt-get','iptables','iptables-restore','tc') for c in calls))
 
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -1,0 +1,3 @@
+# Ventunesima tranche post-RC25
+
+Evento facoltativo monitor_health: il worker notifiche verifica freschezza, boot e disponibilità del campione conntrack, indipendentemente dal campionatore. Dopo 15 minuti senza dati validi, la condizione deve persistere per altri 5 minuti prima di accodare un avviso; ripristino confermato dopo 5 minuti di osservazioni valide. Nessuna notifica ripetuta durante lo stesso stato, salvo possibile duplicazione dopo crash. Coda esistente, opt-out, controllo destinazioni, nessuna mutazione firewall. Non rileva il guasto simultaneo del worker notifiche o del gateway; serve monitor esterno per quello. Test offline, recapito e timer reali non verificati.

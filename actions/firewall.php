@@ -8,9 +8,10 @@ case 'rule_op': {
             if ($it['t'] === 'rule' && $op !== 'dup' && in_region($items, $ix)) { unset($items); flash('Questa regola è generata dalle impostazioni e verrebbe rigenerata al prossimo salvataggio: modificala da Setup/Sicurezza (o disattiva l\'opzione).', 'err'); break; }
             if ($op === 'toggle' && $it['t'] === 'rule') $items[$ix]['on'] = !$it['on'];
             elseif ($op === 'del' && $it['t'] !== 'chain') array_splice($items, $ix, 1);
-            elseif ($op === 'dup' && $it['t'] === 'rule') array_splice($items, $ix + 1, 0, [['t' => 'rule', 'r' => $it['r'], 'on' => true]]);
+            elseif ($op === 'dup' && $it['t'] === 'rule') array_splice($items, out_of_region($items,$ix+1), 0, [['t'=>'rule','r'=>$it['r'],'on'=>true,'uuid'=>iptm_rule_uuid_new()]]);
             elseif (($op === 'up' || $op === 'down') && $it['t'] === 'rule') {
                 $l = chain_rules($items, rchain($it['r'])); $p = array_search($ix, $l, true); $q = $op === 'up' ? $p - 1 : $p + 1;
+                if(isset($l[$q])&&in_region($items,$l[$q])){unset($items);flash('Non è possibile attraversare un blocco generato: modificare le impostazioni.','err');break;}
                 if (isset($l[$q])) { $tmp = $items[$ix]; $items[$ix] = $items[$l[$q]]; $items[$l[$q]] = $tmp; }
             }
             unset($items); save_model(); break;
@@ -29,12 +30,15 @@ case 'rule_op': {
             $raw = rule_build($f); $on = !isset($_POST['off']); $pos = preg_match('/^(keep|start|last|smart|\d+)$/D', (string)($_POST['pos'] ?? '')) ? $_POST['pos'] : 'smart';
             $ot = (string)($_POST['ot'] ?? ''); $ix = ($_POST['idx'] ?? '') === '' ? -1 : (int)$_POST['idx']; $oti = tb($M, $ot);
             if ($ix >= 0 && $oti >= 0 && isset($M[$oti]['items'][$ix]) && in_region($M[$oti]['items'], $ix)) { flash('Questa regola è generata dalle impostazioni: modificala da Setup/Sicurezza.', 'err'); break; }
+            if($ix>=0&&($oti<0||($M[$oti]['items'][$ix]['t']??null)!=='rule')){flash('Regola originale non trovata.','err');break;}
+            $uuid=$ix>=0?($M[$oti]['items'][$ix]['uuid']??null):null;
+            if(!iptm_rule_uuid_valid($uuid))$uuid=iptm_rule_uuid_new();
             $same = $ix >= 0 && $oti === $ti && isset($M[$ti]['items'][$ix]) && rchain($M[$ti]['items'][$ix]['r'] ?? '') === $f['chain'];
-            if ($same && $pos === 'keep') { $M[$ti]['items'][$ix] = ['t' => 'rule', 'r' => $raw, 'on' => $on]; }
+            if ($same && $pos === 'keep') { $M[$ti]['items'][$ix] = ['t' => 'rule', 'r' => $raw, 'on' => $on, 'uuid'=>$uuid]; }
             else {
                 if ($ix >= 0 && $oti >= 0 && isset($M[$oti]['items'][$ix]) && $M[$oti]['items'][$ix]['t'] === 'rule') array_splice($M[$oti]['items'], $ix, 1);
                 $new = []; $c = trim((string)($_POST['cmt'] ?? '')); if ($c !== '' && !preg_match('/[\x00-\x1f]/', $c)) $new[] = ['t' => 'c', 'x' => '# ' . $c];
-                $new[] = ['t' => 'rule', 'r' => $raw, 'on' => $on];
+                $new[] = ['t' => 'rule', 'r' => $raw, 'on' => $on, 'uuid'=>$uuid];
                 array_splice($M[$ti]['items'], ins_index($M[$ti]['items'], $f['chain'], $pos === 'keep' ? 'smart' : $pos), 0, $new);
             }
             save_model(); flash('Regola salvata nella bozza.'); $back = 'p=rules&t=' . $tn . '&c=' . $f['chain']; break;
@@ -235,6 +239,8 @@ case 'rule_op': {
                 flash('Usa una sessione amministrativa IPv4 per cambiare IPv6, altrimenti potresti perdere la connessione.', 'err'); break;
             }
             if (is_file(DATA_DIR . '/pending.json')) { flash('Conferma o annulla prima il rollback firewall in sospeso.', 'err'); break; }
+            if($mode==='enable'&&($guardError=iptm_quarantine_ipv6_live(S_get()))!==''){flash($guardError,'err');break;}
+            if($mode==='enable'&&($guardError=iptm_vpn_guard_ipv6_live(S_get()))!==''){flash($guardError,'err');break;}
             [$rc,$out,$err] = priv('ipv6-control', null, ['apply', $mode, $remote]);
             audit('ipv6 kernel apply ' . $mode . ' rc=' . $rc);
             flash($rc === 0 ? 'Modifica IPv6 avviata. Verifica la connettività da IPv4 e conferma entro 120 secondi o verrà ripristinato lo stato precedente.' : 'Modifica IPv6 non eseguita: ' . herr($out . $err), $rc === 0 ? 'ok' : 'err');
@@ -255,12 +261,16 @@ case 'rule_op': {
             $S = S_get(); $V = v6_def(); $err = false;
             $postedSettings=$_POST['_settings_rev']??null;$actualSettings=$GLOBALS['_settings_read_sha']??null;
             if(!is_string($postedSettings)||!is_string($actualSettings)||!hash_equals($actualSettings,$postedSettings)){flash('Impostazioni cambiate o modulo IPv6 obsoleto: ricaricare.','err');break;}
-            foreach(['mode','lan_if','wan_if','lan_prefix','ssh_port','ports','wg_prefix','wg_if','wg_port','cs_sets','wg_profiles6','_form_complete','rev6'] as $key)if(!isset($_POST[$key])||!is_string($_POST[$key])){$err=true;break;}
+            foreach(['mode','lan_if','wan_if','lan_prefix','ssh_port','ports','wg_prefix','wg_if','wg_port','cs_sets','wg_profiles6','acl6_schedule','time_gate6','_form_complete','rev6'] as $key)if(!isset($_POST[$key])||!is_string($_POST[$key])){$err=true;break;}
             foreach(['icmp','dhcp6','ssh','log','crowdsec','bogon','ssh_rl','wg_on','wg_input','wg_lan','wg_internet','wg_profiles6_enabled','wg_profiles6_disable_confirm','wg_lan_to_vpn'] as $key)if(isset($_POST[$key])&&$_POST[$key]!=='1')$err=true;
             if($err||$_POST['_form_complete']!=='1'||!preg_match('/^[a-f0-9]{64}$/D',$_POST['rev6'])||!in_array($_POST['mode'],['host','router'],true)){flash('Modulo IPv6 incompleto o non valido: nessuna modifica.','err');break;}
+            $V['acl6_schedule']=trim($_POST['acl6_schedule']);
+            $V['time_gate6']=trim($_POST['time_gate6']);
             $V['wg_profiles6']=$_POST['wg_profiles6'];$V['wg_profiles6_enabled']=(isset($_POST['wg_profiles6_enabled'])||iptm_wg_profiles4_enabled($S))?1:0;
             if(!empty($V['wg_profiles6'])&&!$V['wg_profiles6_enabled']){flash('Attivare i profili IPv6 oppure rimuoverli prima di disattivare.','err');break;}
             $prevV=array_replace(v6_def(),is_array($S['v6']??null)?$S['v6']:[]);
+            if(($prevV['time_gate6']??'')!==''&&$prevV['time_gate6']!==$V['time_gate6']&&($_POST['time_gate6_confirm']??null)!=='1'){flash('Confermare modifica dei limiti temporali IPv6.','err');break;}
+            if(($prevV['acl6_schedule']??'')!==''&&$prevV['acl6_schedule']!==$V['acl6_schedule']&&($_POST['acl6_change_confirm']??null)!=='1'){flash('Confermare la modifica delle restrizioni temporali IPv6.','err');break;}
             if(iptm_wg6_required($prevV,[])&&!$V['wg_profiles6_enabled']&&$V['wg_profiles6']===''&&($_POST['wg_profiles6_disable_confirm']??'')!=='1'){flash('Confermare esplicitamente la disattivazione delle restrizioni IPv6.','err');break;}
 
             foreach (['mode' => ['host', 'router']] as $k => $l) $V[$k] = in_array($_POST[$k] ?? '', $l, true) ? $_POST[$k] : 'host';

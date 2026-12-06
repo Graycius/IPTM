@@ -146,6 +146,13 @@ function iptm_recovery_prepare(string $snapshot, string $family): array {
     return [0,$prepared,$err];
 }
 
+function iptm_acquire_apply_lock() {
+    try { return iptm_identity_lock(DATA_DIR.'/apply.lock', 2.0); }
+    catch (RuntimeException $e) {
+        if ($e->getMessage()==='Lock occupato') throw new RuntimeException('Firewall occupato da applicazione, ripristino o guardia di avvio. Attendere la conclusione e riprovare.');
+        throw new RuntimeException('Lock firewall non accessibile o non protetto: '.$e->getMessage().'. Verificare proprietà e permessi; non eliminare apply.lock.');
+    }
+}
 function iptm_release_apply_lock($lock): void {
     if (is_resource($lock)) {
         @flock($lock, LOCK_UN);
@@ -165,12 +172,140 @@ function iptm_trial_timeout_field(string $family): string {
 }
 /** Shared, read-only policy consistency checks: apply and commit must enforce
  * identical constraints. Runtime set contents are verified separately. */
+
+/** Match the exact deny shape in either common iptables-save argument order. */
+function iptm_vpn_guard_rule_key(string $rule,int $family): ?string {
+    if(preg_match('/^-A FORWARD -s (\S+) ! -o ([A-Za-z0-9_.-]+) -j DROP$/D',$rule,$m)){$scope=$m[1];$iface=$m[2];}
+    elseif(preg_match('/^-A FORWARD ! -o ([A-Za-z0-9_.-]+) -s (\S+) -j DROP$/D',$rule,$m)){$scope=$m[2];$iface=$m[1];}
+    else return null;
+    try{$nets=iptm_vpn_guard_scopes($scope,$family,false);if(count($nets)!==1||!iptm_policy_interface($iface))return null;return $nets[0].'|'.$iface;}catch(Throwable $e){return null;}
+}
+function iptm_vpn_guard_integrity(string $text,array $S,int $family): string {
+    try{
+        $expected=iptm_vpn_guard_plan($S,$family);
+        if(!$expected)return '';
+        $filter=iptm46_index($text)['filter'];$actual=$filter['FORWARD']['rules']??[];
+        $pending=[];$counts=[];
+        foreach($expected as $r){$k=iptm_vpn_guard_rule_key($r,$family);if($k===null)throw new RuntimeException('piano non riconoscibile');$pending[$k]=true;$counts[$k]=0;}
+        foreach($actual as $r){
+            $k=iptm_vpn_guard_rule_key($r,$family);
+            if($k!==null&&isset($counts[$k])){$counts[$k]++;unset($pending[$k]);continue;}
+            if(!$pending)continue;
+            // No preceding ACCEPT, builtin RETURN, goto or unknown side effects.
+            if(!preg_match('/^-A FORWARD (.+)$/D',$r,$m)||!iptm_antispoof_is_jump($m[1]))throw new RuntimeException('precedenza FORWARD non verificabile');
+            $target=iptm_shadow_target($m[1]);
+            if(in_array($target,['DROP','REJECT','LOG','NFLOG','ULOG'],true))continue;
+            if($target!==null&&iptm_antispoof_deny_chain($target,$filter))continue;
+            throw new RuntimeException('possibile bypass prima del limite uscita');
+        }
+        if($pending||array_filter($counts,static fn($n)=>$n!==1))throw new RuntimeException('restrizione mancante o duplicata');
+        return '';
+    }catch(Throwable $e){return 'Limite uscita VPN IPv'.$family.': '.$e->getMessage().'. Rigenera e verifica la bozza; nessuna applicazione.';}
+}
+function iptm_vpn_guard_ipv6_live(array $S): string {
+    if(empty($S['wg_egress4']))return '';
+    try{
+        if(!iptm_vpn_guard_plan($S,6))return 'Limite uscita VPN: IPv6 richiede sorgenti esplicite corrispondenti; nessuna applicazione IPv4/abilitazione IPv6.';
+        [$rc,$live]=priv('save6');
+        if($rc!==0||!is_string($live)||iptm_vpn_guard_integrity($live,$S,6)!=='')return 'Limite uscita VPN: guardia IPv6 attiva non verificata. Applicare prima IPv6; nessuna applicazione IPv4/abilitazione IPv6.';
+        return '';
+    }catch(Throwable $e){return 'Limite uscita VPN: configurazione IPv6 non verificabile.';}
+}
+
+
+function iptm_time_gate4_integrity(string $text,array $S): string {
+    try{
+        $plan=iptm_time_gate4_plan($S);if(!$plan)return '';
+        $filter=iptm46_index($text)['filter'];
+        $expected=$plan['FORWARD'];unset($plan['FORWARD']);
+        foreach($plan as $chain=>$rules)
+            if(($filter[$chain]['policy']??null)!=='-'||($filter[$chain]['rules']??null)!==$rules)throw new RuntimeException('contenuto catena temporale non conforme');
+        $pending=array_fill_keys($expected,true);$counts=array_fill_keys($expected,0);
+        foreach($filter['FORWARD']['rules']??[] as $r){
+            if(isset($counts[$r])){$counts[$r]++;unset($pending[$r]);continue;}
+            if(!$pending)continue;
+            if(!preg_match('/^-A FORWARD (.+)$/D',$r,$m)||!iptm_antispoof_is_jump($m[1]))throw new RuntimeException('precedenza non verificabile');
+            $target=iptm_shadow_target($m[1]);
+            if(in_array($target,['DROP','REJECT','LOG','NFLOG','ULOG'],true))continue;
+            if($target!==null&&iptm_antispoof_deny_chain($target,$filter))continue;
+            throw new RuntimeException('possibile bypass prima del limite temporale');
+        }
+        if($pending||array_filter($counts,static fn($n)=>$n!==1))throw new RuntimeException('regola mancante o duplicata');
+        return '';
+    }catch(Throwable $e){return 'Limiti temporali IPv4: '.$e->getMessage().'. Rigenera e verifica la bozza.';}
+}
+
+
+function iptm_time_gate_extended_integrity(string $text,array $S,int $family): string {
+    try{
+        $plan=iptm_time_gate_extended($S,$family);if(!$plan)return '';
+        $filter=iptm46_index($text)['filter'];$parents=['INPUT','FORWARD','OUTPUT'];
+        foreach($plan as $chain=>$rules){
+            if(!in_array($chain,$parents,true)){
+                if(($filter[$chain]['policy']??null)!=='-'||($filter[$chain]['rules']??null)!==$rules)throw new RuntimeException('catena temporale non conforme');
+                continue;
+            }
+            $pending=array_fill_keys($rules,true);$counts=array_fill_keys($rules,0);
+            foreach($filter[$chain]['rules']??[] as $r){
+                if(isset($counts[$r])){$counts[$r]++;unset($pending[$r]);continue;}
+                if(!$pending)continue;
+                // Local limits explicitly exclude loopback.
+                if($chain==='INPUT'&&$r==='-A INPUT -i lo -j ACCEPT')continue;
+                if(!preg_match('/^-A '.preg_quote($chain,'/').' (.+)$/D',$r,$m)||!iptm_antispoof_is_jump($m[1]))throw new RuntimeException('precedenza non verificabile in '.$chain);
+                $target=iptm_shadow_target($m[1]);
+                if(in_array($target,['DROP','REJECT','LOG','NFLOG','ULOG'],true))continue;
+                if($target!==null&&iptm_antispoof_deny_chain($target,$filter))continue;
+                throw new RuntimeException('possibile bypass in '.$chain);
+            }
+            if($pending||array_filter($counts,static fn($n)=>$n!==1))throw new RuntimeException('regola mancante o duplicata in '.$chain);
+        }
+        return '';
+    }catch(Throwable $e){return 'Limiti temporali estesi IPv'.$family.': '.$e->getMessage().'. Rigenera e verifica la bozza.';}
+}
+
+
+function iptm_quarantine_integrity(string $text,array $S,?array $links=null): string {
+    try{
+        $plan=iptm_quarantine_plan($S,$links);if(!$plan)return '';
+        $filter=iptm46_index($text)['filter'];$child='IPTM-QUARANTINE';
+        $normal=static fn($r)=>preg_replace_callback('/(--mac-source\s+)([0-9a-fA-F:]{17})(?=\s)/',static fn($m)=>$m[1].strtolower($m[2]),$r);
+        $actual=$filter[$child]['rules']??[];
+        if(($filter[$child]['policy']??null)!=='-'||array_map($normal,$actual)!==$plan[$child])throw new RuntimeException('catena quarantena alterata');
+        $count=0;
+        foreach($filter['FORWARD']['rules']??[] as $r){
+            if($r===$plan['FORWARD'][0]){$count++;continue;}
+            if($count)continue;
+            if(!preg_match('/^-A FORWARD (.+)$/D',$r,$m)||!iptm_antispoof_is_jump($m[1]))throw new RuntimeException('precedenza non verificabile');
+            $target=iptm_shadow_target($m[1]);
+            if(in_array($target,['DROP','REJECT','LOG','NFLOG','ULOG'],true))continue;
+            if($target!==null&&iptm_antispoof_deny_chain($target,$filter))continue;
+            throw new RuntimeException('possibile bypass prima della quarantena');
+        }
+        if($count!==1)throw new RuntimeException('hook mancante o duplicato');
+        return '';
+    }catch(Throwable $e){return 'Quarantena VLAN: '.$e->getMessage().'. Rigenera e verifica la bozza.';}
+}
+function iptm_quarantine_ipv6_live(array $S): string {
+    if(empty($S['quarantine_vlan']))return '';
+    try{
+        [$rc,$live]=priv('save6');
+        if($rc!==0||!is_string($live)||iptm_quarantine_integrity($live,$S)!=='')return 'Quarantena VLAN: applicare prima la protezione IPv6 corrispondente; stato IPv6 non verificato.';
+        return '';
+    }catch(Throwable $e){return 'Quarantena VLAN: stato IPv6 non verificabile.';}
+}
+
 function iptm_managed_policy_integrity(string $text,array $S,string $family): string {
     if(!in_array($family,['4','6'],true))return 'Famiglia firewall non valida.';
+    if(($bad=iptm_quarantine_integrity($text,$S))!=='')return $bad;
+    if(($bad=iptm_time_gate_extended_integrity($text,$S,(int)$family))!=='')return $bad;
+    if(($bad=iptm_vpn_guard_integrity($text,$S,(int)$family))!=='')return $bad;
     if(($bad=iptm_host_egress_integrity($text,$S,(int)$family))!=='')return $bad;
     if(($bad=iptm_antispoof_integrity($text,$S,(int)$family))!=='')return $bad;
-    if($family==='6')return iptm_wg6_integrity($text,$S);
-    foreach(['iptm_wg_profiles4_integrity','iptm_aggregate_integrity','iptm_mac_opt_integrity'] as $verify)
+    if($family==='6'){
+        if(($bad=iptm_acl6_integrity($text,$S))!=='')return $bad;
+        return iptm_wg6_integrity($text,$S);
+    }
+    foreach(['iptm_nat11_integrity','iptm_time_gate4_integrity','iptm_wg_profiles4_integrity','iptm_aggregate_integrity','iptm_mac_opt_integrity'] as $verify)
         if(($bad=$verify($text,$S))!=='')return $bad;
     return '';
 }
@@ -259,8 +394,7 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
     $GLOBALS['_iptm_post_stage']='firewall:locking';
     // Serialize applies before reading pending/draft; competing POSTs must not race
     // while replacing the live kernel rules and sharing the rollback timer.
-    $applyLock = @fopen(DATA_DIR . '/apply.lock', 'c');
-    if (!$applyLock || !@flock($applyLock, LOCK_EX | LOCK_NB)) { if (is_resource($applyLock)) fclose($applyLock); return 'Altra applicazione firewall in corso; riprova.'; }
+    try { $applyLock=iptm_acquire_apply_lock(); } catch (RuntimeException $e) { return $e->getMessage(); }
     $abortSlowTrial=false; $txid='';
     try {
     if(iptm_stage_journal_pending())return 'Configurazione interrotta: recuperare il journal prima di applicare.';
@@ -439,7 +573,10 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
     $txid = $healthToken??bin2hex(random_bytes(16)); // identificativo condiviso con il marker guidato
     [$setSnapshotRc,$setSnapshotOut,$setSnapshotErr] = priv('rollback-sets',$live,[$fam,$txid]);
     if ($setSnapshotRc !== 0) return 'Backup IPSet per rollback non verificato: nessuna prova avviata. '.herr($setSnapshotErr.$setSnapshotOut);
-    $slowTrial=iptm_slow_crowdsec_trial($txt,$live,$csch,svc_state('crowdsec-firewall-bouncer'),post_conf()['services']);
+    $postConfig=post_conf();
+    $slowTrial=iptm_slow_crowdsec_trial($txt,$live,$csch,svc_state('crowdsec-firewall-bouncer'),$postConfig['services'])
+        || trim($postConfig['services'])!=='' || trim($postConfig['script'])!==''
+        || in_array(svc_state('fail2ban')['active']??'',['active','activating','reloading'],true);
     // Initial independent watchdog remains armed as a fallback. Only after
     // health checks do we arm a shorter confirmation timer for the same txid.
     $initialSecs=$slowTrial ? $secs+600 : $secs;
@@ -492,21 +629,27 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
         return 'Test post-applicazione fallito: conferma bloccata, rollback automatico attivo.';
     $record = json_decode($pendingData, true);
     if (time() >= (int)$record['until']) return 'Prova scaduta: rollback automatico attivo.';
-    [$runtimeRc,$runtimeText,$runtimeErr]=priv('save'.$sx);
-    if($runtimeRc!==0 || !preg_match('/^\*filter\s*$/m',$runtimeText)) return 'Snapshot runtime dopo la prova non disponibile: watchdog attivo.';
     if ($slowTrial) {
-        if (($csWait=iptm_wait_crowdsec_rules($runtimeText,$fam))!=='') return $csWait.' Ripristino automatico predisposto.';
-        // Do not extend beyond the original watchdog. The short watchdog is
-        // armed first; if that fails the original still protects this trial.
+        // Bouncer readiness precedes the final baseline, not the reverse.
+        [$probeRc,$probeText,$probeErr]=priv('save'.$sx);
+        if($probeRc!==0) return 'Snapshot runtime post-servizi non disponibile: '.herr($probeErr).' Watchdog attivo.';
+        if (($csWait=iptm_wait_crowdsec_rules($probeText,$fam))!=='') return $csWait.' Ripristino automatico predisposto.';
+    }
+    try { $runtime=iptm_runtime_stable_snapshot($fam,(int)$record['until']); }
+    catch (RuntimeException $e) { return $e->getMessage().' Watchdog attivo.'; }
+    if ($slowTrial) {
+        // Arm the confirmation timer only after the stable baseline exists.
         $now=time();
-        if ($now+$secs >= (int)$record['until']) return 'Inizializzazione CrowdSec oltre il limite: ripristino automatico predisposto.';
+        if ($now+$secs >= (int)$record['until']) return 'Inizializzazione servizi post-Apply oltre il limite: ripristino automatico predisposto.';
         [$confirmArmRc,,$confirmArmErr]=priv('rollback-arm',null,[(string)$secs,$fam,$txid,'confirm']);
         if ($confirmArmRc!==0) return 'Timer di conferma non verificato: '.herr($confirmArmErr).'. Ripristino automatico predisposto.';
         $record['until']=$now+$secs;
         $record['preparing']=false;
     }
     if (time() >= (int)$record['until']) return 'Prova scaduta durante la verifica: rollback automatico attivo.';
-    $record['runtime_hash']=iptm_runtime_fingerprint($runtimeText);
+    $record['runtime_schema']=2;
+    $record['runtime_hash']=$runtime['hash'];
+    $record['runtime_tables']=$runtime['tables'];
     $record['health_ok'] = true;
     if (!atomic_data_write($pf, json_encode($record), 0600))
         return 'Impossibile registrare esito dei test: rollback automatico attivo.';
@@ -527,16 +670,62 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
         iptm_release_apply_lock($applyLock);
     }
 }
-/** Fingerprint ordered iptables-save statements; ignore only comments/timestamps and counters. */
-function iptm_runtime_fingerprint(string $text): string {
-    $lines=[];
+/** Canonical kernel snapshot: only independent table/chain enumeration and
+ * counters may vary. Every policy and the exact ordered rules of each chain
+ * are retained. Missing, truncated or malformed snapshots are never accepted. */
+function iptm_runtime_snapshot(string $text): array {
+    if ($text==='' || strlen($text)>8388608 || preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/',$text)) throw new RuntimeException('Snapshot runtime vuoto o non valido.');
+    $tables=[];$table=null;$started=false;
     foreach(preg_split('/\r?\n/',$text) as $raw) {
         $line=trim($raw); if($line==='' || str_starts_with($line,'#')) continue;
-        if(preg_match('/^:/',$line)) $line=preg_replace('/\[[0-9]+:[0-9]+\]$/','[0:0]',$line);
-        $line=preg_replace('/^\[[0-9]+:[0-9]+\]\s+/','',$line);
-        $lines[]=$line;
+        if (preg_match('/^\*(filter|nat|mangle|raw|security)$/D',$line,$m)) {
+            if($table!==null || isset($tables[$m[1]])) throw new RuntimeException('Tabella runtime duplicata o non terminata.');
+            $table=$m[1];$tables[$table]=[];$started=false;continue;
+        }
+        if($table===null) throw new RuntimeException('Direttiva runtime fuori tabella.');
+        if($line==='COMMIT') {
+            if(!$tables[$table]) throw new RuntimeException('Tabella runtime senza catene.');
+            $table=null;continue;
+        }
+        if(preg_match('/^:([A-Za-z0-9_.:+-]{1,31})[ \t]+(ACCEPT|DROP|-)[ \t]+\[[0-9]+:[0-9]+\]$/D',$line,$m)) {
+            if($started || isset($tables[$table][$m[1]])) throw new RuntimeException('Catena runtime duplicata o fuori sequenza.');
+            $tables[$table][$m[1]]=['policy'=>$m[2],'rules'=>[]];continue;
+        }
+        $line=preg_replace('/^\[[0-9]+:[0-9]+\][ \t]+/','',$line);
+        if(!preg_match('/^-A[ \t]+([A-Za-z0-9_.:+-]{1,31})(?:[ \t]+\S.*)?$/D',$line,$m) || !isset($tables[$table][$m[1]])) throw new RuntimeException('Regola runtime non interpretabile.');
+        $started=true;$tables[$table][$m[1]]['rules'][]=$line;
     }
-    return hash('sha256',implode("\n",$lines));
+    if($table!==null || !isset($tables['filter'])) throw new RuntimeException('Snapshot runtime incompleto: manca filter o COMMIT.');
+    foreach(['INPUT','FORWARD','OUTPUT'] as $name) if(!in_array($tables['filter'][$name]['policy']??null,['ACCEPT','DROP'],true)) throw new RuntimeException('Snapshot runtime privo delle catene filter obbligatorie.');
+    ksort($tables,SORT_STRING);$hashes=[];
+    foreach($tables as $name=>$chains) { ksort($chains,SORT_STRING);$hashes[$name]=hash('sha256',serialize($chains)); }
+    return ['hash'=>hash('sha256',serialize($hashes)),'tables'=>$hashes];
+}
+function iptm_runtime_fingerprint(string $text): string {return iptm_runtime_snapshot($text)['hash'];}
+function iptm_runtime_read(string $fam,int $until): array {
+    if(time()>=$until) throw new RuntimeException('Prova scaduta durante la lettura runtime.');
+    [$rc,$text,$err]=priv($fam==='6'?'save6':'save');
+    if($rc!==0) throw new RuntimeException('Lettura runtime non riuscita: '.herr($err));
+    if(time()>=$until) throw new RuntimeException('Prova scaduta durante la lettura runtime.');
+    return iptm_runtime_snapshot($text);
+}
+function iptm_runtime_stable_snapshot(string $fam,int $until): array {
+    $previous=null;
+    for($i=0;$i<4;$i++) {
+        $current=iptm_runtime_read($fam,$until);
+        if($previous!==null && hash_equals($previous['hash'],$current['hash'])) return $current;
+        $previous=$current;
+        if($i<3) usleep(300000);
+    }
+    throw new RuntimeException('Regole runtime ancora in evoluzione dopo i servizi post-Apply. Ripristinare e verificare i gestori firewall esterni.');
+}
+function iptm_runtime_matches_trial(array $pending,array $current): string {
+    $expected=$pending['runtime_hash']??null;
+    if(($pending['runtime_schema']??null)!==2 || !is_string($expected) || !preg_match('/^[a-f0-9]{64}$/D',$expected)) return 'Snapshot della prova assente o di versione precedente: ripristinare e avviare una nuova prova.';
+    if(hash_equals($expected,$current['hash'])) return '';
+    $old=is_array($pending['runtime_tables']??null)?$pending['runtime_tables']:[];$changed=[];
+    foreach(['filter','nat','mangle','raw','security'] as $name) if(($old[$name]??null)!==($current['tables'][$name]??null)) $changed[]=$name;
+    return 'Regole runtime effettivamente cambiate durante la prova'.($changed?' (tabelle: '.implode(', ',$changed).')':'').': conferma negata. Verificare CrowdSec, Docker, VPN o altri gestori; ripristinare e ripetere la prova.';
 }
 /** Persistent draft-only transaction. Never changes the running firewall. */
 function iptm_stage_journal_path(): string {return DATA_DIR.'/configuration-stage.journal';}
@@ -586,8 +775,7 @@ function iptm_stage_recover_locked(): void {
     unset($GLOBALS['_Sc'],$GLOBALS['_settings_read_sha'],$GLOBALS['_draft_read_sha'],$GLOBALS['_v6_read_sha']);
 }
 function iptm_stage_recover(): void {
-    $apply=@fopen(DATA_DIR.'/apply.lock','c');
-    if(!$apply||!flock($apply,LOCK_EX|LOCK_NB)){if(is_resource($apply))fclose($apply);throw new RuntimeException('Altra transazione in corso.');}
+    $apply=iptm_acquire_apply_lock();
     try{if(pending()!==null)throw new RuntimeException('Risolvere prima la prova firewall pendente.');$locks=iptm_stage_lock_all();try{iptm_stage_recover_locked();}finally{foreach(array_reverse($locks) as $fp)fclose($fp);}}finally{iptm_release_apply_lock($apply);}
 }
 /** Called with apply.lock held. All old bytes are preserved, including absence. */
@@ -630,18 +818,17 @@ function iptm_stage_transaction(?array $settings,string $draft4,?string $draft6=
     }finally{foreach(array_reverse($locks) as $fp)fclose($fp);}
 }
 function iptm_reset_settings_transaction(string $draft): void {
-    $lock=@fopen(DATA_DIR.'/apply.lock','c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){if(is_resource($lock))fclose($lock);throw new RuntimeException('Altra transazione in corso.');}
+    $lock=iptm_acquire_apply_lock();
     try{iptm_stage_transaction(null,$draft);}finally{iptm_release_apply_lock($lock);}
 }
 function iptm_stage_settings(array $settings,string $draft4,?string $draft6=null): void {
-    $lock=@fopen(DATA_DIR.'/apply.lock','c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){if(is_resource($lock))fclose($lock);throw new RuntimeException('Altra transazione in corso.');}
+    $lock=iptm_acquire_apply_lock();
     try{iptm_stage_configuration($settings,$draft4,$draft6);}finally{iptm_release_apply_lock($lock);}
 }
 function iptm_stage_configuration(array $settings,string $draft4,?string $draft6=null): void {iptm_stage_transaction($settings,$draft4,$draft6);}
 function confirm_pending(?string $healthToken=null,?string $confirmedSettingsHash=null): string {
     $GLOBALS['_iptm_firewall_committed']=false;
-    $applyLock = @fopen(DATA_DIR . '/apply.lock', 'c');
-    if (!$applyLock || !@flock($applyLock, LOCK_EX | LOCK_NB)) { if (is_resource($applyLock)) fclose($applyLock); return 'Applicazione firewall ancora in corso: attendi prima di confermare.'; }
+    try { $applyLock=iptm_acquire_apply_lock(); } catch (RuntimeException $e) { return $e->getMessage(); }
     $settingsLock=null;
     try {
     if(iptm_stage_journal_pending())return 'Configurazione interrotta: recuperare il journal; watchdog attivo.';
@@ -672,9 +859,9 @@ function confirm_pending(?string $healthToken=null,?string $confirmedSettingsHas
     $txt = @file_get_contents(DATA_DIR . "/applied$sx.rules");
     if (!is_string($txt) || trim($txt) === '') return 'Snapshot delle regole applicate assente: watchdog ancora attivo.';
     if (!is_string($p['rules_hash'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D',$p['rules_hash']) || !hash_equals($p['rules_hash'],hash('sha256',$txt))) return 'Snapshot modificato durante la prova: conferma negata, watchdog attivo.';
-    [$runtimeCode,$runtimeRules,$runtimeErr]=priv('save'.$sx);
-    if($runtimeCode!==0 || trim((string)$runtimeRules)==='') return 'Runtime non verificabile: watchdog attivo. '.herr($runtimeErr);
-    if(!is_string($p['runtime_hash']??null) || !hash_equals($p['runtime_hash'],iptm_runtime_fingerprint($runtimeRules))) return 'Le regole runtime sono cambiate durante la prova o manca il nuovo snapshot: conferma negata; watchdog attivo.';
+    try { $runtime=iptm_runtime_read($fam,(int)$p['until']); }
+    catch (RuntimeException $e) {return $e->getMessage().' Watchdog attivo.';}
+    if(($drift=iptm_runtime_matches_trial($p,$runtime))!=='') return $drift.' Watchdog attivo.';
     if (time() >= (int)$p['until']) return 'Prova scaduta durante i test: rollback attivo.';
     $cfg=S_get();
     $settingsLock=iptm_identity_lock(DATA_DIR.'/settings.lock');
@@ -688,6 +875,11 @@ function confirm_pending(?string $healthToken=null,?string $confirmedSettingsHas
     }
     if (($bad=iptm_managed_policy_integrity($txt,$cfg,$fam))!=='') return $bad.' Watchdog attivo.';
     if(time()>=(int)$p['until'])return 'Prova scaduta durante la verifica di integrità: rollback attivo.';
+    // Integrity and MAC verification can be slow. Re-read just before persistence;
+    // never renew the baseline during confirmation.
+    try { $runtime=iptm_runtime_read($fam,(int)$p['until']); }
+    catch (RuntimeException $e) {return $e->getMessage().' Watchdog attivo.';}
+    if(($drift=iptm_runtime_matches_trial($p,$runtime))!=='') return $drift.' Watchdog attivo.';
     [$c, $e] = write_live($txt, $fam);
     if ($c) return 'Regole attive ma NON salvate su file; watchdog ancora attivo: ' . $e;
     [$cc, $co, $ce] = priv('rollback-cancel', null, isset($p['txid']) ? [(string)$p['txid']] : []);
@@ -745,7 +937,7 @@ function revert_pending(?string $expectedTxid = null): string {
     return '';
 }
 
-function v6_def(): array { return ['on' => 0, 'mode' => 'host', 'lan_if' => '', 'wan_if' => '', 'lan_prefix' => 'fe80::/10', 'icmp' => 1, 'dhcp6' => 1, 'ssh' => 1, 'ssh_port' => 22, 'ports' => '', 'log' => 0, 'crowdsec' => 0, 'cs_sets' => '', 'bogon' => 1, 'ssh_rl' => 1, 'invalid' => 1, 'rpfilter' => 0, 'dot_block' => 0, 'quic_block' => 0, 'wg_on' => 0, 'wg_if' => 'wg0', 'wg_prefix' => '', 'wg_profiles6' => '', 'wg_profiles6_enabled' => 0, 'wg_port' => 51820, 'wg_input' => 0, 'wg_lan' => 1, 'wg_internet' => 0, 'wg_lan_to_vpn' => 0]; }
+function v6_def(): array { return ['time_gate6'=>'','acl6_schedule'=>'', 'on' => 0, 'mode' => 'host', 'lan_if' => '', 'wan_if' => '', 'lan_prefix' => 'fe80::/10', 'icmp' => 1, 'dhcp6' => 1, 'ssh' => 1, 'ssh_port' => 22, 'ports' => '', 'log' => 0, 'crowdsec' => 0, 'cs_sets' => '', 'bogon' => 1, 'ssh_rl' => 1, 'invalid' => 1, 'rpfilter' => 0, 'dot_block' => 0, 'quic_block' => 0, 'wg_on' => 0, 'wg_if' => 'wg0', 'wg_prefix' => '', 'wg_profiles6' => '', 'wg_profiles6_enabled' => 0, 'wg_port' => 51820, 'wg_input' => 0, 'wg_lan' => 1, 'wg_internet' => 0, 'wg_lan_to_vpn' => 0]; }
 function v6_get(): string {
     $f = DATA_DIR . '/draft6.rules';
     $s = iptm_read_local_state($f, 4194304, true);
@@ -996,12 +1188,72 @@ function iptm_wg6_integrity(string $text,array $S,bool $runtime=false): string {
 /** Cross-family preflight. Existing IPv4 restrictions cannot be promoted while
  * IPv6 is available but its equivalent ceiling is not verified in the kernel. */
 function iptm_wg6_live_guard(array $S): string {
-    if(!iptm_wg_profiles4_enabled($S)||iptm_gateway_ipv6_disabled())return '';
+    if(iptm_gateway_ipv6_disabled())return '';
+    if(($bad=iptm_quarantine_ipv6_live($S))!=='')return $bad;
+    if(($bad=iptm_vpn_guard_ipv6_live($S))!=='')return $bad;
+    if(!iptm_wg_profiles4_enabled($S))return '';
     [$rc,$live]=priv('save6');
     if($rc!==0||!is_string($live)||trim($live)==='')return 'Profili VPN: stato IPv6 del kernel non verificabile. Nessuna applicazione IPv4.';
     if(iptm_wg6_integrity($live,$S,true)!=='')return 'Profili VPN: applicare prima la bozza IPv6 con i profili corrispondenti. La guardia IPv6 attiva non coincide con la configurazione; nessuna applicazione IPv4.';
     return '';
 }
+
+/** IPv6 scheduled LAN forwarding restrictions. No grants, no DNS/host/L2 claim.
+ * One line: source|tcp/udp|ports|days|from|to|startUTC|endUTC.
+ */
+function iptm_acl6_plan(array $V): array {
+    $raw=$V['acl6_schedule']??'';
+    if(!is_string($raw)||strlen($raw)>8192)throw new RuntimeException('ACL IPv6: elenco non valido.');
+    if(trim($raw)==='')return [];
+    $lan=$V['lan_if']??'';$wan=$V['wan_if']??'';
+    if(($V['mode']??'')!=='router'||empty($V['on'])||!is_string($lan)||!is_string($wan)||!iptm_policy_interface($lan)||$lan===$wan)throw new RuntimeException('ACL IPv6: serve modalità router con LAN distinta.');
+    $prefixes=iptm_vpn_guard_scopes($V['lan_prefix']??'',6,false);
+    $lines=preg_split('/\r?\n/',trim($raw));if(count($lines)>32)throw new RuntimeException('ACL IPv6: massimo 32 righe.');
+    $out=[];
+    foreach($lines as $line){
+        if(trim($line)==='')continue;
+        $fields=array_map('trim',explode('|',$line));
+        if(count($fields)!==8)throw new RuntimeException('ACL IPv6: occorrono otto campi per riga.');
+        [$source,$proto,$ports,$days,$from,$to,$start,$end]=$fields;
+        $sources=iptm_vpn_guard_scopes($source,6);
+        if(count($sources)!==1||!in_array($proto,['tcp','udp'],true)||$ports===''||!v_ok('ports',$ports))throw new RuntimeException('ACL IPv6: sorgente, protocollo o porte non validi.');
+        $net=$sources[0];[$ip,$bits]=explode('/',$net,2);$bits=(int)$bits;
+        if(!(($bits>=3&&iptm_prefix_contains_host('2000::/3',$ip))||($bits>=7&&iptm_prefix_contains_host('fc00::/7',$ip))))throw new RuntimeException('ACL IPv6: sorgente non unicast globale/ULA.');
+        $inside=false;foreach($prefixes as $p){$len=(int)explode('/',$p,2)[1];if($bits>=$len&&iptm_prefix_contains_host($p,$ip)){$inside=true;break;}}
+        if(!$inside)throw new RuntimeException('ACL IPv6: sorgente fuori dai prefissi LAN configurati.');
+        if($days!=='*'&&$days==='')throw new RuntimeException('ACL IPv6: indicare giorni oppure *.');
+        $times=acl_time(['time_basis'=>'utc','days'=>$days==='*'?[]:explode(',',$days),'from'=>$from,'to'=>$to,'active_from'=>$start,'active_until'=>$end]);
+        $port=port_opt($ports);
+        foreach($times as $time){
+            $rule=implode(' ',array_filter(["-A FORWARD -i $lan -s $net -p $proto",$port,$time,'-j DROP'],static fn($x)=>$x!==''));
+            $out[$rule]=$rule;
+        }
+    }
+    if(count($out)>256)throw new RuntimeException('ACL IPv6: espansione eccessiva.');
+    return array_values($out);
+}
+/** Refuse missing rules and potential bypass before the final scheduled DROP.
+ * This intentionally compares draft syntax, not arbitrary kernel normalization.
+ */
+function iptm_acl6_integrity(string $text,array $S): string {
+    try{
+        $V=array_replace(v6_def(),is_array($S['v6']??null)?$S['v6']:[]);
+        $rules=iptm_acl6_plan($V);if(!$rules)return '';
+        $filter=iptm46_index($text)['filter'];$pending=array_fill_keys($rules,true);$counts=array_fill_keys($rules,0);
+        foreach($filter['FORWARD']['rules']??[] as $r){
+            if(isset($counts[$r])){$counts[$r]++;unset($pending[$r]);continue;}
+            if(!$pending)continue;
+            if(!preg_match('/^-A FORWARD (.+)$/D',$r,$m)||!iptm_antispoof_is_jump($m[1]))throw new RuntimeException('precedenza non verificabile');
+            $target=iptm_shadow_target($m[1]);
+            if(in_array($target,['DROP','REJECT','LOG','NFLOG','ULOG'],true))continue;
+            if($target!==null&&iptm_antispoof_deny_chain($target,$filter))continue;
+            throw new RuntimeException('possibile bypass prima della restrizione');
+        }
+        if($pending||array_filter($counts,static fn($n)=>$n!==1))throw new RuntimeException('regola mancante o duplicata');
+        return '';
+    }catch(Throwable $e){return 'ACL IPv6 temporali: '.$e->getMessage().'. Rigenera e verifica la bozza.';}
+}
+
 function v6_gen(array $V,array $iotPolicies=[],array $iotExceptions=[],array $protocolExceptions=[]): string {
     $V = array_replace(v6_def(),$V);
     foreach (['on','icmp','dhcp6','ssh','log','crowdsec','bogon','ssh_rl','invalid','rpfilter','dot_block','quic_block','wg_on','wg_input','wg_lan','wg_internet','wg_profiles6_enabled','wg_lan_to_vpn'] as $flag)
@@ -1021,6 +1273,10 @@ function v6_gen(array $V,array $iotPolicies=[],array $iotExceptions=[],array $pr
     if (!v_ok('setlist',(string)$V['cs_sets'])) throw new RuntimeException('Set CrowdSec IPv6 non validi');
     $L = ['# Generato da iptables-manager (IPv6)', '*filter', ':INPUT DROP [0:0]', ':FORWARD DROP [0:0]', ':OUTPUT ACCEPT [0:0]'];
     $wg6=iptm_wg6_plan($V,$protocolExceptions);foreach(array_keys($wg6) as $c)if(!in_array($c,['INPUT','FORWARD'],true))$L[]=":$c - [0:0]";
+    $extendedGate6=iptm_time_gate_extended($protocolExceptions,6,$V);
+    foreach(array_keys($extendedGate6) as $c)if(!in_array($c,['INPUT','OUTPUT','FORWARD'],true))$L[]=":$c - [0:0]";
+    $quarantine=iptm_quarantine_plan(array_replace($protocolExceptions,['v6'=>$V]));
+    if($quarantine)$L[]=':IPTM-QUARANTINE - [0:0]';
     // Optional IPv6 host-only OUTPUT restrictions; do not alter default policy or INPUT/FORWARD.
     $hostPlan=iptm_host_egress_plan($protocolExceptions,6);
     if($hostPlan){$L[]=':IPTM6-HOST-EGRESS - [0:0]';foreach($hostPlan as $rules)array_push($L,...$rules);}
@@ -1028,6 +1284,7 @@ function v6_gen(array $V,array $iotPolicies=[],array $iotExceptions=[],array $pr
     $core=[];foreach (['INPUT','FORWARD'] as $c) $core[$c]=iptm_filter_core($c,6);
     foreach (['loop','invalid','antispoof-core'] as $phase) foreach ($core as $rules) array_push($L,...$rules[$phase]);
     foreach($wg6 as $rules)array_push($L,...$rules);
+    array_push($L,...iptm_vpn_guard_plan($protocolExceptions,6,$V));
     if (!empty($V['bogon']) && iptm_antispoof_public6($V)) foreach (['INPUT','FORWARD'] as $c) foreach (['::1/128','fc00::/7','2001:db8::/32'] as $n) $L[] = "-A $c -i $wan -s $n -j DROP";
     if(!empty($V['bogon']))foreach(iptm_antispoof_bindings6_live($V) as $net=>$iface)foreach(['INPUT','FORWARD'] as $c)$L[]="-A $c ! -i $iface -s $net -j DROP";
     if (!empty($V['crowdsec'])) {
@@ -1062,6 +1319,9 @@ function v6_gen(array $V,array $iotPolicies=[],array $iotExceptions=[],array $pr
         foreach($counts as $id=>$count)if(!empty($V[$id.'_block'])&&!$count)throw new RuntimeException('Eccezioni IPv6: blocco '.$id.' completamente rimosso; disattivarlo esplicitamente.');
     }
     array_push($L,...iptm_iot_v6_restrictions($V,$iotPolicies,$iotExceptions));
+    array_push($L,...iptm_acl6_plan($V));
+    foreach($quarantine as $rules)array_push($L,...$rules);
+    foreach($extendedGate6 as $rules)array_push($L,...$rules);
     foreach ($core as $rules) array_push($L,...$rules['spi']);
     foreach ($core as $rules) array_push($L,...$rules['control']);
     // NDP/RA and DHCPv6 are control exceptions; do not require NEW.
@@ -1112,7 +1372,8 @@ function v6_gen(array $V,array $iotPolicies=[],array $iotExceptions=[],array $pr
     // All grants/denials after the control marker concern NEW flows only.
     $new=false;foreach ($L as &$row) {if ($row==='# IPTM6-NEW-START') {$new=true;continue;} if ($new && str_starts_with($row,'-A ')) $row=iptm_new_rule($row);}unset($row);
     if ($V['log']) foreach (['INPUT','FORWARD'] as $c) $L[] = "-A $c -m limit --limit 10/min -j LOG --log-prefix \"IPT6-UNMATCHED: \" --log-level 4";
-    $L[] = 'COMMIT'; return implode("\n",$L)."\n";
+    $L[] = 'COMMIT'; $text=implode("\n",$L)."\n";
+    return function_exists('iptm_ipv6_generated_metadata')?iptm_ipv6_generated_metadata($text):$text;
 }
 
 function cut40(string $s): string { preg_match('/^.{0,40}/us', $s, $m); return $m[0] ?? ''; }

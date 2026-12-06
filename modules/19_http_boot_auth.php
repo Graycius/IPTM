@@ -28,7 +28,7 @@ if (isset($_GET['api']) && function_exists('api_dispatch')) {
 $authF = DATA_DIR . '/auth.json'; $tokF = DATA_DIR . '/setup-token.txt';
 
 function shell_page(string $title, string $body): string {
-    return '<!doctype html><html lang="it"><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>' . h($title) . '</title><link rel="stylesheet" href="?iptm_asset=app.css&amp;v=' . APP_VERSION . '"></head><body><main class="wrap narrow">' . $body . '</main><script src="?iptm_asset=wizard.js&amp;v=' . APP_VERSION . '"></script></body></html>';
+    return '<!doctype html><html lang="it"><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>' . h($title) . '</title><link rel="stylesheet" href="?iptm_asset=app.css&amp;v=' . APP_VERSION . '"></head><body class="iptm-auth-shell"><main class="wrap narrow" id="main-content"><header class="iptm-auth-brand"><strong>IPTM</strong><span>Gestione firewall e rete</span></header>' . $body . '</main><script src="?iptm_asset=wizard.js&amp;v=' . APP_VERSION . '"></script></body></html>';
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -157,19 +157,6 @@ unset($iptmAccounts);
  * Does not change /etc/iptables/rules.v4 or the running kernel firewall.
  * @return array{draft:string,removed:int}
  */
-function iptm_import_without_legacy_comments(string $draft): array {
-    $removed = 0;
-    $clean = preg_replace_callback('/^[ \t]*#[^\r\n]*(?:\r\n|\n|\r|$)/m',
-        static function (array $match) use (&$removed): string {
-            // IPTM uses these markers to locate, replace and remove managed blocks.
-            if (preg_match('/^[ \t]*#[ \t]*(?:>>>|<<<)[ \t]+IPTM:/', $match[0])) return $match[0];
-            $removed++;
-            return '';
-        }, $draft);
-    if (!is_string($clean)) throw new RuntimeException('Pulizia commenti importati non riuscita');
-    return ['draft' => $clean, 'removed' => $removed];
-}
-
 /** Single-file portable profile: secrets, session, credentials and privileged system files excluded. */
 function iptm_export_config(): string {
     $S = array_intersect_key(S_get(), S_def()); $blocked = '/(password|passwd|secret|private|api[_-]?key|^api_token$|^token$|^tg_token$|^tg_chat$|webhook|totp|virustotal|abuseipdb|greynoise|^otx$|urlscan|authorization)/i';

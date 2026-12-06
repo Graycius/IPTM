@@ -1,3 +1,74 @@
+# RC37 (6.99.37) - adozione protetta servizi QoS persistenti
+
+- Completa il passaggio del watchdog con una migrazione indipendente per i servizi accessori con riferimenti a release differenti.
+- Adozione postinstall delle unità QoS inattive riconosciute, con stati stabili verificati sotto lock del motore e della policy. Nessuna cancellazione dello stato o mutazione di qdisc/firewall.
+- Rifiuto di prove, recovery, topologie non verificate e personalizzazioni; backup unità e rollback della pubblicazione.
+
+# RC36 (6.99.36) - ciclo nativo unita systemd
+
+- Riconciliazione verificata di osservatori, notifiche e retention; nessuna attivazione implicita.
+- Inventario lifecycle delle 36 unita; protezione watchdog e personalizzazioni.
+- Migrazioni attive o non riconoscibili rinviate, nessuna cancellazione cieca.
+
+# RC35 (6.99.35) — ciclo di vita dei timer helper
+
+- Modelli nativi per devices, fqdn, lists e watch: adozione verificata delle coppie esistenti, preservando byte, pianificazione e abilitazione; coppie completamente assenti installate inattive.
+- Controlli del frammento systemd effettivo, argv, drop-in e transazioni; nessun avvio, stop o riavvio dei timer helper. Ripristino delle sole nuove unità se la verifica fallisce.
+- Migrazione dei tre servizi accessori QoS ufficiali e inattivi se non esistono journal di proprietà; verifica del modello completo e dei drop-in anche durante handoff.
+- Failover WAN legacy distinto: conservato fino al passaggio verificato al nuovo runtime.
+
+# RC34 (6.99.34) — bonifica e catalogo completo
+
+- Catalogazione delle quattro coppie helper devices, fqdn, lists e watch; ruoli distinti delle 36 unità segnalate.
+- Riferimenti a release obsolete: migrazione conservativa dei guard ufficiali inattivi con backup e rollback; unità personalizzate preservate.
+- Protezione dei backup software ancora referenziati e scansione dei percorsi systemd aggiuntivi.
+
+# RC33 (6.99.33) — revisione UI condivisa e collaudo di rendering
+
+- Navigazione, ricerca multi-parola, indice sezioni, etichette e aiuti, tabelle, notifiche, schermata accesso.
+- Conversione manuale: esclusione delle opzioni non configurabili dall’analisi ipotetica e errore leggibile senza conversione quando la configurazione base non è valida.
+- Nessuna modifica alle autorizzazioni, alla conferma o al watchdog.
+
+# RC32 (6.99.32) — catalogo unità, bonifica e interfaccia
+
+- Catalogo condiviso dei servizi osservazione e inventario separato delle unità supportate.
+- Evitata riacquisizione del lock software nel postinstall nativo; bridge legacy separato.
+- Anteprima bonifica completa, conferma monouso, gestione rinvii e layout accessibile.
+- Conservate le protezioni RC30/RC31. Nessun collaudo DietPi reale.
+
+# RC31 (6.99.31) — NAT zone, riscontro kernel e backup configurazioni host
+
+- Hairpin 1:1 multizona opt-in per reti connesse esplicitamente associate; nessun ACCEPT implicito.
+- Riscontro positivo IPSet CrowdSec per IP singolo, distinto dall’effettiva applicazione del ban.
+- Contatori: rifiuto snapshot filter incompleti e normalizzazione dell’enumerazione indipendente.
+- Archivio cifrato di configurazioni host selezionate con inventario e verifica in sola lettura; CLI root, non immagine host.
+- Mantiene le correzioni Apply/Watchdog RC30; aggiornamento da RC30. Collaudo DietPi e criteri residui aperti.
+
+# RC30 (6.99.31) — correzione transazione firewall
+
+- Lock Apply/Confirm unificato e protetto, diagnostica distinta per contesa e permessi; riparazione in-place del vecchio lock root vuoto, solo se libero e senza pending. Il guard non crea più il lock come root e non lo tronca.
+- Snapshot kernel completo e stabile dopo servizi post-Apply; ordine per catena e policy preservati, contatori e ordine di enumerazione indipendente ignorati. Due letture in conferma, ultima prima della persistenza; nessun rinnovo del riferimento in conferma.
+- Finestra di preparazione protetta anche per Fail2ban e servizi/hook post-Apply configurati. Rifiuto conservativo di modifiche reali e journal legacy. Watchdog indipendente invariato.
+- Update cumulativo da RC27/RC28/RC29. Nessun collaudo DietPi reale.
+
+# RC29 (6.99.29) — candidata interoperabilità e retention
+
+- Ricevitore locale IPFIX v10/NetFlow v9 separato, template ordinari e contatori aggregati.
+- Retention remota opt-in con lettura di ritorno della nuova copia e protezione delle sette più recenti.
+- Pianificatore rinumerazione IPv6 PD con lifetime e transizione, non attivazione.
+- Nessuna applicazione automatica delle policy; collaudo DietPi e roadmap integrale ancora aperti.
+
+# RC28 (6.99.28) — candidate di consolidamento
+
+- Contatori automatici: risoluzione delle impronte verso le regole live solo quando boot e layout coincidono; indicazione dell'intervallo osservato; dati delle regole non archiviati. Conservazione storico in caso di orologio arretrato.
+- Recupero osservatori: rifiuto journal malformati e risposte systemd ambigue.
+- Centro operativo: tabella amministrativa di stato delle unità di osservazione, IPFIX, backup e recupero; nessuna azione mutante.
+- Test aggiuntivi di regressione. Nessun deploy né chiusura dei collaudi host.
+
+# RC27 (6.99.27) - cumulative development candidate
+
+See docs/releases/post-RC25-roadmap-consolidata.md. Not a stable 7.0.0 release.
+
 ## 6.99.25 — IPTM 7.0.0 RC25
 
 - IPSet: attesa monotona limitata a 90 secondi sul lock di pubblicazione per preparazione MAC/aggregati, snapshot e cache; controllo pending durante l’attesa e dopo l’acquisizione. Nessun retry di operazioni mutanti; preservati lock, watchdog e insiemi già attivi. Verifica MAC in conferma con finestra di acquisizione di 8 secondi.

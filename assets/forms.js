@@ -24,7 +24,7 @@
     if(message&&!window.confirm(message)){event.preventDefault();event.stopImmediatePropagation();}
   },true);
   const attachmentActions=new Set(['policy_export','dns_pihole_export','dns_bundle_export']);
-  const isAttachment=(form,submitter)=>attachmentActions.has(submitter?.name==='action'?submitter.value:form.querySelector('input[name="action"]')?.value);
+  const isAttachment=(form,submitter)=>{const target=submitter?.getAttribute('formtarget')||form.getAttribute('target')||'_self';return !['_self','_top','_parent'].includes(target.toLowerCase())||attachmentActions.has(submitter?.name==='action'?submitter.value:form.querySelector('input[name="action"]')?.value);};
   let navigating=false;
   const wait=document.getElementById('iptm-global-wait');
   document.addEventListener('submit',function(event){

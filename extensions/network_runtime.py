@@ -26,7 +26,7 @@ import sys
 import tempfile
 import time
 
-VERSION = '6.99.25'
+VERSION = '6.99.37'
 ROOT = Path('/var/lib/iptm-network-runtime')
 STATE = ROOT / 'transaction.json'
 PLAN = ROOT / 'plan.json'
@@ -174,9 +174,178 @@ def exists_ipv4(live):
     return out,nets
 
 
+
+PBR6_PROTO='242' # local, dedicated tag; reserve the tables/priorities before use
+PBR6_GUA=ipaddress.IPv6Network('2000::/3')
+PBR6_ULA=ipaddress.IPv6Network('fc00::/7')
+
+def pbr6_unicast(addr,*,link_local=False):
+    return addr in PBR6_GUA or addr in PBR6_ULA or (link_local and addr.is_link_local)
+
+def pbr6_live_addresses(live):
+    out={}
+    for row in live['addresses']:
+        name=row.get('ifname')
+        addresses=[]
+        for item in row.get('addr_info',[]):
+            if item.get('family')!='inet6':continue
+            if set(item.get('flags',[]))&{'tentative','dadfailed'} or item.get('tentative') or item.get('dadfailed') or item.get('valid_life_time')==0:
+                continue
+            try:addr=ipaddress.IPv6Interface(f"{item['local']}/{item['prefixlen']}")
+            except (ValueError,TypeError,KeyError) as exc:raise NetworkError('Inventario indirizzi IPv6 non interpretabile') from exc
+            addresses.append(addr)
+        if name in out:raise NetworkError('Interfaccia IPv6 duplicata')
+        out[name]=addresses
+    return out
+
+def validate_pbr6(raw,live,*,assigned=()):
+    if not isinstance(raw,list) or len(raw)>8:raise NetworkError('PBR IPv6: massimo otto profili')
+    if not raw:return []
+    names=physical(live);protected_ifaces=protected(live);addresses=pbr6_live_addresses(live)
+    seen=[];tables=set();priorities=set();result=[]
+    for row in raw:
+        typed(row,{'source','lan','wan','gateway','table','priority'},('source','lan','wan','gateway','table','priority'))
+        lan=nic(row['lan']);wan=nic(row['wan'])
+        if lan==wan or lan in protected_ifaces or any(dev not in names or dev in assigned or names[dev].get('master') for dev in (lan,wan)):
+            raise NetworkError('PBR IPv6: servono interfacce esistenti, distinte e non slave; LAN non di default')
+        try:
+            if not isinstance(row['source'],str) or '/' not in row['source'] or '%' in row['source'] or not isinstance(row['gateway'],str) or '%' in row['gateway']:raise ValueError()
+            source=ipaddress.IPv6Network(row['source'],strict=True);gateway=ipaddress.IPv6Address(row['gateway'])
+        except (ValueError,TypeError) as exc:raise NetworkError('PBR IPv6: CIDR o gateway non valido') from exc
+        if not 48<=source.prefixlen<=128 or not (source.subnet_of(PBR6_GUA) or source.subnet_of(PBR6_ULA)):
+            raise NetworkError('PBR IPv6: sorgente globale/ULA /48–/128')
+        if not pbr6_unicast(gateway,link_local=True) or gateway in source:
+            raise NetworkError('PBR IPv6: gateway WAN non valido')
+        local=[x.ip for items in addresses.values() for x in items]
+        if gateway in local or (source.prefixlen==128 and source.network_address in local):
+            raise NetworkError('PBR IPv6: gateway o sorgente host è un indirizzo locale')
+        if not any(source.subnet_of(a.network) and pbr6_unicast(a.ip) for a in addresses.get(lan,[])):
+            raise NetworkError('PBR IPv6: sorgente fuori dai prefissi LAN direttamente connessi')
+        if not any(gateway in a.network and pbr6_unicast(a.ip,link_local=True) for a in addresses.get(wan,[])):
+            raise NetworkError('PBR IPv6: gateway fuori dai prefissi WAN direttamente connessi')
+        table=bounded(row['table'],300,399);priority=bounded(row['priority'],13000,13997)
+        span=set(range(priority,priority+3))
+        if table in tables or span&priorities or any(lan==old_lan and source.overlaps(old_src) for old_lan,old_src in seen):
+            raise NetworkError('PBR IPv6: tabella, priorità o sorgenti sovrapposte')
+        tables.add(table);priorities.update(span);seen.append((lan,source))
+        result.append({'kind':'pbr6','source':str(source),'lan':lan,'wan':wan,'gateway':str(gateway),'table':table,'priority':priority})
+    return result
+
+def pbr6_commands(step):
+    """Preserve more-specific main routes; fail closed if dedicated lookup fails."""
+    table=str(step['table']);priority=step['priority'];gw=step['gateway'];wan=step['wan']
+    route=['ip','-6','route','add']
+    rule=['ip','-6','rule','add']
+    selector=['from',step['source'],'iif',step['lan']]
+    commands=[
+        route+[gw+'/128','dev',wan,'table',table,'proto',PBR6_PROTO],
+        route+['default','via',gw,'dev',wan,'table',table,'proto',PBR6_PROTO],
+        rule+['priority',str(priority)]+selector+['lookup','main','suppress_prefixlength','0','protocol',PBR6_PROTO],
+        rule+['priority',str(priority+2)]+selector+['prohibit','protocol',PBR6_PROTO],
+        rule+['priority',str(priority+1)]+selector+['lookup',table,'protocol',PBR6_PROTO]
+    ]
+    return [(cmd,cmd[:3]+['del']+cmd[4:]) for cmd in commands]
+
+def pbr6_table_rows(table,*,runner=None):
+    p=run(['ip','-j','-6','route','show','table',str(table)],runner=runner,check=False)
+    if p.returncode:
+        if 'FIB table does not exist' in p.stderr:return []
+        raise NetworkError('Tabella IPv6 non verificabile: '+str(table))
+    try:rows=json.loads(p.stdout)
+    except (ValueError,TypeError) as exc:raise NetworkError('Tabella IPv6 non interpretabile') from exc
+    if not isinstance(rows,list):raise NetworkError('Tabella IPv6 non interpretabile')
+    return rows
+
+def check_pbr6_reservations(steps,*,runner=None):
+    if not steps:return
+    rules=cmd_json(['ip','-j','-6','rule','show'],runner)
+    if not isinstance(rules,list):raise NetworkError('RPDB IPv6 non interpretabile')
+    tables={str(x['table']) for x in steps}
+    last=max(x['priority']+2 for x in steps)
+    for row in rules:
+        if not isinstance(row,dict):raise NetworkError('RPDB IPv6 non interpretabile')
+        try:priority=int(row.get('priority',-1))
+        except (ValueError,TypeError) as exc:raise NetworkError('Priorità RPDB IPv6 non interpretabile') from exc
+        # A foreign earlier policy could bypass both source selection and
+        # prohibit. Do not silently override or claim a kill switch.
+        if (priority<=last and not (priority==0 and row.get('table')=='local' and set(row)<= {'priority','src','table','protocol','flags'} and row.get('src','all')=='all')) or str(row.get('table','')) in tables:
+            raise NetworkError('PBR IPv6: regola RPDB precedente o tabella occupata')
+    for step in steps:
+        if pbr6_table_rows(step['table'],runner=runner):raise NetworkError('PBR IPv6: tabella occupata')
+
+def pbr6_undo_absent(command,*,runner=None):
+    """After a failed exact tagged delete, only proven absence counts as recovery."""
+    try:
+        if command[:4]==['ip','-6','rule','del']:
+            priority=int(command[command.index('priority')+1])
+            rows=cmd_json(['ip','-j','-6','rule','show'],runner)
+            return isinstance(rows,list) and all(isinstance(row,dict) and int(row.get('priority',-1))!=priority for row in rows)
+        if command[:4]==['ip','-6','route','del']:
+            table=command[command.index('table')+1]
+            return not pbr6_table_rows(table,runner=runner)
+    except (ValueError,TypeError,KeyError,NetworkError,OSError):pass
+    return False
+
+
+
+def validate_proxyarp(raw,live,*,assigned=()):
+    """Explicit routed proxy neighbours only; no global proxy_arp or route changes."""
+    if not isinstance(raw,list) or len(raw)>32:raise NetworkError('Proxy ARP: massimo 32 associazioni')
+    if not raw:return []
+    names=physical(live);local,connected=exists_ipv4(live)
+    default_wans={x.get('dev') for x in live['default']}
+    used=set();result=[]
+    for row in raw:
+        typed(row,{'address','wan','downstream','upstream_peer'},('address','wan','downstream','upstream_peer'))
+        wan=nic(row['wan']);down=nic(row['downstream'])
+        if wan==down or wan not in default_wans or down in protected(live) or any(dev not in names or dev in assigned or names[dev].get('master') for dev in (wan,down)):
+            raise NetworkError('Proxy ARP: WAN di default e downstream esistenti, distinti, non slave')
+        for k in ('address','upstream_peer'):
+            if not isinstance(row[k],str):raise NetworkError('Proxy ARP: indirizzo non valido')
+        address=ipaddress.IPv4Address(pure_ip(row['address']));peer=ipaddress.IPv4Address(pure_ip(row['upstream_peer']))
+        if address==peer or any(a.is_link_local or a.is_reserved or str(a) in local for a in (address,peer)):
+            raise NetworkError('Proxy ARP: indirizzo locale, riservato o peer coincidente')
+        nets=[net for iface,net in connected if iface==wan and net.prefixlen<31]
+        if not any(address in net and peer in net and all(a not in (net.network_address,net.broadcast_address) for a in (address,peer)) for net in nets):
+            raise NetworkError('Proxy ARP: peer e indirizzo richiesto devono essere host della stessa subnet WAN')
+        key=(wan,str(address))
+        if key in used:raise NetworkError('Proxy ARP: associazione duplicata')
+        used.add(key)
+        result.append({'kind':'proxyarp','address':str(address),'wan':wan,'downstream':down,'upstream_peer':str(peer)})
+    return result
+
+def proxyarp_entries(wan,*,runner=None):
+    rows=cmd_json(['ip','-j','-4','neigh','show','proxy','dev',wan],runner)
+    if not isinstance(rows,list) or any(not isinstance(x,dict) or not isinstance(x.get('dst'),str) for x in rows):
+        raise NetworkError('Proxy ARP: inventario non interpretabile')
+    return {str(ipaddress.IPv4Address(x['dst'])) for x in rows}
+
+def check_proxyarp_reservations(steps,*,runner=None):
+    if not steps:return
+    if run(['sysctl','-n','net.ipv4.ip_forward'],runner=runner).stdout.strip()!='1':
+        raise NetworkError('Proxy ARP: forwarding IPv4 non attivo')
+    for step in steps:
+        wan=step['wan'];address=step['address']
+        if run(['sysctl','-n',f'net/ipv4/conf/{wan}/forwarding'],runner=runner).stdout.strip()!='1':
+            raise NetworkError('Proxy ARP: forwarding WAN non attivo')
+        if address in proxyarp_entries(wan,runner=runner):
+            raise NetworkError('Proxy ARP: entry esistente, nessuna sovrascrittura')
+        routes=cmd_json(['ip','-j','-4','route','get',address,'from',step['upstream_peer'],'iif',wan],runner)
+        if not isinstance(routes,list) or len(routes)!=1 or not isinstance(routes[0],dict) or routes[0].get('dev')!=step['downstream'] or routes[0].get('type','unicast')!='unicast':
+            raise NetworkError('Proxy ARP: il kernel non instrada il target verso il downstream dichiarato; NAT on-link senza route non supportato')
+
+def proxyarp_commands(step):
+    suffix=['proxy',step['address'],'dev',step['wan']]
+    return [(['ip','-4','neigh','add']+suffix,['ip','-4','neigh','del']+suffix)]
+
+def proxyarp_undo_absent(command,*,runner=None):
+    try:return command[5] not in proxyarp_entries(command[7],runner=runner)
+    except (ValueError,TypeError,IndexError,OSError,NetworkError):return False
+
+
 def validate_config(raw, live):
     """Reject missing hardware, subnet collisions and destructive physical operations."""
-    typed(raw,{'schema','vlans','aliases','bridges','bonds','firewall','dhcp','wan'},('schema',))
+    typed(raw,{'schema','vlans','aliases','bridges','bonds','firewall','dhcp','wan','pbr6','proxyarp'},('schema',))
     if raw['schema']!=1:raise NetworkError('Schema rete non supportato')
     names=physical(live); management=protected(live)
     already_ip,connected=exists_ipv4(live)
@@ -303,7 +472,7 @@ def validate_config(raw, live):
         steps.append({'kind':'firewall','zones':zones,'allow':allow,'masquerade':masq})
     wan=raw.get('wan',{})
     if wan:
-        typed(wan,{'uplinks','source','mode'},('uplinks','source','mode'))
+        typed(wan,{'uplinks','source','mode','preferences'},('uplinks','source','mode'))
         uplinks=wan['uplinks'];mode=wan['mode'];source=nic(wan['source'])
         if not isinstance(uplinks,list) or not 2<=len(uplinks)<=3 or mode not in ('balanced','failover'):
             raise NetworkError('WAN: servono due/tre uplink e una strategia nota')
@@ -328,7 +497,12 @@ def validate_config(raw, live):
             if not any(ipaddress.IPv4Address(gw) in x.network for x in available):
                 raise NetworkError('WAN: gateway non raggiungibile su subnet diretta')
             uplink_names.add(dev)
-        steps.append({'kind':'wan','source':source,'mode':mode,'uplinks':uplinks})
+        prefs=wan_preferences(wan.get('preferences',[]),uplinks,
+                              source_networks=[net for iface,net in used_networks if iface==source],
+                              local_addresses=set(already_ip)|{str(ipaddress.IPv4Interface(x['address']).ip) for x in steps if x.get('address')})
+        steps.append({'kind':'wan','source':source,'mode':mode,'uplinks':uplinks,'preferences':prefs})
+    steps.extend(validate_pbr6(raw.get('pbr6',[]),live,assigned=assigned))
+    steps.extend(validate_proxyarp(raw.get('proxyarp',[]),live,assigned=assigned))
     dhcp=raw.get('dhcp',{})
     if dhcp:
         from network_audit import validate_dhcp
@@ -365,7 +539,7 @@ def validate_config(raw, live):
     # stable MAC addresses and to the current management default gateway.
     physical_ref=set()
     for step in steps:
-        for key in ('parent','interface','source'):
+        for key in ('parent','interface','source','lan','wan','downstream'):
             if step.get(key) in names:physical_ref.add(step[key])
         physical_ref.update(n for n in step.get('ports',[]) if n in names)
         for x in step.get('uplinks',[]):
@@ -416,15 +590,43 @@ def mutex():
 
 
 
-def new_flow_selection(source,uplinks,mode,available=None,*,chain='IPTM5_SELECT'):
+
+def wan_preferences(raw, uplinks, *, source_networks=None, local_addresses=None):
+    """Exact IPv4 source preference; unavailable preferred WAN falls back.
+    This is routing selection, not device authentication or a firewall grant."""
+    if not isinstance(raw,list) or len(raw)>64:
+        raise NetworkError('WAN: massimo 64 preferenze per host')
+    names={x['interface'] for x in uplinks}; seen=set(); result=[]
+    for row in raw:
+        typed(row,{'host','interface'},('host','interface'))
+        ip=pure_ip(row['host']); dev=nic(row['interface'])
+        addr=ipaddress.IPv4Address(ip)
+        if dev not in names or ip in seen or addr.is_multicast or addr.is_loopback or addr.is_unspecified or addr.is_link_local:
+            raise NetworkError('WAN: preferenza duplicata o non valida')
+        if local_addresses is not None and ip in local_addresses:
+            raise NetworkError('WAN: preferenza su indirizzo locale del router')
+        if source_networks is not None and not any(addr in n and (n.prefixlen>=31 or addr not in (n.network_address,n.broadcast_address)) for n in source_networks):
+            raise NetworkError('WAN: host preferito fuori dalla rete sorgente')
+        seen.add(ip);result.append({'host':ip,'interface':dev})
+    return result
+
+def new_flow_selection(source,uplinks,mode,available=None,*,chain='IPTM5_SELECT',preferences=None):
     """Only marks NEW forwarded connections; established conntrack marks stay."""
     if mode not in ('balanced','failover'):raise NetworkError('Strategia WAN sconosciuta')
     if chain not in ('IPTM5_SELECT', PICK_A, PICK_B):raise NetworkError('Catena di selezione WAN non consentita')
     selected=[(i,w) for i,w in enumerate(uplinks) if available is None or w['interface'] in available]
     if not selected:raise NetworkError('Nessuna WAN verificata per nuove connessioni')
+    prefs=wan_preferences(preferences if preferences is not None else [],uplinks)
+    available_marks={w['interface']:'0x%08x' % ((i+1)<<24) for i,w in selected}
+    out=[]
+    for row in prefs:
+        mark=available_marks.get(row['interface'])
+        if mark is not None:
+            out.append(['iptables','-w','-t','mangle','-A',chain,
+                        '-s',row['host']+'/32','-m','mark','--mark','0x00000000/0xff000000',
+                        '-j','MARK','--set-xmark',mark+'/0xff000000'])
     if mode=='failover':selected=selected[:1]
     remaining=sum(w['weight'] for i,w in selected)
-    out=[]
     for index,wan in selected:
         mark='0x%08x' % ((index+1)<<24)
         if len(selected)>1 and (index,wan)!=selected[-1]:
@@ -450,13 +652,14 @@ def route_commands(step):
            ['iptables','-w','-t','mangle','-D',picker,'-j',PICK_A]),
           (['iptables','-w','-t','mangle','-I','PREROUTING','1','-j',name],
            ['iptables','-w','-t','mangle','-D','PREROUTING','-j',name])]
-    for destination in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','169.254.0.0/16','127.0.0.0/8'):
+    cmds.append((['iptables','-w','-t','mangle','-A',name,'-i',source,'-m','addrtype','--dst-type','LOCAL','-j','RETURN'],None))
+    for destination in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','169.254.0.0/16','127.0.0.0/8','224.0.0.0/4','255.255.255.255/32'):
         cmds.append((['iptables','-w','-t','mangle','-A',name,'-i',source,'-d',destination,'-j','RETURN'],None))
-    cmds.append((['iptables','-w','-t','mangle','-A',name,'-i',source,'-m','conntrack','--ctstate','ESTABLISHED,RELATED',
+    cmds.append((['iptables','-w','-t','mangle','-A',name,'-i',source,'-m','conntrack','--ctstate','NEW,ESTABLISHED,RELATED',
                   '-j','CONNMARK','--restore-mark','--nfmask','0xff000000','--ctmask','0xff000000'],None))
     cmds.append((['iptables','-w','-t','mangle','-A',name,'-i',source,'-m','conntrack','--ctstate','NEW',
                   '-m','connmark','--mark','0x00000000/0xff000000','-j',picker],None))
-    cmds.extend((x,None) for x in new_flow_selection(source,uplinks,step['mode'],chain=PICK_A))
+    cmds.extend((x,None) for x in new_flow_selection(source,uplinks,step['mode'],chain=PICK_A,preferences=step.get('preferences',[])))
     cmds.append((['iptables','-w','-t','mangle','-A',name,'-i',source,'-m','conntrack','--ctstate','NEW',
                   '-j','CONNMARK','--save-mark','--nfmask','0xff000000','--ctmask','0xff000000'],None))
     for i,w in enumerate(uplinks):
@@ -465,67 +668,102 @@ def route_commands(step):
                       '-j','CONNMARK','--set-xmark',mark+'/0xff000000'],None))
         table=str(220+i);priority=str(12010+i)
         cmds.append((['ip','-4','route','add','default','via',gateway,'dev',dev,'table',table],
-                     ['ip','-4','route','flush','table',table]))
+                     ['ip','-4','route','del','default','via',gateway,'dev',dev,'table',table]))
         cmds.append((['ip','-4','rule','add','priority',priority,'fwmark',mark+'/0xff000000','lookup',table],
                      ['ip','-4','rule','del','priority',priority,'fwmark',mark+'/0xff000000','lookup',table]))
     return cmds
 
 
-def health_check(*,runner=None):
-    """Hysteresis: avoid flipping when a single gateway probe fails.
+def wan_probe_observation(previous, ok):
+    """Two passes / three failures; no initial health assertion."""
+    row=previous if isinstance(previous,dict) else {}
+    health=row.get('healthy')
+    if health is not None and type(health) is not bool:health=None
+    def count(key):
+        value=row.get(key,0)
+        return value if type(value) is int and 0<=value<=4 else 0
+    passes,fails=count('passes'),count('fails')
+    if ok:
+        passes=min(4,passes+1);fails=0
+        if passes>=2:health=True
+    else:
+        fails=min(4,fails+1);passes=0
+        if fails>=3:health=False
+    return {'passes':passes,'fails':fails,'healthy':health,'last_probe':bool(ok)}
 
-    Only new-flow selection rules are touched. Existing conntrack state and
-    the kernel's default route are left intact. No full chain flush.
-    """
+
+def wan_health_status(links):
+    values=[row['healthy'] for row in links.values()]
+    if not values or any(x is None for x in values):return 'probing'
+    if all(x is False for x in values):return 'unreachable'
+    if all(x is True for x in values):return 'healthy'
+    return 'degraded'
+
+
+def health_check(*,runner=None):
+    """Switch only after a known health decision. An outage never looks healthy."""
     require_root()
     state=read_doc(STATE)
     if not state or state.get('status')!='confirmed':return {'ok':True,'status':'inactive'}
+    boot=boot_id()
+    if state.get('version')!=VERSION or boot=='unknown' or state.get('boot_id')!=boot:
+        raise NetworkError('Stato WAN di un’altra release o boot: recovery necessario')
     raw=read_doc(PLAN) or {}
     wan=raw.get('wan')
     if not wan:return {'ok':True,'status':'no-multiwan'}
-    uplinks=wan['uplinks'];hist_path=ROOT/'wan-health.json'
-    old=read_doc(hist_path) or {'links':{},'active':[]}
-    links=old.get('links',{});now=[]
+    typed(wan,{'uplinks','source','mode','preferences'},('uplinks','source','mode'))
+    uplinks=wan['uplinks'];nic(wan['source'])
+    if not isinstance(uplinks,list) or not 2<=len(uplinks)<=3 or wan['mode'] not in ('balanced','failover'):
+        raise NetworkError('Piano WAN non valido')
+    names=[]
+    for item in uplinks:
+        typed(item,{'interface','gateway','weight','address'},('interface','gateway','weight'))
+        name=nic(item['interface']);pure_ip(item['gateway']);bounded(item['weight'],1,100)
+        if name in names or name==wan['source']:raise NetworkError('Interfacce WAN duplicate')
+        names.append(name)
+    prefs=wan_preferences(wan.get('preferences',[]),uplinks)
+    identity=hashlib.sha256(json.dumps([state.get('token'),boot,wan],sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    hist_path=ROOT/'wan-health.json'
+    old=read_doc(hist_path) or {}
+    if old.get('identity')!=identity:old={}
+    previous=old.get('links',{})
+    if not isinstance(previous,dict):previous={}
+    links={}
     for item in uplinks:
         dev=item['interface'];gateway=item['gateway']
-        row=links.get(dev,{'fails':0,'passes':0,'healthy':True})
         probe=run(['ping','-n','-c','1','-W','2','-I',dev,gateway],runner=runner,check=False,timeout=6)
-        if probe.returncode==0:
-            row['passes']=min(4,row.get('passes',0)+1);row['fails']=0
-            if row['passes']>=2:row['healthy']=True
-        else:
-            row['fails']=min(4,row.get('fails',0)+1);row['passes']=0
-            if row['fails']>=3:row['healthy']=False
-        links[dev]=row
-        if row['healthy']:now.append(dev)
-    if not now:
-        # Both gateways failed: do not disconnect every new flow by clearing all.
-        now=old.get('active') or [uplinks[0]['interface']]
-    # Read the kernel's actual single selector jump; the on-disk journal is
-    # not authoritative after a process crash or a failed disk write.
+        links[dev]=wan_probe_observation(previous.get(dev),probe.returncode==0)
+    status=wan_health_status(links)
+    eligible=[dev for dev in names if links[dev]['healthy'] is True]
     rules=run(['iptables','-w','-t','mangle','-S','IPTM5_SELECT'],runner=runner)
-    entries=[line.split() for line in rules.stdout.splitlines()
-             if line.startswith('-A IPTM5_SELECT ')]
-    if len(entries)!=1 or entries[0][:3]!=['-A','IPTM5_SELECT','-j'] or \
-       len(entries[0])!=4 or entries[0][3] not in (PICK_A,PICK_B):
+    entries=[line.split() for line in rules.stdout.splitlines() if line.startswith('-A IPTM5_SELECT ')]
+    if len(entries)!=1 or entries[0][:3]!=['-A','IPTM5_SELECT','-j'] or len(entries[0])!=4 or entries[0][3] not in (PICK_A,PICK_B):
         raise NetworkError('Selettore WAN non riconosciuto: cambio negato')
     active=entries[0][3]
-    if now!=old.get('active') or active!=old.get('selector'):
-        inactive=PICK_B if active==PICK_A else PICK_A
-        # Only the *inactive* chain is ever flushed. A failed append does not
-        # alter the active forwarding path, and no conntrack entries are cleared.
-        run(['iptables','-w','-t','mangle','-F',inactive],runner=runner)
-        try:
-            for cmd in new_flow_selection(wan['source'],uplinks,wan['mode'],now,chain=inactive):
-                run(cmd,runner=runner)
-        except Exception:
-            run(['iptables','-w','-t','mangle','-F',inactive],runner=runner,check=False)
-            raise
-        # iptables -R replaces a single jump in one kernel operation.
-        run(['iptables','-w','-t','mangle','-R','IPTM5_SELECT','1','-j',inactive],runner=runner)
-    write_doc(hist_path,{'links':links,'active':now,'selector':inactive if (now!=old.get('active') or active!=old.get('selector')) else active,
-                         'updated_at':int(time.time()),'mode':wan['mode']})
-    return {'ok':True,'status':'healthy' if len(now)==len(uplinks) else 'degraded','active':now}
+    retained=old.get('active')
+    if old.get('selector')!=active or not isinstance(retained,list) or not all(isinstance(x,str) and x in names for x in retained):
+        retained=None
+    switched=False
+    # In initial probing or total outage preserve the actual selector in place.
+    # Do not recreate it from stale disk data or call a fallback WAN healthy.
+    if status in ('healthy','degraded') and eligible:
+        wanted=eligible if wan['mode']=='balanced' or prefs else eligible[:1]
+        if retained!=wanted:
+            inactive=PICK_B if active==PICK_A else PICK_A
+            run(['iptables','-w','-t','mangle','-F',inactive],runner=runner)
+            try:
+                for cmd in new_flow_selection(wan['source'],uplinks,wan['mode'],wanted,chain=inactive,preferences=prefs):
+                    run(cmd,runner=runner)
+            except Exception:
+                run(['iptables','-w','-t','mangle','-F',inactive],runner=runner,check=False)
+                raise
+            run(['iptables','-w','-t','mangle','-R','IPTM5_SELECT','1','-j',inactive],runner=runner)
+            active=inactive;switched=True
+        retained=wanted
+    record={'identity':identity,'links':links,'active':retained,'eligible':eligible,'selector':active,
+            'updated_at':int(time.time()),'mode':wan['mode'],'status':status,'scope':'gateway-icmp'}
+    write_doc(hist_path,record)
+    return {'ok':True,'status':status,'active':retained,'eligible':eligible,'switched':switched,'scope':'gateway-icmp'}
 
 
 def network_command_list(step):
@@ -578,6 +816,8 @@ def network_command_list(step):
         return cmds
     if kind=='wan':
         return route_commands(step)
+    if kind=='pbr6':return pbr6_commands(step)
+    if kind=='proxyarp':return proxyarp_commands(step)
     return []
 
 
@@ -965,6 +1205,39 @@ def mark(state,status):
     state['status']=status;write_doc(STATE,state)
 
 
+
+def check_wan_reservations(step,*,runner=None):
+    """Check all three reserved tables/priorities before applying or reapplying.
+    Also reject explicit foreign RPDB fwmarks touching the reserved high byte.
+    This does not certify external nftables or tc classifiers.
+    """
+    for index in range(3):
+        table=str(220+index)
+        # iproute2 returns an error for an absent FIB table on some kernels.
+        p=run(['ip','-j','-4','route','show','table',table],runner=runner,check=False)
+        if p.returncode:
+            if 'FIB table does not exist' not in p.stderr:
+                raise NetworkError('Tabella policy routing non verificabile: '+table)
+            continue
+        try:rows=json.loads(p.stdout)
+        except (ValueError,TypeError) as exc:raise NetworkError('Tabella policy routing non interpretabile') from exc
+        if not isinstance(rows,list) or rows:raise NetworkError('Tabella policy routing già occupata: '+table)
+    rules=cmd_json(['ip','-j','-4','rule','show'],runner)
+    for row in rules:
+        if not isinstance(row,dict):raise NetworkError('RPDB non interpretabile')
+        try:priority=int(row.get('priority',-1))
+        except (TypeError,ValueError) as exc:raise NetworkError('Priorità RPDB non interpretabile') from exc
+        if 12010<=priority<=12012 or str(row.get('table','')) in ('220','221','222'):
+            raise NetworkError('Priorità o tabella policy routing già occupata')
+        if 'fwmark' not in row:continue
+        try:
+            mask=int(str(row.get('fwmask','0xffffffff')),0)
+            if '/' in str(row['fwmark']):mask=int(str(row['fwmark']).split('/',1)[1],0)
+            if not 0<=mask<=0xffffffff:raise ValueError()
+        except (TypeError,ValueError) as exc:raise NetworkError('Maschera RPDB non interpretabile') from exc
+        if mask&0xff000000:raise NetworkError('RPDB esterna usa byte mark riservato WAN')
+
+
 def apply_plan(expected,*,runner=None,live=None):
     require_root()
     if not HEX64.fullmatch(expected):raise NetworkError('Digest piano non valido')
@@ -978,14 +1251,11 @@ def apply_plan(expected,*,runner=None,live=None):
     for table,chain in [('filter',CHAIN_FWD),('nat',CHAIN_NAT),('mangle','IPTM5_MARK'),('mangle','IPTM5_SELECT'),('mangle',PICK_A),('mangle',PICK_B)]:
         p=run(['iptables','-w','-t',table,'-S',chain],runner=runner,check=False)
         if p.returncode==0:raise NetworkError('Catena IPTM già esistente: rifiuto sovrascrittura')
-    if raw.get('wan'):
-        for i in range(len(raw['wan']['uplinks'])):
-            if cmd_json(['ip','-j','-4','route','show','table',str(220+i)],runner):
-                raise NetworkError('Tabella policy routing già occupata')
-        rules=cmd_json(['ip','-j','-4','rule','show'],runner)
-        if any(12010<=int(r.get('priority',0))<=12012 for r in rules):
-            raise NetworkError('Priorità policy routing già occupata')
     validated=validate_config(raw,live or get_live(runner))
+    for step in validated['steps']:
+        if step['kind']=='wan':check_wan_reservations(step,runner=runner)
+    check_pbr6_reservations([step for step in validated['steps'] if step['kind']=='pbr6'],runner=runner)
+    check_proxyarp_reservations([step for step in validated['steps'] if step['kind']=='proxyarp'],runner=runner)
     if validated['hash']!=expected:raise NetworkError('Piano o hardware modificato')
     now=int(time.time())
     state={'schema':1,'version':VERSION,'status':'pending','token':secrets.token_hex(12),
@@ -1109,7 +1379,11 @@ def rollback_state(state,*,runner=None):
             if check.returncode==0:errors.append('Link non riconosciuto, intervento manuale: '+command[-1])
             continue
         p=run(command,runner=runner,check=False)
-        if p.returncode and not (command[0]=='ip' and 'del' in command):
+        if p.returncode and command[:5]==['ip','-4','neigh','del','proxy']:
+            if not proxyarp_undo_absent(command,runner=runner):errors.append('rollback Proxy ARP non verificato')
+        elif p.returncode and command[:2]==['ip','-6'] and command[2] in ('route','rule'):
+            if not pbr6_undo_absent(command,runner=runner):errors.append('rollback PBR IPv6 non verificato')
+        elif p.returncode and not (command[0]=='ip' and 'del' in command):
             errors.append('rollback command failed: '+command[0])
     # Chain deletion after removing jump hooks; otherwise retain chain on error.
     for table,chain in [('filter',CHAIN_FWD),('nat',CHAIN_NAT),('mangle','IPTM5_MARK'),('mangle','IPTM5_SELECT'),('mangle',PICK_A),('mangle',PICK_B)]:
@@ -1163,6 +1437,10 @@ def boot_recover(*,runner=None,live=None):
     for table,chain in [('filter',CHAIN_FWD),('nat',CHAIN_NAT),('mangle','IPTM5_MARK'),('mangle','IPTM5_SELECT'),('mangle',PICK_A),('mangle',PICK_B)]:
         if run(['iptables','-w','-t',table,'-S',chain],runner=runner,check=False).returncode==0:
             raise NetworkError('Catena persistita da altro gestore: intervento manuale necessario')
+    for step in compiled['steps']:
+        if step['kind']=='wan':check_wan_reservations(step,runner=runner)
+    check_pbr6_reservations([step for step in compiled['steps'] if step['kind']=='pbr6'],runner=runner)
+    check_proxyarp_reservations([step for step in compiled['steps'] if step['kind']=='proxyarp'],runner=runner)
     state['status']='reconciling';state['boot_id']=boot_id();state['undo']=[]
     state['ports']=_snapshot_port_owners(compiled['steps'],live or get_live(runner))
     write_doc(STATE,state)

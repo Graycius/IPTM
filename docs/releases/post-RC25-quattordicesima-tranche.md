@@ -1,0 +1,3 @@
+# Quattordicesima tranche post-RC25
+
+Limite temporale per permessi di transito IPv4 già esistenti: tuple di due host, protocollo TCP/UDP e singola porta, intervallo UTC finito. Salta a catena privata con RETURN durante la finestra, DROP fuori finestra; entrambe le direzioni dei pacchetti tracciati sono identificate dalla tupla originale conntrack. Nessun ACCEPT. UNTRACKED negato per gli endpoint esatti in entrambe le direzioni. Precedenza prima SPI, collisioni catene negate, verifica della bozza in Apply/confirm. Il limite non elimina lo stato conntrack, non garantisce blocco di NAT non tracciato, nuovi indirizzi, traffico L2, INPUT o IPv6. Richiede orologio corretto, collaudo kernel e revisione percorsi alternativi. Test offline; pacchetti non aggiornati.

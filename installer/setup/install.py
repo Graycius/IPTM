@@ -1,10 +1,10 @@
 #!/usr/bin/python3
-"""Clean installation of IPTM 6.99.25. No firewall apply, no qdisc writes."""
+"""Clean installation of IPTM 6.99.37. No firewall apply, no qdisc writes."""
 import argparse, fcntl, hashlib, io, ipaddress, json, os, pathlib, pwd, re, secrets, shutil, socket, stat, subprocess, sys, tempfile, time, urllib.request, zipfile
 P=pathlib.Path
 BASE=P(__file__).resolve().parent
-VERSION='6.99.25'
-SHA='5d570929e1c77cb1dfa747b17935c4a2f0507b4a740d779736e62fbefb0be2fb'
+VERSION='6.99.37'
+SHA='40d8c7e6a28e1b1fc18c7aced52513cba2511f89b1b2872e86921ca29034487f'
 ROOT=P('/usr/local/lib/iptables-manager'); RELEASE=ROOT/'web/releases'/VERSION
 WEB=P('/var/www/iptm'); DATA=P('/var/lib/iptables-manager'); STATE=P('/var/lib/iptm-update-recovery'); INSTALL=P('/var/lib/iptm-install')
 SITE=P('/etc/apache2/sites-available/iptm.conf'); ENABLED=P('/etc/apache2/sites-enabled/iptm.conf'); SUDO=P('/etc/sudoers.d/iptm'); RECOVER=ROOT/'iptm-update-rescue.py'
@@ -107,7 +107,7 @@ def verified_archive():
 def package(raw,stage):
     archive=stage/'native.zip'; archive.write_bytes(raw)
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
-        for n in ('native_update.py','command_transport.py'):
+        for n in ('native_update.py','command_transport.py','observation_units.py'):
             (stage/n).write_bytes(z.read('extensions/'+n))
     sys.path.insert(0,str(stage)); import native_update as nu
     version,data=nu.parse_package(archive,SHA)
@@ -129,7 +129,7 @@ def check_ancestors():
         protected(p)
 
 def no_existing():
-    candidates=[ROOT,WEB,DATA,STATE,INSTALL,HELPER,CONF,HCONF,DDIR,VAR,QSTATE,SITE,ENABLED,SUDO,UNIT,DROP,QUNIT,GUARD,NUNIT,NTIMER,RETUNIT,RETTIMER,RETLOG]
+    candidates=[ROOT,WEB,DATA,STATE,INSTALL,HELPER,CONF,HCONF,DDIR,VAR,QSTATE,SITE,ENABLED,SUDO,UNIT,DROP,QUNIT,GUARD,NUNIT,NTIMER,RETUNIT,RETTIMER,RETLOG]+[NUNIT.with_name(n) for n in ('iptm-aggregate.service','iptm-aggregate.timer','iptm-rule-counter.service','iptm-rule-counter.timer','iptm-portable-backup.service','iptm-portable-backup.timer','iptm-ipfix.service','iptm-ipfix-export.service','iptm-flow-interop.service','iptm-observer-recovery.service','iptm-observer-recovery.timer')]
     for p in candidates:
         if os.path.lexists(p): raise RuntimeError('Installazione non pulita: '+str(p)+'; non sovrascrivo')
     # www-data is privileged by the existing IPTM helper design; do not share
@@ -230,6 +230,13 @@ def install(a,nu,data,raw):
     put(NUNIT, notification_service())
     put(NTIMER, notification_timer())
     run(['systemctl','daemon-reload']);run(['systemctl','enable','--now',NTIMER.name]);run(['systemctl','is-enabled','--quiet',NTIMER.name]);run(['systemctl','is-active','--quiet',NTIMER.name])
+    # Same fixed templates as the post-update handoff. No firewall apply.
+    from observation_units import observation_units
+    for name,(_,content) in observation_units(RELEASE,DATA).items():
+        put(NUNIT.with_name(name),content)
+    run(['systemctl','daemon-reload'])
+    for timer in ('iptm-aggregate.timer','iptm-rule-counter.timer'):
+        run(['systemctl','enable','--now',timer]);run(['systemctl','is-enabled','--quiet',timer]);run(['systemctl','is-active','--quiet',timer])
     # Explicit opt-in; installation never applies firewall rules now.
     if a.enable_firewall_boot:run([HELPER,'ensure-units']);run(['systemctl','is-enabled','--quiet',GUARD.name])
     put(INSTALL/'installed.json',(json.dumps({'version':VERSION,'bind':bind,'port':a.port,'allowed_nets':nets,'native_sha256':SHA,'firewall_boot_opt_in':a.enable_firewall_boot,'notification_timer':NTIMER.name},indent=2)+'\n').encode(),0o600)
@@ -250,6 +257,10 @@ def safe_failure():
     if ('file',NTIMER) in CREATED:
         run(['systemctl','disable','--now',NTIMER.name],check=False)
         run(['systemctl','stop',NUNIT.name],check=False)
+    for name in ('iptm-aggregate','iptm-rule-counter'):
+        if ('file',NUNIT.with_name(name+'.timer')) in CREATED:
+            run(['systemctl','disable','--now',name+'.timer'],check=False)
+            run(['systemctl','stop',name+'.service'],check=False)
     # Keep recovery workers available if any operational state has appeared.
     if ('file',QUNIT) in CREATED and not any(os.path.lexists(QSTATE/n) for n in ('active.json','unshaped-calibration.json')):
         run(['systemctl','disable','--now',QUNIT.name],check=False)
@@ -261,7 +272,7 @@ def safe_failure():
     print('Installazione incompleta: accesso IPTM disabilitato ove possibile. File e snapshot conservati. Controllare journalctl e non rieseguire alla cieca.',file=sys.stderr)
 
 def main():
-    ap=argparse.ArgumentParser(description='Prima installazione IPTM 6.99.25, Debian 12/13 amd64')
+    ap=argparse.ArgumentParser(description='Prima installazione IPTM 6.99.37, Debian 12/13 amd64')
     ap.add_argument('--bind',default='127.0.0.1');ap.add_argument('--allow',action='append',default=[]);ap.add_argument('--port',type=int,default=8080)
     ap.add_argument('--no-apt',action='store_true');ap.add_argument('--enable-firewall-boot',action='store_true');ap.add_argument('--verify-only',action='store_true');a=ap.parse_args()
     networks(a.bind,a.allow)

@@ -1,0 +1,3 @@
+# Quindicesima tranche post-RC25
+
+Limiti temporali per permessi esistenti: IPv4 locale INPUT/risposte OUTPUT; IPv6 locale e transito. Tuple originali conntrack, due host esatti, TCP/UDP e porta, finestra UTC finita. Catene DROP fuori finestra / RETURN nella finestra, nessun ACCEPT aggiunto. Protezione UNTRACKED sugli endpoint diretti, loopback escluso per servizi locali. Integrità prima Apply/confirm, conferma modifica di criteri esistenti. Non elimina conntrack, non garantisce identità o blocco L2, né verifica automatica che la destinazione locale appartenga al router. Attenzione accesso amministrativo: scadenza dopo conferma può interrompere la sessione. Test unitari offline; nessuna distribuzione o collaudo kernel.
