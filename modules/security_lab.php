@@ -12,9 +12,12 @@ function iptm_security_lab(array $model, array $packet, array $allowed, bool $st
         $cases[]=[strtoupper($proto).' '.$port,$p,in_array($proto.'/'.$port,$allowed,true)?'ACCEPT':'BLOCK'];
     }
     if ($strictWan) {
+        // Probe an explicitly allowed service, not only a port already denied.
+        // Without an allowed service a block cannot demonstrate anti-spoofing.
+        [$probeProto,$probePort]=explode('/',$allowed[0]??'tcp/8080',2);
         $spoof=$packet['family']==='6'?['::1','fc00::1']:['127.0.0.1','10.0.0.1','172.16.0.1','192.168.0.1'];
         foreach ($spoof as $source) {
-            $p=array_replace($packet,['src'=>$source,'proto'=>'tcp','sport'=>'49152','dport'=>'8080','state'=>'NEW','direction'=>'ORIGINAL']);
+            $p=array_replace($packet,['src'=>$source,'proto'=>$probeProto,'sport'=>'49152','dport'=>$probePort,'state'=>'NEW','direction'=>'ORIGINAL','icmp'=>'','hoplimit'=>'']);
             $cases[]=['Sorgente non ammessa '.$source,$p,'BLOCK'];
         }
     }
@@ -32,6 +35,10 @@ function iptm_security_lab(array $model, array $packet, array $allowed, bool $st
             foreach($model[$idx]['items'] as $entry) if($entry['t']==='chain' && $entry['n']===$chain && in_array($entry['p'],['ACCEPT','DROP'],true)) {$declared=true;break;}
             if(!$declared)$notes[]='Policy della catena '.$chain.' non attestabile.';
         }
+        if(str_starts_with($name,'Sorgente non ammessa ')&&!$allowed)
+            $notes[]='Nessun servizio di controllo autorizzato: il blocco non dimostra l’anti-spoofing.';
+        if($packet['flow']==='forward' && $packet['in']===$packet['out'])
+            $notes[]='Ingresso e uscita coincidono: percorso L3 ipotizzato, isolamento L2 non verificabile.';
         // Never call a dynamic or incomplete result a pass. A possible exposure
         // remains visible even if the simulator reported uncertainty.
         $matches=$expected==='BLOCK'?in_array($verdict,['DROP','REJECT'],true):$verdict==='ACCEPT';
@@ -55,23 +62,29 @@ function iptm_security_lab_view(array $interfaces,array $M): void {
     if(($_SESSION['role']??'viewer')!=='admin')return;
     $q=static fn($k,$d='')=>is_string($_GET[$k]??null)?$_GET[$k]:$d;
     $family=$q('batch_family','4');
-    $options=[''=>'Seleziona interfaccia WAN'];foreach(array_keys($interfaces) as $name)if($name!=='lo')$options[$name]=$name;
-    iptm_view_start('Collaudo sicurezza WAN (statico)','Analisi in sola lettura della bozza: non è una scansione di rete e non certifica il kernel.');
+    $options=[''=>'Seleziona interfaccia'];foreach(array_keys($interfaces) as $name)if($name!=='lo')$options[$name]=$name;
+    iptm_view_start('Collaudo sicurezza WAN e transito (statico)','Analisi in sola lettura della bozza: non è una scansione di rete e non certifica il kernel.');
     echo '<form method="get" class="iptm-workspace-form"><input type="hidden" name="p" value="tracer"><input type="hidden" name="batch" value="1"><div class="row">';
     echo '<label class="fl"><span>Famiglia IP</span>'.sel('batch_family',['4'=>'IPv4','6'=>'IPv6'],$family).'</label>';
-    echo '<label class="fl"><span>Interfaccia WAN</span>'.sel('batch_in',$options,$q('batch_in')).'</label>';
-    foreach(['batch_src'=>'Sorgente esterna rappresentativa','batch_dst'=>'IP locale del gateway','batch_allowed'=>'Servizi WAN autorizzati (es. udp/51820)'] as $key=>$label)
+    echo '<label class="fl"><span>Percorso</span>'.sel('batch_flow',['local'=>'Verso il gateway (INPUT)','forward'=>'Transito tra reti (FORWARD)'],$q('batch_flow','local')).'</label>';
+    echo '<label class="fl"><span>Interfaccia di ingresso</span>'.sel('batch_in',$options,$q('batch_in')).'</label>';
+    echo '<label class="fl"><span>Interfaccia di uscita (solo transito)</span>'.sel('batch_out',$options,$q('batch_out')).'</label>';
+    foreach(['batch_src'=>'IP sorgente rappresentativo','batch_dst'=>'IP destinazione','batch_allowed'=>'Servizi autorizzati (es. udp/51820, tcp/443)'] as $key=>$label)
         echo '<label class="fl"><span>'.h($label).'</span><input name="'.h($key).'" value="'.h($q($key)).'" maxlength="'.($key==='batch_allowed'?512:100).'"'.($key==='batch_allowed'?'':' required').'></label>';
     echo '<label><input type="checkbox" name="batch_strict" value="1"'.($q('batch_strict')==='1'?' checked':'').'> WAN non fidata: anche sorgenti private/ULA non ammesse</label>';
-    echo '</div><p class="mut">Usare una sorgente rappresentativa del traffico legittimo (non un prefisso già bloccato). Selezionare l’indirizzo realmente presente sull’interfaccia WAN, anche dietro NAT. Eccezioni vuote = nessun servizio WAN autorizzato nel modello atteso.</p><button type="submit" class="g">Esegui collaudo statico</button></form>';
+    echo '</div><p class="mut">Per INPUT indicare un indirizzo locale dell’interfaccia di ingresso, anche dietro NAT. Per FORWARD indicare due host non locali e le interfacce ipotizzate (es. IoT → LAN, VPN → LAN, LAN → WAN). Le eccezioni definiscono la policy attesa per questo percorso; elenco vuoto = blocco atteso. Ogni direzione va verificata separatamente.</p><button type="submit" class="g">Esegui collaudo statico</button></form>';
     if($q('batch')!=='1'){iptm_view_end();return;}
     try {
         if(!in_array($family,['4','6'],true))throw new InvalidArgumentException('Famiglia non valida.');
-        $in=$q('batch_in');if($in===''||$in==='lo'||!array_key_exists($in,$interfaces))throw new InvalidArgumentException('Selezionare la WAN rilevata.');
-        $p=lab46_iptm_trace_input(['family'=>$family,'flow'=>'local','in'=>$in,'src'=>$q('batch_src'),'dst'=>$q('batch_dst'),'proto'=>'tcp','state'=>'NEW','sport'=>'49152','dport'=>'22'],$interfaces);
+        $flow=$q('batch_flow','local');if(!in_array($flow,['local','forward'],true))throw new InvalidArgumentException('Percorso non valido.');
+        $in=$q('batch_in');if($in===''||$in==='lo'||!array_key_exists($in,$interfaces))throw new InvalidArgumentException('Selezionare l’interfaccia di ingresso rilevata.');
+        $out=$flow==='forward'?$q('batch_out'):'';
+        if($flow==='forward'&&($out===''||$out==='lo'||!array_key_exists($out,$interfaces)))throw new InvalidArgumentException('Selezionare l’interfaccia di uscita rilevata.');
+        $p=lab46_iptm_trace_input(['family'=>$family,'flow'=>$flow,'in'=>$in,'out'=>$out,'src'=>$q('batch_src'),'dst'=>$q('batch_dst'),'proto'=>'tcp','state'=>'NEW','sport'=>'49152','dport'=>'22'],$interfaces);
         $local=[];foreach((array)$interfaces[$in] as $addr){$ip=explode('/',(string)$addr,2)[0];if(filter_var($ip,FILTER_VALIDATE_IP))$local[]=inet_ntop(inet_pton($ip));}
-        if(!in_array($p['dst'],$local,true))throw new InvalidArgumentException('La destinazione deve appartenere alla WAN selezionata.');
-        if(in_array($p['src'],$p['local_ips'],true))throw new InvalidArgumentException('La sorgente deve rappresentare un host esterno.');
+        if($flow==='local'&&!in_array($p['dst'],$local,true))throw new InvalidArgumentException('La destinazione deve appartenere all’interfaccia di ingresso.');
+        if($flow==='forward'&&in_array($p['dst'],$p['local_ips'],true))throw new InvalidArgumentException('Per il transito la destinazione non deve essere locale.');
+        if(in_array($p['src'],$p['local_ips'],true)||$p['src']===$p['dst'])throw new InvalidArgumentException('La sorgente deve rappresentare un host distinto non locale.');
         $allowed=iptm_security_lab_allowed($q('batch_allowed'));
         $text=$family==='6'?v6_get():ser($M);
         if(strlen($text)>1048576||substr_count($text,"\n")>6000)throw new RuntimeException('Bozza oltre il limite di analisi.');
@@ -84,7 +97,7 @@ function iptm_security_lab_view(array $interfaces,array $M): void {
             $table[]=[$r['scenario'],$r['expected'],$r['verdict'],$r['status'],$r['where'],implode(' · ',array_slice($notes,0,3)).(count($notes)>3?' (+'.(count($notes)-3).')':'')];
         }
         echo '<p>'.h(implode(' · ',array_map(static fn($k,$v)=>$k.': '.$v,array_keys($counts),$counts))).'</p>';
-        iptm_view_table(['Scenario','Atteso','Traccia','Esito','Decisione','Limiti'],$table,'Risultati collaudo sicurezza WAN');
+        iptm_view_table(['Scenario','Atteso','Traccia','Esito','Decisione','Limiti'],$table,'Risultati collaudo sicurezza');
         echo '<p class="mut">Non verifica listener, IPSet, limiti dinamici, routing reale, servizi IPS/IDS, traffico IPv6 non configurato, o esposizione Internet. Non equivale a un pentest attivo.</p>';
     }catch(Throwable $e){iptm_view_error($e instanceof InvalidArgumentException?$e->getMessage():'Collaudo non disponibile: verificare la bozza.');}
     iptm_view_end();

@@ -24,3 +24,18 @@ try{iptm_security_lab_allowed('tcp/65536');check_lab(false,'invalid port');}catc
 $p6=array_replace($p,['family'=>'6','src'=>'2001:db8:1::10','dst'=>'2001:db8:2::1','local_ips'=>['2001:db8:2::1'],'local_ip'=>'2001:db8:2::1']);
 $r=iptm_security_lab($rules,$p6,['udp/51820'],true);
 check_lab(count($r)===16,'16 static IPv6 cases');
+
+$transit=array_replace($p,['flow'=>'forward','in'=>'iot0','out'=>'lan0','src'=>'192.0.2.20','dst'=>'198.51.100.20']);
+$r=iptm_security_lab(parse_rules($base."-A FORWARD -i iot0 -o lan0 -p tcp --dport 443 -j ACCEPT\nCOMMIT\n"),$transit,[],false);
+check_lab($get($r,'TCP 443')['status']==='SCOSTAMENTO (STATICO)','unexpected IoT to LAN transit');
+check_lab($get($r,'TCP 22')['status']==='COERENTE (STATICO)','other transit denied');
+$r=iptm_security_lab(parse_rules($base."-A FORWARD -i iot0 -o lan0 -p tcp --dport 443 -j ACCEPT\nCOMMIT\n"),$transit,['tcp/443'],false);
+check_lab($get($r,'TCP 443')['status']==='COERENTE (STATICO)','explicit transit exception');
+$r=iptm_security_lab(parse_rules($base."-A INPUT -i wan0 -p udp --dport 51820 -j ACCEPT\nCOMMIT\n"),$p,['udp/51820'],true);
+check_lab($get($r,'Sorgente non ammessa 10.0.0.1')['possible_exposure'],'spoof probes permitted service');
+$r=iptm_security_lab(parse_rules($base."-A INPUT -i wan0 -s 10.0.0.0/8 -j DROP\n-A INPUT -i wan0 -p udp --dport 51820 -j ACCEPT\nCOMMIT\n"),$p,['udp/51820'],true);
+check_lab($get($r,'Sorgente non ammessa 10.0.0.1')['status']==='COERENTE (STATICO)','source guard before exception');
+$r=iptm_security_lab(parse_rules($base."COMMIT\n"),$p,[],true);
+check_lab($get($r,'Sorgente non ammessa 10.0.0.1')['status']==='INDETERMINATO','no control service cannot prove source guard');
+$r=iptm_security_lab(parse_rules($base."COMMIT\n"),array_replace($transit,['out'=>'iot0']),[],false);
+check_lab($get($r,'TCP 22')['status']==='INDETERMINATO','same interface not proof of isolation');

@@ -7,3 +7,6 @@ Regression: `php installer/setup/test_security_lab.php`. Requires PHP and a sour
 ## Synthetic kernel fixture
 
 On a disposable Linux VM with iproute2, iptables, ipset and Python 3, run `sudo python3 installer/setup/test_security_namespace.py`. It starts a fresh network namespace, checks that the namespace inode differs and that only loopback is present, and tests fixed local TCP/UDP acceptance and denial for both IP families and an IPSet source match. Exit 0 means every fixture check passed, 1 means a failure/error, 2 means incomplete. It does not import the gateway's draft or contact any external IP. It does not certify kernel behavior of the complete IPTM policy. No privileged web endpoint is added.
+
+## Transit and anti-spoofing checks
+The web batch also supports FORWARD with explicit ingress, egress, source and destination; choose the expected allowed services for each directed path. It can compare IoT, LAN, WAN and VPN paths without assuming their topology. Same-interface paths are uncertain (no L2 guarantee). For source-spoof checks use a configured allowed service as a positive control; without one a drop is not proof of source filtering. No network traffic is emitted. The module is now listed in the loader's missing-file preflight. The installed release manifest and ZIP still require regeneration before deployment.
