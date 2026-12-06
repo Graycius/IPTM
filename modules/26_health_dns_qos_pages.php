@@ -761,12 +761,12 @@ function pg_conns() {
         try{
             $raw=iptm_read_local_state(DATA_DIR.'/ipfix-receiver.json',262144,true);
             $report=$raw===null?null:json_decode($raw,true,32,JSON_THROW_ON_ERROR);
-            if(!is_array($report)||($report['format']??null)!=='iptm-ipfix-summary-v1'||!is_int($report['at']??null)||!is_array($report['minutes']??null))throw new RuntimeException();
+            if(!is_array($report)||!in_array($report['format']??null,['iptm-ipfix-summary-v1','iptm-ipfix-summary-v2'],true)||!is_int($report['at']??null)||!is_array($report['minutes']??null))throw new RuntimeException();
             $age=time()-$report['at'];echo '<p>Ultimo aggiornamento: '.h(date('c',$report['at'])).'. '.($age<0||$age>90?'Dati non recenti: servizio non verificato.':'Dati recenti; non prova di recapito completo.').'</p>';
-            $rows=[];foreach(array_slice($report['minutes'],-60) as $r){if(is_array($r)&&count($r)===5&&count(array_filter($r,'is_int'))===5)$rows[]=[date('H:i',(int)$r[0]),$r[1],$r[2],$r[3],$r[4]];}
-            if($rows)iptm_view_table(['Ora locale','Messaggi','Record','Senza accounting','Discontinuità sequenza'],$rows,'Ultimi 60 intervalli osservati');
+            $rows=[];foreach(array_slice($report['minutes'],-60) as $r){if(is_array($r)&&in_array(count($r),[5,6],true)&&count(array_filter($r,'is_int'))===count($r))$rows[]=[date('H:i',(int)$r[0]),$r[1],$r[2],$r[3],$r[4],$r[5]??0];}
+            if($rows)iptm_view_table(['Ora locale','Messaggi','Record','Senza accounting','Discontinuità sequenza','Record chiusura'],$rows,'Ultimi 60 intervalli osservati');
         }catch(Throwable $e){echo '<p>Ricevitore non disponibile o non abilitato.</p>';}
-        echo '<p class="mut">UDP 127.0.0.1:4739, solo template snapshot IPTM 256–259, aggregati per minuto per 24 ore. Nessun IP o porta archiviati. UDP locale non autenticato; discontinuità non equivalgono a perdita certa. Attivazione da console; non è un exporter automatico di flussi scaduti.</p></details>';
+        echo '<p class="mut">UDP 127.0.0.1:4739, template snapshot IPTM 256–259 e chiusure 260–263, aggregati per minuto per 24 ore. Nessun IP o porta archiviati. UDP locale non autenticato; discontinuità non equivalgono a perdita certa. Attivazione da console; Il servizio exporter separato può osservare le chiusure conntrack; non è accounting garantito.</p></details>';
         echo '<details'.(($_GET['tuple_audit']??null)==='1'?' open':'').'><summary>Analisi tuple originali e risposte (NAT)</summary><form method="get" class="ops"><input type="hidden" name="p" value="conns"><input type="hidden" name="tuple_audit" value="1"><label>Filtra IP in entrambe le tuple <input name="tuple_ip" maxlength="80" value="'.h(is_string($_GET['tuple_ip']??'')?substr($_GET['tuple_ip']??'',0,80):'').'"></label><button>Analizza campione</button></form>';
         if(($_GET['tuple_audit']??null)==='1'){
             try{

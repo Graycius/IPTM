@@ -18,7 +18,7 @@ class Test(unittest.TestCase):
         row=bytes(12)+b'\x06'+bytes(20)
         r.receive(msg(256,row),peer,101)
         r.receive(msg(256,row,seq=3),peer,102)
-        self.assertEqual(r.report(102)['minutes'][0][1:],[3,2,0,1])
+        self.assertEqual(r.report(102)['minutes'][0][1:],[3,2,0,1,0])
         self.assertEqual(r.report(90000)['minutes'],[])
         with self.assertRaises(ValueError):r.receive(msg(256,row),peer,1000)
     def test_invalid_is_atomic(self):
@@ -34,5 +34,5 @@ class Test(unittest.TestCase):
             for raw in (template(259),msg(259,bytes(36)+b'\x11'+bytes(4))):
                 client.sendto(raw,server.getsockname())
                 data,peer=server.recvfrom(8192);r.receive(data,peer,100)
-        self.assertEqual(r.report(100)['minutes'][0][1:],[2,1,1,0])
+        self.assertEqual(r.report(100)['minutes'][0][1:],[2,1,1,0,0])
 if __name__=='__main__':unittest.main()

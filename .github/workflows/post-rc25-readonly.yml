@@ -62,7 +62,9 @@ jobs:
       - name: Portable backup mount validation and real age round-trip
         run: sudo -n python3 -B tests/portable_backup_test.py
       - name: Local IPFIX receiver tests
-        run: python3 tests/ipfix_receiver_test.py
+        run: |
+          python3 tests/ipfix_receiver_test.py
+          python3 tests/ipfix_exporter_test.py
       - name: Python syntax
         run: python3 -m compileall -q extensions tools tests
       - name: Kernel syntax in isolated namespace

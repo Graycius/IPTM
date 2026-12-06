@@ -2,7 +2,7 @@
 """Opt-in loopback IPFIX v10 receiver for IPTM's documented snapshot templates.
 
 No packet payload, flow IP address, port or raw datagram is retained.
-Only aggregate counts are persisted. UDP is unauthenticated, lossy and
+Only aggregate counts are persisted, with separate closure counts. UDP is unauthenticated, lossy and
 not a source of policy or accounting truth. Never binds an external NIC.
 """
 import json
@@ -22,6 +22,7 @@ TEMPLATES={
     258:((8,4),(12,4),(7,2),(11,2),(4,1),(322,4)),
     259:((27,16),(28,16),(7,2),(11,2),(4,1),(322,4)),
 }
+TEMPLATES.update({k+4:v for k,v in tuple(TEMPLATES.items())})
 MAX_DOMAINS=32
 MAX_DATAGRAM=8192
 MAX_AGE=86400
@@ -35,7 +36,7 @@ def parse_message(raw, known):
     if version!=10 or size!=len(raw) or not domain:
         raise ValueError('header')
     templates=set(known)
-    records=missing=0
+    records=missing=closed=0
     pos=16
     while pos<len(raw):
         if len(raw)-pos<4:raise ValueError('set header')
@@ -58,13 +59,14 @@ def parse_message(raw, known):
             width=sum(n for _,n in TEMPLATES[sid])
             count,pad=divmod(len(data),width)
             if count==0 or pad>3 or any(data[count*width:]):raise ValueError('record padding')
-            proto_offset=12 if sid in (256,258) else 36
+            proto_offset=12 if sid in (256,258,260,262) else 36
             for i in range(count):
                 if data[i*width+proto_offset] not in (6,17):raise ValueError('protocol')
             records+=count
-            if sid in (258,259):missing+=count
+            if sid in (258,259,262,263):missing+=count
+            if sid>=260:closed+=count
         else:raise ValueError('unknown set')
-    return domain,seq,templates,records,missing
+    return domain,seq,templates,records,missing,closed
 
 class Receiver:
     def __init__(self):
@@ -78,30 +80,30 @@ class Receiver:
         self.domains={k:v for k,v in self.domains.items() if 0<=now-v[0]<=600}
         old=self.domains.get(key)
         if old is None and len(self.domains)>=MAX_DOMAINS:raise ValueError('domain limit')
-        _,seq,templates,records,missing=parse_message(raw,old[1] if old else set())
+        _,seq,templates,records,missing,closed=parse_message(raw,old[1] if old else set())
         # Sequence discontinuities are observations, not a count of lost flows:
         # sender restart, reordering and duplication also cause them.
         gap=int(old is not None and seq!=old[2])
         self.domains[key]=(now,templates,(seq+records)&0xffffffff)
         minute=now//60*60
-        row=self.buckets.setdefault(minute,[0,0,0,0])
-        for i,v in enumerate((1,records,missing,gap)):row[i]=min(2**53-1,row[i]+v)
+        row=self.buckets.setdefault(minute,[0,0,0,0,0])
+        for i,v in enumerate((1,records,missing,gap,closed)):row[i]=min(2**53-1,row[i]+v)
         self.prune(now)
     def prune(self,now):
         self.buckets={k:v for k,v in self.buckets.items() if 0<=now-k<MAX_AGE}
     def report(self,now):
         self.prune(now)
-        return {'format':'iptm-ipfix-summary-v1','at':now,'minutes':[[k,*v] for k,v in sorted(self.buckets.items())]}
+        return {'format':'iptm-ipfix-summary-v2','at':now,'minutes':[[k,*v] for k,v in sorted(self.buckets.items())]}
 
 def load_history(receiver,path,uid,now):
     doc=read_private_json(path,owner=uid,limit=262144)
     if doc is None:return
-    if not isinstance(doc,dict) or set(doc)!={'format','at','minutes'} or doc['format']!='iptm-ipfix-summary-v1' or type(doc['at']) is not int or not isinstance(doc['minutes'],list) or len(doc['minutes'])>1440:
+    if not isinstance(doc,dict) or set(doc)!={'format','at','minutes'} or doc['format'] not in ('iptm-ipfix-summary-v1','iptm-ipfix-summary-v2') or type(doc['at']) is not int or not isinstance(doc['minutes'],list) or len(doc['minutes'])>1440:
         raise ValueError('history')
     for row in doc['minutes']:
-        if not isinstance(row,list) or len(row)!=5 or any(type(v) is not int or v<0 or v>2**53-1 for v in row) or row[0]%60 or row[0] in receiver.buckets:
+        if not isinstance(row,list) or len(row)!=(5 if doc['format']=='iptm-ipfix-summary-v1' else 6) or any(type(v) is not int or v<0 or v>2**53-1 for v in row) or row[0]%60 or row[0] in receiver.buckets:
             raise ValueError('history row')
-        receiver.buckets[row[0]]=row[1:]
+        receiver.buckets[row[0]]=row[1:]+([0] if len(row)==5 else [])
     receiver.prune(now)
 
 def active_version():

@@ -21,7 +21,7 @@
 | Area | Stato reale / criterio di chiusura |
 |---|---|
 | NAT 1:1 hairpin e proxy ARP | Hairpin sulla LAN primaria implementato e provato con ICMP in namespace; proxy ARP, ulteriori topologie e prove su host aperti |
-| NetFlow/IPFIX | Ricevitore UDP continuo locale per i quattro template snapshot IPTM; aggregati 24h e discontinuità di sequenza. Export automatico dei flussi scaduti, template generici, NetFlow v9 e interoperabilità esterna ancora aperti |
+| NetFlow/IPFIX | Ricevitore UDP continuo locale + exporter DESTROY IPv4/IPv6 opt-in, aggregati 24h separati per chiusure. Template generici, NetFlow v9, interoperabilità esterna e test eventi reali sul gateway aperti |
 | Quarantena automatica | Implementata come limite preventivo FORWARD su VLAN dedicata, allowlist MAC esplicita, nessun ACCEPT, verifica IPv6; identità forte, accesso locale e isolamento L2 richiedono ulteriori controlli e test host |
 | Identificativi regole | UUID persistenti delle regole manuali IPv4 nella bozza e import/export delle regole attive; ID gruppi ACL e fingerprint per le generate, non UUID stabili delle espansioni o recupero dal kernel |
 | Contatori automatici per regola | Raccolta IPv4/IPv6 nel timer dedicato, 6 campioni/famiglia, massimo 24 ore e 2 MiB; verifica boot/layout/reset; collaudo del timer reale aperto |
@@ -74,3 +74,7 @@ Controllare le impronte contro l'artifact SHA-256 separato e una fonte GitHub at
 ## Ricevitore IPFIX locale continuo (RC27)
 
 Servizio `iptm-ipfix.service`, installato ma disabilitato. Avvio esplicito: `sudo systemctl enable --now iptm-ipfix.service`. Ascolta solo UDP 127.0.0.1:4739; accetta esclusivamente i template v10 256–259 del formato snapshot IPTM, con cache template per porta sorgente/dominio (massimo 32, scadenza 10 minuti), limite 8192 byte e 200 datagrammi/s. Conserva soltanto conteggi per minuto, record privi di accounting e discontinuità di sequenza per 24 ore in DATA_DIR. Non memorizza indirizzi, porte, byte di payload o datagrammi. Il mittente deve inviare messaggi IPFIX individuali (non l'intero file concatenato in un datagramma), stesso socket per template/dati. I test includono ricezione UDP reale su loopback. Non è un collector universale, non garantisce consegna UDP e non genera eventi di fine flusso. Il servizio non è ancora testato su DietPi.
+
+### Export automatico degli eventi di chiusura
+
+`iptm-ipfix-export.service` (opt-in) avvia due listener conntrack `-E -f ipv4/ipv6 -e DESTROY -o extended`; non abilita accounting né modifica sysctl. Invia solo a loopback, template 260–263, contatori originali totali se disponibili, senza contatori altrimenti. Limite 100 eventi/s, template rinnovati ogni 30 secondi; perdite kernel, buffer UDP e riavvio restano possibili. Il ricevitore conserva il numero di chiusure separato dai campioni. Avvio: `sudo systemctl enable --now iptm-ipfix-export.service` (richiede il ricevitore); per persistenza indipendente abilitare anche `iptm-ipfix.service`. Nessun invio remoto. Fonte del formato CLI: https://netfilter.org/projects/conntrack-tools/conntrack-manpage.html. Test parser/contatori/compatibilità con il ricevitore; il listener ctnetlink sul gateway non è collaudato. Non è contabilità fiscale o certificata.
