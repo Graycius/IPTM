@@ -21,3 +21,4 @@ jobs:
           php tests/lab_decision_test.php
           php tests/advanced_readonly_test.php
           php tests/network_inventory_test.php
+          php tests/acl_calendar_test.php

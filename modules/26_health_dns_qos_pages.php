@@ -852,6 +852,28 @@ function iptm_devices_unified(array $inventory, array $network, array $classific
     });
     return $rows;
 }
+
+/** Compare observed claims, not device identity. A conflict can be a stale lease. */
+function iptm_device_conflicts(array $rows,int $limit=100): array {
+    $byIp=[];$unknown=[];$limit=max(1,min(200,$limit));
+    foreach($rows as $row){
+        $mac=$row['mac']??'';
+        if(!is_string($mac)||!preg_match('/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/D',$mac))continue;
+        if(($row['kind']??'unknown')==='unknown'&&count($unknown)<$limit)$unknown[]=[$mac,implode(', ',(array)($row['ips']??[])),implode(', ',(array)($row['interfaces']??[]))];
+        foreach((array)($row['ips']??[]) as $ip){
+            if(!is_string($ip)||!filter_var($ip,FILTER_VALIDATE_IP))continue;
+            $ip=inet_ntop(inet_pton($ip));
+            // Link-local IPv6 is interface-scoped; the merged inventory does not
+            // reliably associate each address with its interface.
+            if(str_contains($ip,':')&&str_starts_with(bin2hex(inet_pton($ip)),'fe')&&(ord(inet_pton($ip)[1])&0xc0)===0x80)continue;
+            $byIp[$ip][$mac]=true;
+        }
+    }
+    $conflicts=[];$count=0;
+    foreach($byIp as $ip=>$macs)if(count($macs)>1){$count++;if(count($conflicts)<$limit)$conflicts[]=[$ip,implode(', ',array_keys($macs))];}
+    return ['conflicts'=>$conflicts,'total'=>$count,'unknown'=>$unknown];
+}
+
 function pg_devices() {
     $inventory = iptm_security_read('mac-inventory');
     $state = S_get();
@@ -862,6 +884,16 @@ function pg_devices() {
     );
     $classLabels = ['unknown' => 'Da riconoscere', 'iot' => 'IoT', 'trusted' => 'Fidato', 'guest' => 'Ospite'];
     $selectable = 0;
+    if($admin){
+        $findings=iptm_device_conflicts($rows);
+        iptm_view_start('Verifica dispositivi','Riscontri sulle osservazioni ARP, DHCP e inventario MAC: non sono prove di spoofing. Nessuna quarantena automatica.');
+        echo '<p>'.(int)$findings['total'].' indirizzi associati a MAC differenti nel campione; verificare lease obsoleti e segmenti sovrapposti.</p>';
+        if($findings['conflicts'])iptm_view_table(['IP','MAC osservati'],$findings['conflicts'],'Associazioni IP ambigue');
+        if($findings['total']>count($findings['conflicts']))echo '<p class=mut>Elenco limitato alle prime 100 anomalie.</p>';
+        if($findings['unknown'])iptm_view_table(['MAC','IP','Interfacce'],$findings['unknown'],'Dispositivi da classificare (massimo 100)');
+        echo iptm_view_link('zones','Gestisci policy e quarantena');
+        iptm_view_end();
+    }
     echo '<div class=card><h2>Dispositivi · inventario unificato</h2>';
     echo '<p class=mut>Unica vista di cache ARP, lease DHCP e database vendor IEEE locale. La classificazione IoT è manuale; per generare policy usa <a href="?p=zones">Zone di rete</a>. Senza VLAN, il filtro protegge soltanto il traffico che attraversa DietPi.</p>';
     if (empty($inventory['ok'])) {

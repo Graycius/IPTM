@@ -107,14 +107,16 @@ case 'sec_preset': {
                 foreach ((array)($_POST['a'] ?? []) as $r) {
                     if (!is_array($r) || !empty($r['del'])) continue;
                     $bad=false;
-                    foreach(['name','clients','from','to','custom','urls'] as $field)
+                    foreach(['name','clients','from','to','custom','urls','time_basis','active_from','active_until'] as $field)
                         if (array_key_exists($field,$r) && !is_string($r[$field])) {$bad=true;break;}
                     foreach(['days'=>array_keys(DAYS),'svc'=>array_keys(SVC)] as $field=>$allowed)
                         if(isset($r[$field])&&(!is_array($r[$field])||array_filter($r[$field],fn($v)=>!is_string($v)||!in_array($v,$allowed,true)))) {$bad=true;break;}
                     if($bad){$err[]='Criterio ACL: campi o valori non validi.';continue;}
                     $x = ['on' => empty($r['on']) ? 0 : 1, 'name' => trim((string)($r['name'] ?? '')), 'clients' => trim((string)($r['clients'] ?? '')), 'days' => array_values(array_unique((array)($r['days'] ?? []))),
                         'from' => trim((string)($r['from'] ?? '00:00')), 'to' => trim((string)($r['to'] ?? '24:00')), 'svc' => array_values(array_unique((array)($r['svc'] ?? []))),
-                        'custom' => trim((string)($r['custom'] ?? '')), 'urls' => trim((string)($r['urls'] ?? ''))];
+                        'custom' => trim((string)($r['custom'] ?? '')), 'urls' => trim((string)($r['urls'] ?? '')),
+                        'time_basis'=>trim((string)($r['time_basis']??'legacy')),'active_from'=>trim((string)($r['active_from']??'')),'active_until'=>trim((string)($r['active_until']??''))];
+                    try{iptm_acl_calendar($x);}catch(RuntimeException $e){$err[]=$e->getMessage();continue;}
                     if ($x['name'] === '' && $x['clients'] === '' && !$x['svc'] && $x['custom'] === '' && $x['urls'] === '') continue;   // riga vuota del form: non è un criterio
                     [, $bad] = acl_clients($x['clients'],$S);
                     if (!v_ok('name', $x['name']) || !v_ok('time', $x['from']) || !v_ok('time', $x['to']) || $bad) { $err[] = 'criterio «' . $x['name'] . '»' . ($bad ? ' (client non valido: ' . $bad[0] . ')' : ''); continue; }

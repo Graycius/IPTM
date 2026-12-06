@@ -854,6 +854,15 @@ function iptm_access_card($index,array $policy): string {
     $body.='<label class="fl">Nome'.iptm_edit_text($key.'[name]','Nome',$policy['name']??'').'</label><label class="fl">Client (IP, rete, intervallo, MAC)'.iptm_edit_text($key.'[clients]','Client',$policy['clients']??'','Uno per riga; vuoto = tutta la LAN',true).'</label><fieldset><legend>Giorni</legend>';
     $days=(array)($policy['days']??[]);foreach(DAYS as $id=>$day)$body.=iptm_edit_check($key.'[days][]',(string)$day,!$days||in_array($id,$days,true),(string)$id);
     $body.='</fieldset><div class="row"><label class="fl">Dalle'.iptm_edit_text($key.'[from]','Dalle',($policy['from']??'')?:'00:00').'</label><label class="fl">Alle'.iptm_edit_text($key.'[to]','Alle',($policy['to']??'')?:'24:00').'</label></div><fieldset><legend>Servizi da bloccare</legend>';
+    // Calendar fields are added before the service fieldset; keep the existing
+    // legacy weekly interpretation unless the administrator explicitly selects UTC.
+    $calendar='<fieldset><legend>Validità temporale (facoltativa)</legend><label class="fl">Base oraria settimanale'.sel($key.'[time_basis]',['legacy'=>'Locale (offset alla compilazione)','utc'=>'UTC fisso'],(string)($policy['time_basis']??'legacy')).'</label>';
+    foreach(['active_from'=>'Inizio UTC','active_until'=>'Fine UTC esclusiva'] as $field=>$label){
+        $value=$policy[$field]??'';if(!is_string($value))$value='';
+        $calendar.='<label class="fl">'.h($label).'<input type="datetime-local" name="'.h($key.'['.$field.']').'" value="'.h($value).'" min="2000-01-01T00:00" max="2037-12-31T23:59"></label>';
+    }
+    $calendar.='<p class="mut">Date sempre UTC, indipendenti dall’ora locale. La scadenza interrompe soltanto questa restrizione DROP; non crea un ACCEPT. Richiede orologio corretto. Non estende automaticamente le restrizioni a IPv6 o al traffico L2.</p></fieldset>';
+    $body=str_replace('<fieldset><legend>Servizi da bloccare</legend>',$calendar.'<fieldset><legend>Servizi da bloccare</legend>',$body);
     foreach(SVC as $id=>[$label])$body.=iptm_edit_check($key.'[svc][]',(string)$label,in_array($id,(array)($policy['svc']??[]),true),(string)$id);
     return $body.'</fieldset><label class="fl">Altre porte'.iptm_edit_text($key.'[custom]','Altre porte',$policy['custom']??'','tcp:8080,9000 udp:5000:5100').'</label><label class="fl">Siti e parole chiave'.iptm_edit_text($key.'[urls]','Siti',$policy['urls']??'','Una voce per riga',true).'</label><p class="mut">Il filtro HTTP/SNI non equivale a un filtro web completo; DoH, VPN e QUIC possono limitarne l’efficacia.</p></section>';
 }

@@ -1167,7 +1167,34 @@ function acl_clients(string $txt, ?array $settings = null): array {
     }
     return [$ok, $bad];
 }
-function acl_time(array $p): array {   // finestre orarie -> frammenti "-m time" in UTC (xt_time lavora in UTC)
+
+/** Optional bounded UTC calendar window; exclusive end converted to inclusive xt_time stop. */
+function iptm_acl_calendar(array $policy): array {
+    $basis=$policy['time_basis']??'legacy';
+    if(!is_string($basis)||!in_array($basis,['legacy','utc'],true))throw new RuntimeException('ACL: base oraria non valida.');
+    $parse=static function(string $key)use($policy): ?DateTimeImmutable {
+        $raw=array_key_exists($key,$policy)?$policy[$key]:'';
+        if(!is_string($raw))throw new RuntimeException('ACL: data non valida.');
+        if($raw==='')return null;
+        if(!preg_match('/^20[0-3][0-9]-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$/D',$raw))throw new RuntimeException('ACL: data UTC nel formato AAAA-MM-GGThh:mm.');
+        $dt=DateTimeImmutable::createFromFormat('!Y-m-d\TH:i',$raw,new DateTimeZone('UTC'));
+        if(!$dt||$dt->format('Y-m-d\TH:i')!==$raw||$raw>'2037-12-31T23:59')throw new RuntimeException('ACL: data UTC non valida o oltre il 2037.');
+        return $dt;
+    };
+    $start=$parse('active_from');$end=$parse('active_until');
+    if($start&&$end&&$end<=$start)throw new RuntimeException('ACL: la fine deve essere successiva all’inizio.');
+    $args='';
+    if($start)$args.=' --datestart '.$start->format('Y-m-d\TH:i:s');
+    if($end)$args.=' --datestop '.$end->modify('-1 second')->format('Y-m-d\TH:i:s');
+    return ['basis'=>$basis,'args'=>$args,'start'=>$start,'end'=>$end];
+}
+function iptm_acl_calendar_fragments(array $segments,array $calendar): array {
+    if($calendar['args']==='')return $segments;
+    return array_map(static fn(string $s):string=>($s===''?'-m time':$s).$calendar['args'],$segments);
+}
+
+function acl_time(array $p): array {   // finestre orarie -> frammenti xt_time UTC
+    $calendar=iptm_acl_calendar($p);
     $names = array_keys(DAYS); $rawDays=$p['days']??[];
     if(!is_array($rawDays)||array_filter($rawDays,fn($d)=>!is_string($d)||!in_array($d,$names,true))) throw new RuntimeException('ACL: giorni non validi.');
     $days = array_values(array_unique($rawDays)); if (!$days) $days = $names;
@@ -1176,8 +1203,8 @@ function acl_time(array $p): array {   // finestre orarie -> frammenti "-m time"
         throw new RuntimeException('ACL: intervallo orario ambiguo o non valido. Per l’intera giornata usare 00:00–24:00.');
     $m = fn($s) => (int)substr($s, 0, 2) * 60 + (int)substr($s, 3, 2);
     $a = $m($from); $b = $m($to); if ($b < $a) $b += 1440;
-    if (count($days) === 7 && $a === 0 && $b === 1440) return [''];
-    $off = intdiv((int)date('Z'), 60); $seg = [];
+    if (count($days) === 7 && $a === 0 && $b === 1440) return iptm_acl_calendar_fragments([''],$calendar);
+    $off = $calendar['basis']==='utc'?0:intdiv((int)date('Z'), 60); $seg = [];
     foreach ($days as $d) {
         $di = array_search($d, $names, true); $s0 = $a - $off; $e0 = $b - $off;
         for ($k = (int)floor($s0 / 1440); $k <= (int)floor(($e0 - 1) / 1440); $k++) {
@@ -1193,7 +1220,7 @@ function acl_time(array $p): array {   // finestre orarie -> frammenti "-m time"
         if (count($wd) < 7) $f .= ' --weekdays ' . implode(',', array_filter($names, fn($n) => isset($wd[$n])));
         $o[] = $f;
     }
-    return $o ?: [''];
+    return iptm_acl_calendar_fragments($o ?: [''],$calendar);
 }
 function acl_targets(array $p): array {
     $o = [];
@@ -2354,7 +2381,8 @@ function gen_sections(array $S): array {
         $tg=acl_targets($p);if(!$tg)throw new RuntimeException('ACL: scegliere almeno un servizio o una parola chiave.');
         $times=acl_time($p);
         if(count($cl)>128||count($tg)>64||($aclTotal+=count($cl)*count($tg)*count($times))>16384)throw new RuntimeException('ACL: espansione regole eccessiva.');
-        if($times!==[''])$warn[]='ACL temporali: offset UTC fissato alla compilazione; rigenerare e verificare al cambio ora legale/solare.';
+        if($times!==['']&&($p['time_basis']??'legacy')==='legacy')$warn[]='ACL temporali locali: offset UTC fissato alla compilazione; rigenerare e verificare al cambio ora legale/solare.';
+        if(!empty($p['active_until']))$warn[]='ACL temporanea: alla scadenza il DROP non corrisponde più; restano le altre policy. Verificare orologio e IPv6 separatamente.';
         if(!empty($p['urls']))$warn[]='ACL parole chiave: confronto sul singolo pacchetto in chiaro; non filtra URL HTTPS né ricostruisce stream TCP.';
         $r = ['# Criterio: ' . ($p['name'] ?: 'senza nome')];
         foreach ($cl as $c) foreach ($times as $t) foreach ($tg as $f) $r[] = $J('-A FORWARD', $c, $t, $f, '-j DROP');
