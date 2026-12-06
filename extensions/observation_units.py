@@ -18,4 +18,9 @@ def observation_units(release, data):
         description='Description='+desc
         out[name+'.service']=(description,('[Unit]\n'+description+'\n[Service]\nType=oneshot\n'+common+body).encode())
         out[name+'.timer']=(description,('[Unit]\n'+description+'\n[Timer]\nOnBootSec=2min\nOnUnitInactiveSec=5min\nUnit='+name+'.service\n[Install]\nWantedBy=timers.target\n').encode())
+    # Optional: installed but never enabled by default; the administrator
+    # must configure the authenticated mount and age recipient first.
+    desc='Description=IPTM encrypted portable backup'
+    out['iptm-portable-backup.service']=(desc,(f'[Unit]\n{desc}\nConditionPathExists=/etc/iptm-portable-backup.json\n[Service]\nType=oneshot\nUser=root\nExecStart=/usr/bin/python3 -E -s -B {release}/extensions/portable_backup.py\nTimeoutStartSec=90\nUMask=0077\nNoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=strict\nProtectHome=true\nReadWritePaths=-/mnt/iptm-backup\nRestrictAddressFamilies=AF_UNIX\nCapabilityBoundingSet=CAP_DAC_READ_SEARCH\nMemoryMax=128M\n').encode())
+    out['iptm-portable-backup.timer']=(desc,(f'[Unit]\n{desc}\n[Timer]\nOnCalendar=daily\nPersistent=true\nRandomizedDelaySec=15min\nUnit=iptm-portable-backup.service\n[Install]\nWantedBy=timers.target\n').encode())
     return out
