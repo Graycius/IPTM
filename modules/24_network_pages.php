@@ -783,6 +783,9 @@ function pg_router(): void {
     iptm_view_start('Accesso al router e transito','Distingui i servizi locali dalle connessioni tra LAN, VPN e WAN. Una subnet da sola non identifica l’interfaccia di ingresso.');
     echo '<p>'.iptm_view_link('setup','Controlla interfacce').' '.iptm_view_link('rulesaudit','Analizza bozza').'</p>';
     $body='<h3>Servizi locali (INPUT)</h3><p>Traffico verso questo host. I blocchi prioritari e le eccezioni di controllo precedono i servizi. DROP/REJECT espliciti prevalgono sulle aperture di servizio, anche SSH e anti-lockout; stato vuoto: NEW. I divieti espliciti su ESTABLISHED o RELATED precedono lo SPI. Verifica accesso amministrativo prima di applicare.</p>'.svc_table('s_in',$S['svc_in'],false).'<h3>Transito (FORWARD)</h3><p>Traffico tra interfacce, VPN, LAN e WAN. I divieti di servizio precedono le autorizzazioni di servizio e di zona, dopo le eccezioni di controllo. Le revoche esplicite su ESTABLISHED/RELATED precedono lo SPI. L’ordine è conservato all’interno di ciascun gruppo.</p>'.svc_table('s_fw',$S['svc_fwd'],true);
+    $body.='<fieldset><legend>Limiti temporali del transito IPv4</legend><label class="fl">Un criterio per riga<textarea name="time_gate4" rows="5" maxlength="8192" spellcheck="false">'.h(is_string($S['time_gate4']??'')?($S['time_gate4']??''):'').'</textarea></label><p class="mut">Formato: host LAN|destinazione originale|tcp o udp|porta|inizio UTC|fine UTC. Esempio: <code>192.168.1.10|192.0.2.20|tcp|443|2027-01-01T08:00|2027-01-01T18:00</code>. Fine esclusiva. Non crea un permesso: configurare separatamente il servizio. Fuori finestra blocca entrambe le direzioni della tupla conntrack anche prima dello SPI. Non cancella la connessione, non riguarda INPUT, IPv6 o traffico non attraversante IPTM. NAT: usare la destinazione originale precedente al DNAT. Orologio corretto necessario.</p><label><input type="checkbox" name="time_gate4_confirm" value="1"> Confermo eventuali modifiche ai limiti esistenti</label></fieldset>';
+    $body.='<fieldset><legend>Limiti temporali dei servizi locali IPv4</legend><label class="fl">Un criterio per riga<textarea name="time_gate_local4" rows="5" maxlength="8192" spellcheck="false">'.h(is_string($S['time_gate_local4']??'')?($S['time_gate_local4']??''):'').'</textarea></label><p class="mut">Formato: host LAN|indirizzo del router|tcp o udp|porta|inizio UTC|fine UTC. Limita INPUT e risposte OUTPUT per la tupla originale anche se la sessione è già stabilita. Nessun ACCEPT, loopback escluso. Non usare per il solo accesso amministrativo disponibile: la scadenza può interromperlo anche dopo la conferma.</p><label><input type="checkbox" name="time_gate_local4_confirm" value="1"> Confermo eventuali modifiche ai limiti locali esistenti</label></fieldset>';
+    $body.='<fieldset><legend>Quarantena preventiva dei dispositivi su VLAN</legend><label class="fl">VLAN e MAC autorizzati<input name="quarantine_vlan" maxlength="4096" value="'.h(is_string($S['quarantine_vlan']??'')?($S['quarantine_vlan']??''):'').'"></label><p class="mut">Formato: <code>vlan20|02:00:00:00:00:01,02:00:00:00:00:02</code>. Vuoto disattiva; VLAN seguita da | senza MAC blocca tutto il transito in ingresso da quella VLAN. I MAC approvati restano soggetti alle normali regole. Solo VLAN distinta dalle interfacce di gestione, WAN e VPN. IPv6: rigenerare e applicare prima la protezione IPv6 se attiva. Non è autenticazione MAC, non blocca accessi al router o traffico L2.</p><label><input type="checkbox" name="quarantine_confirm" value="1"> Confermo la modifica della quarantena</label></fieldset>';
     echo s_form('router',$body,'p=router');iptm_view_end();
 }
 function pg_import() {
@@ -812,8 +815,43 @@ function iptm_forward_row($index,array $row): string {
         iptm_edit_check($key.'[del]','Elimina')];
     return '<tr><td>'.implode('</td><td>',$cells).'</td></tr>';
 }
+function iptm_nat_inventory_panel(): void {
+    if(($_SESSION['role']??'viewer')!=='admin')return;
+    iptm_view_start('Inventario NAT','Regole configurate, non verifica dei servizi raggiungibili. Nessuna modifica al firewall.');
+    foreach(['4'=>'IPv4','6'=>'IPv6'] as $family=>$label)foreach(['draft'=>'Bozza','live'=>'Kernel'] as $source=>$name)
+        echo iptm_view_link('forward',$label.' · '.$name,['nat_inventory'=>(string)$family.'-'.$source]);
+    $choice=$_GET['nat_inventory']??'';
+    if(is_string($choice)&&in_array($choice,['4-draft','4-live','6-draft','6-live'],true)){
+        try{
+            [$family,$source]=explode('-',$choice,2);
+            if($source==='draft')$text=$family==='6'?v6_get():get_draft();
+            else{
+                [$rc,$text]=run([BIN_SUDO,'-n',HELPER,$family==='6'?'save6':'save'],null,8.0,4194305);
+                if($rc!==0||!is_string($text))throw new RuntimeException('Dump non disponibile.');
+            }
+            $r=iptm_nat_inventory($text);
+            echo '<p>'.(int)$r['total'].' regole NAT configurate. '.($r['truncated']?'Mostrate le prime 200.':'').'</p>';
+            if($r['rows'])iptm_view_table(['Catena','Posizione','Target indicativo','Regola'],$r['rows'],'Regole NAT');
+            else echo '<p>Nessuna regola NAT nel dump verificato.</p>';
+            echo '<p class=mut>DNAT non implica autorizzazione FORWARD; controllare routing e policy separatamente.</p>';
+        }catch(Throwable $e){iptm_view_error('Inventario NAT non disponibile o sintassi non modellata.');}
+    }
+    iptm_view_end();
+}
 function pg_forward(): void {
+    iptm_nat_inventory_panel();
     $S=S_get();wan_warn($S);
+    iptm_view_start('Analisi sovrapposizioni degli inoltri','Confronto delle righe attive salvate: protocollo, porta esterna e sorgente. Il primo DNAT corrispondente prevale nell’ordine generato; regole esterne e condizioni live non sono analizzate.');
+    try{
+        $a=iptm_forward_overlap($S['fwd']??[]);
+        echo '<p>'.(int)$a['total'].' coppie sovrapposte, '.(int)$a['conflicts'].' con destinazioni differenti. Nessuna regola viene modificata.</p>';
+        if($a['rows'])iptm_view_table(['Prima riga','Seconda riga','Protocollo comune','Porte comuni','Traduzione','Copertura'],$a['rows'],'Sovrapposizioni NAT');
+        if($a['truncated'])echo '<p class="mut">Elenco limitato alle prime 100 coppie.</p>';
+        if(!empty($S['dmz_on']))echo '<p class="msg warn">DMZ attiva: può intercettare il traffico non tradotto dagli inoltri precedenti; questo confronto non ne attesta la copertura o la sicurezza.</p>';
+        if(!empty($S['loopback']))echo '<p class="mut">Hairpin attivo: controllare separatamente le sorgenti LAN e l’ingresso verificato.</p>';
+        if(!empty($S['dns_redirect']))echo '<p class="mut">Redirezione DNS attiva: la porta 53 sulla LAN può essere intercettata prima degli inoltri.</p>';
+    }catch(Throwable $e){iptm_view_error('Analisi inoltri non disponibile: configurazione non valida o oltre il limite.');}
+    iptm_view_end();
     iptm_view_start('NAT e inoltro porte','Configura i servizi raggiungibili dalla WAN. Le modifiche vengono salvate nella bozza; verifica prima di applicare.');
     $body='<h3>Inoltri configurati</h3><div class="iptm-table-scroll" role="region" aria-label="Inoltri" tabindex="0"><table id="ftab"><thead><tr>';
     foreach(['Stato','Applicazione','Protocollo','Sorgente','Porta esterna','IP interno','Porta interna','Rimozione'] as $head)$body.='<th scope="col">'.h($head).'</th>';
@@ -822,14 +860,27 @@ function pg_forward(): void {
     $body.='</tbody></table></div><template id="ftpl">'.iptm_forward_row('__i__',['on'=>1]).'</template><p><button type="button" class="s" id="fadd">Aggiungi inoltro</button></p>';
     $body.='<h3>Accesso LAN al nome pubblico</h3>'.dd_radio($S,'loopback','NAT loopback','Consente l’accesso ai servizi inoltrati anche dalla LAN.');
     $body.='<h3>DMZ</h3><p class="msg warn">La DMZ può esporre servizi interni non protetti. Preferisci inoltri selettivi.</p>'.dd_radio($S,'dmz_on','Abilita DMZ').dd_in($S,'dmz_ip','IP host DMZ','192.168.1.50').dd_in($S,'dmz_excl','Porte escluse','22,80','Massimo 15 porte separate da virgola.');
+    $body.='<fieldset><legend>NAT statico 1:1 IPv4</legend><label class="fl">Associazioni (una per riga)<textarea name="nat11" maxlength="4096" rows="5" spellcheck="false">'.h(is_string($S['nat11']??'')?($S['nat11']??''):'').'</textarea></label><p class="mut">Formato: IPv4 esterno|IPv4 interno. Esempio: <code>192.0.2.10|192.168.1.10</code>. Solo WAN dedicata e indirizzi esterni già instradati verso il gateway, non assegnati al router. Nessuna assegnazione IP, proxy ARP o autorizzazione FORWARD automatica. Hairpin facoltativo per client e host nella stessa rete connessa della LAN primaria. Configurare separatamente i permessi desiderati. Le connessioni già tracciate possono mantenere la precedente traduzione.</p><label><input type="checkbox" name="nat11_hairpin" value="1" '.(!empty($S['nat11_hairpin'])?'checked':'').'> Abilita Hairpin 1:1 sulla LAN primaria</label><p class="mut">Il server interno vede l’indirizzo del router come sorgente; verificare le policy FORWARD e i log applicativi.</p><label><input type="checkbox" name="nat11_confirm" value="1"> Confermo la modifica delle traduzioni statiche</label></fieldset>';
     echo s_form('forward',$body,'p=forward');iptm_view_end();
 }
 function iptm_access_card($index,array $policy): string {
     $key='a['.$index.']';
     $body='<section class="card iptm-policy-editor"><h3>Criterio di accesso</h3><div class="ops">'.iptm_edit_check($key.'[on]','Attivo',!empty($policy['on'])).iptm_edit_check($key.'[del]','Elimina').'</div>';
+    $id=$policy['id']??'';if(!is_string($id))$id='';
+    $body.='<input type="hidden" name="'.h($key.'[id]').'" value="'.h($id).'">';
+    if($id!=='')$body.='<p class="mut">ID criterio: <code>'.h($id).'</code></p>';
     $body.='<label class="fl">Nome'.iptm_edit_text($key.'[name]','Nome',$policy['name']??'').'</label><label class="fl">Client (IP, rete, intervallo, MAC)'.iptm_edit_text($key.'[clients]','Client',$policy['clients']??'','Uno per riga; vuoto = tutta la LAN',true).'</label><fieldset><legend>Giorni</legend>';
     $days=(array)($policy['days']??[]);foreach(DAYS as $id=>$day)$body.=iptm_edit_check($key.'[days][]',(string)$day,!$days||in_array($id,$days,true),(string)$id);
     $body.='</fieldset><div class="row"><label class="fl">Dalle'.iptm_edit_text($key.'[from]','Dalle',($policy['from']??'')?:'00:00').'</label><label class="fl">Alle'.iptm_edit_text($key.'[to]','Alle',($policy['to']??'')?:'24:00').'</label></div><fieldset><legend>Servizi da bloccare</legend>';
+    // Calendar fields are added before the service fieldset; keep the existing
+    // legacy weekly interpretation unless the administrator explicitly selects UTC.
+    $calendar='<fieldset><legend>Validità temporale (facoltativa)</legend><label class="fl">Base oraria settimanale'.sel($key.'[time_basis]',['legacy'=>'Locale (offset alla compilazione)','utc'=>'UTC fisso'],(string)($policy['time_basis']??'legacy')).'</label>';
+    foreach(['active_from'=>'Inizio UTC','active_until'=>'Fine UTC esclusiva'] as $field=>$label){
+        $value=$policy[$field]??'';if(!is_string($value))$value='';
+        $calendar.='<label class="fl">'.h($label).'<input type="datetime-local" name="'.h($key.'['.$field.']').'" value="'.h($value).'" min="2000-01-01T00:00" max="2037-12-31T23:59"></label>';
+    }
+    $calendar.='<p class="mut">Date sempre UTC, indipendenti dall’ora locale. La scadenza interrompe soltanto questa restrizione DROP; non crea un ACCEPT. Richiede orologio corretto. Non estende automaticamente le restrizioni a IPv6 o al traffico L2.</p></fieldset>';
+    $body=str_replace('<fieldset><legend>Servizi da bloccare</legend>',$calendar.'<fieldset><legend>Servizi da bloccare</legend>',$body);
     foreach(SVC as $id=>[$label])$body.=iptm_edit_check($key.'[svc][]',(string)$label,in_array($id,(array)($policy['svc']??[]),true),(string)$id);
     return $body.'</fieldset><label class="fl">Altre porte'.iptm_edit_text($key.'[custom]','Altre porte',$policy['custom']??'','tcp:8080,9000 udp:5000:5100').'</label><label class="fl">Siti e parole chiave'.iptm_edit_text($key.'[urls]','Siti',$policy['urls']??'','Una voce per riga',true).'</label><p class="mut">Il filtro HTTP/SNI non equivale a un filtro web completo; DoH, VPN e QUIC possono limitarne l’efficacia.</p></section>';
 }

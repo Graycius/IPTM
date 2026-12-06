@@ -4,13 +4,13 @@
 //   # >>> IPTM:<id> ...   /   # <<< IPTM:<id>
 // dentro rules.v4. Il resto del file (le tue regole) non viene toccato.
 function S_def(): array {
-    return ['iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'wg_profiles4' => '', 'wg_profiles_enabled' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
+    return ['iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'time_gate4'=>'', 'time_gate_local4'=>'', 'wg_egress4'=>'', 'wg_egress6'=>'', 'wg_profiles4' => '', 'wg_profiles_enabled' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'nat11'=>'', 'nat11_hairpin'=>0, 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
         'spi' => 0, 'antispoof' => 0, 'antispoof_mc' => 0, 'spoof_on' => 0, 'spoof_if' => '', 'spoof_nets' => '', 'invalid' => 0, 'blockping' => 0, 'ident' => 0, 'multicast' => 0,
         'icmp_limit' => 0, 'icmp_echo_rate' => '2/sec', 'icmp_echo_burst' => 5, 'icmp_other_rate' => '5/sec', 'icmp_other_burst' => 10, 'igmp_accept' => 0,
         'lan_tcp_accept' => 0, 'docker_accept' => 0, 'docker_nets' => '172.16.0.0/12', 'bcast_accept' => 0, 'dhcp_accept' => 1, 'coap_accept' => 0, 'lan_out_fwd' => 0, 'cs_set_match' => 0,
         'dos' => 0, 'dos_name' => 'synflood', 'dos_syn' => 50, 'dos_burst' => 100, 'ssh_limit' => 0, 'ssh_port' => 22, 'telnet_limit' => 0, 'telnet_port' => 23, 'lim_hits' => 4, 'lim_secs' => 60,
         'ssh_acc' => 0, 'ssh_nets' => '', 'ssh_acc_port' => 22, 'ssh_conn' => 10, 'ssh_hits' => 15, 'ssh_secs' => 60, 'ssh_name' => 'sshbf',
-        'crowdsec' => 0, 'cs_set' => '', 'cs_in' => CS_CHAIN, 'cs_fwd' => CS_CHAIN, 'cs_docker' => 1, 'conn_limit' => 0, 'cl_max' => 50, 'rpfilter' => 0, 'bw_on' => 0, 'bw_up' => 2000, 'bw_down' => 10000, 'mac_only' => 0, 'mac_allow' => '', 'alg_ftp' => 0, 'alg_tftp' => 0, 'alg_sip' => 0, 'alg_destinations' => '', 'fqdn_rules' => '', 'wg_dns' => 0, 'wg_dns_ip' => '', 'wg_on' => 0, 'wg_port' => 51820, 'wg_if' => 'wg0', 'wg_input' => 0, 'wg_lan' => 1, 'wg_internet' => 0, 'wg_net' => '', 'wg_local_tcp' => '', 'wg_local_udp' => '', 'wg_fwd_nets' => '', 'wg_fwd_tcp' => '', 'wg_fwd_udp' => '', 'iso_on' => 0, 'iso_nets' => '', 'guest_on' => 0, 'guest_nets' => '', 'guest_ports' => '53,67', 'guest_allow' => '', 'mac_block' => '', 'quic_block' => 0, 'lan_cl' => 0, 'lan_cl_max' => 1000, 'svc_ban' => 0, 'sb_ports' => '22,23,3389,5900', 'sb_hits' => 6, 'sb_secs' => 60, 'sb_ban' => 3600, 'ui_nets' => '', 'bad_mss' => 0, 'udp_rl' => 0, 'ul_rate' => 200, 'ul_burst' => 400, 'web_rl' => 0, 'wl_rate' => 50, 'wl_burst' => 100, 'wl_ports' => '80,443', 'amp_block' => 0, 'bl_log' => 0, 'bl_aggregate' => 0, 'manual_allow' => '',
+        'crowdsec' => 0, 'cs_set' => '', 'cs_in' => CS_CHAIN, 'cs_fwd' => CS_CHAIN, 'cs_docker' => 1, 'conn_limit' => 0, 'cl_max' => 50, 'rpfilter' => 0, 'bw_on' => 0, 'bw_up' => 2000, 'bw_down' => 10000, 'mac_only' => 0, 'mac_allow' => '', 'alg_ftp' => 0, 'alg_tftp' => 0, 'alg_sip' => 0, 'alg_destinations' => '', 'fqdn_rules' => '', 'wg_dns' => 0, 'wg_dns_ip' => '', 'wg_on' => 0, 'wg_port' => 51820, 'wg_if' => 'wg0', 'wg_input' => 0, 'wg_lan' => 1, 'wg_internet' => 0, 'wg_net' => '', 'wg_local_tcp' => '', 'wg_local_udp' => '', 'wg_fwd_nets' => '', 'wg_fwd_tcp' => '', 'wg_fwd_udp' => '', 'iso_on' => 0, 'iso_nets' => '', 'guest_on' => 0, 'guest_nets' => '', 'guest_ports' => '53,67', 'guest_allow' => '', 'mac_block' => '', 'quarantine_vlan'=>'', 'quic_block' => 0, 'lan_cl' => 0, 'lan_cl_max' => 1000, 'svc_ban' => 0, 'sb_ports' => '22,23,3389,5900', 'sb_hits' => 6, 'sb_secs' => 60, 'sb_ban' => 3600, 'ui_nets' => '', 'bad_mss' => 0, 'udp_rl' => 0, 'ul_rate' => 200, 'ul_burst' => 400, 'web_rl' => 0, 'wl_rate' => 50, 'wl_burst' => 100, 'wl_ports' => '80,443', 'amp_block' => 0, 'bl_log' => 0, 'bl_aggregate' => 0, 'manual_allow' => '',
         'closeports' => 0, 'close_range' => '1:1023', 'final_drop' => 0, 'logdrop_on' => 0, 'ld_src_rate' => '10/sec', 'ld_src_burst' => 20, 'ld_glob_rate' => '200/sec', 'ld_glob_burst' => 400, 'ld_prefix' => 'IPT-DROP: ',
         'raw_lo' => 0, 'raw_drop' => 0, 'raw_tcp' => '135,137,138,139,445', 'raw_udp' => '135,137,138,139,445,1900',
         'log_in' => 0, 'log_out' => 0, 'log_drop' => 0, 'log_rate' => '10/min', 'loopback' => 0, 'dmz_on' => 0, 'dmz_ip' => '', 'dmz_excl' => '22', 'fwd' => [], 'acl' => [], 'svc_in' => [], 'svc_fwd' => [], 'apps' => [],
@@ -103,6 +103,125 @@ function iptm_lan_ingress(array $S): string {
 }
 /** Optional source-zone NAT map: every entry is an exact configured LAN CIDR,
  * with one explicitly allowed output. Unlisted sources remain untranslated. */
+
+/** Routed-address IPv4 1:1 NAT, without an address assignment or FILTER grant.
+ * Restrict to a dedicated WAN and nonlocal, distinct addresses. */
+
+/** Full IPv4 inventory: unlike the UI inventory this includes loopback,
+ * containers, bridge devices and aliases. Refuse an incomplete source. */
+function iptm_nat11_address_inventory(string $json): array {
+    if(strlen($json)>1048576)throw new RuntimeException('NAT 1:1: inventario indirizzi troppo grande.');
+    $rows=json_decode($json,true,32,JSON_THROW_ON_ERROR);
+    if(!is_array($rows)||!array_is_list($rows)||!$rows||count($rows)>4096)throw new RuntimeException('NAT 1:1: inventario indirizzi non valido.');
+    $out=[];
+    foreach($rows as $r){
+        $name=$r['ifname']??null;$addresses=$r['addr_info']??null;
+        if(!is_string($name)||$name===''||strlen($name)>15||isset($out[$name])||!is_array($addresses)||!array_is_list($addresses)||count($addresses)>2048)throw new RuntimeException('NAT 1:1: interfaccia non interpretabile.');
+        $out[$name]=[];
+        foreach($addresses as $a){
+            if(($a['family']??null)!=='inet'||!is_string($a['local']??null)||!filter_var($a['local'],FILTER_VALIDATE_IP,FILTER_FLAG_IPV4)||!is_int($a['prefixlen']??null)||$a['prefixlen']<0||$a['prefixlen']>32)throw new RuntimeException('NAT 1:1: indirizzo non interpretabile.');
+            $out[$name][]=$a['local'].'/'.$a['prefixlen'];
+        }
+    }
+    return $out;
+}
+function iptm_nat11_live_addresses(): array {
+    [$rc,$out]=run([BIN_IP,'-j','-4','addr','show'],null,4.0,1048576);
+    if($rc!==0||!is_string($out))throw new RuntimeException('NAT 1:1: inventario completo non disponibile.');
+    return iptm_nat11_address_inventory($out);
+}
+function iptm_nat11_nonhost(string $ip,string $nets): bool {
+    $value=ip2long($ip);
+    foreach(explode(',',$nets) as $net){
+        [$addr,$prefix]=array_pad(explode('/',$net,2),2,'32');$bits=(int)$prefix;
+        // /31 and /32 have no conventional network/broadcast host exclusion.
+        if($bits<1||$bits>30||!filter_var($addr,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4))continue;
+        $mask=(0xffffffff<<(32-$bits))&0xffffffff;
+        $start=ip2long($addr)&$mask;$end=$start|(~$mask&0xffffffff);
+        if($value===$start||$value===$end)return true;
+    }
+    return false;
+}
+
+function iptm_nat11_plan(array $S,?array $known=null): array {
+    $raw=$S['nat11']??'';
+    if(!is_string($raw)||strlen($raw)>4096)throw new RuntimeException('NAT 1:1: elenco non valido.');
+    $hairpin=$S['nat11_hairpin']??0;
+    if(!in_array($hairpin,[0,1,'0','1',false,true],true))throw new RuntimeException('NAT 1:1: indicatore hairpin non valido.');
+    if(trim($raw)===''){if($hairpin)throw new RuntimeException('Hairpin 1:1: associazioni mancanti.');return [];}
+    $wan=$S['wan_if']??'';$lan=$S['lan_if']??'';
+    if(!is_string($wan)||!is_string($lan)||!iptm_policy_interface($wan)||!iptm_policy_interface($lan)||$wan===$lan||!empty($S['single_nic'])||!in_array($wan,iptm_internet_egress_ifaces($S),true))throw new RuntimeException('NAT 1:1: WAN e LAN distinte obbligatorie.');
+    $known=$known??iptm_nat11_live_addresses();
+    if(!isset($known[$wan],$known[$lan])||!$known[$wan])throw new RuntimeException('NAT 1:1: interfacce non verificate.');
+    $nets=iptm_trusted_lan_nets((string)($S['lan_nets']??''));
+    if($nets==='')throw new RuntimeException('NAT 1:1: reti LAN assenti.');
+    $local=[];
+    foreach($known as $addresses)foreach((array)$addresses as $address)if(is_string($address))$local[explode('/',$address,2)[0]]=true;
+    $hairpinNets=[];
+    if($hairpin){
+        $bound=iptm_lan_ingress_pairs((string)($S['lan_ingress_map']??''));
+        foreach((array)$known[$lan] as $addr){
+            if(!is_string($addr))continue;
+            $net=iptm_trusted_lan_nets($addr);
+            if($net===''||str_contains($net,',')||!iptm_scope_within_lan($net,$nets)||str_ends_with($net,'/32'))continue;
+            foreach($bound as $scope=>$iface)if($iface!==$lan&&(iptm_scope_within_lan($scope,$net)||iptm_scope_within_lan($net,$scope)))continue 2;
+            $hairpinNets[$net]=true;
+        }
+        if(!$hairpinNets||count($hairpinNets)>16)throw new RuntimeException('Hairpin 1:1: rete connessa LAN non verificabile.');
+    }
+    $lines=preg_split('/\r?\n/',trim($raw));if(count($lines)>32)throw new RuntimeException('NAT 1:1: massimo 32 associazioni.');
+    $plan=['PREROUTING'=>[],'POSTROUTING'=>[],'IPTM-NAT11'=>[]];$external=[];$internal=[];
+    foreach(explode(',',$nets) as $net)if($net!=='')$plan['IPTM-NAT11'][]="-A IPTM-NAT11 -d $net -j RETURN";
+    foreach($lines as $line){
+        if(trim($line)==='')continue;
+        $pair=array_map('trim',explode('|',$line));
+        if(count($pair)!==2)throw new RuntimeException('NAT 1:1: formato esterno|interno.');
+        [$ext,$int]=$pair;
+        foreach($pair as $ip){
+            if(!filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4))throw new RuntimeException('NAT 1:1: usare indirizzi IPv4 singoli.');
+            $oct=explode('.',$ip);
+            if((int)$oct[0]===0||(int)$oct[0]===127||(int)$oct[0]>=224||($oct[0]==='169'&&$oct[1]==='254')||isset($local[$ip]))throw new RuntimeException('NAT 1:1: indirizzo locale, riservato o non unicast.');
+        }
+        if(iptm_nat11_nonhost($int,$nets)||iptm_nat11_nonhost($ext,implode(',',(array)$known[$wan])))throw new RuntimeException('NAT 1:1: indirizzo di rete o broadcast non ammesso.');
+        if($ext===$int||isset($external[$ext])||isset($internal[$int])||iptm_scope_within_lan($ext,$nets)||!iptm_scope_within_lan($int,$nets))throw new RuntimeException('NAT 1:1: associazione duplicata o fuori perimetro.');
+        // A static mapping must never share a host with an auto-generated
+        // DNAT forwarding grant that lacks the original destination match.
+        foreach((array)($S['fwd']??[]) as $row)if(!empty($row['on'])&&($row['ip']??null)===$int)throw new RuntimeException('NAT 1:1: host interno già destinatario di un inoltro.');
+        if(!empty($S['dmz_on'])&&($S['dmz_ip']??null)===$int)throw new RuntimeException('NAT 1:1: host interno già destinatario DMZ.');
+        $external[$ext]=true;$internal[$int]=true;
+        $plan['PREROUTING'][]="-A PREROUTING -i $wan -d $ext -j DNAT --to-destination $int";
+        $plan['POSTROUTING'][]="-A POSTROUTING -s $int -o $wan -m conntrack --ctdir ORIGINAL -j IPTM-NAT11";
+        $plan['IPTM-NAT11'][]="-A IPTM-NAT11 -s $int -j SNAT --to-source $ext";
+        if($hairpin){
+            $matched=false;
+            foreach(array_keys($hairpinNets) as $net){
+                if(!iptm_scope_within_lan($int,$net))continue;
+                $matched=true;
+                $plan['PREROUTING'][]="-A PREROUTING -i $lan -s $net -d $ext -j DNAT --to-destination $int";
+                $plan['POSTROUTING'][]="-A POSTROUTING -o $lan -s $net -d $int -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdst $ext -j MASQUERADE";
+            }
+            if(!$matched)throw new RuntimeException('Hairpin 1:1: host interno non connesso direttamente alla LAN primaria.');
+        }
+    }
+    return $plan['PREROUTING']?$plan:[];
+}
+function iptm_nat11_integrity(string $text,array $S,?array $known=null): string {
+    try{
+        $plan=iptm_nat11_plan($S,$known);if(!$plan)return '';
+        $nat=iptm46_index($text)['nat']??[];
+        foreach($plan as $chain=>$rules){
+            $actual=$nat[$chain]['rules']??[];
+            if($chain==='IPTM-NAT11'){
+                if(($nat[$chain]['policy']??null)!=='-'||$actual!==$rules)throw new RuntimeException('catena SNAT alterata');
+            }else{
+                if(array_slice($actual,0,count($rules))!==$rules)throw new RuntimeException('precedenza '.$chain.' non conforme');
+                foreach($rules as $r)if(count(array_keys($actual,$r,true))!==1)throw new RuntimeException('traduzione duplicata');
+            }
+        }
+        return '';
+    }catch(Throwable $e){return 'NAT 1:1: '.$e->getMessage().'. Rigenera e verifica la bozza.';}
+}
+
 function iptm_nat_zone_map(array $S): array {
     $raw=$S['nat_zone_map']??'';
     if(!is_string($raw))throw new InvalidArgumentException('NAT per zona: formato non valido.');
@@ -906,6 +1025,7 @@ function v_ok(string $t, string $v): bool {
         case 'macs': return $v === '' || (bool)preg_match('/^([0-9a-f]{2}(:[0-9a-f]{2}){5})(,[0-9a-f]{2}(:[0-9a-f]{2}){5})*$/D', $v);
         case 'ifs': return $v === '' || (bool)preg_match('/^[A-Za-z0-9_.+-]{1,15}(,[A-Za-z0-9_.+-]{1,15})*$/D', $v);
         case 'lanmap': return iptm_lan_ingress_map_valid($v);
+        case 'vpn_guard4': case 'vpn_guard6': try {iptm_vpn_guard_scopes($v,$t==='vpn_guard4'?4:6);return true;}catch(InvalidArgumentException $e){return false;}
         case 'wgprofiles4': try {iptm_wg_profiles4_parse($v);return true;}catch(InvalidArgumentException $e){return false;}
         case 'hosts4': case 'hosts6': try {iptm_protocol_exception_hosts($v,$t==='hosts4'?4:6);return true;}catch(InvalidArgumentException $e){return false;}
         case 'chain': return $v === '' || (preg_match('/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,27}$/D', $v) && !in_array($v, CHAIN_RESERVED, true));   // niente "-" iniziale né nomi di target/catene built-in
@@ -1065,6 +1185,47 @@ function iptm_wg_internet_rules(array $S): array {
     $rules=[];foreach($sources as $source)array_push($rules,...iptm_vpn_pair($wg,$wan,$source,''));
     return $rules;
 }
+
+/** Strict, source-scoped egress ceiling. Does not grant forwarding or set routes. */
+function iptm_vpn_guard_scopes(mixed $raw,int $family,bool $strict=true): array {
+    if(!in_array($family,[4,6],true)||!is_string($raw)||strlen($raw)>4096)throw new InvalidArgumentException('VPN: elenco sorgenti non valido.');
+    if($raw==='')return [];
+    $items=explode(',',$raw);if(count($items)>64)throw new InvalidArgumentException('VPN: troppe sorgenti.');
+    $width=$family===4?32:128;$out=[];
+    foreach($items as $item){
+        $item=trim($item);
+        if(!preg_match('~^([^/]+)(?:/([1-9][0-9]{0,2}))?$~D',$item,$m)||!filter_var($m[1],FILTER_VALIDATE_IP,$family===4?FILTER_FLAG_IPV4:FILTER_FLAG_IPV6))throw new InvalidArgumentException('VPN: IP/prefisso non valido.');
+        $bits=isset($m[2])?(int)$m[2]:$width;
+        if($bits<1||$bits>$width)throw new InvalidArgumentException('VPN: prefisso non valido.');
+        $original=inet_pton($m[1]);$bin=$original;
+        for($i=$bits;$i<$width;$i++){$byte=intdiv($i,8);$bin[$byte]=chr(ord($bin[$byte])&~(1<<(7-$i%8)));}
+        if($strict&&$original!==$bin)throw new InvalidArgumentException('VPN: indicare un indirizzo di rete canonico, non un host con maschera più ampia.');
+        $net=inet_ntop($bin).'/'.$bits;$out[$net]=$net;
+    }
+    return array_values($out);
+}
+function iptm_vpn_guard_plan(array $S,int $family,?array $V=null): array {
+    $key=$family===4?'wg_egress4':'wg_egress6';
+    $scopes=iptm_vpn_guard_scopes($S[$key]??'',$family);if(!$scopes)return [];
+    $wg=$S['wg_if']??'';
+    if(!is_string($wg)||!iptm_wg_interface_valid($S))throw new InvalidArgumentException('VPN: interfaccia tunnel non distinta.');
+    if($family===4){
+        $lan=iptm_trusted_lan_nets((string)($S['lan_nets']??''));
+        foreach($scopes as $scope)if(!iptm_scope_within_lan($scope,$lan))throw new InvalidArgumentException('VPN: sorgente IPv4 fuori dalle reti LAN configurate.');
+    }else{
+        $V=$V??(is_array($S['v6']??null)?$S['v6']:[]);
+        if(($V['mode']??'')!=='router'||empty($V['on'])||($V['wg_if']??$wg)!==$wg||!iptm_policy_interface((string)($V['lan_if']??''))||in_array($wg,[$V['lan_if']??'',$V['wan_if']??''],true))throw new InvalidArgumentException('VPN: configurare prima IPv6 router con lo stesso tunnel e LAN distinta.');
+        $lan=iptm_vpn_guard_scopes($V['lan_prefix']??'',6,false);
+        foreach($scopes as $scope){
+            [$ip,$bits]=explode('/',$scope,2);$bits=(int)$bits;
+            if(!(($bits>=3&&iptm_prefix_contains_host('2000::/3',$ip))||($bits>=7&&iptm_prefix_contains_host('fc00::/7',$ip))))throw new InvalidArgumentException('VPN: sorgente IPv6 non unicast globale/ULA.');
+            $inside=false;foreach($lan as $net){$prefix=(int)explode('/',$net,2)[1];if($bits>=$prefix&&iptm_prefix_contains_host($net,$ip)){$inside=true;break;}}
+            if(!$inside)throw new InvalidArgumentException('VPN: sorgente IPv6 fuori dai prefissi LAN configurati.');
+        }
+    }
+    return array_map(static fn($net)=>"-A FORWARD -s $net ! -o $wg -j DROP",$scopes);
+}
+
 function iptm_wg_forward_rules(array $S): array {
     $iface=(string)($S['wg_if']??'');
     if(empty($S['wg_on'])||!iptm_wg_interface_valid($S))return [];
@@ -1167,7 +1328,67 @@ function acl_clients(string $txt, ?array $settings = null): array {
     }
     return [$ok, $bad];
 }
-function acl_time(array $p): array {   // finestre orarie -> frammenti "-m time" in UTC (xt_time lavora in UTC)
+
+/** Optional bounded UTC calendar window; exclusive end converted to inclusive xt_time stop. */
+function iptm_acl_calendar(array $policy): array {
+    $basis=$policy['time_basis']??'legacy';
+    if(!is_string($basis)||!in_array($basis,['legacy','utc'],true))throw new RuntimeException('ACL: base oraria non valida.');
+    $parse=static function(string $key)use($policy): ?DateTimeImmutable {
+        $raw=array_key_exists($key,$policy)?$policy[$key]:'';
+        if(!is_string($raw))throw new RuntimeException('ACL: data non valida.');
+        if($raw==='')return null;
+        if(!preg_match('/^20[0-3][0-9]-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$/D',$raw))throw new RuntimeException('ACL: data UTC nel formato AAAA-MM-GGThh:mm.');
+        $dt=DateTimeImmutable::createFromFormat('!Y-m-d\TH:i',$raw,new DateTimeZone('UTC'));
+        if(!$dt||$dt->format('Y-m-d\TH:i')!==$raw||$raw>'2037-12-31T23:59')throw new RuntimeException('ACL: data UTC non valida o oltre il 2037.');
+        return $dt;
+    };
+    $start=$parse('active_from');$end=$parse('active_until');
+    if($start&&$end&&$end<=$start)throw new RuntimeException('ACL: la fine deve essere successiva all’inizio.');
+    $args='';
+    if($start)$args.=' --datestart '.$start->format('Y-m-d\TH:i:s');
+    if($end)$args.=' --datestop '.$end->modify('-1 second')->format('Y-m-d\TH:i:s');
+    return ['basis'=>$basis,'args'=>$args,'start'=>$start,'end'=>$end];
+}
+function iptm_acl_calendar_fragments(array $segments,array $calendar): array {
+    if($calendar['args']==='')return $segments;
+    return array_map(static fn(string $s):string=>($s===''?'-m time':$s).$calendar['args'],$segments);
+}
+
+
+/** Stable settings identity for ACL groups. Not a kernel handle or rule index. */
+function iptm_acl_ids(array $rows): array {
+    $known=[];
+    foreach($rows as $row){
+        if(!is_array($row))throw new RuntimeException('ACL: criterio non valido.');
+        if(!array_key_exists('id',$row)||$row['id']==='')continue;
+        $id=$row['id'];
+        if(!is_string($id)||!preg_match('/^[a-f0-9]{32}$/D',$id)||isset($known[$id]))throw new RuntimeException('ACL: identificativo non valido o duplicato.');
+        $known[$id]=true;
+    }
+    return $known;
+}
+function iptm_acl_assign_id(mixed $id,array $known,array &$used): string {
+    if(!is_string($id))throw new RuntimeException('ACL: identificativo non valido.');
+    if($id!==''){
+        if(!preg_match('/^[a-f0-9]{32}$/D',$id)||!isset($known[$id])||isset($used[$id]))throw new RuntimeException('ACL: identificativo non riconosciuto o duplicato. Ricaricare la pagina.');
+    }else{
+        for($i=0;$i<8;$i++){
+            $id=bin2hex(random_bytes(16));
+            if(!isset($known[$id])&&!isset($used[$id]))break;
+        }
+        if(isset($known[$id])||isset($used[$id]))throw new RuntimeException('ACL: generazione identificativo non riuscita.');
+    }
+    $used[$id]=true;
+    return $id;
+}
+function iptm_acl_section_id(array $row,int $index): string {
+    $id=$row['id']??'';
+    if(!is_string($id)||($id!==''&&!preg_match('/^[a-f0-9]{32}$/D',$id)))throw new RuntimeException('ACL: identificativo non valido.');
+    return $id!==''?'acl-v1-'.$id:'acl-'.($index+1);
+}
+
+function acl_time(array $p): array {   // finestre orarie -> frammenti xt_time UTC
+    $calendar=iptm_acl_calendar($p);
     $names = array_keys(DAYS); $rawDays=$p['days']??[];
     if(!is_array($rawDays)||array_filter($rawDays,fn($d)=>!is_string($d)||!in_array($d,$names,true))) throw new RuntimeException('ACL: giorni non validi.');
     $days = array_values(array_unique($rawDays)); if (!$days) $days = $names;
@@ -1176,8 +1397,8 @@ function acl_time(array $p): array {   // finestre orarie -> frammenti "-m time"
         throw new RuntimeException('ACL: intervallo orario ambiguo o non valido. Per l’intera giornata usare 00:00–24:00.');
     $m = fn($s) => (int)substr($s, 0, 2) * 60 + (int)substr($s, 3, 2);
     $a = $m($from); $b = $m($to); if ($b < $a) $b += 1440;
-    if (count($days) === 7 && $a === 0 && $b === 1440) return [''];
-    $off = intdiv((int)date('Z'), 60); $seg = [];
+    if (count($days) === 7 && $a === 0 && $b === 1440) return iptm_acl_calendar_fragments([''],$calendar);
+    $off = $calendar['basis']==='utc'?0:intdiv((int)date('Z'), 60); $seg = [];
     foreach ($days as $d) {
         $di = array_search($d, $names, true); $s0 = $a - $off; $e0 = $b - $off;
         for ($k = (int)floor($s0 / 1440); $k <= (int)floor(($e0 - 1) / 1440); $k++) {
@@ -1193,7 +1414,7 @@ function acl_time(array $p): array {   // finestre orarie -> frammenti "-m time"
         if (count($wd) < 7) $f .= ' --weekdays ' . implode(',', array_filter($names, fn($n) => isset($wd[$n])));
         $o[] = $f;
     }
-    return $o ?: [''];
+    return iptm_acl_calendar_fragments($o ?: [''],$calendar);
 }
 function acl_targets(array $p): array {
     $o = [];
@@ -1381,6 +1602,7 @@ function iptm_settings_cross_validate(array $S): array {
     $dnsIp = trim((string)($S['dns_ip'] ?? ''));
     $err=array_merge($err,iptm_ingress_map_errors($S));
     try{iptm_nat_zone_map($S);}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
+    foreach([4,6] as $family)try{iptm_vpn_guard_plan($S,$family);}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
     try{if(isset($S['wg_profiles4'])&&!is_string($S['wg_profiles4']))throw new InvalidArgumentException('Profili VPN: valore non valido.');iptm_wg_profiles4_checked(settings_with_defaults($S));}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
     foreach([4,6] as $family)try{iptm_host_egress_plan($S,$family);}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
     foreach(['host_egress_tcp6'=>'ports','host_egress_udp6'=>'ports','host_egress_allow6'=>'hosts6'] as $key=>$kind)if(isset($S[$key])&&(!is_string($S[$key])||!v_ok($kind,$S[$key])))$err[]=$key.' (valore non valido)';
@@ -1653,7 +1875,178 @@ function iptm_host_egress_integrity(string $text,array $S,int $family): string {
         return '';
     }catch(Throwable $e){return 'Restrizioni OUTPUT IPv'.$family.': '.$e->getMessage().'. Rigenera la bozza; nessuna applicazione.';}
 }
+
+/** A temporal ceiling for an existing IPv4 forwarding permission.
+ * Matches the original conntrack tuple in both packet directions. It never grants.
+ * Each line: LAN source|original destination|tcp/udp|single port|start UTC|end UTC.
+ */
+
+/** Compare only managed IPv4 DNAT rows, in generator order.
+ * An overlap is not an assertion of live reachability or external rule order.
+ */
+function iptm_forward_overlap(array $rows,int $limit=100): array {
+    if(count($rows)>512)throw new RuntimeException('Analisi inoltri: massimo 512 righe.');
+    $valid=[];$position=0;$limit=max(1,min(200,$limit));
+    foreach($rows as $r){
+        $position++;
+        if(!is_array($r))throw new RuntimeException('Analisi inoltri: riga non valida.');
+        if(empty($r['on']))continue;
+        foreach(['eport','tport','ip','src','proto','name'] as $k)if(!is_string($r[$k]??null))throw new RuntimeException('Analisi inoltri: campo non valido.');
+        if(!in_array($r['proto'],['tcp','udp','both'],true)||$r['eport']===''||!v_ok('ports',$r['eport'])||str_contains($r['eport'],',')||!v_ok('port',$r['tport'])||!filter_var($r['ip'],FILTER_VALIDATE_IP,FILTER_FLAG_IPV4)||!v_ok('nets',$r['src'])||str_contains($r['src'],','))throw new RuntimeException('Analisi inoltri: riga non valida.');
+        [$lo,$hi]=array_pad(explode(':',$r['eport'],2),2,null);
+        $source=$r['src']===''?'0.0.0.0/0':$r['src'];
+        [$addr,$bits]=array_pad(explode('/',$source,2),2,'32');
+        $bits=(int)$bits;
+        $mask=$bits===0?0:((0xffffffff<<(32-$bits))&0xffffffff);
+        $start=ip2long($addr)&$mask;$end=$start|(~$mask&0xffffffff);
+        $valid[]=['position'=>$position,'name'=>$r['name'],'lo'=>(int)$lo,'hi'=>(int)($hi??$lo),'start'=>$start,'end'=>$end,'proto'=>$r['proto']==='both'?['tcp','udp']:[$r['proto']],'ip'=>$r['ip'],'port'=>$r['tport']===''?null:(int)$r['tport']];
+    }
+    $count=0;$conflicts=0;$result=[];
+    foreach($valid as $i=>$a)for($j=$i+1,$n=count($valid);$j<$n;$j++){
+        $b=$valid[$j];$proto=array_intersect($a['proto'],$b['proto']);
+        $lo=max($a['lo'],$b['lo']);$hi=min($a['hi'],$b['hi']);
+        if(!$proto||$lo>$hi||max($a['start'],$b['start'])>min($a['end'],$b['end']))continue;
+        $same=$a['ip']===$b['ip']&&($a['port']===$b['port']||($lo===$hi&&($a['port']??$lo)===($b['port']??$lo)));
+        $covers=$a['lo']<=$b['lo']&&$a['hi']>=$b['hi']&&$a['start']<=$b['start']&&$a['end']>=$b['end']&&!array_diff($b['proto'],$a['proto']);
+        $count++;if(!$same)$conflicts++;
+        if(count($result)<$limit)$result[]=[
+            $a['position'].($a['name']!==''?' · '.$a['name']:''),$b['position'].($b['name']!==''?' · '.$b['name']:''),
+            implode(', ',$proto),$lo===$hi?(string)$lo:"$lo–$hi",
+            $same?'Stessa destinazione nell’intersezione':'Destinazioni diverse nell’intersezione',
+            $covers?'Prima riga copre la seconda':'Sovrapposizione parziale'
+        ];
+    }
+    return ['total'=>$count,'conflicts'=>$conflicts,'rows'=>$result,'truncated'=>$count>count($result)];
+}
+
+function iptm_time_gate4_plan(array $S): array {
+    $raw=$S['time_gate4']??'';
+    if(!is_string($raw)||strlen($raw)>8192)throw new RuntimeException('Limite temporale: elenco non valido.');
+    if(trim($raw)==='')return [];
+    $lan=iptm_trusted_lan_nets((string)($S['lan_nets']??''));
+    $lines=preg_split('/\r?\n/',trim($raw));if(count($lines)>32)throw new RuntimeException('Limite temporale: massimo 32 righe.');
+    $plan=['FORWARD'=>[]];$tuples=[];
+    foreach($lines as $line){
+        if(trim($line)==='')continue;
+        $fields=array_map('trim',explode('|',$line));
+        if(count($fields)!==6)throw new RuntimeException('Limite temporale: sei campi per riga.');
+        [$source,$dest,$proto,$port,$start,$end]=$fields;
+        $src=iptm_vpn_guard_scopes($source,4);$dst=iptm_vpn_guard_scopes($dest,4);
+        if(count($src)!==1||count($dst)!==1||!iptm_scope_within_lan($src[0],$lan)||!in_array($proto,['tcp','udp'],true)||$port===''||!v_ok('port',$port)||$start===''||$end==='')throw new RuntimeException('Limite temporale: sorgente LAN, destinazione, protocollo, porta e date espliciti obbligatori.');
+        // Exact hosts avoid ambiguity with overlapping independently timed subnet grants.
+        if(!str_ends_with($src[0],'/32')||!str_ends_with($dst[0],'/32')||$src===$dst)throw new RuntimeException('Limite temporale: usare due host IPv4 distinti.');
+        $src=explode('/',$src[0],2)[0];$dst=explode('/',$dst[0],2)[0];
+        $oct=(int)explode('.',$dst)[0];
+        if($oct===0||$oct===127||$oct>=224)throw new RuntimeException('Limite temporale: destinazione non unicast.');
+        $cal=iptm_acl_calendar(['time_basis'=>'utc','active_from'=>$start,'active_until'=>$end]);
+        $tuple=implode('|',[$src,$dst,$proto,$port]);
+        if(isset($tuples[$tuple]))throw new RuntimeException('Limite temporale: tuple duplicate.');
+        $tuples[$tuple]=true;$chain='IPTM-TG-'.substr(hash('sha256',$tuple),0,16);
+        if(isset($plan[$chain]))throw new RuntimeException('Limite temporale: collisione identificativi.');
+        $plan['FORWARD'][]="-A FORWARD -p $proto -m conntrack --ctproto $proto --ctorigsrc $src --ctorigdst $dst --ctorigdstport $port -j $chain";
+        // Untracked traffic has no original tuple. Deny these exact packet
+        // endpoints in both directions rather than treating them as authorized.
+        $plan['FORWARD'][]="-A FORWARD -s $src -d $dst -p $proto --dport $port -m conntrack --ctstate UNTRACKED -j DROP";
+        $plan['FORWARD'][]="-A FORWARD -s $dst -d $src -p $proto --sport $port -m conntrack --ctstate UNTRACKED -j DROP";
+        $plan[$chain]=["-A $chain -m time".$cal['args'].' -j RETURN',"-A $chain -j DROP"];
+    }
+    return $plan['FORWARD']?$plan:[];
+}
+
+
+/** A temporal ceiling, not a grant. Local mode covers INPUT and reply OUTPUT.
+ * IPv4 local: source|destination|proto|port|start|end.
+ * IPv6: local/forward|source|destination|proto|port|start|end.
+ */
+function iptm_time_gate_extended(array $S,int $family,?array $V=null): array {
+    if(!in_array($family,[4,6],true))throw new RuntimeException('Famiglia limite temporale non valida.');
+    $V=$V??(is_array($S['v6']??null)?$S['v6']:[]);
+    $raw=$family===4?($S['time_gate_local4']??''):($V['time_gate6']??'');
+    if(!is_string($raw)||strlen($raw)>8192)throw new RuntimeException('Limite temporale: elenco non valido.');
+    if(trim($raw)==='')return [];
+    $lan=$family===4?iptm_trusted_lan_nets((string)($S['lan_nets']??'')):'';
+    if($family===6){
+        if(empty($V['on'])||!in_array($V['mode']??'', ['host','router'],true)||!iptm_policy_interface((string)($V['lan_if']??'')))throw new RuntimeException('Limite IPv6: configurare la LAN IPv6.');
+        $prefixes=iptm_vpn_guard_scopes($V['lan_prefix']??'',6,false);
+    }
+    $lines=preg_split('/\r?\n/',trim($raw));if(count($lines)>32)throw new RuntimeException('Limite temporale: massimo 32 righe.');
+    $plan=[];$tuples=[];
+    foreach($lines as $line){
+        if(trim($line)==='')continue;
+        $f=array_map('trim',explode('|',$line));
+        if(count($f)!==($family===4?6:7))throw new RuntimeException('Limite temporale: numero campi non valido.');
+        $mode=$family===4?'local':array_shift($f);
+        if(!in_array($mode,['local','forward'],true)||($mode==='forward'&&(($V['mode']??'')!=='router'||($V['lan_if']??'')===($V['wan_if']??''))))throw new RuntimeException('Limite temporale: modalità transito non valida.');
+        [$source,$dest,$proto,$port,$start,$end]=$f;
+        $src=iptm_vpn_guard_scopes($source,$family);$dst=iptm_vpn_guard_scopes($dest,$family);
+        $mask=$family===4?'/32':'/128';
+        if(count($src)!==1||count($dst)!==1||!str_ends_with($src[0],$mask)||!str_ends_with($dst[0],$mask)||$src===$dst||!in_array($proto,['tcp','udp'],true)||$port===''||!v_ok('port',$port)||$start===''||$end==='')throw new RuntimeException('Limite temporale: due host distinti, TCP/UDP, porta e date obbligatori.');
+        $srcNet=$src[0];$src=explode('/',$srcNet,2)[0];$dst=explode('/',$dst[0],2)[0];
+        if($family===4){
+            if(!iptm_scope_within_lan($srcNet,$lan))throw new RuntimeException('Limite temporale: sorgente fuori LAN.');
+            $oct=(int)explode('.',$dst)[0];
+            if($oct===0||$oct===127||$oct>=224)throw new RuntimeException('Limite temporale: destinazione non unicast.');
+        }else{
+            foreach([$src,$dst] as $ip)if(!iptm_prefix_contains_host('2000::/3',$ip)&&!iptm_prefix_contains_host('fc00::/7',$ip))throw new RuntimeException('Limite IPv6: solo unicast globale/ULA.');
+            $inside=false;foreach($prefixes as $net)if(iptm_prefix_contains_host($net,$src)){$inside=true;break;}
+            if(!$inside)throw new RuntimeException('Limite IPv6: sorgente fuori LAN.');
+        }
+        $cal=iptm_acl_calendar(['time_basis'=>'utc','active_from'=>$start,'active_until'=>$end]);
+        $tuple=implode('|',[$mode,$src,$dst,$proto,$port]);
+        if(isset($tuples[$tuple]))throw new RuntimeException('Limite temporale: tupla duplicata.');
+        $tuples[$tuple]=true;$child='IPTM-TL-'.substr(hash('sha256',$tuple),0,16);
+        if(isset($plan[$child]))throw new RuntimeException('Limite temporale: collisione catene.');
+        $parents=$mode==='local'?['INPUT'=>' ! -i lo','OUTPUT'=>' ! -o lo']:['FORWARD'=>''];
+        foreach($parents as $parent=>$extra){
+            $base="-A $parent$extra";
+            $plan[$parent][]="$base -p $proto -m conntrack --ctproto $proto --ctorigsrc $src --ctorigdst $dst --ctorigdstport $port -j $child";
+            if($parent!=='OUTPUT')$plan[$parent][]="$base -s $src -d $dst -p $proto --dport $port -m conntrack --ctstate UNTRACKED -j DROP";
+            if($parent!=='INPUT')$plan[$parent][]="$base -s $dst -d $src -p $proto --sport $port -m conntrack --ctstate UNTRACKED -j DROP";
+        }
+        $plan[$child]=["-A $child -m time".$cal['args'].' -j RETURN',"-A $child -j DROP"];
+    }
+    return $plan;
+}
+
+
+/** Default-deny outbound routed access on an explicitly selected VLAN.
+ * An approved MAC only returns to the ordinary policy; it is not authentication. */
+function iptm_quarantine_plan(array $S,?array $links=null): array {
+    $raw=$S['quarantine_vlan']??'';
+    if(!is_string($raw)||strlen($raw)>4096)throw new RuntimeException('Quarantena: configurazione non valida.');
+    if($raw==='')return [];
+    $parts=explode('|',$raw);
+    if(count($parts)!==2)throw new RuntimeException('Quarantena: formato VLAN|MAC,MAC.');
+    [$iface,$macs]=array_map('trim',$parts);
+    $V=is_array($S['v6']??null)?$S['v6']:[];
+    if(!iptm_policy_interface($iface)||!empty($S['single_nic'])||in_array($iface,[$S['lan_if']??'', $S['wan_if']??'', $S['wg_if']??'', $V['lan_if']??'', $V['wan_if']??'', $V['wg_if']??''],true)||in_array($iface,iptm_internet_egress_ifaces($S),true))throw new RuntimeException('Quarantena: usare VLAN distinta dalle interfacce di gestione, WAN e VPN.');
+    if($links===null){
+        [$rc,$out]=run([BIN_IP,'-j','-d','link','show','dev',$iface],null,4.0,65536);
+        if($rc!==0||!is_string($out)||strlen($out)>65536)throw new RuntimeException('Quarantena: VLAN non verificabile.');
+        $links=json_decode($out,true,32,JSON_THROW_ON_ERROR);
+    }
+    if(!array_is_list($links)||count($links)!==1||($links[0]['ifname']??null)!==$iface||($links[0]['linkinfo']['info_kind']??null)!=='vlan'||!empty($links[0]['master']))throw new RuntimeException('Quarantena: serve VLAN esistente non slave.');
+    $ids=$macs===''?[]:explode(',',$macs);
+    if(count($ids)>128)throw new RuntimeException('Quarantena: massimo 128 MAC.');
+    $allowed=[];
+    foreach($ids as $mac){
+        $mac=strtolower(trim($mac));
+        if(!preg_match('/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/D',$mac)||$mac==='00:00:00:00:00:00'||(hexdec(substr($mac,0,2))&1)||isset($allowed[$mac]))throw new RuntimeException('Quarantena: MAC duplicato o non unicast.');
+        $allowed[$mac]=true;
+    }
+    $chain='IPTM-QUARANTINE';
+    $rules=[];
+    foreach(array_keys($allowed) as $mac)$rules[]="-A $chain -m mac --mac-source $mac -j RETURN";
+    $rules[]="-A $chain -j DROP";
+    return ['FORWARD'=>["-A FORWARD -i $iface -j $chain"],$chain=>$rules];
+}
+
 function gen_sections(array $S): array {
+    $quarantine=iptm_quarantine_plan($S);
+    $nat11=iptm_nat11_plan($S);
+    $extendedGate4=iptm_time_gate_extended($S,4);
+    $timeGate4=iptm_time_gate4_plan($S);
+    foreach([4,6] as $family)iptm_vpn_guard_plan($S,$family);
     // Reject malformed active service rows before default normalization can drop them.
     foreach (['svc_in','svc_fwd'] as $key) if (array_key_exists($key,$S)) {
         if (!is_array($S[$key])||count($S[$key])>2048) throw new RuntimeException('Elenco servizi non valido o troppo grande: '.$key);
@@ -1721,6 +2114,17 @@ function gen_sections(array $S): array {
     };
     try{$wgPlan=iptm_wg_profiles4_plan($S);}catch(InvalidArgumentException $e){throw new RuntimeException($e->getMessage(),0,$e);}
     foreach($wgPlan as [$id,$chain,$rules])$add($id,'VPN IPv4: limite individuale peer','filter',$chain,'top',99,$rules);
+    foreach($timeGate4 as $chain=>$rules)$add($chain==='FORWARD'?'time-gate4':'time-gate4-'.substr($chain,8),'Limite temporale transito IPv4','filter',$chain,'top',0,$rules);
+    if($timeGate4)$warn[]='Limiti temporali IPv4: nessun ACCEPT aggiunto; fuori finestra vengono bloccate le tuple originali anche nei flussi stabiliti. Verificare IPv6, orologio, NAT e percorsi alternativi.';
+    foreach($extendedGate4 as $chain=>$rules){
+        $id=in_array($chain,['INPUT','OUTPUT'],true)?'time-gate-local-'.strtolower($chain):'time-gate-local-'.substr($chain,8);
+        $add($id,'Limite temporale servizi locali IPv4','filter',$chain,'top',$chain==='OUTPUT'?-90:0,$rules);
+    }
+    if($extendedGate4)$warn[]='Limiti temporali locali IPv4: verificare accesso amministrativo anche dopo la scadenza. Nessun ACCEPT creato.';
+    foreach($quarantine as $chain=>$rules)$add($chain==='FORWARD'?'quarantine-hook':'quarantine-chain','Quarantena preventiva VLAN','filter',$chain,'top',0,$rules);
+    if($quarantine)$warn[]='Quarantena VLAN: i MAC non approvati non possono iniziare o continuare transito in uscita dalla VLAN. Non protegge INPUT o L2 e non autentica i MAC.';
+    $guard4=iptm_vpn_guard_plan($S,4);
+    if($guard4){$add('wg-egress-guard','VPN: limite uscita per sorgente','filter','FORWARD','top',0,$guard4);$warn[]='Limite uscita tunnel: blocca anche i flussi già stabiliti fuori dal tunnel. Non crea route o permessi. Verificare IPv6, DNS locale e indirizzi dei client.';}
     if(iptm_wg_profiles4_enabled($S))$warn[]='WireGuard: profili IPv4 individuali attivi per nuove connessioni; occorrono anche le autorizzazioni VPN/servizi. Se IPv6 è disponibile, configurare e applicare prima i profili IPv6; le sessioni già stabilite non sono limitate dai profili.';
     // $W: regole "solo dal/verso il lato WAN" (segnaposto {W}). Interfacce separate -> -i/-o WAN; interfaccia unica -> catena IPTM-WAN-* con RETURN per le LAN.
     $W = function (string $id, string $title, string $t, string $c, string $an, int $pr, array $bodies, string $d = 'i') use (&$wanc, $S, $single, $add) {
@@ -2307,7 +2711,15 @@ function gen_sections(array $S): array {
         if ($S['dns_ip'] === '' || !$lan) $warn[] = 'Redirect DNS: servono IP del DNS locale e reti LAN.';
         else { $r = []; foreach ($lan as $n) foreach (['udp', 'tcp'] as $p) $r[] = $J('-A PREROUTING', '-s ' . $n, '! -d ' . $S['dns_ip'], "-p $p --dport 53", '-j DNAT --to-destination ' . $S['dns_ip'] . ':53'); $add('dns-redir', 'Forza i client LAN a usare il DNS locale', 'nat', 'PREROUTING', 'top', 10, $r); }
     }
+    foreach($nat11 as $chain=>$rules)$add('nat11-'.strtolower($chain),'Traduzione statica IPv4 1:1','nat',$chain,'top',-1000,$rules);
+    if($nat11)$warn[]='NAT 1:1: indirizzi esterni instradati dal provider, nessun permesso FORWARD aggiunto. Verificare instradamento, policy e connessioni già esistenti.';
     // ---------- port forwarding / DMZ
+    // Keep existing first-match order. Report overlaps instead of silently
+    // rewriting intentional overrides or refusing legacy configurations.
+    if(count($S['fwd'])<=512){
+        $fwdAudit=iptm_forward_overlap($S['fwd']);
+        if($fwdAudit['total'])$warn[]='Inoltri NAT: '.$fwdAudit['total'].' coppie sovrapposte, '.$fwdAudit['conflicts'].' con destinazioni differenti. Controllare ordine nella pagina Inoltro porte.';
+    }else $warn[]='Analisi sovrapposizioni NAT non eseguita: oltre 512 righe.';
     $fn = $fa = $lb = $lm = [];
     foreach ($S['fwd'] as $r) {
         if (empty($r['on'])) continue;
@@ -2338,7 +2750,8 @@ function gen_sections(array $S): array {
     // ---------- restrizioni di accesso ai nuovi flussi (dopo la base conntrack)
     $aclTotal=0;
     if (count($S['acl'])>256) throw new RuntimeException('ACL: massimo 256 criteri.');
-    foreach ($S['acl'] as $i => $p) {
+    iptm_acl_ids($S['acl']);
+    foreach (array_values($S['acl']) as $i => $p) {
         if (!is_array($p)) throw new RuntimeException('ACL: criterio non valido.');
         if (empty($p['on'])) continue;
         foreach(['name','clients','custom','urls'] as $field)
@@ -2354,11 +2767,12 @@ function gen_sections(array $S): array {
         $tg=acl_targets($p);if(!$tg)throw new RuntimeException('ACL: scegliere almeno un servizio o una parola chiave.');
         $times=acl_time($p);
         if(count($cl)>128||count($tg)>64||($aclTotal+=count($cl)*count($tg)*count($times))>16384)throw new RuntimeException('ACL: espansione regole eccessiva.');
-        if($times!==[''])$warn[]='ACL temporali: offset UTC fissato alla compilazione; rigenerare e verificare al cambio ora legale/solare.';
+        if($times!==['']&&($p['time_basis']??'legacy')==='legacy')$warn[]='ACL temporali locali: offset UTC fissato alla compilazione; rigenerare e verificare al cambio ora legale/solare.';
+        if(!empty($p['active_until']))$warn[]='ACL temporanea: alla scadenza il DROP non corrisponde più; restano le altre policy. Verificare orologio e IPv6 separatamente.';
         if(!empty($p['urls']))$warn[]='ACL parole chiave: confronto sul singolo pacchetto in chiaro; non filtra URL HTTPS né ricostruisce stream TCP.';
         $r = ['# Criterio: ' . ($p['name'] ?: 'senza nome')];
         foreach ($cl as $c) foreach ($times as $t) foreach ($tg as $f) $r[] = $J('-A FORWARD', $c, $t, $f, '-j DROP');
-        $add('acl-' . ($i + 1), 'Restrizione: ' . ($p['name'] ?: 'criterio ' . ($i + 1)), 'filter', 'FORWARD', 'top', 7, $r);
+        $add(iptm_acl_section_id($p,$i), 'Restrizione: ' . ($p['name'] ?: 'criterio ' . ($i + 1)), 'filter', 'FORWARD', 'top', 7, $r);
     }
     // ---------- catene WAN (solo interfaccia unica)
     $cn = ['filter|INPUT|i' => 'IPTM-WAN-IN', 'filter|FORWARD|i' => 'IPTM-WAN-FWI', 'filter|FORWARD|o' => 'IPTM-WAN-FWO', 'nat|PREROUTING|i' => 'IPTM-WAN-PRE'];
@@ -2504,6 +2918,10 @@ function iptm_filter_phase(string $id): int {
         'manual-fw' => IptmFilterPhase::THREAT_BLOCK,
         'manual-out' => IptmFilterPhase::THREAT_BLOCK,
         'host-egress-jump' => IptmFilterPhase::RESTRICTION,
+        'wg-egress-guard' => IptmFilterPhase::RESTRICTION,
+        'time-gate4' => IptmFilterPhase::SERVICE_REVOKE,
+        'time-gate-local-input' => IptmFilterPhase::SERVICE_REVOKE,
+        'time-gate-local-output' => IptmFilterPhase::SERVICE_REVOKE,
         'bl-jump-in' => IptmFilterPhase::THREAT_BLOCK,
         'bl-jump-fw' => IptmFilterPhase::THREAT_BLOCK,
         'bl-jump-fw-d' => IptmFilterPhase::THREAT_BLOCK,
@@ -2514,6 +2932,7 @@ function iptm_filter_phase(string $id): int {
         'mac-input' => IptmFilterPhase::THREAT_BLOCK,
         'mac-forward' => IptmFilterPhase::THREAT_BLOCK,
         'mac-only' => IptmFilterPhase::THREAT_BLOCK,
+        'quarantine-hook' => IptmFilterPhase::THREAT_BLOCK,
         'iot-local' => IptmFilterPhase::THREAT_BLOCK,
         'dot' => IptmFilterPhase::RESTRICTION,
         'quic' => IptmFilterPhase::RESTRICTION,
@@ -2598,7 +3017,7 @@ function iptm_filter_phase(string $id): int {
     if (isset($exact[$id])) return $exact[$id];
     if (preg_match('/^(?:fqb-[a-z0-9]{1,12}|iot-(?:[0-9a-f]{12}|g[1-9][0-9]*))$/D', $id))
         return IptmFilterPhase::THREAT_BLOCK;
-    if (preg_match('/^acl-[1-9][0-9]*$/D', $id)) return IptmFilterPhase::SERVICE_REVOKE;
+    if (preg_match('/^acl-(?:[1-9][0-9]*|v1-[a-f0-9]{32})$/D', $id)) return IptmFilterPhase::SERVICE_REVOKE;
     if (preg_match('/^zone-revoke-[A-Za-z0-9_.-]*-(?:input|forward)$/D', $id))
         return IptmFilterPhase::ZONE_REVOKE;
     throw new RuntimeException('Fase firewall non registrata: '.$id.'. Bozza precedente conservata.');
@@ -2917,6 +3336,23 @@ function iptm_compile_model(array &$M, array $S, bool $allowDnsGuardRemoval = fa
             foreach($regenerated as $section) if($section['id']===$id) {$secs[]=$section;$restored=true;}
             if (!$restored) throw new RuntimeException('Protezione '.$id.' non rigenerabile: bozza precedente conservata.');
             $warn[]='Preservate le regole '.$id.' della bozza: impostazioni DNS non allineate. Riallinea dal file rules.v4 nella pagina Setup.';
+        }
+    }
+    // Do not share a generated time-gate chain with unrelated manual rules.
+    $tg=array_merge(iptm_time_gate4_plan($S),iptm_time_gate_extended($S,4),iptm_quarantine_plan($S));
+    $ti=tb($M,'filter');
+    if($tg&&$ti>=0)foreach($M[$ti]['items'] as $item){
+        if($item['t']==='chain'&&!in_array($item['n'],['INPUT','OUTPUT','FORWARD'],true)&&isset($tg[$item['n']]))throw new RuntimeException('Limite temporale: catena riservata già presente.');
+        if($item['t']==='rule'){
+            $target=rule_parse($item['r'])['target'];
+            if(!in_array($target,['INPUT','OUTPUT','FORWARD'],true)&&isset($tg[$target]))throw new RuntimeException('Limite temporale: riferimento esterno alla catena riservata.');
+        }
+    }
+    if(!empty($S['nat11'])){
+        $ni=tb($M,'nat');
+        if($ni>=0)foreach($M[$ni]['items'] as $item){
+            if($item['t']==='chain'&&$item['n']==='IPTM-NAT11')throw new RuntimeException('NAT 1:1: catena riservata già presente.');
+            if($item['t']==='rule'&&preg_match('/(?:^|\s)(?:-j|--jump|-g|--goto)\s+IPTM-NAT11(?:\s|$)/',$item['r']))throw new RuntimeException('NAT 1:1: riferimento esterno alla catena riservata.');
         }
     }
     iptm_emit_sections($M, $secs);

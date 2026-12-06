@@ -755,14 +755,43 @@ function iptm_ip_html(string $ip, string $port=''): string {
 function pg_conns() {
     [$c, $o, $e] = priv('conns'); echo '<div class=card><h2>Connessioni attive</h2>';
     if ($c) { echo '<p class=mut>Non leggibili (serve il modulo nf_conntrack): ' . h($e) . '</p></div>'; return; }
-    $cn = conn_parse($o); $by = []; $src = []; foreach ($cn as $x) { $by[$x['proto'] . ($x['state'] ? '/' . $x['state'] : '')] = ($by[$x['proto'] . ($x['state'] ? '/' . $x['state'] : '')] ?? 0) + 1; $src[$x['src']] = ($src[$x['src']] ?? 0) + 1; } arsort($by); arsort($src); $tb = []; foreach ($cn as $x) $tb[$x['src']] = ($tb[$x['src']] ?? 0) + (int)$x['bytes']; arsort($tb);
+    if(($_SESSION['role']??'viewer')==='admin'){
+        echo '<p><a class="btn s" href="?dl=ipfix-snapshot">Esporta campione IPFIX v10</a> <span class="mut">Contiene IP e porte delle tuple originali TCP/UDP. Trasferire solo su rete di gestione fidata. Non è uno storico continuo e non sommare contatori di campioni successivi.</span></p>';
+        echo '<details><summary>Ricevitore IPFIX locale (facoltativo)</summary>';
+        try{
+            $raw=iptm_read_local_state(DATA_DIR.'/ipfix-receiver.json',262144,true);
+            $report=$raw===null?null:json_decode($raw,true,32,JSON_THROW_ON_ERROR);
+            if(!is_array($report)||!in_array($report['format']??null,['iptm-ipfix-summary-v1','iptm-ipfix-summary-v2'],true)||!is_int($report['at']??null)||!is_array($report['minutes']??null))throw new RuntimeException();
+            $age=time()-$report['at'];echo '<p>Ultimo aggiornamento: '.h(date('c',$report['at'])).'. '.($age<0||$age>90?'Dati non recenti: servizio non verificato.':'Dati recenti; non prova di recapito completo.').'</p>';
+            $rows=[];foreach(array_slice($report['minutes'],-60) as $r){if(is_array($r)&&in_array(count($r),[5,6],true)&&count(array_filter($r,'is_int'))===count($r))$rows[]=[date('H:i',(int)$r[0]),$r[1],$r[2],$r[3],$r[4],$r[5]??0];}
+            if($rows)iptm_view_table(['Ora locale','Messaggi','Record','Senza accounting','Discontinuità sequenza','Record chiusura'],$rows,'Ultimi 60 intervalli osservati');
+        }catch(Throwable $e){echo '<p>Ricevitore non disponibile o non abilitato.</p>';}
+        echo '<p class="mut">UDP 127.0.0.1:4739, template snapshot IPTM 256–259 e chiusure 260–263, aggregati per minuto per 24 ore. Nessun IP o porta archiviati. UDP locale non autenticato; discontinuità non equivalgono a perdita certa. Attivazione da console; Il servizio exporter separato può osservare le chiusure conntrack; non è accounting garantito.</p></details>';
+        echo '<details'.(($_GET['tuple_audit']??null)==='1'?' open':'').'><summary>Analisi tuple originali e risposte (NAT)</summary><form method="get" class="ops"><input type="hidden" name="p" value="conns"><input type="hidden" name="tuple_audit" value="1"><label>Filtra IP in entrambe le tuple <input name="tuple_ip" maxlength="80" value="'.h(is_string($_GET['tuple_ip']??'')?substr($_GET['tuple_ip']??'',0,80):'').'"></label><button>Analizza campione</button></form>';
+        if(($_GET['tuple_audit']??null)==='1'){
+            try{
+                $ip=$_GET['tuple_ip']??'';if(!is_string($ip)||strlen($ip)>80)throw new InvalidArgumentException('Filtro IP non valido.');
+                $r=iptm_flow_tuple_observations($o,trim($ip));
+                echo '<p>'.(int)$r['matched'].' tuple complete corrispondenti su '.(int)$r['valid'].' TCP/UDP valide; '.(int)$r['translated'].' con differenze di traduzione, '.(int)$r['unknown'].' con byte non disponibili, '.(int)$r['skipped'].' righe TCP/UDP incomplete o non interpretabili.</p>';
+                if($r['rows'])iptm_view_table(['Protocollo','Origine','Destinazione','Origine risposta','Destinazione risposta','Differenza compatibile con NAT','Byte originale','Byte risposta'],$r['rows'],'Prime 100 tuple');
+                echo '<p class="mut">Confronto delle tuple del campione conntrack, non attribuzione certa a una regola NAT. Non comprende flussi già scaduti e non archivia dati.</p>';
+            }catch(Throwable $e){iptm_view_error('Analisi tuple non disponibile: filtro o campione non valido.');}
+        }
+        echo '</details>';
+    }
+    $cn = conn_parse($o);
+    try{$filters=iptm_conn_filters($_GET);$filtered=iptm_conn_filtered($cn,$filters);}catch(InvalidArgumentException $e){iptm_view_error($e->getMessage());echo '<p><a href="?p=conns">Azzera filtri</a></p></div>';return;}
+    $by = []; $src = []; foreach ($cn as $x) { $by[$x['proto'] . ($x['state'] ? '/' . $x['state'] : '')] = ($by[$x['proto'] . ($x['state'] ? '/' . $x['state'] : '')] ?? 0) + 1; $src[$x['src']] = ($src[$x['src']] ?? 0) + 1; } arsort($by); arsort($src); $tb = []; foreach ($cn as $x) $tb[$x['src']] = ($tb[$x['src']] ?? 0) + (int)$x['bytes']; arsort($tb);
     echo '<p class=mut>' . count($cn) . ' connessioni. ' . implode(' · ', array_map(fn($k, $v) => h($k) . ' <b>' . $v . '</b>', array_keys($by), $by)) . '</p><div class=iptm-stat-sources><div class=card><h3>Origini più attive</h3><table class=iptm-conns-summary><thead><tr><th scope=col>Dispositivo / origine</th><th scope=col>Conn.</th><th scope=col>Azioni</th></tr></thead><tbody>';
     foreach (array_slice($src, 0, 8, true) as $k => $v) echo '<tr><td>' . iptm_ip_html((string)$k) . '</td><td>' . $v . '</td><td>' . blk_btn($k, 'p=conns') . '</td></tr>'; echo '</tbody></table></div><div class=card><h3>Più traffico (origine)</h3><table class=iptm-conns-summary><thead><tr><th scope=col>Dispositivo / origine</th><th scope=col>Traffico</th></tr></thead><tbody>'; foreach (array_slice($tb, 0, 8, true) as $k => $v) echo '<tr><td>' . iptm_ip_html((string)$k) . '</td><td>' . hb((int)$v) . '</td></tr>'; echo '</tbody></table><p class=mut>Richiede la contabilità conntrack (Hardening kernel).</p></div></div>
-<p><input id=tfilter data-table="#ctab" placeholder="Filtra (IP, porta, protocollo, stato)…"></p><div class="iptm-conns-scroll" data-iptm-layout="scroll" role="region" aria-label="Elenco connessioni" tabindex="0"><table id="ctab" class="iptm-conns-table"><colgroup><col class="ct-proto"><col class="ct-state"><col class="ct-source"><col class="ct-dest"><col class="ct-traffic"><col class="ct-ttl"><col class="ct-actions"></colgroup><thead><tr><th scope=col>Proto</th><th scope=col>Stato</th><th scope=col>Origine</th><th scope=col>Destinazione</th><th scope=col>Traffico</th><th scope=col>TTL</th><th scope=col>Azioni</th></tr></thead><tbody>';
-    usort($cn, fn($a, $b) => $b['bytes'] <=> $a['bytes']);
-    foreach (array_slice($cn, 0, 300) as $x) echo '<tr><td data-label="Proto" class="ct-proto">' . h($x['proto']) . '</td><td data-label="Stato" class="ct-state">' . h($x['state']) . '</td><td data-label="Origine" class="ct-source">' . iptm_ip_html((string)$x['src'], $x['sport'] !== '' ? ':'.$x['sport'] : '') . '</td><td data-label="Destinazione" class="ct-dest">' . iptm_ip_html((string)$x['dst'], $x['dport'] !== '' ? ':'.$x['dport'] : '') . '</td><td data-label="Traffico" class="ct-traffic">' . hb($x['bytes']) . '</td><td data-label="TTL" class="ct-ttl">' . h((string)$x['ttl']) . 's</td><td data-label="Azioni" class="ct-actions"><div class="ops iptm-conns-actions">
+<form method=get class="iptm-workspace-form"><input type=hidden name=p value=conns><div class=row>' . '<label class=fl><span>Famiglia</span>'.sel('ct_family',[''=>'Tutte','4'=>'IPv4','6'=>'IPv6'],$filters['family']).'</label>' . '<label class=fl><span>IP origine o destinazione</span><input name=ct_ip value="'.h($filters['ip']).'"></label><label class=fl><span>Protocollo</span><input name=ct_proto value="'.h($filters['proto']).'"></label><label class=fl><span>Porta</span><input name=ct_port inputmode=numeric value="'.h($filters['port']).'"></label><label class=fl><span>Stato</span><input name=ct_state value="'.h($filters['state']).'"></label></div><div class=ops><button type=submit>Filtra campione</button><a class="btn s" href="?p=conns">Azzera</a></div></form><p class=mut>'.(int)$filtered['total'].' corrispondenze su '.count($cn).' righe lette; non costituisce un conteggio garantito dell’intera tabella kernel. I riepiloghi sopra riguardano il campione non filtrato.</p><div class="iptm-conns-scroll" data-iptm-layout="scroll" role="region" aria-label="Elenco connessioni" tabindex="0"><table id="ctab" class="iptm-conns-table"><colgroup><col class="ct-proto"><col class="ct-state"><col class="ct-source"><col class="ct-dest"><col class="ct-traffic"><col class="ct-ttl"><col class="ct-actions"></colgroup><thead><tr><th scope=col>Proto</th><th scope=col>Stato</th><th scope=col>Origine</th><th scope=col>Destinazione</th><th scope=col>Traffico</th><th scope=col>TTL</th><th scope=col>Azioni</th></tr></thead><tbody>';
+    foreach ($filtered['rows'] as $x) echo '<tr><td data-label="Proto" class="ct-proto">' . h($x['proto']) . '</td><td data-label="Stato" class="ct-state">' . h($x['state']) . '</td><td data-label="Origine" class="ct-source">' . iptm_ip_html((string)$x['src'], $x['sport'] !== '' ? ':'.$x['sport'] : '') . '</td><td data-label="Destinazione" class="ct-dest">' . iptm_ip_html((string)$x['dst'], $x['dport'] !== '' ? ':'.$x['dport'] : '') . '</td><td data-label="Traffico" class="ct-traffic">' . hb($x['bytes']) . '</td><td data-label="TTL" class="ct-ttl">' . h((string)$x['ttl']) . 's</td><td data-label="Azioni" class="ct-actions"><div class="ops iptm-conns-actions">
 <form method=post>' . fh('p=conns') . '<input type=hidden name=action value=conn_kill>' . implode('', array_map(fn($k) => '<input type=hidden name=' . $k . ' value="' . h($x[$k]) . '">', ['proto', 'src', 'dst', 'sport', 'dport'])) . '<button class="s sm" title="Chiudi questa connessione" aria-label="Chiudi questa connessione">Chiudi</button></form>' . blk_btn($x['src'], 'p=conns') . '</div></td></tr>';
-    echo '</tbody></table></div></div>';
+    echo '</tbody></table></div>';
+    $params=['ct_family'=>$filters['family'],'ct_ip'=>$filters['ip'],'ct_proto'=>$filters['proto'],'ct_port'=>$filters['port'],'ct_state'=>$filters['state']];
+    echo '<nav class=ops aria-label="Pagine connessioni"><span>Pagina '.(int)$filtered['page'].' di '.(int)$filtered['pages'].'</span>';
+    foreach([-1=>'Precedente',1=>'Successiva'] as $delta=>$label){$next=$filtered['page']+$delta;if($next>=1&&$next<=$filtered['pages'])echo '<a class="btn s" href="?'.h(http_build_query(['p'=>'conns','ct_page'=>$next]+$params)).'">'.h($label).'</a>';}
+    echo '</nav></div>';
 }
 /**
  * One logical device per MAC across IEEE/neighbor inventory and DHCP/ARP leases.
@@ -847,6 +876,28 @@ function iptm_devices_unified(array $inventory, array $network, array $classific
     });
     return $rows;
 }
+
+/** Compare observed claims, not device identity. A conflict can be a stale lease. */
+function iptm_device_conflicts(array $rows,int $limit=100): array {
+    $byIp=[];$unknown=[];$limit=max(1,min(200,$limit));
+    foreach($rows as $row){
+        $mac=$row['mac']??'';
+        if(!is_string($mac)||!preg_match('/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/D',$mac))continue;
+        if(($row['kind']??'unknown')==='unknown'&&count($unknown)<$limit)$unknown[]=[$mac,implode(', ',(array)($row['ips']??[])),implode(', ',(array)($row['interfaces']??[]))];
+        foreach((array)($row['ips']??[]) as $ip){
+            if(!is_string($ip)||!filter_var($ip,FILTER_VALIDATE_IP))continue;
+            $ip=inet_ntop(inet_pton($ip));
+            // Link-local IPv6 is interface-scoped; the merged inventory does not
+            // reliably associate each address with its interface.
+            if(str_contains($ip,':')&&str_starts_with(bin2hex(inet_pton($ip)),'fe')&&(ord(inet_pton($ip)[1])&0xc0)===0x80)continue;
+            $byIp[$ip][$mac]=true;
+        }
+    }
+    $conflicts=[];$count=0;
+    foreach($byIp as $ip=>$macs)if(count($macs)>1){$count++;if(count($conflicts)<$limit)$conflicts[]=[$ip,implode(', ',array_keys($macs))];}
+    return ['conflicts'=>$conflicts,'total'=>$count,'unknown'=>$unknown];
+}
+
 function pg_devices() {
     $inventory = iptm_security_read('mac-inventory');
     $state = S_get();
@@ -857,6 +908,17 @@ function pg_devices() {
     );
     $classLabels = ['unknown' => 'Da riconoscere', 'iot' => 'IoT', 'trusted' => 'Fidato', 'guest' => 'Ospite'];
     $selectable = 0;
+    if($admin){
+        iptm_device_history_panel();
+        $findings=iptm_device_conflicts($rows);
+        iptm_view_start('Verifica dispositivi','Riscontri sulle osservazioni ARP, DHCP e inventario MAC: non sono prove di spoofing. Nessuna quarantena automatica.');
+        echo '<p>'.(int)$findings['total'].' indirizzi associati a MAC differenti nel campione; verificare lease obsoleti e segmenti sovrapposti.</p>';
+        if($findings['conflicts'])iptm_view_table(['IP','MAC osservati'],$findings['conflicts'],'Associazioni IP ambigue');
+        if($findings['total']>count($findings['conflicts']))echo '<p class=mut>Elenco limitato alle prime 100 anomalie.</p>';
+        if($findings['unknown'])iptm_view_table(['MAC','IP','Interfacce'],$findings['unknown'],'Dispositivi da classificare (massimo 100)');
+        echo iptm_view_link('zones','Gestisci policy e quarantena');
+        iptm_view_end();
+    }
     echo '<div class=card><h2>Dispositivi · inventario unificato</h2>';
     echo '<p class=mut>Unica vista di cache ARP, lease DHCP e database vendor IEEE locale. La classificazione IoT è manuale; per generare policy usa <a href="?p=zones">Zone di rete</a>. Senza VLAN, il filtro protegge soltanto il traffico che attraversa DietPi.</p>';
     if (empty($inventory['ok'])) {
@@ -1007,7 +1069,20 @@ function pg_ips() {
 
     if ($tab === 'avvisi') {
         [$c, $o] = priv('su-alerts', null, ['120']);
-        $a = ips_parse($o);
+        $a = $c===0?ips_parse($o):[];
+        if(($_SESSION['role']??'viewer')==='admin'){
+            iptm_view_start('Riscontri CrowdSec / Suricata','Corrispondenze IPv4/IPv6, inclusi intervalli CIDR, fra le sorgenti degli avvisi e le decisioni restituite. Non dimostrano causalità, contemporaneità o applicazione effettiva del ban.');
+            [$csRc,$csRaw]=priv('cs-decisions');
+            if($c!==0||$csRc!==0)iptm_view_error('Almeno una fonte non disponibile: confronto non eseguito.');
+            else{
+                try{
+                    $overlap=iptm_security_overlap_dual($a,iptm_cs_decision_rows($csRaw));
+                    echo '<p>'.(int)$overlap['total'].' indirizzi in comune; '.(int)$overlap['excluded'].' decisioni non interpretabili come IP/CIDR. Nessuna decisione viene creata.</p>';
+                    if($overlap['rows'])iptm_view_table(['IP sorgente','Avvisi Suricata','Decisioni corrispondenti'],$overlap['rows'],'Riscontri osservati (massimo 50)');
+                }catch(Throwable $e){iptm_view_error('Confronto non disponibile: campione non valido o troppo grande.');}
+            }
+            iptm_view_end();
+        }
         if ($a) {
             $sg = []; $sr = [];
             foreach ($a as $x) { $sg[$x['sig']] = ($sg[$x['sig']] ?? 0) + 1; $sr[$x['src']] = ($sr[$x['src']] ?? 0) + 1; }
@@ -1135,10 +1210,28 @@ function pg_history() {
         try{$old=iptm_rules_backup_read($compare);$current=$compare[7]==='6'?v6_get():get_draft();
             // Render a single bounded comparison rather than spawning diff for every row.
             if(strlen($current)>4194304)throw new RuntimeException('Bozza oltre 4 MiB.');
-            if($old===$current)echo '<p>Nessuna differenza.</p>';else{echo '<details open><summary>Backup</summary><pre>'.iptm_view_text(substr($old,0,65536)).'</pre></details><details><summary>Bozza attuale</summary><pre>'.iptm_view_text(substr($current,0,65536)).'</pre></details><p class="mut">Anteprime fino a 64 KiB per versione.</p>';}
+            iptm_revision_render($old,$current,'Backup','Bozza');
+            if($old===$current)echo '<p>Nessuna differenza nei byte.</p>';else{echo '<details open><summary>Backup</summary><pre>'.iptm_view_text(substr($old,0,65536)).'</pre></details><details><summary>Bozza attuale</summary><pre>'.iptm_view_text(substr($current,0,65536)).'</pre></details><p class="mut">Anteprime fino a 64 KiB per versione.</p>';}
         }catch(Throwable $e){iptm_view_error($e->getMessage());}}
     iptm_view_end();
-    if ($admin) iptm_rule_backup_tools();
+    if($admin){
+        iptm_rule_backup_tools();
+        iptm_view_start('Deriva delle configurazioni','Confronto strutturale, in sola lettura. Le differenze possono dipendere anche da integrazioni esterne legittime.');
+        echo iptm_view_link('history','Controlla IPv4',['drift'=>'4']).iptm_view_link('history','Controlla IPv6',['drift'=>'6']);
+        $family=$_GET['drift']??'';
+        if(in_array($family,['4','6'],true)){
+            try{
+                $draft=$family==='6'?v6_get():get_draft();
+                [$rc,$persistent]=run([BIN_SUDO,'-n',HELPER,$family==='6'?'cat6':'cat'],null,8.0,4194305);
+                [$lc,$live]=run([BIN_SUDO,'-n',HELPER,$family==='6'?'save6':'save'],null,8.0,4194305);
+                if($rc!==0||$lc!==0||!is_string($persistent)||!is_string($live))throw new RuntimeException('Configurazione persistente o kernel non leggibile.');
+                iptm_revision_render($persistent,$draft,'Persistente','Bozza');
+                iptm_revision_render($persistent,$live,'Persistente','Kernel');
+                echo '<p class=mut>Acquisizioni successive: non sono uno snapshot atomico. La bozza può coincidere con il file persistente quando non ne esiste una separata.</p>';
+            }catch(Throwable $e){iptm_view_error('Confronto non disponibile: '.($e instanceof RuntimeException?$e->getMessage():'errore di acquisizione'));}
+        }
+        iptm_view_end();
+    }
     iptm_view_start('Registro operazioni','Ultime 80 righe disponibili; nessuna modifica ai log.');
     $rows=[];$file=DATA_DIR.'/audit.log';if(is_file($file)&&!is_link($file)&&($fp=@fopen($file,'rb'))){$size=filesize($file);if($size>131072){fseek($fp,-131072,SEEK_END);fgets($fp);} $tail=stream_get_contents($fp,131072);fclose($fp);foreach(array_slice(array_reverse(explode("\n",trim((string)$tail))),0,80) as $line)if($line!=='')$rows[]=array_pad(explode("\t",$line,4),4,'');}
     iptm_view_table(['Quando','Utente','IP','Operazione'],$rows,'Operazioni recenti');iptm_view_end();
@@ -1295,12 +1388,14 @@ function iptm_ops_events(string $journal, string $q = '', int $limit = 100): arr
 /** Read-only firewall security operations; not the security commit or QoS console. */
 function pg_security_operations(): void {
     $tab = (string)($_GET['t'] ?? 'summary');
-    if (!in_array($tab, ['summary','policies'], true)) $tab = 'summary';
+    if (!in_array($tab, ['summary','policies','history'], true)) $tab = 'summary';
     echo '<div class="card"><h2>Centro operativo · Sicurezza</h2>';
     echo '<p class=mut>Analisi in sola lettura di regole iptables IPv4 e contatori. Nessuna applicazione, cattura o modifica della rete. I contatori possono azzerarsi dopo riavvii o ricaricamenti.</p>';
     echo '<div class=ops><a class="btn '.($tab==='summary'?'g':'s').'" href="?p=operations&amp;t=summary">Panoramica</a> '
         .'<a class="btn '.($tab==='policies'?'g':'s').'" href="?p=operations&amp;t=policies">Esplora policy</a> '
+        .(($_SESSION['role']??'viewer')==='admin'?'<a class="btn s" href="?p=operations&amp;t=history">Campioni e contatori</a> ':'')
         .'<a class="btn s" href="?p=log">Registro eventi</a></div></div>';
+    if($tab==='history'){iptm_counter_history_panel();return;}
     $L=live_state();
     if (empty($L['ok'])) {
         echo '<div class="card msg warn">Stato delle policy non disponibile: lettura iptables-save/helper fallita. Non significa che il firewall sia disabilitato. <a href="?p=postcheck">Apri diagnosi</a>.</div>';
@@ -1454,6 +1549,8 @@ function pg_tracer() {
     echo '<label class="fl"><span>Famiglia</span><select name="family"><option value="4"'.($query('family','4')==='4'?' selected':'').'>IPv4</option><option value="6"'.($query('family','4')==='6'?' selected':'').'>IPv6</option></select></label>';
     foreach(['flow'=>['Percorso',['local'=>'Verso questo host (INPUT)','forward'=>'Attraverso il router (FORWARD)','out'=>'Da questo host (OUTPUT)'],'local'],'in'=>['Ingresso',$options,''],'out'=>['Uscita',$options,''],'proto'=>['Protocollo',['tcp'=>'TCP','udp'=>'UDP','icmp'=>'ICMP','ipv6-icmp'=>'ICMPv6'],'tcp'],'state'=>['Stato',['NEW'=>'Nuova connessione','ESTABLISHED'=>'Connessione stabilita'],'NEW'],'direction'=>['Direzione conntrack',[''=>'Automatica / sconosciuta','ORIGINAL'=>'Originale','REPLY'=>'Risposta'],'']] as $key=>[$label,$choices,$default])echo '<label class="fl"><span>'.iptm_view_text($label).'</span>'.sel($key,$choices,$query($key,$default)).'</label>';
     foreach(['src'=>['IP origine','192.168.1.50'],'dst'=>['IP destinazione','192.168.1.2'],'sport'=>['Porta origine','50000'],'dport'=>['Porta destinazione','22'],'mac'=>['MAC di ingresso (facoltativo)','02:00:00:00:00:01'],'icmp'=>['Tipo ICMP / ICMPv6','echo-request'],'hoplimit'=>['Hop limit IPv6','255']] as $key=>[$label,$ph])echo '<label class="fl"><span>'.iptm_view_text($label).'</span><input name="'.$key.'" value="'.h($query($key)).'" placeholder="'.h($ph).'"'.(in_array($key,['src','dst'],true)?' required':'').'></label>';
+    $canCompare=($_SESSION['role']??'viewer')==='admin';
+    if($canCompare)echo '<label class="fl"><span><input type="checkbox" name="compare_live" value="1"'.($query('compare_live')==='1'?' checked':'').'> Confronta con le regole lette dal kernel</span><small>Solo lettura: non invia pacchetti e non verifica i match dinamici.</small></label>';
     echo '</div><div class="iptm-workspace-actions"><button type="submit" class="g">Esegui simulazione</button></div></form>';iptm_view_end();
     if(!array_key_exists('src',$_GET)&&!array_key_exists('dst',$_GET))return;
     iptm_view_start('Risultato teorico');
@@ -1461,13 +1558,41 @@ function pg_tracer() {
     $notes=array_unique((array)($result['nt']??[]));$verdict=(string)($result['verdict']??'');
     echo '<p><strong>'.iptm_view_text($notes?'Esito condizionato (non determinato con certezza)':match($verdict){'ACCEPT'=>'Accettato nella simulazione','DROP'=>'Scartato nella simulazione','REJECT'=>'Rifiutato nella simulazione',default=>'Esito non determinato'}).'</strong></p>';
     if($notes)echo '<p class="msg warn" role="status">Esito illustrativo: '.iptm_view_text($verdict).'. Non è una decisione accertata del kernel.</p>';
-    if(!empty($result['where']))echo '<p>Decisione: '.iptm_view_text($result['where']).'</p>';
+    $decision=iptm_lab_decision($result);
+    echo '<p class="mut">Origine: bozza · SHA-256 <code>'.h(hash('sha256',$text)).'</code></p>';
+    if($decision['kind']!=='none'){
+        echo '<h3>Motivo del blocco simulato</h3>';
+        iptm_view_table(['Tabella / catena','Origine','Regola o policy'],[[$decision['location'],$decision['kind']==='policy'?'Policy predefinita':'Regola n. '.$decision['position'],$decision['rule']]],'Decisione terminale nella simulazione');
+    }elseif(!empty($result['where']))echo '<p>Decisione: '.iptm_view_text($result['where']).'</p>';
     if(!empty($result['k']['dnat']))echo '<p>DNAT: '.iptm_view_text($result['k']['d'].':'.$result['k']['dport']).'</p>';
     if(!empty($result['k']['snat']))echo '<p>SNAT: '.iptm_view_text($result['k']['snat']).'</p>';
     $rows=[];foreach($result['steps'] as [$table,$chain,$n,$rule])$rows[]=[$table.' / '.$chain,$n?:'Policy',$rule];
     iptm_view_table(['Tabella / catena','Posizione','Regola'],$rows,'Percorso simulato');
     foreach($notes as $note)echo '<p class="mut">'.iptm_view_text($note).'</p>';
     echo '<p class="mut">Routing, ipset, limiti dinamici e payload non sono completamente simulati. Verifica la connettività durante la prova reale.</p>';iptm_view_end();
+    if(!$canCompare||$query('compare_live')!=='1')return;
+    iptm_view_start('Confronto bozza / kernel','Confronto statico sul medesimo pacchetto. Il dump non è una prova del traffico reale e può cambiare durante la lettura.');
+    try{
+        [$rc,$liveText]=run([BIN_SUDO,'-n',HELPER,$packet['family']==='6'?'save6':'save'],null,8.0,1048576);
+        if($rc!==0||!is_string($liveText)||trim($liveText)===''||strlen($liveText)>1048576||substr_count($liveText,"\n")>6000||!preg_match('/^\*filter\s*$/m',$liveText))throw new RuntimeException('Dump del kernel non disponibile o oltre i limiti.');
+        $liveModel=parse_rules($liveText);
+        if(tb($liveModel,'filter')<0)throw new RuntimeException('Tabella filter non disponibile.');
+        foreach($liveModel as $block)if(($block['k']??'')==='table'&&empty($block['closed']))throw new RuntimeException('Dump del kernel incompleto.');
+        $liveResult=lab46_trace_packet($liveModel,$packet);
+        $liveDecision=iptm_lab_decision($liveResult);
+        iptm_view_table(['Origine','Esito teorico','Decisione terminale'],[
+            ['Bozza',$verdict,$decision['location']?:'Non individuata'],
+            ['Kernel',$liveResult['verdict'],$liveDecision['location']?:'Non individuata']
+        ],'Confronto degli esiti teorici');
+        $comparison=iptm_lab_compare($result,$liveResult);
+        echo '<p>'.iptm_view_text(match($comparison){'same'=>'Stesso esito teorico; non dimostra equivalenza delle policy.','different'=>'Esiti teorici differenti: verifica le regole e le integrazioni attive.',default=>'Confronto non determinato.'}).'</p>';
+        echo '<p class="mut">Dump kernel · SHA-256 <code>'.h(hash('sha256',$liveText)).'</code></p>';
+        if($liveDecision['kind']!=='none')iptm_view_table(['Tabella / catena','Origine','Regola o policy'],[[$liveDecision['location'],$liveDecision['kind']==='policy'?'Policy predefinita':'Regola n. '.$liveDecision['position'],$liveDecision['rule']]],'Decisione terminale nel dump');
+        $liveRows=[];foreach($liveResult['steps'] as [$table,$chain,$n,$rule])$liveRows[]=[$table.' / '.$chain,$n?:'Policy',$rule];
+        iptm_view_table(['Tabella / catena','Posizione','Regola'],$liveRows,'Percorso teorico nel dump kernel');
+        foreach(array_unique((array)($liveResult['nt']??[])) as $note)echo '<p class="mut">'.iptm_view_text($note).'</p>';
+    }catch(Throwable $e){iptm_view_error('Confronto kernel non disponibile o incompleto. La simulazione della bozza resta consultabile.');}
+    iptm_view_end();
 }
 
 function pg_lists() {
@@ -1539,6 +1664,8 @@ function pg_v6() {
         dd('Prefissi peer WireGuard IPv6', '<input name=wg_prefix value="' . h($V['wg_prefix'] ?? '') . '" data-iptm-layout="mw420">', 'Necessari per accesso IPv6 dal tunnel; separati da virgola.') . dd('Prefissi fidati', '<input name=lan_prefix value="' . h($V['lan_prefix']) . '" data-iptm-layout="mw420">', 'Separati da virgola (es. fe80::/10,2001:db8:1::/64). Da questi prefissi si accede ai servizi.') .
         dd('Servizi', $ck('icmp', 'ICMPv6 (necessario)') . $ck('dhcp6', 'DHCPv6 client') . $ck('ssh', 'SSH') . $ck('log', 'Log scarti') . $ck('crowdsec', 'CrowdSec IPv6') . $ck('bogon', 'Scarta ULA/documentazione dal WAN') . $ck('ssh_rl', 'Limite tentativi SSH')) . dd('WireGuard IPv6 / NAT66', $ck('wg_on', 'Consenti traffico WireGuard IPv6') . '<label class=fl><span>Interfaccia VPN</span>' . sel('wg_if', $wgOpts, (string)$V['wg_if']) . '</label><label class=fl><span>Porta UDP WireGuard</span><input name=wg_port value="' . h((string)$V['wg_port']) . '" data-iptm-layout="ui-ebb13c75de"></label>' . $ck('wg_input', 'I client raggiungono il router') . $ck('wg_lan', 'I client raggiungono la LAN') . $ck('wg_internet','WireGuard → Internet IPv6 (solo router con WAN distinta)') . $ck('wg_lan_to_vpn','LAN → peer IPv6 (limitato dai profili)'), 'Attivala se il server DietPi-WireGuard usa IPv6/NAT66 e il firewall IPv6 IPTM è attivo. La porta deve coincidere con quella del server.') . dd('Set CrowdSec IPv6', '<input name=cs_sets value="' . h($V['cs_sets']) . '" data-iptm-layout="mw420">', 'Set del bouncer (crowdsec6-blacklists-0 … -3). Devono esistere al momento dell\'applicazione.') . dd('Porta SSH', '<input name=ssh_port value="' . h($V['ssh_port']) . '" data-iptm-layout="ui-ebb13c75de">') . dd('Altre porte TCP', '<input name=ports value="' . h($V['ports']) . '" placeholder="80,443" data-iptm-layout="mw240">') .
         (iptm_wg_profiles4_enabled($S)?'<p class="msg warn">Profili IPv4 attivi: selezionare la stessa interfaccia VPN IPv6: la guardia è obbligatoria; senza peer IPv6 configurati blocca le nuove connessioni. Le sessioni esistenti non vengono interrotte.</p>':'').iptm_wg_profile_editor($V,($_SESSION['role']??'viewer')==='viewer',6,iptm_wg_profiles4_enabled($S)).
+        '<fieldset><legend>Restrizioni temporali IPv6 (transito LAN)</legend><label class="fl">Un criterio per riga<textarea name="acl6_schedule" maxlength="8192" rows="5" spellcheck="false">'.h(is_string($V['acl6_schedule'])?$V['acl6_schedule']:'').'</textarea></label><p class="mut">Formato: sorgente|tcp o udp|porte|giorni|inizio|fine|data inizio UTC|data fine UTC. Giorni Mon,Tue,Wed,Thu,Fri,Sat,Sun oppure *. Date facoltative: lasciare vuoti i campi mantenendo i separatori. Esempio: <code>2001:db8:1::/64|tcp|443|Mon,Fri|20:00|23:00||</code>. Fine esclusiva, UTC. Blocca il traffico in uscita dalla sorgente anche per sessioni esistenti, non il traffico locale o L2. Non crea permessi. Verificare anche IPv4.</p><label><input type="checkbox" name="acl6_change_confirm" value="1"> Confermo eventuali modifiche ai criteri esistenti</label></fieldset>'.
+        '<fieldset><legend>Limiti temporali IPv6 (permessi esistenti)</legend><label class="fl">Un criterio per riga<textarea name="time_gate6" maxlength="8192" rows="5" spellcheck="false">'.h(is_string($V['time_gate6']??'')?($V['time_gate6']??''):'').'</textarea></label><p class="mut">Formato: local o forward|host LAN|host destinazione originale|tcp o udp|porta|inizio UTC|fine UTC. Esempio: <code>forward|2001:db8:1::10|2001:db8:2::20|tcp|443|2027-01-01T08:00|2027-01-01T18:00</code>. local = INPUT e risposte OUTPUT, forward = entrambe le direzioni del transito. Fuori finestra DROP; dentro finestra nessun nuovo permesso. Non usare per il solo accesso amministrativo disponibile. Loopback escluso in modalità local, orologio corretto necessario.</p><label><input type="checkbox" name="time_gate6_confirm" value="1"> Confermo eventuali modifiche ai limiti esistenti</label></fieldset>'.
         '<p><input type=hidden name=_settings_rev value="'.h((string)($GLOBALS['_settings_read_sha']??'')).'"><input type=hidden name=_form_complete value=1><button>💾 Genera la bozza IPv6</button></p></form><h3>Regole IPv6 (bozza)</h3><form method=post>' . fh('p=v6') . '<input type=hidden name=rev6 value=' . h($v6Rev) . '><input type=hidden name=action value=v6_raw><textarea name=txt rows=18 spellcheck=false>' . h($txt) . '</textarea>' . '<div class="ops iptm-action-toolbar">' . iptm_trial_timeout_field('6') . '<button class=s>Salva testo</button>
 <button class=s name=action value=v6_test>Salva e verifica sintassi</button><button class=g name=action value=v6_apply'.(($v6KernelDisabled || pending())?' disabled title="IPv6 disabilitato o transazione in corso"':'').'>Applica in prova</button><button class=d name=action value=v6_reset>Scarta bozza</button></div></form></div>';
     echo iptm_shadow_review6_ui($txt);
@@ -1565,7 +1692,7 @@ function pg_admin() {
         foreach ($U as $n => $u) echo '<tr><td>' . h($n) . '</td><td><form method=post class=ops>' . fh('p=admin') . '<input type=hidden name=action value=user_role><input type=hidden name=user value="' . h($n) . '">' . sel('role', ['admin' => 'amministratore', 'viewer' => 'sola lettura'], $u['role'] ?? 'viewer', 'data-iptm-layout="ui-75d5f75d1a"') . '<button class="s sm">Salva</button></form></td><td>' . (!empty($u['totp']) ? '✅' : '—') . '</td><td class=ops>
 <form method=post>' . fh('p=admin') . '<input type=hidden name=action value=user_reset2fa><input type=hidden name=user value="' . h($n) . '"><input type=password name=old autocomplete=current-password aria-label="Password amministratore" placeholder="Password amministratore" required><button class="s sm">Reset 2FA</button></form><form method=post>' . fh('p=admin') . '<input type=hidden name=action value=user_del><input type=hidden name=user value="' . h($n) . '"><button class="d sm">Elimina</button></form></td></tr>';
         echo '</table><form method=post class=row data-iptm-layout="mt10">' . fh('p=admin') . '<input type=hidden name=action value=user_add><label class=fl><span>Nuovo utente</span><input name=user pattern="[a-z0-9_.-]{2,20}" required></label><label class=fl><span>Ruolo</span>' . sel('role', ['viewer' => 'sola lettura', 'admin' => 'amministratore']) . '</label><label class=fl><span>Password</span><input type=password name=pw required></label><div class=fl><span>&nbsp;</span><button>Aggiungi</button></div></form></div>';
-        $evs = ['apply' => 'Applicazione in prova', 'confirm' => 'Conferma / salvataggio', 'revert' => 'Annullamento manuale', 'rollback' => 'Rollback automatico', 'login' => 'Accesso riuscito', 'loginfail' => 'Tentativi di accesso falliti', 'rulehit' => 'Hit su regole monitorate', 'ct_high' => 'Conntrack elevato (≥85%)'];
+        $evs = ['apply' => 'Applicazione in prova', 'confirm' => 'Conferma / salvataggio', 'revert' => 'Annullamento manuale', 'rollback' => 'Rollback automatico', 'login' => 'Accesso riuscito', 'loginfail' => 'Tentativi di accesso falliti', 'rulehit' => 'Hit su regole monitorate', 'ct_high' => 'Conntrack elevato (≥85%, controllo legacy)', 'ct_incident'=>'Conntrack: pressione e rientro automatici (85/70%)', 'monitor_health'=>'Disponibilità monitor conntrack: interruzione e ripristino'];
         $queueDir=DATA_DIR.'/notification-queue'; $queueCount=is_dir($queueDir)&&!is_link($queueDir)?count(glob($queueDir.'/*.json')?:[]):0;
         $queueStats=[];
         if(is_dir($queueDir)&&!is_link($queueDir))foreach(['enqueue','worker'] as $owner){
@@ -1576,7 +1703,7 @@ function pg_admin() {
         $queueLabels=['queued'=>'Accodati','full'=>'Rifiutati per coda piena','delivered'=>'Consegnati','invalid'=>'Non validi','cancelled'=>'Annullati','expired'=>'Scaduti','retry'=>'Nuovi tentativi'];
         $queueSummary=[];foreach($queueLabels as $key=>$label)$queueSummary[]=h($label).': '.(isset($queueStats[$key])?h((string)$queueStats[$key]):'—');
         [$timerRc,$timerState]=run(['/usr/bin/systemctl','is-active','iptm-notification.timer'],null,2.0,1024);
-        echo '<div class=card><h3>Notifiche</h3><p class=mut>Eventi in coda: '.h($queueCount).' · Timer: '.($timerRc===0?'attivo':'non verificato / non attivo').'</p><p class="mut">'.implode(' · ',$queueSummary).'</p><p class="mut">Contatori locali indicativi dalla prima registrazione: non certificano la consegna dopo un arresto improvviso.</p><p class="muted">Gli eventi ordinari vengono accodati. La prova verifica subito la risposta HTTP; sono consentite solo destinazioni HTTPS pubbliche sulla porta 443. Controlla il timer iptm-notification.timer se le notifiche non arrivano.</p><form method=post class=acc>' . fh('p=admin') . '<input type=hidden name=action value=notify_save>' . dd('Telegram: token del bot', '<input type=password name=tg_token value="' . h($N['tg_token']) . '" placeholder="123456:ABC…" autocomplete=off>') . dd('Telegram: chat ID', '<input name=tg_chat value="' . h($N['tg_chat']) . '" data-iptm-layout="mw200">') .
+        echo '<div class=card><h3>Notifiche</h3><p class=mut>Eventi in coda: '.h($queueCount).' · Timer: '.($timerRc===0?'attivo':'non verificato / non attivo').'</p><p class="mut">'.implode(' · ',$queueSummary).'</p><p class="mut">Contatori locali indicativi dalla prima registrazione: non certificano la consegna dopo un arresto improvviso.</p><p class="muted">Gli eventi ordinari vengono accodati. Per conntrack scegliere preferibilmente un solo tipo di avviso: il nuovo monitor automatico usa due campioni consecutivi e non richiede accessi web. Nessun replay degli eventi precedenti all’attivazione. La prova verifica subito la risposta HTTP; sono consentite solo destinazioni HTTPS pubbliche sulla porta 443. Controlla il timer iptm-notification.timer se le notifiche non arrivano.</p><form method=post class=acc>' . fh('p=admin') . '<input type=hidden name=action value=notify_save>' . dd('Telegram: token del bot', '<input type=password name=tg_token value="' . h($N['tg_token']) . '" placeholder="123456:ABC…" autocomplete=off>') . dd('Telegram: chat ID', '<input name=tg_chat value="' . h($N['tg_chat']) . '" data-iptm-layout="mw200">') .
             dd('Webhook (ntfy, Gotify…)', '<input name=webhook value="' . h($N['webhook']) . '" placeholder="https://ntfy.sh/mio-topic">') .
             dd('Alert su regole firewall', '<label><input type=checkbox name=rule_on value=1' . (!empty($N['rule_on']) ? ' checked' : '') . '> Abilita monitoraggio contatori</label><br><label class=mut>Soglia pacchetti (delta tra controlli) <input name=rule_min type=number min=1 max=1000000 value="' . h((string)($N['rule_min'] ?? 20)) . '" data-iptm-layout="ui-48a49aa0a8"></label><br><label class=mut>Pattern nelle regole (virgola) <input name=rule_patterns value="' . h($N['rule_patterns'] ?? 'DROP,REJECT,IPTM-DROP') . '" data-iptm-layout="mw420" placeholder="DROP,REJECT,IPTM-DROP,CROWDSEC"></label>', 'Il timer di monitoraggio confronta i contatori iptables: se una regola che contiene uno di questi testi guadagna almeno N pacchetti, invia un alert su Telegram/webhook. Richiede il timer watch attivo (installazione standard).') . dd('Eventi', implode('', array_map(fn($k, $l) => '<label style="display:block"><input type=checkbox name="ev[]" value=' . $k . (in_array($k, $N['ev'], true) ? ' checked' : '') . '> ' . $l . '</label>', array_keys($evs), $evs))) .
             '<p class=ops data-iptm-layout="ui-491198ddb7"><button>💾 Salva</button><button class=s name=action value=notify_test>Prova senza salvare</button></p></form></div>';
@@ -1626,4 +1753,94 @@ function pg_admin() {
 
 function hit_cell(array $HL, string $t, string $c, string $r): string {
     $x = $HL[$t . '|' . $c . '|' . rkey($r)] ?? null; if (!$x) return ''; return $x['p'] ? '<small title="' . h(hb($x['b'])) . '"><b>' . number_format($x['p']) . '</b> pkt</small>' : '<small class=mut title="mai scattata dall\'ultimo caricamento">0</small>';
+}
+
+function iptm_revision_render(string $before,string $after,string $from,string $to): void {
+    $d=iptm_revision_diff($before,$after);
+    echo '<h3>'.h($from.' → '.$to).'</h3><p>'.(int)$d['changed'].' catene differenti. Il confronto esclude contatori e commenti autonomi; non prova equivalenza semantica.</p>';
+    if($d['rows'])iptm_view_table(['Tabella','Catena','Policy prima','Policy dopo','Regole prima','Regole dopo','Prima posizione diversa','Prima','Dopo'],$d['rows'],'Differenze strutturali');
+    if($d['truncated'])echo '<p class=mut>Mostrate le prime 200 catene differenti.</p>';
+}
+
+function iptm_counter_history_panel(): void {
+    if(($_SESSION['role']??'viewer')!=='admin'){iptm_view_error('Sezione riservata agli amministratori.');return;}
+    iptm_view_start('Campioni automatici IPv4 e IPv6','Ultimi sei campioni per famiglia, massimo 24 ore, 2000 regole per campione. Il timer dedicato iptm-rule-counter acquisisce soltanto impronte e contatori; nessuna modifica alle regole.');
+    foreach(['4','6'] as $family){
+        echo '<h3>IPv'.h($family).'</h3>';
+        [$rc,$raw]=priv('counter-history',null,[$family]);
+        $s=$rc===0?json_decode($raw,true):null;
+        if(!is_array($s)||empty($s['available'])){echo '<p>Campioni non disponibili.</p>';continue;}
+        echo '<p>Ultimo campione: '.(int)($s['age']??0).' secondi fa. Contatori diminuiti esclusi: '.(int)($s['reset']??0).'.</p>';
+        $rows=[];foreach($s['samples']??[] as $r)$rows[]=[date('Y-m-d H:i:s',(int)$r[0]),$r[1],$r[2]];
+        iptm_view_table(['Ora locale','Regole','Impronta layout'],$rows,'Campioni automatici');
+        if(($s['status']??'')==='observed')iptm_view_table(['Impronta / occorrenza','Delta pacchetti','Delta byte'],$s['rows']??[],'Ultimi due campioni');
+        else echo '<p>Confronto non disponibile: campioni insufficienti oppure layout/boot modificato.</p>';
+    }
+    echo '<p class=mut>Impronte non equivalenti a UUID. Reset tra campioni e modifiche transitorie possono non essere rilevati. Nessun dato di flusso archiviato.</p>';
+    iptm_view_end();
+    iptm_view_start('Campioni manuali IPv4','Massimo sei campioni locali di contatori e occupazione conntrack; nessun indirizzo di flusso o payload archiviato. Intervallo minimo 60 secondi.');
+    iptm_view_form('operations&t=history','counter_capture');iptm_view_submit('Registra campione');
+    iptm_view_form('operations&t=history','counter_clear');iptm_view_submit('Azzera solo lo storico','d');
+    try{
+        $history=iptm_counter_history_read();$rows=[];
+        foreach($history as $s)$rows[]=[date('Y-m-d H:i:s',$s['at']),count($s['rules']),$s['flows']??'Non disponibile',substr($s['layout'],0,12)];
+        iptm_view_table(['Ora locale','Regole','Occupazione conntrack','Impronta ordine'],$rows,'Campioni registrati');
+        if(count($history)>=2){
+            $d=iptm_counter_deltas($history[count($history)-2],$history[count($history)-1]);
+            if($d['status']!=='observed')echo '<p class=mut>Riavvio, ordine o tempo cambiato: confronto non valido.</p>';
+            else{
+                echo '<p>'.(int)$d['reset'].' contatori diminuiti, esclusi. Le differenze non attestano continuità: un reset tra campioni può non essere rilevabile.</p>';
+                iptm_view_table(['Impronta regola / occorrenza','Delta pacchetti','Delta byte'],array_slice($d['rows'],0,80),'Ultimi due campioni · prime 80 regole');
+            }
+        }
+        echo '<p class=mut>Impronta SHA-256 del testo e tabella + occorrenza duplicato: non è un UUID persistente dopo una modifica. Occupazione conntrack non equivale a flussi storici.</p>';
+    }catch(Throwable $e){iptm_view_error('Storico non leggibile o non valido. L’archivio non viene sostituito automaticamente.');}
+    iptm_view_end();
+}
+
+function iptm_device_history_panel(): void {
+    if(($_SESSION['role']??'viewer')!=='admin')return;
+    iptm_auto_device_panel();
+    iptm_view_start('Storico associazioni IP/MAC','Acquisizione manuale dall’inventario MAC; massimo 12 campioni, 7 giorni al nuovo salvataggio, intervallo minimo 5 minuti. Cache e lease possono essere obsoleti. Nessuna quarantena automatica.');
+    iptm_view_form('devices','device_history_capture');iptm_view_submit('Registra osservazione');
+    iptm_view_form('devices','device_history_clear');
+    echo '<label><input type="checkbox" name="confirm_clear" value="1" required> Confermo la cancellazione dello storico locale</label>';
+    iptm_view_submit('Cancella storico','d');
+    try{
+        $h=iptm_device_history_read();$rows=[];
+        foreach($h as $s)$rows[]=[date('Y-m-d H:i:s',$s['at']),count($s['items'])];
+        iptm_view_table(['Ora locale','MAC associati a IP'],array_reverse($rows),'Campioni salvati');
+        if(count($h)>=2){
+            $d=iptm_device_changes($h[count($h)-2],$h[count($h)-1]);
+            echo '<p>'.(int)$d['total'].' variazioni fra gli ultimi due campioni. Non osservato non significa disconnesso.</p>';
+            if($d['rows'])iptm_view_table(['MAC','IP precedenti','IP successivi','Riscontro'],$d['rows'],'Variazioni (massimo 100)');
+        }
+    }catch(Throwable $e){iptm_view_error('Storico non disponibile o non valido.');}
+    iptm_view_end();
+}
+
+function iptm_auto_device_panel(): void {
+    iptm_view_start('Storico automatico cache vicini','Facoltativo, inizialmente disattivato. Un campione circa ogni ora sulla LAN dedicata, massimo 24 e 2 MiB. Nessuna scansione, nessun blocco; la cache non dimostra presenza. Attivazione o disattivazione azzera solo lo storico automatico.');
+    try{
+        $iface=iptm_auto_device_interface();$S=S_get();$lan=(string)($S['lan_if']??'');
+        echo '<p>Acquisizione: '.($iface===''?'Disattivata':h($iface)).'</p>';
+        iptm_view_form('devices','device_auto_config');
+        if($iface===''){
+            if(iptm_policy_interface($lan)&&$lan!==($S['wan_if']??'')&&isset(sys_ifaces()[$lan])){
+                echo '<input type="hidden" name="iface" value="'.h($lan).'"><label><input type="checkbox" name="confirm_auto" value="1" required> Attivo la raccolta locale delle associazioni IP/MAC su '.h($lan).'</label>';
+                iptm_view_submit('Attiva storico automatico');
+            }else echo '<p class="mut">Configurare prima la LAN dedicata.</p></form>';
+        }else{
+            echo '<input type="hidden" name="iface" value=""><label><input type="checkbox" name="confirm_auto" value="1" required> Confermo disattivazione e cancellazione dello storico automatico</label>';
+            iptm_view_submit('Disattiva e cancella','d');
+        }
+        if($iface!==''&&$iface!==$lan)echo '<p class="msg warn">La LAN configurata è cambiata: il worker sospende i nuovi campioni. Disattivare e riattivare sulla nuova LAN.</p>';
+        $h=iptm_auto_device_history(iptm_read_local_state(DATA_DIR.'/auto-device-observations.json',2097152)??'[]');
+        $h=array_values(array_filter($h,static fn($s)=>$s['at']>time()-86400&&$s['at']<=time()+60));
+        $rows=[];foreach($h as $s)$rows[]=[date('Y-m-d H:i:s',$s['at']),count($s['items'])];
+        if($iface!==''&&(!$h||time()-end($h)['at']>7200))echo '<p class="msg warn">Campioni recenti non disponibili. Verificare il timer iptm-aggregate.</p>';
+        if($rows)iptm_view_table(['Ora locale','MAC associati'],$rows,'Campioni automatici');
+        if(count($h)>=2){$d=iptm_device_changes($h[count($h)-2],$h[count($h)-1]);echo '<p>'.(int)$d['total'].' variazioni osservate; assenza dalla cache non equivale a disconnessione.</p>';if($d['rows'])iptm_view_table(['MAC','IP precedenti','IP successivi','Riscontro'],$d['rows'],'Variazioni automatiche');}
+    }catch(Throwable $e){iptm_view_error('Storico automatico non disponibile o configurazione non valida.');}
+    iptm_view_end();
 }

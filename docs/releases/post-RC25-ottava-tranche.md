@@ -1,0 +1,3 @@
+# Ottava tranche post-RC25
+
+Correzione del runtime Multi-WAN IPv4 sperimentale da console: stato iniziale probing, due successi/tre errori, outage totale unreachable e mantenimento del selettore reale senza ricostruirlo da dati obsoleti. Associazione dello storico al token di transazione, boot e configurazione WAN; nessun controllo di Internet oltre il gateway ICMP. Ripristino del connmark anche sui NEW ritrasmessi, esclusione destinazioni locali/multicast/broadcast, rollback della route esatta anziché flush della tabella. Non apre il runtime privilegiato alla UI. I test simulano i comandi e non certificano la rete reale, l’interazione con marcature esterne o la simmetria dei flussi. Manifest e pacchetti non rigenerati.

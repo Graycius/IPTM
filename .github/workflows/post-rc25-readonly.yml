@@ -1,0 +1,106 @@
+name: Post-RC25 read-only regression
+on:
+  push:
+    branches:
+      - develop/rc25-diagnostica-avanzata
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    if: github.ref == 'refs/heads/develop/rc25-diagnostica-avanzata'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: PHP version and syntax
+        run: |
+          php -v
+          find modules actions loader tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Read-only tests
+        run: |
+          php tests/lab_decision_test.php
+          php tests/advanced_readonly_test.php
+          php tests/network_inventory_test.php
+          php tests/acl_calendar_test.php
+          php tests/counter_observations_test.php
+          php tests/security_overlap_test.php
+          php tests/acl_identity_test.php
+          php tests/vpn_egress_guard_test.php
+          php tests/device_history_test.php
+          php tests/conntrack_pressure_test.php
+          php tests/acl6_schedule_test.php
+          php tests/time_gate4_test.php
+          php tests/time_gate_extended_test.php
+          php tests/forward_overlap_test.php
+          php tests/route_flow_test.php
+          php tests/nat11_test.php
+          php tests/quarantine_vlan_test.php
+          php tests/ipfix_snapshot_test.php
+          php tests/manual_rule_uuid_test.php
+          php tests/network_candidate_test.php
+      - name: Aggregate observer tests
+        run: python3 tests/aggregate_observer_test.py
+      - name: WAN runtime tests
+        run: |
+          python3 tests/wan_runtime_test.py
+          python3 tests/pbr6_runtime_test.py
+          python3 tests/proxyarp_runtime_test.py
+      - name: Device observation tests
+        run: python3 tests/automatic_device_test.py
+      - name: Incident notification tests
+        run: python3 tests/incident_notification_test.py
+      - name: Monitor availability tests
+        run: python3 tests/monitor_health_test.py
+      - name: Portable vault tests (simulated age)
+        run: python3 tests/bundle_vault_test.py
+      - name: Security temporal correlation tests
+        run: python3 tests/security_correlation_test.py
+      - name: Automatic rule counters
+        run: python3 tests/counter_observer_test.py
+      - name: Helper shell syntax
+        run: bash -n runtime/iptm-helper
+      - name: Install isolated laboratory dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends age keepalived conntrack
+      - name: Portable backup mount validation and real age round-trip
+        run: sudo -n python3 -B tests/portable_backup_test.py
+      - name: Local IPFIX receiver tests
+        run: |
+          python3 tests/ipfix_receiver_test.py
+          python3 tests/ipfix_exporter_test.py
+      - name: Typed observer recovery tests
+        run: python3 tests/observer_recovery_test.py
+      - name: Python syntax
+        run: python3 -m compileall -q extensions tools tests
+      - name: Kernel syntax in isolated namespace
+        run: bash tests/kernel_syntax.sh
+      - name: Isolated kernel traffic tests
+        run: bash tests/kernel_traffic.sh
+      - name: Real isolated conntrack DESTROY and IPFIX conversion
+        run: bash tests/ipfix_kernel_event.sh
+      - name: Real isolated PBR IPv6 kernel path and rollback
+        run: bash tests/pbr6_kernel_lab.sh
+      - name: Real isolated routed Proxy ARP and rollback
+        run: bash tests/proxyarp_kernel_lab.sh
+      - name: Real isolated VRRP IPv4 failover
+        run: bash tests/vrrp_kernel_lab.sh
+      - name: Build source snapshot (not installable)
+        run: |
+          mkdir -p /tmp/iptm-source
+          git archive --format=zip --output=/tmp/iptm-source/IPTM-post-RC25-sources.zip HEAD
+          cd /tmp/iptm-source && sha256sum IPTM-post-RC25-sources.zip > SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPTM-post-RC25-source-snapshot
+          path: /tmp/iptm-source/
+      - name: Build and verify RC27 candidate native update and clean setup
+        run: python3 tools/build_rc26.py /tmp/iptm-rc27
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPTM-RC27-candidate-packages
+          path: /tmp/iptm-rc27/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPTM-RC27-SHA256
+          path: /tmp/iptm-rc27/SHA256.txt

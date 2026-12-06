@@ -280,6 +280,44 @@ def ensure_notifications():
     except (OSError,ValueError,TypeError,KeyError,PostinstallError) as e:
         return {'ok':False,'error':'Installazione worker notifiche non riuscita: '+type(e).__name__}
 
+
+def ensure_aggregate_observations():
+    """Install a restricted, local, unprivileged timer only after software commit."""
+    import stat, pwd
+    from command_transport import durable_replace
+    try:
+        data='/var/lib/iptables-manager'
+        cfg=pathlib.Path('/etc/iptables-manager.web.json')
+        if cfg.exists() or cfg.is_symlink():
+            st=cfg.lstat()
+            if not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode&0o022 or st.st_size>65536:raise ValueError('unprotected config')
+            data=json.loads(cfg.read_text()).get('DATA_DIR',data)
+        if not isinstance(data,str) or not re.fullmatch(r'/[A-Za-z0-9._/-]{1,200}',data) or '..' in pathlib.Path(data).parts:raise ValueError('invalid data path')
+        st=pathlib.Path(data).lstat()
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid!=pwd.getpwnam('www-data').pw_uid or st.st_mode&0o022:raise ValueError('unprotected data path')
+        from observation_units import observation_units
+        units=observation_units(ENGINE.parent.parent,data)
+        for name in ('aggregate_observer.py','counter_observer.py','observation_units.py','portable_backup.py','ipfix_receiver.py','ipfix_exporter.py','observer_recovery.py'):
+            worker=ENGINE.with_name(name);st=worker.lstat()
+            if not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode&0o022 or st.st_nlink!=1:raise ValueError('unprotected worker')
+        for name,(desc,content) in units.items():
+            path=pathlib.Path('/etc/systemd/system')/name
+            if path.exists() or path.is_symlink():
+                st=path.lstat()
+                if not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode&0o022 or st.st_nlink!=1 or st.st_size>16384 or desc not in path.read_text().splitlines():raise ValueError('unknown existing unit')
+        for name,(_,content) in units.items():
+            durable_replace(pathlib.Path('/etc/systemd/system')/name,content,mode=0o644)
+        call('systemctl','daemon-reload',timeout=15)
+        for timer in ('iptm-aggregate.timer','iptm-rule-counter.timer'):
+            call('systemctl','enable','--now',timer,timeout=20)
+            call('systemctl','is-active','--quiet',timer,timeout=10)
+        for service in ('iptm-ipfix.service','iptm-ipfix-export.service'):
+            if call('systemctl','is-enabled','--quiet',service,timeout=10,check=False).returncode==0:
+                call('systemctl','restart',service,timeout=20)
+        return {'ok':True,'timers':['iptm-aggregate.timer','iptm-rule-counter.timer']}
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,PostinstallError,subprocess.TimeoutExpired) as e:
+        return {'ok':False,'error':'Aggregate observer: '+type(e).__name__}
+
 def ensure():
     if PENDING.exists() or PENDING.is_symlink():
         raise PostinstallError('Aggiornamento ancora in transazione: handoff rimandato')
@@ -299,6 +337,7 @@ def ensure():
         result['release_cleanup']=cleanup_after_legacy_commit(VERSION)
         result['retention']=ensure_retention()
         result['notifications']=notifications
+        result['aggregate_observations']=ensure_aggregate_observations()
         return result
 
 def schedule():

@@ -78,6 +78,7 @@ function fh(?string $back = null): string {
 }
 function save_model() {
     global $M, $rev;
+    iptm_assign_manual_rule_ids($M);
     $serialized = ser($M);
     if (!put_draft($serialized)) throw new RuntimeException('Impossibile salvare la bozza: spazio o permessi insufficienti.');
     $rev = hash('sha256',$serialized); // subsequent saves in this request use the new revision

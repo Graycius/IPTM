@@ -5717,6 +5717,9 @@ PY_LAN
   suricata-eve-summary)
     [ "$#" -eq 1 ] || exit 2
     iptm_exec_driver /usr/local/lib/iptables-manager/iptm-crowdsec-audit.py --eve-summary ;;
+  counter-history)
+    [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[46]$ ]] || exit 2
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/6.99.25/extensions/counter_observer.py read "$2" ;;
   operator-insights)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^(crowdsec|suricata|network|qos)$ ]] || exit 2
     iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/6.99.25/extensions/operator_insights.py "$2" ;;

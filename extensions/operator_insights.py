@@ -7,6 +7,8 @@ Never emits IP addresses or secrets. Explicitly bounded work for Atom N450.
 """
 from __future__ import annotations
 import collections
+import ipaddress
+import time
 import json
 import os
 from pathlib import Path
@@ -123,11 +125,74 @@ def analyze_eve(lines):
             'hour_buckets':sorted(hours.items())[-12:],'privacy':'no IP addresses or payloads','complete_inventory':False,'hour_timezone':'UTC'}
 
 
+
+def utc_timestamp(value):
+    if not isinstance(value,str) or len(value)>64 or not re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:?\d\d)',value):
+        return None
+    try:
+        dt=datetime.fromisoformat(value.replace('Z','+00:00'))
+        return dt.timestamp() if dt.tzinfo is not None else None
+    except (ValueError,OverflowError,OSError):
+        return None
+
+def correlate_alerts(lines, alerts, now):
+    """Match observed sources and explicit alert intervals, not ban status.
+    Do not export the addresses, payloads, usernames or raw events."""
+    if isinstance(alerts,dict):
+        alerts=alerts.get('alerts',alerts.get('items'))
+    if not isinstance(alerts,list) or len(alerts)>1000:
+        return {'available':False,'reason':'CrowdSec JSON assente o non interpretabile'}
+    windows=[];excluded=0
+    for row in alerts:
+        if not isinstance(row,dict):excluded+=1;continue
+        source=row.get('source')
+        start=utc_timestamp(row.get('start_at'));stop=utc_timestamp(row.get('stop_at'))
+        if not isinstance(source,dict) or start is None or stop is None or start>stop or stop-start>86400 or stop<now-86400-300 or start>now+60 or stop>now+60:
+            excluded+=1;continue
+        scope=source.get('scope');value=source.get('value')
+        if not isinstance(scope,str) or not isinstance(value,str) or len(value)>80:
+            excluded+=1;continue
+        try:
+            if scope.lower()=='ip':
+                addr=ipaddress.ip_address(value);net=ipaddress.ip_network(f'{addr}/{addr.max_prefixlen}')
+                # Source.Range may be the ASN range, not the alert scope.
+            elif scope.lower()=='range':
+                net=ipaddress.ip_network(value,strict=True)
+                if net.prefixlen==0:raise ValueError('unbounded scope')
+            else:raise ValueError('unsupported scope')
+        except ValueError:
+            excluded+=1;continue
+        windows.append((net,start-300,stop+300))
+    matched=set();hours=collections.Counter();pairs=0;observed=0;invalid=0
+    # Bound work independently of log size, and never rely on EVE line order.
+    for line in lines[-1200:]:
+        if not line or len(line)>131072:continue
+        try:row=strict_json_loads(line)
+        except (ValueError,UnicodeError):invalid+=1;continue
+        if not isinstance(row,dict) or row.get('event_type')!='alert':continue
+        stamp=utc_timestamp(row.get('timestamp'));ip=row.get('src_ip')
+        if stamp is None or not now-86400<=stamp<=now+60 or not isinstance(ip,str) or len(ip)>64:
+            invalid+=1;continue
+        try:addr=ipaddress.ip_address(ip)
+        except ValueError:invalid+=1;continue
+        observed+=1
+        hits=[i for i,(net,start,stop) in enumerate(windows) if addr.version==net.version and start<=stamp<=stop and addr in net]
+        if hits:
+            matched.update(hits);pairs+=len(hits)
+            hours[datetime.fromtimestamp(stamp,timezone.utc).strftime('%Y-%m-%dT%H')]+=1
+    return {'available':True,'suricata_observations':observed,'crowdsec_intervals':len(windows),
+            'crowdsec_matched':len(matched),'suricata_matched':sum(hours.values()),'pairs':pairs,
+            'excluded_crowdsec':excluded,'excluded_suricata':invalid,
+            'hour_buckets':sorted(hours.items())[-24:],'tolerance_seconds':300,
+            'window_seconds':86400,'partial':True,'privacy':'aggregate-only'}
+
 def suricata_summary():
     for path in EVE_PATHS:
         try:
             rows=safe_tail(path)
-            return {'available':True,'log_path':str(path),**analyze_eve(rows)}
+            alerts=bounded_json(execute(['cscli','alerts','list','-l','200','-o','json'],timeout=4))
+            return {'available':True,'log_path':str(path),**analyze_eve(rows),
+                    'correlation':correlate_alerts(rows,alerts,time.time())}
         except (FileNotFoundError,PermissionError,ValueError,OSError):continue
     return {'available':False,'reason':'EVE JSON non disponibile o non verificabile'}
 

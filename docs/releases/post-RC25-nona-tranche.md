@@ -1,0 +1,3 @@
+# Nona tranche post-RC25
+
+Identità persistente dei criteri ACL: ID casuale a 128 bit assegnato al salvataggio, mantenuto durante modifiche e riordinamenti. Gli ID inviati dal browser devono appartenere alla configurazione corrente e non possono essere duplicati. I criteri legacy conservano gli identificativi numerici fino al salvataggio esplicito. La fase SERVICE_REVOKE e l’ordine dei criteri restano invariati. Gli ID identificano gruppi ACL e marcatori della bozza, non le singole regole espanse o un handle del kernel; nessun commento aggiunto ai pacchetti/regole attive. Test offline predisposti; nessun pacchetto rigenerato.

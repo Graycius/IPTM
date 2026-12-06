@@ -157,19 +157,6 @@ unset($iptmAccounts);
  * Does not change /etc/iptables/rules.v4 or the running kernel firewall.
  * @return array{draft:string,removed:int}
  */
-function iptm_import_without_legacy_comments(string $draft): array {
-    $removed = 0;
-    $clean = preg_replace_callback('/^[ \t]*#[^\r\n]*(?:\r\n|\n|\r|$)/m',
-        static function (array $match) use (&$removed): string {
-            // IPTM uses these markers to locate, replace and remove managed blocks.
-            if (preg_match('/^[ \t]*#[ \t]*(?:>>>|<<<)[ \t]+IPTM:/', $match[0])) return $match[0];
-            $removed++;
-            return '';
-        }, $draft);
-    if (!is_string($clean)) throw new RuntimeException('Pulizia commenti importati non riuscita');
-    return ['draft' => $clean, 'removed' => $removed];
-}
-
 /** Single-file portable profile: secrets, session, credentials and privileged system files excluded. */
 function iptm_export_config(): string {
     $S = array_intersect_key(S_get(), S_def()); $blocked = '/(password|passwd|secret|private|api[_-]?key|^api_token$|^token$|^tg_token$|^tg_chat$|webhook|totp|virustotal|abuseipdb|greynoise|^otx$|urlscan|authorization)/i';

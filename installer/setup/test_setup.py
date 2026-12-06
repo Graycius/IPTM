@@ -26,7 +26,7 @@ class Config(unittest.TestCase):
     def test_archive(self):
         raw=I.verified_archive();self.assertEqual(hashlib.sha256(raw).hexdigest(),I.SHA)
         with tempfile.TemporaryDirectory() as d:
-            nu,data=I.package(raw,P(d));self.assertEqual(len(data),118);self.assertEqual(nu.RUNTIME,I.RUNTIME)
+            nu,data=I.package(raw,P(d));self.assertEqual(len(data),len(json.loads((BASE.parent/'sorgenti/native-manifest.json').read_text())['sha256']));self.assertEqual(nu.RUNTIME,I.RUNTIME)
     def test_archive_tamper(self):
         with tempfile.TemporaryDirectory() as d:
             p=P(d);(p/'native.zip').write_bytes(b'wrong')
@@ -149,6 +149,7 @@ class RC25(unittest.TestCase):
                 token=values['DATA']/'setup-token.txt';self.assertEqual(token.stat().st_uid,pwd.getpwnam('www-data').pw_uid);self.assertEqual(stat.S_IMODE(token.stat().st_mode),0o600)
                 self.assertEqual(json.loads((values['INSTALL']/'installed.json').read_text())['version'],I.VERSION)
                 self.assertTrue(any(c[-1]=='driver-check' for c in calls));self.assertTrue(any(c[-1]=='iptm-notification.timer' and '--now' in c for c in calls))
+                self.assertTrue(any(c[-1]=='iptm-aggregate.timer' and '--now' in c for c in calls));self.assertTrue(any(c[-1]=='iptm-rule-counter.timer' and '--now' in c for c in calls))
                 self.assertFalse(any(c[-1]=='ensure-units' or c[0] in ('apt-get','iptables','iptables-restore','tc') for c in calls))
 
 if __name__=='__main__':unittest.main(verbosity=2)
