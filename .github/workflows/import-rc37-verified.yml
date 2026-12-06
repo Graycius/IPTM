@@ -58,13 +58,14 @@ jobs:
                       continue
                   dst.parent.mkdir(parents=True, exist_ok=True)
                   dst.write_bytes(data)
-                  dst.chmod(0o755 if mode & 0o111 else 0o644)
+                  runtime_exec = {'runtime/iptm-crowdsec-audit.py','runtime/iptm-dns-bundle.py','runtime/iptm-iot-warden.py','runtime/iptm-maintenance.py','runtime/iptm-security.py'}
+                  dst.chmod(0o755 if mode & 0o111 or i.filename in runtime_exec else 0o644)
               for i in infos:
                   require((root/i.filename).read_bytes() == z.read(i), 'Extracted bytes mismatch: '+i.filename)
               for n in names:
                   subprocess.run(['git','add','--',n],check=True)
           subprocess.run(['git','rm','--',name,'docs/releases/RC37-PUBLICATION-PENDING.md'],check=True)
-          print('Verified exact 100-file release archive.')
+          print('Verified exact 100-file release archive and executable runtime modes.')
           PY
       - name: Verify native archive, installed source bytes and distribution checksums
         run: |
