@@ -66,6 +66,8 @@ jobs:
         run: |
           python3 tests/ipfix_receiver_test.py
           python3 tests/ipfix_exporter_test.py
+      - name: Typed observer recovery tests
+        run: python3 tests/observer_recovery_test.py
       - name: Python syntax
         run: python3 -m compileall -q extensions tools tests
       - name: Kernel syntax in isolated namespace

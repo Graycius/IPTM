@@ -27,7 +27,7 @@
 | Contatori automatici per regola | Raccolta IPv4/IPv6 nel timer dedicato, 6 campioni/famiglia, massimo 24 ore e 2 MiB; verifica boot/layout/reset; collaudo del timer reale aperto |
 | Correlazione temporale | Implementato confronto aggregato tra alert EVE e CrowdSec JSON con intervallo esplicito; verifica ban effettivo e collaudo con log reali restano aperti |
 | PBR | Preferenze host IPv4 console, verifica riserve RPDB anche al boot, pianificazione statica IPv6 da web; apply IPv6, interazione NAT/QoS e prove kernel multi-WAN aperte |
-| Automazioni | Parziale: eventi/monitor read-only; azioni tipizzate, autorizzazioni, cooldown, rollback e journal |
+| Automazioni | Ripristino tipizzato opt-in dei soli servizi di osservazione IPTM, cooldown, max 3 intenti/ora per unità, journal durevole; azioni firewall/quarantena/rete automatizzate ancora aperte |
 | Backup remoto cifrato | Timer giornaliero opt-in su mount remoto NFS/CIFS/SSHFS verificato, bundle portabile age con chiave pubblica; montaggio/autenticazione del server e ripristino su host reale da collaudare |
 | IPv6 PD | Pianificatore web /64 con ID stabili, collisioni e capacità; acquisizione lease DHCPv6, RA, rinnovo e transazione firewall ancora aperti |
 | HA VRRP | Generazione validata di due frammenti Keepalived v3 IPv4/IPv6; attivazione, fencing, sync config/conntrack e collaudo due nodi aperti |
@@ -86,3 +86,7 @@ In Rete / Multi-NIC: calcolo /64 da prefisso delegato globale /32–/64, ID sott
 ## Prove kernel estese
 
 La CI prova eventi conntrack DESTROY reali IPv4/IPv6 generati in un namespace isolato e li passa al parser/exporter e ricevitore. Una seconda prova avvia due processi Keepalived con i frammenti prodotti dal pianificatore web, su due namespace e bridge virtuale: elezione, perdita link primaria, acquisizione VIP IPv4 e ritorno senza preemption. Nessuna prova di conntrack sync, fencing, VIP WAN o failover IPv6. Riferimento sintassi: https://keepalived.org/documentation/keepalived-conf/ .
+
+## Automazioni operative tipizzate (RC27)
+
+Il timer facoltativo `iptm-observer-recovery.timer` ripristina solo unità di monitoraggio IPTM presenti nella allowlist e già abilitate, se risultano inactive/failed. Configurazione root:root 0600 in `/etc/iptm-observer-recovery.json`, es. `{"schema":1,"services":["iptm-ipfix.service","iptm-ipfix-export.service"],"cooldown_seconds":600}`. Avvio esplicito: `sudo systemctl enable --now iptm-observer-recovery.timer`. Intento persistito prima dell'azione, massimo 3 tentativi per unità in un'ora, blocco su orologio arretrato, verifica abilitazione prima del restart. Nessuna shell, servizio arbitrario, firewall o configurazione di rete modificati. La dicitura `restarted` attesta l'accettazione della richiesta systemd, non il successo del processo; verificare lo stato reale e `journalctl -u iptm-observer-recovery.service`. Non è il motore generale di azioni mutanti con rollback. Test unitari del controllo e del journal; esecuzione reale systemd su DietPi non collaudata.

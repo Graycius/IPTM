@@ -129,7 +129,7 @@ def check_ancestors():
         protected(p)
 
 def no_existing():
-    candidates=[ROOT,WEB,DATA,STATE,INSTALL,HELPER,CONF,HCONF,DDIR,VAR,QSTATE,SITE,ENABLED,SUDO,UNIT,DROP,QUNIT,GUARD,NUNIT,NTIMER,RETUNIT,RETTIMER,RETLOG]+[NUNIT.with_name(n) for n in ('iptm-aggregate.service','iptm-aggregate.timer','iptm-rule-counter.service','iptm-rule-counter.timer','iptm-portable-backup.service','iptm-portable-backup.timer','iptm-ipfix.service','iptm-ipfix-export.service')]
+    candidates=[ROOT,WEB,DATA,STATE,INSTALL,HELPER,CONF,HCONF,DDIR,VAR,QSTATE,SITE,ENABLED,SUDO,UNIT,DROP,QUNIT,GUARD,NUNIT,NTIMER,RETUNIT,RETTIMER,RETLOG]+[NUNIT.with_name(n) for n in ('iptm-aggregate.service','iptm-aggregate.timer','iptm-rule-counter.service','iptm-rule-counter.timer','iptm-portable-backup.service','iptm-portable-backup.timer','iptm-ipfix.service','iptm-ipfix-export.service','iptm-observer-recovery.service','iptm-observer-recovery.timer')]
     for p in candidates:
         if os.path.lexists(p): raise RuntimeError('Installazione non pulita: '+str(p)+'; non sovrascrivo')
     # www-data is privileged by the existing IPTM helper design; do not share
