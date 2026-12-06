@@ -388,12 +388,15 @@ function priv(string $cmd, ?string $in = null, array $args = []): array {
         : (($cmd === 'maintenance' || $cmd === 'security') ? 300.0 : ($readonly ? 12.0 : 180.0)))))));
     if ($cmd==='security-stack' && ($args[0]??'')==='suricata-sources') $deadline=30.0;
     if ($cmd==='rollback-run') $deadline=1500.0;
-    if ($cmd==='rollback-sets') $deadline=300.0;
+    if ($cmd==='rollback-sets') $deadline=360.0;
     if ($cmd==='rollback-wait-sets') $deadline=240.0;
     if ($cmd==='rollback-prepare' || $cmd==='test' || $cmd==='test6') $deadline=120.0;
     if ($cmd==='ipset-info') $deadline=45.0;
     if ($cmd==='ipset-opt-test') $deadline=135.0;
-    if ($cmd==='ipset-load' || $cmd==='ipset-persist' || $cmd==='ipset-persist-candidate' || $cmd==='ipset-aggregate' || $cmd==='ipset-mac-prepare' || $cmd==='ipset-mac-verify') $deadline=360.0;
+    if ($cmd==='ipset-load' || $cmd==='ipset-mac-verify') $deadline=360.0;
+    if ($cmd==='ipset-persist' || $cmd==='ipset-persist-candidate') $deadline=420.0;
+    // Include isolated probe, bounded lock acquisition and staged publication.
+    if ($cmd==='ipset-aggregate' || $cmd==='ipset-mac-prepare') $deadline=1080.0;
     if ($cmd==='rescue' && ($args[0]??'')==='save') $deadline=360.0;
     if (in_array($cmd,['post','post-restart','cs-bouncer-set'],true)) $deadline=420.0;
     if ($cmd==='cs-bouncer-setup' || $cmd==='cs-svc') $deadline=1000.0;

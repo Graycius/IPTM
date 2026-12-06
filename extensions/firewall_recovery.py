@@ -6,6 +6,8 @@ The operational rollback never omits a rule. Native restore --test is mandatory.
 from __future__ import annotations
 
 import os
+import contextlib
+import errno
 import json
 import base64
 import ipaddress
@@ -155,6 +157,34 @@ MANAGED_SET = re.compile(r'(?:bl_[a-z0-9]{1,16}|bl_spamhaus_edrop|geo_block|fq_[
 SET_ARCHIVE = pathlib.Path('/var/lib/iptm/firewall-rollback-sets.json')
 SET_BYTES = 16 * 1024 * 1024
 SET_LOCK = pathlib.Path('/var/lib/iptm/ipset-write.lock')
+IPSET_LOCK_WAIT = 90.0
+
+
+class IPSetBusy(RecoveryError):
+    """Only acquisition contention is transient; never retry a mutation."""
+
+
+@contextlib.contextmanager
+def ipset_publication_lock(*, wait=IPSET_LOCK_WAIT, pending=None, phase='operazione IPSet'):
+    # Retry only flock acquisition, never the protected body. A feed worker
+    # may hold this lock while publishing a completed download or cache.
+    deadline = time.monotonic() + wait
+    with contextlib.ExitStack() as stack:
+        while True:
+            require_no_pending(pending)
+            try:
+                lock = stack.enter_context(domain_lock(SET_LOCK, nonblocking=True))
+            except BlockingIOError as exc:
+                if exc.errno not in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
+                    raise
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise IPSetBusy(f'{phase}: lock IPSet occupato dopo {wait:g}s; nessuna operazione avviata in questa fase.') from exc
+                time.sleep(min(.2, remaining))
+                continue
+            break
+        require_no_pending(pending)
+        yield lock
 
 
 def required_sets(snapshot, family):
@@ -237,17 +267,18 @@ def managed_records(raw,wanted):
     # Ensure all leaf sets precede groups even if requested independently.
     return dict(sorted(result.items(),key=lambda item:(item[0].startswith('iptm_bl_'),item[0])))
 
-def snapshot_sets(snapshot, family, txid, archive=None):
+def snapshot_sets(snapshot, family, txid, archive=None, *, pending_path=None):
     if not re.fullmatch(r'[a-f0-9]{32}',txid):
         raise RecoveryError('Identificatore snapshot IPSet non valido')
     refs = required_sets(snapshot,family)
     wanted = {n for n in refs if MANAGED_SET.fullmatch(n)}
     # Always capture current membership under the same lock as publication.
     # Equal firewall rules do not imply equal feed contents in a rescue backup.
-    chunks=[]; total=0; deadline=time.monotonic()+IPSET_SNAPSHOT_TIMEOUT
+    chunks=[]; total=0
     pending=set(wanted); captured=set()
     if pending:
-        with domain_lock(SET_LOCK,nonblocking=True) as lock:
+        with ipset_publication_lock(pending=pending_path, phase='Snapshot rollback') as lock:
+            deadline=time.monotonic()+IPSET_SNAPSHOT_TIMEOUT
             while pending:
                 name=min(pending); pending.remove(name)
                 if name in captured: continue
@@ -320,17 +351,8 @@ def restore_missing(snapshot,family,txid,installed,lock=None):
         return installed
     # Wait only for a local commit, never for a network fetch. A retry is safe:
     # the journal and the original rule snapshot remain intact.
-    from command_transport import acquire_domain_lock
-    deadline=time.monotonic()+30
-    while True:
-        try: setlock=acquire_domain_lock(SET_LOCK,nonblocking=True); break
-        except BlockingIOError:
-            if time.monotonic()>=deadline:
-                raise RecoveryError('Pubblicazione IPSet ancora in corso; riprovare, journal conservato')
-            time.sleep(.2)
-    try:
+    with ipset_publication_lock(wait=30, phase='Recupero IPSet (journal conservato)') as setlock:
         return _restore_missing(snapshot,family,txid,installed,lock,setlock)
-    finally: os.close(setlock)
 
 def _restore_missing(snapshot,family,txid,installed,lock,setlock):
     missing=required_sets(snapshot,family)-installed
@@ -426,7 +448,7 @@ def require_no_pending(pending):
 
 def persist_boot_sets(cache=None, registry=None, paths=None, *, candidate=None, pending=None):
     cache=BOOT_CACHE if cache is None else cache
-    with domain_lock(SET_LOCK,nonblocking=True) as lock:
+    with ipset_publication_lock(pending=pending, phase='Persistenza cache IPSet') as lock:
         require_no_pending(pending)
         refs=boot_reference_families(paths)
         names=registry_names(registry)
@@ -448,7 +470,7 @@ def persist_boot_sets(cache=None, registry=None, paths=None, *, candidate=None, 
 
 def boot_restore_sets(cache=None,paths=None,*,pending=None):
     cache=BOOT_CACHE if cache is None else cache
-    with domain_lock(SET_LOCK,nonblocking=True) as lock:
+    with ipset_publication_lock(pending=pending, phase='Ripristino cache IPSet') as lock:
         require_no_pending(pending)
         refs=boot_reference_families(paths); wanted=set(refs)
         if not wanted: return 0
@@ -501,7 +523,7 @@ def mac_plan(payload):
 def prepare_macs(payload, *, pending=None):
     plan=mac_plan(payload)
     if not plan: return 0
-    with domain_lock(SET_LOCK,nonblocking=True) as lock:
+    with ipset_publication_lock(pending=pending, phase='Preparazione MAC') as lock:
         require_no_pending(pending)
         live=inventory(); existing=set(plan)&live
         if existing: capture_records(existing,lock) # validates digest and membership
@@ -516,8 +538,11 @@ def prepare_macs(payload, *, pending=None):
 
 def verify_macs(snapshot):
     wanted={n for n in required_sets(snapshot,'4') if n.startswith('iptm_mac_v1_')}
-    with domain_lock(SET_LOCK,nonblocking=True) as lock:
-        if wanted: capture_records(wanted,lock)
+    if not wanted: return 0
+    # The confirmation watchdog must retain its deadline. Writers should
+    # already be quiescent while pending; use a shorter acquisition window.
+    with ipset_publication_lock(wait=8, phase='Verifica MAC') as lock:
+        capture_records(wanted,lock)
     return len(wanted)
 
 
@@ -538,7 +563,7 @@ def aggregate_plan(payload):
 def prepare_aggregates(payload, *, pending=None):
     plan=aggregate_plan(payload)
     if not plan: return 0
-    with domain_lock(SET_LOCK,nonblocking=True) as lock:
+    with ipset_publication_lock(pending=pending, phase='Preparazione aggregati') as lock:
         require_no_pending(pending)
         leaves={n for members in plan.values() for n in members}
         records=capture_records(leaves,lock)
@@ -780,8 +805,9 @@ def main():
         wait_crowdsec_sets(refs,sys.argv[2])
         print('crowdsec=ready-names')
         return
-    if os.geteuid() == 0 and len(sys.argv) == 4 and sys.argv[1] == 'snapshot-sets' and sys.argv[2] in PATTERNS:
-        snapshot_sets(sys.stdin.buffer.read(MAX_BYTES+1),sys.argv[2],sys.argv[3])
+    if os.geteuid() == 0 and len(sys.argv) in (4,5) and sys.argv[1] == 'snapshot-sets' and sys.argv[2] in PATTERNS:
+        pending_path=pathlib.Path(sys.argv[4])/'pending.json' if len(sys.argv)==5 else None
+        snapshot_sets(sys.stdin.buffer.read(MAX_BYTES+1),sys.argv[2],sys.argv[3],pending_path=pending_path)
         return
     if os.geteuid() == 0 and len(sys.argv) == 6 and sys.argv[1] == 'run-pending' and sys.argv[5] in ('manual', 'watchdog'):
         run_pending(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5] == 'manual')
@@ -801,6 +827,11 @@ def main():
 if __name__ == '__main__':
     try:
         main()
+    except IPSetBusy as exc:
+        print('IPTM IPSet: ' + str(exc), file=sys.stderr)
+        sys.exit(75)
     except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
-        print('IPTM rollback: ' + str(exc), file=sys.stderr)
+        cmd=sys.argv[1] if len(sys.argv)>1 else ''
+        phase='IPSet '+cmd if cmd in ('prepare-macs','verify-macs','prepare-aggregates','persist-boot-sets','persist-candidate-sets','restore-boot-sets','snapshot-sets') else 'rollback'
+        print('IPTM '+phase+': '+str(exc), file=sys.stderr)
         sys.exit(1)

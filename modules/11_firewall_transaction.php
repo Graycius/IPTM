@@ -168,10 +168,80 @@ function iptm_trial_timeout_field(string $family): string {
 function iptm_managed_policy_integrity(string $text,array $S,string $family): string {
     if(!in_array($family,['4','6'],true))return 'Famiglia firewall non valida.';
     if(($bad=iptm_host_egress_integrity($text,$S,(int)$family))!=='')return $bad;
+    if(($bad=iptm_antispoof_integrity($text,$S,(int)$family))!=='')return $bad;
     if($family==='6')return iptm_wg6_integrity($text,$S);
     foreach(['iptm_wg_profiles4_integrity','iptm_aggregate_integrity','iptm_mac_opt_integrity'] as $verify)
         if(($bad=$verify($text,$S))!=='')return $bad;
     return '';
+}
+/** Verify generated anti-spoof rules are present and run before
+ * any unverified permit or mutation. Known VPN guard hooks are independently
+ * verified by the shared managed-policy validator. */
+function iptm_antispoof_is_jump(string $body): bool {
+    if(str_contains($body,'\\'))return false;
+    preg_match_all('/"[^"\r\n]*"|[^\s"]+/',$body,$m);
+    $j=[];foreach($m[0] as $t)if(in_array($t,['-j','--jump','-g','--goto'],true))$j[]=$t;
+    return count($j)===1&&in_array($j[0],['-j','--jump'],true);
+}
+function iptm_antispoof_deny_chain(string $chain,array $filter,array $path=[],int &$budget=512): bool {
+    if(isset($path[$chain])||count($path)>=16||($filter[$chain]['policy']??'')!=='-')return false;
+    $path[$chain]=true;
+    foreach($filter[$chain]['rules'] as $line){
+        if(--$budget<0||!preg_match('/^-A\s+\S+\s+(.+)$/D',$line,$m))return false;
+        $target=iptm_shadow_target($m[1]);
+        if($target===null||!iptm_antispoof_is_jump($m[1]))return false;
+        if(in_array($target,['DROP','REJECT','RETURN','LOG','NFLOG','ULOG'],true))continue;
+        if(!iptm_antispoof_deny_chain($target,$filter,$path,$budget))return false;
+    }return true;
+}
+function iptm_antispoof_integrity(string $text,array $S,int $family): string {
+    try{
+        $expected=[];$vpn=[];
+        if($family===4){
+            if(empty($S['antispoof'])&&empty($S['wan_rfc1918_spoof'])&&empty($S['bogon_wan']))return '';
+            $bindings=!empty($S['antispoof'])?iptm_antispoof_bindings4($S):[];
+            if(!empty($S['antispoof']))foreach(iptm_lan_ingress_pairs((string)($S['lan_ingress_map']??'')) as $net=>$iface)if(($bindings[$net]??null)!==$iface)throw new RuntimeException('associazione esplicita non verificabile: '.$net.' / '.$iface);
+            foreach(['INPUT','FORWARD'] as $c){
+                $r=[];
+                if(!empty($S['antispoof'])){
+                    foreach($bindings as $net=>$iface)$r[]="-A $c ! -i $iface -s $net -j DROP";
+                    foreach(iptm_external_spoof_ifaces($S,false) as $iface){$r[]="-A $c -i $iface -s 127.0.0.0/8 -j DROP";if(!empty($S['antispoof_mc']))$r[]="-A $c -i $iface -s 224.0.0.0/4 -j DROP";}
+                }
+                foreach(iptm_external_spoof_ifaces($S) as $iface)foreach(['10.0.0.0/8','172.16.0.0/12','192.168.0.0/16'] as $net)$r[]="-A $c -i $iface -s $net -j DROP";
+                if(!empty($S['bogon_wan'])&&iptm_public_wan_verified($S))foreach(['10.0.0.0/8','127.0.0.0/8','169.254.0.0/16','172.16.0.0/12','192.168.0.0/16','224.0.0.0/3'] as $net)$r[]="-A $c -i {$S['wan_if']} -s $net -j DROP";
+                if($r||!empty($S['antispoof']))$expected[$c]=array_values(array_unique(array_merge(iptm_filter_core($c,4)['antispoof-core'],$r)));
+            }
+            if(iptm_wg_profiles4_enabled($S))foreach(iptm_wg_profiles4_plan($S) as [$id,$c,$rules])if(in_array($c,['INPUT','FORWARD'],true))$vpn[$c]=$rules;
+        }elseif($family===6){
+            $V=array_replace(v6_def(),is_array($S['v6']??null)?$S['v6']:[]);
+            if(empty($V['on'])||empty($V['bogon']))return '';
+            if(!isset($S['v6']['wg_if']))$V['wg_if']=(string)($S['wg_if']??'wg0');
+            $bindings=iptm_antispoof_bindings6_live($V);
+            if(iptm_antispoof_routes(6)===null)throw new RuntimeException('inventario rotte IPv6 non disponibile');
+            foreach(['INPUT','FORWARD'] as $c){$expected[$c]=iptm_filter_core($c,6)['antispoof-core'];foreach($bindings as $net=>$iface)$expected[$c][]="-A $c ! -i $iface -s $net -j DROP";if(iptm_antispoof_public6($V))foreach(['::1/128','fc00::/7','2001:db8::/32'] as $net)$expected[$c][]="-A $c -i {$V['wan_if']} -s $net -j DROP";}
+            $vpn=iptm_wg6_plan($V,$S);
+        }else return 'Famiglia anti-spoofing non valida.';
+        if(!$expected)return '';
+        $filter=iptm46_index($text)['filter'];
+        foreach($expected as $c=>$rules){
+            $actual=$filter[$c]['rules']??[];$pending=array_fill_keys($rules,true);
+            foreach($rules as $rule)if(!in_array($rule,$actual,true))throw new RuntimeException('protezione assente in '.$c.': '.$rule);
+            foreach($actual as $rule){
+                if(isset($pending[$rule])){unset($pending[$rule]);if(!$pending)break;continue;}
+                if(in_array($rule,$vpn[$c]??[],true))continue;
+                if($rule==='-A INPUT -i lo -j ACCEPT'&&$c==='INPUT')continue;
+                if(preg_match('/^-A\s+\S+\s+(.+)$/D',$rule,$m)){
+                    $target=iptm_shadow_target($m[1]);
+                    if(in_array($target,['DROP','REJECT','LOG','NFLOG','ULOG'],true))continue;
+                    // A JUMP to a proven deny-only chain cannot bypass the guard.
+                    if($target!==null&&iptm_antispoof_is_jump($m[1])&&iptm_antispoof_deny_chain($target,$filter))continue;
+                }
+                throw new RuntimeException('regola non verificata prima della protezione in '.$c.': '.$rule);
+            }
+            if($pending)throw new RuntimeException('sequenza incompleta in '.$c);
+        }
+        return '';
+    }catch(Throwable $e){return 'Anti-spoofing: rigenerare e verificare la bozza ('.$e->getMessage().'). Nessuna applicazione, anche con Forza.';}
 }
 function iptm_firewall_settings_hash(): string {
     return hash('sha256',iptm_read_local_state(DATA_DIR.'/settings.json')??'');
@@ -762,7 +832,52 @@ function iptm_antispoof_inventory6(): array {
     if($rc===0)foreach(explode("\n",$text) as $line)if(preg_match('~^\d+:\s+([^@\s:]+)(?:@[^\s]+)?\s+inet6\s+([0-9a-f:]+/[0-9]{1,3})(?:\s|$)~i',$line,$m)&&v6_prefixes_ok($m[2]))$out[$m[1]][]=$m[2];
     return $GLOBALS['_iptm_antispoof_inventory6']=$out;
 }
-function iptm_antispoof_bindings6(array $V,array $inventory):array {
+/** IPv4/IPv6 routes from all tables, including alternate interfaces of multipath routes.
+ * Defaults cannot prove an exclusive source binding. Unknown output is distinct
+ * from an empty route table. No sysctl or route changes. */
+function iptm_antispoof_routes(int $family): ?array {
+    if(!in_array($family,[4,6],true))return null;
+    $cache='_iptm_antispoof_routes'.$family;
+    if(array_key_exists($cache,$GLOBALS))return $GLOBALS[$cache];
+    if(!defined('BIN_IP')||!function_exists('run'))return null;
+    [$rc,$raw]=run([BIN_IP,'-j','-'.$family,'route','show','table','all'],null,3.0,1048576);
+    if($rc!==0)return $GLOBALS[$cache]=null;
+    $rows=json_decode($raw,true);if(!is_array($rows)||!array_is_list($rows))return $GLOBALS[$cache]=null;
+    $out=[];
+    foreach($rows as $row){
+        if(!is_array($row))return $GLOBALS[$cache]=null;
+        $net=$row['dst']??'';if(!is_string($net)||$net==='default'||$net==='::/0')continue;
+        if(!str_contains($net,'/'))$net.=$family===4?'/32':'/128';
+        [$base,$bits]=explode('/',$net,2);
+        if(!filter_var($base,FILTER_VALIDATE_IP,$family===4?FILTER_FLAG_IPV4:FILTER_FLAG_IPV6)||!ctype_digit($bits)||(int)$bits<1||(int)$bits>($family===4?32:128))continue;
+        if($family===4)$net=net_of($net);
+        if(($row['type']??'unicast')!=='unicast')continue;
+        $devs=[];if(is_string($row['dev']??null))$devs[]=$row['dev'];
+        foreach((array)($row['nexthops']??[]) as $hop)if(is_array($hop)&&is_string($hop['dev']??null))$devs[]=$hop['dev'];
+        // A nexthop object or unknown device cannot establish exclusivity.
+        if(isset($row['nhid'])||!$devs)$devs[]='';
+        $main=in_array($row['table']??'main',['main',254,'254'],true);
+        foreach(array_unique($devs) as $dev)$out[]=['net'=>$net,'dev'=>$dev,'direct'=>$main&&$dev!==''&&!isset($row['gateway'])&&!isset($row['via'])&&!isset($row['nhid'])&&!isset($row['nexthops'])];
+    }
+    return $GLOBALS[$cache]=$out;
+}
+/** Public dedicated WAN only; private upstream, shared links and tunnels
+ * are never classified as public by a guessed interface name. */
+function iptm_antispoof_public6(array $V): bool {
+    $wan=(string)($V['wan_if']??'');$lan=(string)($V['lan_if']??'');
+    if(!iptm_policy_interface($wan)||$wan===$lan||$wan===($V['wg_if']??'')||preg_match('/^(?:wg|tun|tap|docker|veth|ifb|br-)/i',$wan))return false;
+    $inventory=iptm_antispoof_inventory6();$addresses=$inventory[$wan]??[];
+    // Mixed ULA/global addresses are not evidence of an exclusively public WAN.
+    if(!$addresses)return false;
+    foreach($addresses as $address){$ip=explode('/',$address,2)[0];if(!filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV6|FILTER_FLAG_NO_PRIV_RANGE|FILTER_FLAG_NO_RES_RANGE)||!preg_match('/^[23]/',$ip))return false;}
+    return true;
+}
+function iptm_antispoof_bindings6_live(array $V): array {
+    $routes=iptm_antispoof_routes(6);
+    // Do not infer exclusive bindings if route inventory is unavailable.
+    return $routes===null?[]:iptm_antispoof_bindings6($V,iptm_antispoof_inventory6(),$routes);
+}
+function iptm_antispoof_bindings6(array $V,array $inventory,array $routes=[]):array {
     $pairs=[[(string)($V['lan_if']??''),(string)($V['lan_prefix']??'')]];
     if(!empty($V['wg_on']))$pairs[]=[(string)($V['wg_if']??''),(string)($V['wg_prefix']??'')];
     $out=[];
@@ -778,6 +893,15 @@ function iptm_antispoof_bindings6(array $V,array $inventory):array {
                 [$base,$len]=array_pad(explode('/',$address,2),2,'128');
                 if((int)$bits>=(int)$len&&iptm_prefix_contains_host($address,$ip)){$matches[$other]=true;break;}
                 if($other!==$iface&&(int)$len>(int)$bits&&iptm_prefix_contains_host($net,$base)){$matches[$other]=true;break;}
+            }
+            // Routes can establish a connected subnet without a local address,
+            // and more/less-specific routes elsewhere invalidate exclusivity.
+            foreach($routes as $route){
+                $other=$route['dev']??'';$otherNet=$route['net']??'';
+                if(!is_string($other)||!is_string($otherNet)||!v6_prefixes_ok($otherNet)||str_contains($otherNet,','))continue;
+                if(iptm_wg6_net_inside($net,[$otherNet])){
+                    if($other!==$iface||!empty($route['direct']))$matches[$other]=true;
+                }elseif($other!==$iface&&iptm_wg6_net_inside($otherNet,[$net]))$matches[$other]=true;
             }
             if(array_keys($matches)===[$iface])$out[$net]=$iface;
         }
@@ -904,14 +1028,8 @@ function v6_gen(array $V,array $iotPolicies=[],array $iotExceptions=[],array $pr
     $core=[];foreach (['INPUT','FORWARD'] as $c) $core[$c]=iptm_filter_core($c,6);
     foreach (['loop','invalid','antispoof-core'] as $phase) foreach ($core as $rules) array_push($L,...$rules[$phase]);
     foreach($wg6 as $rules)array_push($L,...$rules);
-    // Verify a distinct public IPv6 WAN using the live IPv6 address inventory.
-    $external=false;
-    if ($wan!=='' && $wan!==$lan && $wan!==$V['wg_if'] && !preg_match('/^(?:wg|tun|tap|docker|veth|ifb|br-)/i',$wan) && function_exists('run') && defined('BIN_IP')) {
-        [$rc,$text]=run([BIN_IP,'-o','-6','addr','show','dev',$wan,'scope','global']);
-        if ($rc===0) foreach (explode("\n",$text) as $row) if (preg_match('/\binet6 ([0-9a-f:]+)\//i',$row,$m) && filter_var($m[1],FILTER_VALIDATE_IP,FILTER_FLAG_IPV6|FILTER_FLAG_NO_PRIV_RANGE|FILTER_FLAG_NO_RES_RANGE) && preg_match('/^[23]/',$m[1])) {$external=true;break;}
-    }
-    if (!empty($V['bogon']) && $external) foreach (['INPUT','FORWARD'] as $c) foreach (['::1/128','fc00::/7','2001:db8::/32'] as $n) $L[] = "-A $c -i $wan -s $n -j DROP";
-    if(!empty($V['bogon']))foreach(iptm_antispoof_bindings6($V,iptm_antispoof_inventory6()) as $net=>$iface)foreach(['INPUT','FORWARD'] as $c)$L[]="-A $c ! -i $iface -s $net -j DROP";
+    if (!empty($V['bogon']) && iptm_antispoof_public6($V)) foreach (['INPUT','FORWARD'] as $c) foreach (['::1/128','fc00::/7','2001:db8::/32'] as $n) $L[] = "-A $c -i $wan -s $n -j DROP";
+    if(!empty($V['bogon']))foreach(iptm_antispoof_bindings6_live($V) as $net=>$iface)foreach(['INPUT','FORWARD'] as $c)$L[]="-A $c ! -i $iface -s $net -j DROP";
     if (!empty($V['crowdsec'])) {
         $sets=array_filter(explode(',',(string)$V['cs_sets']));
         $iv6=ipset_inventory();

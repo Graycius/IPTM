@@ -691,7 +691,7 @@ function pg_security() {
        . '<p class="mut">Per modifiche al firewall resta obbligatorio il ripristino automatico. Test completi offline, non nella console.</p></div>';
     $b .= '<div class=fw-policy-tools><label for=fw-policy-search><b>Trova un\'opzione</b></label><input type=search id=fw-policy-search placeholder="Es. SYN flood, DHCP, MAC, anti-lockout…" autocomplete=off><div class=fw-policy-actions><span class=mut>Cerca per nome o descrizione.</span></div></div><div class=fw-policy-sections><details class=fw-acc open><summary><span>Protezione di base</span><small>Blocchi fondamentali e CrowdSec</small></summary><div class=fw-acc-body>' . opt_rows($S, [
         ['spi', 'r', 'Firewall SPI', 'Imposta le policy INPUT/FORWARD su DROP. Loopback e connessioni stabilite sono gestiti sempre.'],
-        ['antispoof', 'r', 'Anti-spoofing (loopback)', 'Scarta sorgenti 127.0.0.0/8 che non arrivano da «lo».'], ['antispoof_mc', 'r', '… e multicast come sorgente'],
+        ['antispoof', 'r', 'Anti-spoofing (origine e ingresso)', 'Protegge il loopback e vincola le subnet agli ingressi verificati; controlla anche le rotte alternative. Le mappe esplicite ambigue bloccano la prova.'], ['antispoof_mc', 'r', '… e multicast come sorgente'],
         ['spoof_on', 'r', 'Sorgenti impossibili su un\'interfaccia', 'Scarta (verso la catena di scarto) le subnet indicate se arrivano da quell\'interfaccia: sono falsificate.'],
         ['spoof_if', 't', 'Interfaccia', '', '140px'], ['spoof_nets', 't', 'Subnet che non possono arrivare da lì', 'CIDR separati da virgola.', '420px'],
         ['invalid', 'r', 'Scarta pacchetti non validi e scansioni', 'INVALID viene sempre scartato in filter dopo conntrack; le vecchie euristiche sui flag TCP non vengono generate.'],

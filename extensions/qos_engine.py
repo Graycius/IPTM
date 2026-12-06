@@ -12,7 +12,7 @@ from command_transport import durable_replace
 from command_transport import capture, strict_json_loads
 import hashlib, json, os, pathlib, re, secrets, subprocess, sys, time
 
-VERSION='6.99.23'
+VERSION='6.99.25'
 BASE=pathlib.Path('/var/lib/iptm-qos-engine')
 LOCK=BASE/'lock';STAGE=BASE/'stage.json';STATE=BASE/'active.json'
 UNIT=pathlib.Path('/etc/systemd/system/iptm-qos-watchdog.service')

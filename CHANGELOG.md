@@ -1,3 +1,15 @@
+## 6.99.25 — IPTM 7.0.0 RC25
+
+- IPSet: attesa monotona limitata a 90 secondi sul lock di pubblicazione per preparazione MAC/aggregati, snapshot e cache; controllo pending durante l’attesa e dopo l’acquisizione. Nessun retry di operazioni mutanti; preservati lock, watchdog e insiemi già attivi. Verifica MAC in conferma con finestra di acquisizione di 8 secondi.
+- Separazione della diagnostica del collaudo namespace riuscito dagli errori reali della preparazione host; codice 75 per contesa persistente, messaggi specifici per fase. Timeout PHP coordinati con probe, lock e snapshot. Correzione del budget snapshot che iniziava prima dell’acquisizione del lock.
+- Update da 6.99.23/6.99.24; nessuna applicazione automatica delle policy.
+
+## 6.99.24 — IPTM 7.0.0 RC24
+
+- Anti-spoofing: inventario IPv4/IPv6 delle tabelle di routing non predefinite, rilevazione di percorsi sovrapposti e multipath, verifica dei vincoli espliciti prima di Apply/Confirm; rifiuto di protezioni mancanti o precedute da autorizzazioni non verificate. Conservazione dei salti verso catene di solo blocco dimostrabili. WAN IPv6 pubblica distinta verificata senza confondere ULA e uplink misti.
+- Analisi semantica: prova conservativa di oscuramento mediante unione di intervalli porte, stati conntrack o flag TCP, evidenze per riga e diagnostica dettagliata delle regole non modellate. Nessuna eliminazione automatica; i predicati dinamici non costituiscono prova statica.
+- Aggiornamento dalla versione tecnica 6.99.23 (RC23); nessuna applicazione automatica. Collaudo offline.
+
 ## 6.99.23 — IPTM 7.0.0 RC23
 
 - Analisi semantica: prefissi di interfaccia con wildcard, MAC negati, alias state; motivi di esclusione, risoluzione contestuale di salti dimostrabili e barriere conservative per target opachi. Nessuna rimozione automatica.

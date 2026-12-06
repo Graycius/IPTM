@@ -111,7 +111,7 @@ curl -k -I https://IP_DIETPI:8489/admin/</pre><p>Un esito locale positivo non pr
 function iptm_health_policy_catalog(): array {
     return [
         'spi' => ['Firewall stateful SPI', 'alto', 'DROP INPUT/FORWARD; richiede accesso LAN verificabile', true],
-        'antispoof' => ['Anti-spoofing loopback', 'basso', 'Blocca indirizzi loopback su interfacce non locali', true],
+        'antispoof' => ['Anti-spoofing origine/ingresso', 'alto', 'Verifica loopback, ingressi e rotte alternative; non autentica i dispositivi sullo stesso segmento' , true],
         'invalid' => ['Scarta pacchetti INVALID', 'medio', 'Attenzione a VPN e traffico asimmetrico', true],
         'icmp_limit' => ['Limite ICMP', 'basso', 'Mantiene disponibili ICMP e diagnostica', true],
         'dos' => ['Protezione SYN flood', 'medio', 'Dipende dal supporto xt_recent / kernel', true],

@@ -22,7 +22,7 @@ import time
 import secrets
 from datetime import datetime, timezone
 
-VERSION='6.99.23'
+VERSION='6.99.25'
 CONFIG_CANDIDATES=(Path('/etc/dnscrypt-proxy/dnscrypt-proxy.toml'),Path('/etc/dnscrypt-proxy.toml'))
 BACKUP=Path('/var/lib/iptables-manager/backups/dns-guard')
 EVE=Path('/var/log/suricata/eve.json')

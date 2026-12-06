@@ -328,7 +328,7 @@ $GROUP_ICONS = ['overview'=>'overview','uplink'=>'network','dns'=>'dns','firewal
 $admin = ($_SESSION['role'] ?? '') === 'admin';
 echo '<header class="top iptm-masthead navbar" role="banner"><div class="iptm-masthead-left">';
 echo '<button id="burger" class="s sm nav-toggle iptm-icon-button" type="button" aria-controls="side" aria-expanded="false" aria-label="Apri il menu di navigazione">☰</button>';
-echo '<a href="?p=status" class="iptm-logo" aria-label="IPTM · Panoramica"><span class="iptm-logo-glyph">'.iptm_svg_icon('shield').'</span><span class="iptm-logo-word">IPTM</span></a><span class="iptm-version">'.h(APP_VERSION === '6.99.23' ? '7.0.0 RC6 (6.99.23)' : APP_VERSION).'</span></div>';
+echo '<a href="?p=status" class="iptm-logo" aria-label="IPTM · Panoramica"><span class="iptm-logo-glyph">'.iptm_svg_icon('shield').'</span><span class="iptm-logo-word">IPTM</span></a><span class="iptm-version">'.h(APP_VERSION === '6.99.25' ? '7.0.0 RC6 (6.99.25)' : APP_VERSION).'</span></div>';
 echo '<div class="iptm-masthead-center"><button class="iptm-command-open" type="button" id="iptm-open-search" aria-label="Cerca una funzione" aria-haspopup="dialog" aria-controls="iptm-command">'.iptm_svg_icon('search').'<span>Cerca</span><kbd>Ctrl K</kbd></button></div>';
 $headerPending = pending();
 $v6State = iptm_ui_v6_draft_state();

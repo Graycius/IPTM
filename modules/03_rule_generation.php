@@ -218,6 +218,8 @@ function iptm_antispoof_bindings4(array $S): array {
     if(iptm_ingress_map_errors($S))return [];
     $known=function_exists('sys_ifaces')?sys_ifaces():[];$out=[];
     $routes=function_exists('iptm_ingress_routes')?iptm_ingress_routes():[];
+    $allRoutes=iptm_antispoof_routes(4);if($allRoutes===null)return [];
+    $routes=array_merge($routes,$allRoutes);
     foreach(iptm_lan_ingress_pairs((string)($S['lan_ingress_map']??'')) as $net=>$iface){
         if($iface!=='lo'&&iptm_ingress_for_source($net,$S)==='-i '.$iface&&iptm_shared_ingress_verified($net,$iface,$known)&&!iptm_antispoof_overlap4($net,$iface,$known,$routes))$out[$net]=$iface;
     }

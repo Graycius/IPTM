@@ -89,7 +89,7 @@ function iptm_prepare_aggregates(array $S): string {
     $plan=iptm_aggregate_plan($S);
     if(count($plan['src'])<2&&count($plan['dst'])<2)return '';
     [$rc,$out,$err]=priv('ipset-aggregate',json_encode($plan,JSON_THROW_ON_ERROR));
-    return $rc===0?'':'Aggregazione IPSet non preparata: '.herr($err.$out);
+    return $rc===0?'':'Aggregazione IPSet non preparata: '.herr(trim($err)!==''?$err:$out);
 }
 /** Convert only already certified compact IPv4 groups. Membership identity is
  * immutable: never swap a set referenced by the previous firewall. */
@@ -150,7 +150,7 @@ function iptm_prepare_mac_sets(array $S): string {
     if(empty($S['iot_ipset_mac']))return '';
     [, $plan]=iptm_mac_opt_canonical($S);if(!$plan)return '';
     [$rc,$out,$err]=priv('ipset-mac-prepare',json_encode($plan,JSON_THROW_ON_ERROR));
-    return $rc===0?'':'IPSet MAC non preparati: '.herr($err.$out);
+    return $rc===0?'':'IPSet MAC non preparati: '.herr(trim($err)!==''?$err:$out);
 }
 function fq_parse(string $t): array {   // righe "nome azione host1 host2": nome [a-z0-9]{1,12}, azione block|allow
     $o = []; foreach (preg_split('/\R/', $t) as $l) { $x = preg_split('/[\s,;]+/', trim($l), -1, PREG_SPLIT_NO_EMPTY); if (count($x) < 3) continue;

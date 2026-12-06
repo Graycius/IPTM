@@ -210,9 +210,44 @@ function iptm_shadow_called_verdict(string $chain,array $context,array $chains,a
     }
     return null;
 }
+/** Prove that multiple earlier rules with the same verdict cover a later
+ * predicate along one finite dimension. Other dimensions must cover the
+ * entire later predicate; dynamic IPSet membership is not a proof. */
+function iptm_shadow_union(array $prior,array $pred,int &$budget): ?array {
+    if(iptm_shadow_has_sets($pred))return null;
+    foreach(['--sport','--dport','--ctstate','--tcp-flags'] as $key){
+        if(!isset($pred[$key]))continue;
+        $rest=$pred;unset($rest[$key]);$isRange=in_array($key,['--sport','--dport'],true);
+        $by=[];
+        foreach($prior as [$line,$p,$verdict]){
+            if(--$budget<0)return null;
+            if(!isset($p[$key])||iptm_shadow_has_sets($p))continue;
+            $other=$p;unset($other[$key]);if(!iptm_shadow_covers($other,$rest))continue;
+            $by[$verdict][]=['line'=>$line,'value'=>$p[$key]];
+        }
+        foreach($by as $verdict=>$parts){
+            if(count($parts)<2)continue;
+            $remaining=$pred[$key];$lines=[];
+            foreach($parts as $part){
+                if(--$budget<0)return null;
+                $before=$remaining;
+                if(!$isRange)$remaining=array_values(array_diff($remaining,$part['value']));
+                else foreach($part['value'] as [$lo,$hi]){
+                    $next=[];foreach($remaining as [$a,$b]){
+                        if($hi<$a||$lo>$b){$next[]=[$a,$b];continue;}
+                        if($a<$lo)$next[]=[$a,$lo-1];if($b>$hi)$next[]=[$hi+1,$b];
+                    }$remaining=$next;
+                }
+                if($before!==$remaining)$lines[]=$part['line'];
+                if(!$remaining&&count($lines)>=2)return ['lines'=>$lines,'verdict'=>$verdict,'dimension'=>$key];
+            }
+        }
+    }
+    return null;
+}
 function iptm_shadow_analysis(string $text): array {
-    $out=[];$table='';$prior=[];$budget=20000;$skipped=0;$limited=false;$seen=0;$modeled=0;$compared=0;$symbolic=0;$barriers=0;$resolved=0;$chainBudget=20000;$reasons=['nonterminal'=>0,'opaque-target'=>0,'unsupported-match'=>0];
-    if(strlen($text)>2097152)return ['pairs'=>[],'skipped'=>0,'limited'=>true,'seen'=>0,'modeled'=>0,'compared'=>0,'symbolic'=>0,'barriers'=>0,'resolved'=>0,'reasons'=>$reasons];
+    $out=[];$union=[];$unmodeled=[];$table='';$prior=[];$budget=20000;$skipped=0;$limited=false;$seen=0;$modeled=0;$compared=0;$symbolic=0;$barriers=0;$resolved=0;$chainBudget=20000;$reasons=['nonterminal'=>0,'opaque-target'=>0,'unsupported-match'=>0];
+    if(strlen($text)>2097152)return ['pairs'=>[],'skipped'=>0,'limited'=>true,'seen'=>0,'modeled'=>0,'compared'=>0,'symbolic'=>0,'barriers'=>0,'resolved'=>0,'reasons'=>$reasons,'union_proofs'=>[],'unmodeled_rows'=>[]];
     $terminal=iptm_shadow_terminal_chains($text);
     try{$chains=iptm46_index($text)['filter']??[];}catch(Throwable $e){$chains=[];}
     foreach(explode("\n",$text) as $idx=>$raw){
@@ -223,12 +258,12 @@ function iptm_shadow_analysis(string $text): array {
         $chain=$m[1];$n=$idx+1;$seen++;
         $rawTarget=iptm_shadow_target($m[2]);
         $safeTarget=in_array($rawTarget,['ACCEPT','DROP','REJECT','RETURN','LOG','NFLOG','ULOG'],true)||isset($terminal[$rawTarget??'']);
-        if(!preg_match('/^(?:(.*?)\s+)?(?:-j|--jump|-g|--goto)\s+([A-Za-z0-9_.:-]+)(?:\s+--reject-with [a-z0-9-]+)?$/D',$m[2],$t)){$skipped++;$reasons[$safeTarget?'nonterminal':'opaque-target']++;if(!$safeTarget){$prior[$chain]=[];$barriers++;}continue;}
+        if(!preg_match('/^(?:(.*?)\s+)?(?:-j|--jump|-g|--goto)\s+([A-Za-z0-9_.:-]+)(?:\s+--reject-with [a-z0-9-]+)?$/D',$m[2],$t)){$skipped++;$why=$safeTarget?'nonterminal':'opaque-target';$reasons[$why]++;if(count($unmodeled)<6000)$unmodeled[]=['line'=>$n,'chain'=>$chain,'reason'=>$why];if(!$safeTarget){$prior[$chain]=[];$barriers++;}continue;}
         $pred=iptm_shadow_predicate(trim($t[1]??''));$target=in_array($t[2],['ACCEPT','DROP','REJECT','RETURN'],true)?$t[2]:($terminal[$t[2]]??'');
         if($target===''&&$pred!==null&&$rawTarget===$t[2]&&isset($chains[$rawTarget])&&$chainBudget>0){$target=iptm_shadow_called_verdict($rawTarget,$pred,$chains,$terminal,$chainBudget)??'';if($target!==''){$safeTarget=true;$resolved++;}}
         if(!$safeTarget){$prior[$chain]=[];$barriers++;}
-        if($target===''){$skipped++;$reasons[$safeTarget?'nonterminal':'opaque-target']++;continue;}
-        if($pred===null){$skipped++;$reasons['unsupported-match']++;continue;}
+        if($target===''){$skipped++;$why=$safeTarget?'nonterminal':'opaque-target';$reasons[$why]++;if(count($unmodeled)<6000)$unmodeled[]=['line'=>$n,'chain'=>$chain,'reason'=>$why];continue;}
+        if($pred===null){$skipped++;$reasons['unsupported-match']++;if(count($unmodeled)<6000)$unmodeled[]=['line'=>$n,'chain'=>$chain,'reason'=>'unsupported-match'];continue;}
         $modeled++;if(iptm_shadow_has_sets($pred))$symbolic++;if($budget<=0){$limited=true;continue;}
         $compared++;$covered=false;$overlap=null;
         foreach($prior[$chain]??[] as [$first,$previous,$verdict]){
@@ -240,12 +275,13 @@ function iptm_shadow_analysis(string $text): array {
             if($overlap===null&&$verdict!=='RETURN'&&$target!=='RETURN'&&(($verdict==='ACCEPT')!==($target==='ACCEPT'))&&iptm_shadow_intersects($previous,$pred))
                 $overlap=[$first,$n,$chain,$conditional?'conditional-overlap':'overlap',$verdict,$target];
         }
+        if(!$covered&&$budget>0){$proof=iptm_shadow_union($prior[$chain]??[],$pred,$budget);if($proof!==null){$covered=true;if(count($union)<30)$union[]=array_merge($proof,['line'=>$n,'chain'=>$chain,'target'=>$target]);else $limited=true;}}
         if(!$covered){
             if($overlap!==null){if(count($out)<30)$out[]=$overlap;else $limited=true;}
             if(count($prior[$chain]??[])<128)$prior[$chain][]=[$n,$pred,$target];else $limited=true;
         }
         if($budget<=0)$limited=true;
-    }if($chainBudget<=0)$limited=true;return ['pairs'=>$out,'skipped'=>$skipped,'limited'=>$limited,'seen'=>$seen,'modeled'=>$modeled,'compared'=>$compared,'symbolic'=>$symbolic,'barriers'=>$barriers,'resolved'=>$resolved,'reasons'=>$reasons];
+    }if($chainBudget<=0)$limited=true;return ['pairs'=>$out,'skipped'=>$skipped,'limited'=>$limited,'seen'=>$seen,'modeled'=>$modeled,'compared'=>$compared,'symbolic'=>$symbolic,'barriers'=>$barriers,'resolved'=>$resolved,'reasons'=>$reasons,'union_proofs'=>$union,'unmodeled_rows'=>$unmodeled];
 }
 /** Dedicated IPv6 view: no IPv4-specific topology assumptions. */
 function iptm_shadow_review6_ui(string $text): string {
@@ -257,7 +293,21 @@ function iptm_shadow_review6_ui(string $text): string {
     if($a['pairs']){$out.='<div data-iptm-layout="scroll"><table><thead><tr><th scope="col">Righe</th><th scope="col">Catena</th><th scope="col">Riscontro</th></tr></thead><tbody>';
         foreach($a['pairs'] as [$first,$later,$chain,$kind,$before,$after])$out.='<tr><td>'.(int)$first.' → '.(int)$later.'</td><td>'.h($chain).'</td><td>'.h((match($kind){'shadow'=>'Inclusione statica','conditional-shadow'=>'Inclusione condizionata IPSet','conditional-overlap'=>'Intersezione condizionata IPSet',default=>'Sovrapposizione potenziale'}).' · '.$before.' → '.$after).'</td></tr>';
         $out.='</tbody></table></div>';}
-    return $out.'</details>';
+    return $out.iptm_shadow_evidence_ui($a).'</details>';
+}
+function iptm_shadow_evidence_ui(array $a): string {
+    $out='';
+    if(!empty($a['union_proofs'])){
+        $out.='<details><summary>Oscuramenti dimostrati da più regole ('.count($a['union_proofs']).')</summary><div data-iptm-layout="scroll"><table><thead><tr><th scope="col">Regola</th><th scope="col">Catena</th><th scope="col">Righe precedenti</th><th scope="col">Verdetto</th></tr></thead><tbody>';
+        foreach($a['union_proofs'] as $p)$out.='<tr><td>'.(int)$p['line'].'</td><td>'.h($p['chain']).'</td><td>'.h(implode(', ',$p['lines'])).'</td><td>'.h($p['verdict'].' → '.$p['target']).'</td></tr>';
+        $out.='</tbody></table></div></details>';
+    }
+    if(!empty($a['unmodeled_rows'])){
+        $labels=['nonterminal'=>'Non terminale / logging','opaque-target'=>'Target non risolto','unsupported-match'=>'Predicato non modellato'];
+        $out.='<details><summary>Regole non modellate ('.count($a['unmodeled_rows']).')</summary><div data-iptm-layout="scroll"><table><thead><tr><th scope="col">Riga</th><th scope="col">Catena</th><th scope="col">Motivo</th></tr></thead><tbody>';
+        foreach($a['unmodeled_rows'] as $p)$out.='<tr><td>'.(int)$p['line'].'</td><td>'.h($p['chain']).'</td><td>'.h($labels[$p['reason']]??$p['reason']).'</td></tr>';
+        $out.='</tbody></table></div></details>';
+    }return $out;
 }
 function iptm_proven_shadows(string $text): array {
     return array_values(array_map(fn($p)=>array_slice($p,0,3),array_filter(iptm_shadow_analysis($text)['pairs'],fn($p)=>$p[3]==='shadow')));
@@ -431,6 +481,7 @@ function iptm_policy_findings(string $text, array $S = []): array {
             ($kind==='shadow'?($opposite?'Verdetto oscurato':'Regola oscurata'):'Conflitto parziale potenziale').' in '.$chain,
             $before.' → '.$after.'. '.($kind==='shadow'?'Inclusione statica nella stessa catena.':'Intersezione statica; verificare la precedenza e i percorsi effettivi.').' Nessuna modifica automatica.', 'righe '.$first.' → '.$later);
     }
+    foreach($analysis['union_proofs'] as $proof)$add('medio','Oscuramento congiunto in '.$proof['chain'],'Le regole precedenti coprono la dimensione '.$proof['dimension'].' con verdetto '.$proof['verdict'].'. Nessuna rimozione automatica.','righe '.implode(', ',$proof['lines']).' → '.$proof['line']);
     if($analysis['limited']||$analysis['skipped']||$analysis['symbolic'])$findings[]=['severity'=>'medio','title'=>'Copertura semantica parziale','detail'=>'Regole modellate: '.$analysis['modeled'].'/'.$analysis['seen'].'; di cui IPSet simbolici: '.$analysis['symbolic'].'; avviate al confronto entro il budget: '.$analysis['compared'].'; non modellate: '.$analysis['skipped'].'; target opachi: '.$analysis['reasons']['opaque-target'].'; predicati non supportati: '.$analysis['reasons']['unsupported-match'].'; regole non terminali: '.$analysis['reasons']['nonterminal'].'; barriere di stato: '.$analysis['barriers'].'; salti risolti nel contesto: '.$analysis['resolved'].'. '.($analysis['limited']?'Limite di analisi raggiunto. ':'').'Stato dinamico, salti non risolti e predicati non supportati richiedono verifica separata.','where'=>'filter'];
     // Prioritize real security issues over repeated housekeeping findings.
     $rank=['critico'=>0,'alto'=>1,'medio'=>2,'basso'=>3];
@@ -452,7 +503,7 @@ function iptm_policy_review_ui(string $draft,array $S):string {
         $out.='</tbody></table></div>';
     }
     $out.='<p class="row"><a class="btn s" href="?p=setup">Topologia WAN/LAN</a> <a class="btn s" href="?p=router">Servizi router</a> <a class="btn s" href="?p=apps">Porte software</a> <a class="btn s" href="?p=vpn">WireGuard</a> <a class="btn s" href="?p=zones">MAC/IoT</a></p>';
-    return $out.'</details>';
+    return $out.iptm_shadow_evidence_ui(iptm_shadow_analysis($draft)).'</details>';
 }
 
 // Compatibility validator for previously saved compact IoT rules. No editor or staging action.

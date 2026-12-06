@@ -1,0 +1,112 @@
+IPTM 7.0.0 RC25 (6.99.25) — SETUP COMPLETO PER SISTEMA PULITO
+
+Questo archivio contiene la distribuzione nativa 6.99.25 (RC25), i sorgenti e il
+materiale di collaudo disponibile, l’installatore di prima installazione
+ed il relativo agente indipendente di recupero degli aggiornamenti. Non è un
+Native Update: non caricare questo ZIP nell'interfaccia IPTM esistente.
+
+REQUISITI
+- DietPi basato su Debian 12 o 13, oppure Debian 12/13 x86_64, systemd attivo,
+  Python >= 3.11, accesso root, console/SSH e repository APT funzionanti.
+- Host dedicato a IPTM (www-data può invocare l'helper privilegiato IPTM).
+- APT scarica i binari Debian: Apache/mod_php, PHP, iptables, ipset, iproute2/tc,
+  sudo e gli altri strumenti base. Non sono presenti pacchetti .deb offline.
+- CAKE e IFB dipendono dalle capacità del kernel installato. Pi-hole, Unbound,
+  CrowdSec, Suricata, WireGuard e gli altri componenti opzionali non sono
+  installati né attivati automaticamente. Configurarli dopo il primo accesso.
+
+INSTALLAZIONE
+1. Copiare lo ZIP sul sistema. Se necessario: sudo apt-get install unzip python3
+2. Estrarre: unzip IPTM_7.0.0_RC25_SETUP_COMPLETO.zip -d iptm-setup
+3. Entrare: cd iptm-setup
+4. Verifica senza installare: bash install.sh --verify-only
+5. Installare con accesso locale protetto: sudo bash install.sh
+   HTTP su 127.0.0.1:8080; da un client aprire un tunnel SSH:
+   ssh -L 8080:127.0.0.1:8080 UTENTE@IP_DIETPI
+   Aprire http://127.0.0.1:8080/iptables-manager.php
+
+   Alternativamente, per accesso diretto LAN, sostituire i valori di esempio
+   con l'IP locale reale del gateway e il CIDR del client di gestione:
+   sudo bash install.sh --bind 192.168.1.1 --allow 192.168.1.10/32
+   Aprire http://192.168.1.1:8080/iptables-manager.php
+   Non esporre IPTM su Internet, tramite reverse proxy o reti non fidate.
+   HTTP non cifra password, sessioni o codice di setup: preferire il tunnel SSH.
+   --port N consente una porta alternativa 1024-65535.
+   --allow può essere ripetuto; sono accettate soltanto reti private/CGNAT IPv4.
+   --no-apt usa le dipendenze già presenti. Non è una modalità offline completa.
+
+6. Leggere il codice monouso sul server:
+   sudo cat /var/lib/iptables-manager/setup-token.txt
+   Nel browser impostare la password di admin (minimo 14 caratteri).
+7. Aprire Configurazione iniziale: modalità semplice (cinque aree) o avanzata, stessi moduli
+   nativi. Salvare esplicitamente le impostazioni e verificare il riepilogo. Nessuna nuova policy
+   firewall, shaping o NAT è applicata dal setup. Lo snapshot iniziale legge
+   le regole del kernel e le valida con --test; i file di regole già presenti
+   non vengono sovrascritti. I test possono caricare moduli kernel.
+
+PERSISTENZA E SICUREZZA
+- Loader: /var/www/iptm/iptables-manager.php
+- Release: /usr/local/lib/iptables-manager/web/releases/6.99.25
+- Dati: /var/lib/iptables-manager (www-data, 0700)
+- Helper: /usr/local/sbin/iptm-helper (root)
+- Recovery update: /usr/local/lib/iptables-manager/iptm-update-rescue.py
+- Configurazione: /etc/iptables-manager.web.json e /etc/iptables-manager.conf
+- La recovery unit di systemd ripristina i file runtime in caso di update
+  interrotto prima del commit. Non effettua restore di regole firewall.
+- Il watchdog indipendente QoS viene attivato. Non configura CAKE da solo
+  in assenza di uno stato operativo preesistente.
+- Non viene installato iptables-persistent/netfilter-persistent per evitare
+  scritture/applicazioni inattese. La persistenza delle regole firewall al
+  riavvio è una scelta esplicita: aggiungere --enable-firewall-boot al comando
+  install.sh, oppure, dopo aver verificato le regole e la connettività,
+  eseguire sudo /usr/local/sbin/iptm-helper ensure-units. La guardia non
+  sostituisce un collaudo reale di riavvio con le integrazioni attive.
+- La regola sudoers consente solo il programma iptm-helper, ma tutti i suoi
+  sottocomandi previsti. Un compromesso del processo www-data va trattato
+  come rischio privilegiato. Non ospitare applicazioni web estranee.
+
+DIAGNOSTICA
+sudo /usr/local/sbin/iptm-helper version
+sudo /usr/local/sbin/iptm-helper ping
+sudo systemctl status iptm-qos-watchdog.service
+sudo journalctl -u iptm-update-recover.service -b
+sudo apache2ctl configtest
+curl --noproxy '*' 'http://127.0.0.1:8080/iptables-manager.php?iptm_health=1'
+
+In caso di errore il setup tenta di disattivare la UI e revocare il grant
+sudoers; conserva i file e lo snapshot per l'analisi. Non sovrascrive una
+precedente installazione: un setup interrotto richiede verifica manuale.
+Le dipendenze APT già installate non sono rimosse automaticamente.
+Il journal update pendente non va cancellato. Per un recupero amministrativo
+software, da console, soltanto dopo aver escluso un update in corso:
+  sudo flock -w 90 /run/iptm-software-update.lock /usr/bin/python3 -I -B \
+    /usr/local/lib/iptables-manager/iptm-update-rescue.py update-recovery recover \
+    --state /var/lib/iptm-update-recovery
+
+DISATTIVAZIONE CONSERVATIVA
+Durante una finestra di manutenzione senza operazioni in corso:
+  sudo bash uninstall.sh --disable-ui
+Disabilita il virtual host e revoca il grant sudoers; mantiene configurazioni,
+regole, dipendenze e watchdog di recupero. Non è una purga automatica totale.
+Rimuovere il backend soltanto dopo aver disattivato e verificato tutte le
+integrazioni attive e aver salvato i dati.
+
+TEST E LIMITI
+- bash install.sh --verify-only controlla la distribuzione nativa RC25 senza installare.
+- sudo python3 -B setup/test_setup.py esegue test offline su filesystem temporaneo.
+- setup/TEST_SETUP.log riporta gli esiti di questo pacchetto; setup/TEST_RC25.log
+  conserva il precedente rapporto di regressione della release applicativa.
+- Non è stato eseguito un setup end-to-end con APT, systemd e kernel DietPi reale.
+  Usare un host di laboratorio o una console di recupero prima della produzione.
+- Il setup è destinato a un sistema pulito, non sovrascrive IPTM esistente.
+- Il controllo degli antenati root (incluso /usr/local/lib) avviene prima di APT;
+  non vengono corretti automaticamente i permessi delle directory condivise.
+- Il timer notifiche viene installato dopo health HTTP, come www-data, senza
+  configurare destinazioni. La retention automatica è separata e facoltativa:
+  sudo /usr/bin/python3 -B /usr/local/lib/iptables-manager/web/releases/6.99.25/extensions/retention_manager.py install
+  Attivarla dopo avere esaminato la policy di conservazione: può eliminare vecchi archivi IPTM.
+- Il manifest e SHA256 verificano integrità, non autenticità dell'autore.
+
+Esito dei nuovi controlli: 34 test offline, 121 controlli sintattici (54 PHP,
+12 JavaScript, 52 Python, 3 Bash), Apache configtest superato. Lo staging di
+installazione usa file reali temporanei e simula i comandi esterni.

@@ -4,7 +4,7 @@
 
 IPTM riunisce in un'unica interfaccia gli strumenti di amministrazione di un gateway basato su DietPi o Debian. Permette di preparare, analizzare e applicare configurazioni firewall IPv4 e IPv6, gestire le reti locali e configurare lo shaping del traffico tramite CAKE.
 
-[Scarica l'ultima release](https://github.com/Graycius/IPTM/releases/latest) · [Cronologia delle versioni](CHANGELOG.md) · [Segnala un problema](https://github.com/Graycius/IPTM/issues)
+[Scarica RC25 — setup completo](releases/IPTM_7.0.0_RC25_SETUP_COMPLETO.zip) · [Aggiornamento RC23/RC24 → RC25](releases/IPTM_7.0.0_RC25_UPDATE_DA_RC23_RC24.zip) · [Cronologia delle versioni](CHANGELOG.md) · [Segnala un problema](https://github.com/Graycius/IPTM/issues)
 
 ![Schema dell'architettura IPTM: console web, backend, helper, kernel e integrazioni](docs/images/architecture.svg)
 
@@ -47,11 +47,12 @@ Il motore QoS configura lo shaping per upload e download e consente di impostare
 
 ## Installazione su sistema pulito
 
-Scaricare il pacchetto **SETUP_COMPLETO** dalla [pagina delle release](https://github.com/Graycius/IPTM/releases/latest). Per la versione 6.0.41:
+Versione corrente candidata: **7.0.0 RC25 (6.99.25)**. Scaricare il [pacchetto completo](releases/IPTM_7.0.0_RC25_SETUP_COMPLETO.zip) e controllare le [impronte SHA256](releases/IPTM_7.0.0_RC25_SHA256.txt). Il pacchetto è destinato alla prima installazione su un sistema pulito.
 
 ```bash
-unzip IPTM_6.0.41_SETUP_COMPLETO.zip -d iptm-setup
+unzip IPTM_7.0.0_RC25_SETUP_COMPLETO.zip -d iptm-setup
 cd iptm-setup
+bash install.sh --verify-only
 sudo bash install.sh
 ```
 
@@ -81,6 +82,8 @@ La distribuzione distingue tre archivi:
 | `COMPLETO.zip` | Sorgenti e materiale di verifica. |
 | `SETUP_COMPLETO.zip` | Prima installazione su un sistema pulito. |
 
+Per la RC25 è disponibile il [Native Update cumulativo da 6.99.23/6.99.24](releases/IPTM_7.0.0_RC25_UPDATE_DA_RC23_RC24.zip). Non utilizzare il pacchetto di prima installazione come aggiornamento web.
+
 Prima di aggiornare, salvare le configurazioni e completare eventuali transazioni di recupero pendenti. Il manifest Native Update verifica la coerenza e le impronte dei file; non equivale a una firma digitale dell'autore. Non utilizzare archivi non verificati.
 
 ## Struttura del progetto
@@ -93,6 +96,8 @@ loader/        Entrypoint PHP
 modules/       Moduli applicativi e viste
 runtime/       Helper e strumenti di esecuzione
 docs/images/   Diagrammi della documentazione
+installer/    Installatore, archivio nativo e verifiche offline
+releases/     Archivi RC25 e impronte SHA256
 ```
 
 ## Sicurezza e limiti

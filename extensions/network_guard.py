@@ -24,7 +24,7 @@ import resource
 from network_audit import (MAX_FILE_BYTES, MAX_FILES, audit, validate_dhcp,
                            trusted_directory, read_root_file, allowed_config_path, scan_files)
 
-VERSION = '6.99.23'
+VERSION = '6.99.25'
 ROOT = Path('/')
 SNAPSHOTS = Path('/var/lib/iptm-network-guard/snapshots')
 ID_RE = re.compile(r'^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}$')

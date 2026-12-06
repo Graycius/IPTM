@@ -1,0 +1,486 @@
+IPTM RC25 (6.99.25) — correzione contesa IPSet
+Manifest 118/118; CRC ZIP OK.
+PASS waited for competing real flock
+PASS lock held exclusively
+PASS no overlapping writers
+PASS bounded lock timeout and phase diagnostic
+PASS pending appears during wait and aborts
+PASS lock released after contention
+PASS body EAGAIN is not retried
+PASS lock released after body exception
+PASS dangling pending symlink blocks
+PASS insecure lock fails immediately without retry
+PASS pending checked again after lock acquisition
+PASS success probe quiet and plan stdin intact
+PASS successful JSON not included in later error
+PASS probe failure preserved and mutation skipped
+PASS both helper cases use common probe guard
+PASS snapshot receives actual data directory
+PASS no actual firewall or IPSet kernel modifications in regression tests
+Syntax: {'PHP': 54, 'JS': 12, 'Python': 49, 'Bash': 1}
+PASS parser RC14 118
+PASS parser RC15 118
+PASS parser RC16 118
+PASS parser RC17 118
+PASS parser RC18 118
+PASS parser RC19 118
+PASS parser RC20 118
+PASS parser RC21 118
+PASS parser RC22 118
+PASS parser RC23 118
+PASS parser RC24 118
+PASS parser RC25 118
+RC13 test contract updated: negated base conntrack states now supported; NAT remains excluded.
+
+RC17 boot and aggregation
+PASS immutable directional names
+PASS no aggregate for singleton
+PASS reject unsorted members
+PASS reject duplicate member
+PASS reject external member
+PASS reject unexpected field
+PASS creates two groups atomically by staged rename
+PASS exact sorted memberships
+PASS no temporary sets
+PASS repeat no overwrite or swap
+PASS tampered aggregate refused
+PASS empty feed refuses activation
+PASS empty registry valid
+PASS empty IPv6 rules ignored
+PASS boot cache includes dependency closure
+PASS cache private and old/new groups persisted
+PASS leaves before groups
+PASS pending blocks persistent changes
+PASS pending blocks boot restore
+PASS pending preserved cache
+PASS family mismatch
+PASS failed persist preserves cache
+PASS boot restores needed group and leaves only
+PASS ordered rename
+PASS no empty fallback
+PASS existing refreshed feed untouched
+PASS absent cache refuses missing sets
+PASS no placeholder creation
+PASS missing aggregate dependency blocks before mutation
+PASS no partial boot publication on malformed cache
+PASS candidate tolerates stale unreferenced registry entry
+PASS foreign registry entry rejected
+EXIT 0 PASS count 32
+
+RC17 generator
+PASS source/destination separation
+PASS cross-language group hash
+PASS two log/drop pairs
+PASS no implicit accept
+PASS generator emits aggregate
+PASS generator drops individual matches
+PASS canonical passes 
+PASS missing rule rejected
+PASS disabled setting rejects stale aggregate
+PASS chain early ACCEPT rejected
+PASS jump removed rejected
+PASS legacy mode preserved
+PASS legacy policy accepted
+PASS singleton preserved
+EXIT 0 PASS count 14
+
+RC16 recovery
+PASS legacy IP set
+PASS MAC set
+PASS aggregate dependency order
+PASS IPv6 aggregate
+PASS independent selected sets and dependency deduplicated
+PASS missing member
+PASS mixed family
+PASS external member
+PASS nested aggregate
+PASS MAC aggregate member
+PASS dynamic timeout
+PASS duplicate members
+PASS zero MAC
+PASS MAC invalid
+PASS arbitrary restore operation
+PASS type namespace mismatch
+PASS duplicated option
+PASS unrelated external records ignored
+PASS snapshot capture all current dependencies
+PASS ordered archive
+PASS verified transaction archive
+PASS restored leaves and group
+PASS group only published after dependencies
+PASS no staging leak
+EXIT 0 PASS count 24
+
+RC13
+PASS IPv6 /32 preserved
+PASS IPv6 host distinct
+PASS IPv4 host normalizes
+PASS recent direction distinct
+PASS ICMP 8
+PASS ICMP 80 unchanged
+PASS empty active guard
+PASS all three DROP bodies
+PASS guard NEW and UNTRACKED
+PASS legacy empty disabled
+PASS legacy nonempty active
+PASS disabled wireguard refused
+PASS state subset
+PASS state subset reverse false
+PASS state disjoint
+PASS state overlap
+PASS NAT state conservative
+PASS negation RC22 supported for base states
+PASS direction distinct
+PASS missing manual goto
+PASS stateful shadow detected
+Coverage: {"seen":220,"skipped":96,"limited":false,"pairs":26}
+21 checks passed
+EXIT 0 PASS count 21
+
+RC14 transaction
+PASS prepared before writes cleared
+PASS interruption after 1 writes restored exact bytes and absence
+PASS interruption after 2 writes restored exact bytes and absence
+PASS interruption after 3 writes restored exact bytes and absence
+PASS committed journal preserves all new bytes
+PASS concurrent unexpected change refuses entire recovery
+PASS committed journal mismatching current state refused
+PASS malformed journal refused
+PASS symbolic journal refused
+PASS held lock prevents recovery
+PASS actual staging commits three files
+PASS staging preserves banned toggles
+EXIT 0 PASS count 12
+
+RC14 semantics
+PASS negative interface covers other interface
+PASS negative interface excludes same interface
+PASS negative interface sets overlap
+PASS different negative interfaces not subset
+PASS positive not covers negative interface
+PASS same negative interface covers itself
+PASS negative port covers other port
+PASS negative port disjoint excluded port
+PASS multiport complement exact
+PASS CIDR negation supported
+PASS malformed negation refused
+PASS wildcard negation supported
+EXIT 0 PASS count 12
+
+RC15 semantics
+PASS neg CIDR rejects excluded address
+PASS neg CIDR includes other network
+PASS neg IPv6 exact
+PASS negative complement subset
+PASS opposing halves
+PASS complements disjoint
+PASS empty prefix complement refused
+PASS CIDR algebra exhaustive 841 pairs
+PASS syn alias equivalent
+PASS syn complements disjoint
+PASS syn flags mask covers exact flags
+PASS invalid flags rejected
+PASS flags require TCP
+PASS ICMP numeric type includes code
+PASS ICMP disjoint codes
+PASS named ICMP not inferred equal numeric
+PASS IPv6 ICMP type
+PASS invalid ICMP rejected
+PASS LOG then unconditional DROP recognized
+PASS RETURN prevents verdict inference
+PASS quoted fake jump not terminal
+PASS finding cap not scan cap
+PASS all filter lines counted
+Sample {"pairs":[[30,33,"INPUT","overlap","ACCEPT","DROP"],[30,39,"INPUT","overlap","ACCEPT","DROP"],[30,40,"INPUT","overlap","ACCEPT","DROP"],[103,109,"INPUT","shadow","ACCEPT","ACCEPT"],[103,110,"INPUT","shadow","ACCEPT","ACCEPT"],[103,111,"INPUT","shadow","ACCEPT","ACCEPT"],[88,114,"INPUT","shadow","ACCEPT","ACCEPT"],[89,115,"INPUT","shadow","ACCEPT","ACCEPT"],[103,117,"INPUT","shadow","ACCEPT","ACCEPT"],[103,119,"INPUT","shadow","ACCEPT","ACCEPT"],[103,121,"INPUT","shadow","ACCEPT","ACCEPT"],[103,123,"INPUT","shadow","ACCEPT","ACCEPT"],[106,124,"INPUT","shadow","ACCEPT","ACCEPT"],[103,125,"INPUT","shadow","ACCEPT","ACCEPT"],[88,152,"INPUT","overlap","ACCEPT","REJECT"],[118,153,"INPUT","overlap","ACCEPT","REJECT"],[89,154,"INPUT","overlap","ACCEPT","REJECT"],[97,155,"INPUT","overlap","ACCEPT","REJECT"],[88,156,"INPUT","overlap","ACCEPT","DROP"],[97,157,"INPUT","overlap","ACCEPT","DROP"],[222,226,"FORWARD","overlap","REJECT","ACCEPT"],[223,232,"FORWARD","overlap","REJECT","ACCEPT"],[223,233,"FORWARD","overlap","REJECT","ACCEPT"],[223,234,"FORWARD","overlap","REJECT","ACCEPT"],[222,237,"FORWARD","overlap","REJECT","ACCEPT"],[331,332,"IPTM-EGRESS","shadow","RETURN","RETURN"]],"skipped":96,"limited":false,"seen":220,"modeled":124,"compared":124,"symbolic":26,"barriers":36,"resolved":1,"reasons":{"nonterminal":52,"opaque-target":36,"unsupported-match":8},"union_proofs":[],"unmodeled_rows":[{"line":43,"chain":"INPUT","reason":"opaque-target"},{"line":44,"chain":"INPUT","reason":"opaque-target"},{"line":45,"chain":"INPUT","reason":"opaque-target"},{"line":46,"chain":"INPUT","reason":"opaque-target"},{"line":47,"chain":"INPUT","reason":"opaque-target"},{"line":48,"chain":"INPUT","reason":"opaque-target"},{"line":49,"chain":"INPUT","reason":"opaque-target"},{"line":50,"chain":"INPUT","reason":"opaque-target"},{"line":51,"chain":"INPUT","reason":"opaque-target"},{"line":52,"chain":"INPUT","reason":"opaque-target"},{"line":53,"chain":"INPUT","reason":"opaque-target"},{"line":54,"chain":"INPUT","reason":"opaque-target"},{"line":55,"chain":"INPUT","reason":"opaque-target"},{"line":56,"chain":"INPUT","reason":"opaque-target"},{"line":61,"chain":"INPUT","reason":"opaque-target"},{"line":74,"chain":"INPUT","reason":"unsupported-match"},{"line":77,"chain":"INPUT","reason":"opaque-target"},{"line":80,"chain":"INPUT","reason":"unsupported-match"},{"line":81,"chain":"INPUT","reason":"unsupported-match"},{"line":82,"chain":"INPUT","reason":"unsupported-match"},{"line":83,"chain":"INPUT","reason":"unsupported-match"},{"line":84,"chain":"INPUT","reason":"unsupported-match"},{"line":85,"chain":"INPUT","reason":"unsupported-match"},{"line":128,"chain":"INPUT","reason":"nonterminal"},{"line":129,"chain":"INPUT","reason":"nonterminal"},{"line":130,"chain":"INPUT","reason":"nonterminal"},{"line":131,"chain":"INPUT","reason":"nonterminal"},{"line":132,"chain":"INPUT","reason":"nonterminal"},{"line":133,"chain":"INPUT","reason":"nonterminal"},{"line":134,"chain":"INPUT","reason":"nonterminal"},{"line":135,"chain":"INPUT","reason":"nonterminal"},{"line":136,"chain":"INPUT","reason":"nonterminal"},{"line":137,"chain":"INPUT","reason":"nonterminal"},{"line":138,"chain":"INPUT","reason":"nonterminal"},{"line":139,"chain":"INPUT","reason":"nonterminal"},{"line":140,"chain":"INPUT","reason":"nonterminal"},{"line":141,"chain":"INPUT","reason":"nonterminal"},{"line":142,"chain":"INPUT","reason":"nonterminal"},{"line":143,"chain":"INPUT","reason":"nonterminal"},{"line":144,"chain":"INPUT","reason":"nonterminal"},{"line":145,"chain":"INPUT","reason":"nonterminal"},{"line":146,"chain":"INPUT","reason":"nonterminal"},{"line":147,"chain":"INPUT","reason":"nonterminal"},{"line":148,"chain":"INPUT","reason":"nonterminal"},{"line":149,"chain":"INPUT","reason":"nonterminal"},{"line":160,"chain":"INPUT","reason":"nonterminal"},{"line":163,"chain":"LOG-DROP","reason":"nonterminal"},{"line":177,"chain":"FORWARD","reason":"opaque-target"},{"line":178,"chain":"FORWARD","reason":"opaque-target"},{"line":179,"chain":"FORWARD","reason":"opaque-target"},{"line":180,"chain":"FORWARD","reason":"opaque-target"},{"line":181,"chain":"FORWARD","reason":"opaque-target"},{"line":182,"chain":"FORWARD","reason":"opaque-target"},{"line":183,"chain":"FORWARD","reason":"opaque-target"},{"line":184,"chain":"FORWARD","reason":"opaque-target"},{"line":185,"chain":"FORWARD","reason":"opaque-target"},{"line":186,"chain":"FORWARD","reason":"opaque-target"},{"line":187,"chain":"FORWARD","reason":"opaque-target"},{"line":188,"chain":"FORWARD","reason":"opaque-target"},{"line":204,"chain":"FORWARD","reason":"opaque-target"},{"line":207,"chain":"FORWARD","reason":"opaque-target"},{"line":216,"chain":"FORWARD","reason":"opaque-target"},{"line":217,"chain":"FORWARD","reason":"opaque-target"},{"line":218,"chain":"FORWARD","reason":"opaque-target"},{"line":219,"chain":"FORWARD","reason":"opaque-target"},{"line":240,"chain":"FORWARD","reason":"opaque-target"},{"line":243,"chain":"FORWARD","reason":"nonterminal"},{"line":255,"chain":"IPTM-BL","reason":"nonterminal"},{"line":257,"chain":"IPTM-BL","reason":"nonterminal"},{"line":259,"chain":"IPTM-BL","reason":"nonterminal"},{"line":261,"chain":"IPTM-BL","reason":"nonterminal"},{"line":263,"chain":"IPTM-BL","reason":"nonterminal"},{"line":265,"chain":"IPTM-BL","reason":"nonterminal"},{"line":267,"chain":"IPTM-BL","reason":"nonterminal"},{"line":269,"chain":"IPTM-BL","reason":"nonterminal"},{"line":271,"chain":"IPTM-BL","reason":"nonterminal"},{"line":273,"chain":"IPTM-BL","reason":"nonterminal"},{"line":275,"chain":"IPTM-BL","reason":"nonterminal"},{"line":277,"chain":"IPTM-BL","reason":"nonterminal"},{"line":279,"chain":"IPTM-BL","reason":"nonterminal"},{"line":292,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":294,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":296,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":298,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":300,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":302,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":304,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":306,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":308,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":310,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":312,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":314,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":316,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":320,"chain":"OUTPUT","reason":"opaque-target"},{"line":345,"chain":"IPTM-WAN-IN","reason":"unsupported-match"},{"line":355,"chain":"IPTM-WAN-IN","reason":"nonterminal"}]}
+PASS IPv6 view reports inclusion
+EXIT 0 PASS count 24
+
+RC15 notifications
+PASS enqueue
+PASS full
+PASS queued count
+PASS delivery
+PASS retry
+PASS expiry
+PASS malformed job rejected
+PASS config change cancelled
+PASS no destination not counted as delivered
+PASS counters excluded from queue glob
+IPTM notifica: invio fallito, nuovo tentativo
+IPTM notifica: job scaduto
+IPTM notifica: job non valido eliminato
+IPTM notifica: destinazione cambiata, job annullato
+EXIT 0 PASS count 10
+
+RC18 MAC generator
+PASS generated group
+PASS canonical same
+PASS reference digest
+PASS integrity 
+PASS legacy mode rejects active group
+PASS missing optimized group rejected
+PASS diagnostic expansion
+PASS expanded legacy equivalent by sorted rules
+PASS block before group rejected
+PASS extra set mutation rejected
+PASS changed members produce new name
+PASS regeneration retains integrity
+PASS disable regenerates traditional rules
+EXIT 0 PASS count 13
+
+RC18 MAC runtime
+PASS content address
+PASS canonical plan
+PASS wrong digest
+PASS duplicates
+PASS zero MAC
+PASS unsorted
+PASS duplicate JSON key
+PASS atomic staged publication
+PASS exact members
+PASS repeat no overwrite
+PASS new policy retains old set
+PASS confirmation membership check
+PASS tampered set rejects verification
+PASS tampered set rejects preparation
+PASS cache contains old and new set
+PASS pending prevents publication
+PASS boot recreates old set
+PASS boot exact members
+PASS tampered cache rejected
+PASS no placeholder
+EXIT 0 PASS count 20
+
+RC19 VLAN planner and runtime
+PASS same-zone default deny
+PASS interface and source scoped NEW predicate
+PASS preview non-executable
+PASS simulation default consistent
+PASS explicit zone default allow
+PASS explicit override precedence
+PASS invalid DHCP gateway '192.168.20.0/24'
+PASS invalid DHCP gateway '192.168.20.255/24'
+PASS invalid DHCP gateway ''
+PASS invalid DHCP gateway '192.168.20.1/30'
+PASS overlapping subnet
+PASS duplicate VID
+PASS non-scalar policy default
+PASS non-scalar bond member
+PASS non-scalar policy action
+PASS owned VLAN identity
+PASS reject ownership mismatch link_index4
+PASS reject ownership mismatch ifaliaswrong
+PASS reject ownership mismatch linkinfo{'info_kind': 'vlan', 'info_data': {'id': 21}}
+PASS reject ownership mismatch linkinfo{'info_kind': 'dummy', 'info_data': {'id': 20}}
+PASS rollback owned link
+PASS rollback rejects foreign link
+PASS retry incomplete expire
+PASS retry incomplete boot-recover
+PASS L2-only plan
+PASS duplicate live VID under other name
+PASS timer armed before creation
+PASS creation carries alias
+PASS addrgenmode before link up
+PASS manual confirmation pending
+EXIT 0 PASS count 30
+RC20
+PASS no overlap
+PASS same interface ignored
+PASS broader prefix conflict
+PASS more specific conflict
+PASS route conflict broader
+PASS route conflict narrower
+PASS verified explicit binding retained
+PASS ambiguous explicit binding suppressed
+PASS set predicate symbolic
+PASS same set includes itself
+PASS other sets not equivalent
+PASS distinct sets may overlap
+PASS src and dst distinct
+PASS same predicate complement disjoint
+PASS multidimensional set unmodeled
+PASS set counters unsupported
+PASS invalid set name refused
+PASS conditional shadow only
+PASS not proven static
+PASS sample accounted
+Sample modeled 124 symbolic 26 skipped 96
+PASS comment not a predicate
+PASS positive flags
+PASS negated flags false
+PASS negated flags true
+PASS ICMP type includes code
+PASS ICMP code exact
+PASS ICMP negation
+PASS missing code not assumed
+PASS non-filter DROP policy respected
+PASS NFLOG non terminal
+PASS invalid code refused
+EXIT 0 PASS count 31
+RC21
+PASS canonical host parsed
+PASS 3 terminal DROP chains
+PASS no implicit accepts
+PASS generated guard passes integrity
+PASS missing guard rejected
+PASS modified body rejected
+PASS early accept rejected
+PASS guard before SPI
+PASS local services pass only ceiling
+PASS internet excludes LAN and ULA
+PASS invalid profile 0
+PASS invalid profile 1
+PASS invalid profile 2
+PASS invalid profile 3
+PASS invalid profile 4
+PASS invalid profile 5
+PASS invalid profile 6
+PASS invalid raw type rejected
+PASS shared WAN LAN forwarding refused
+PASS host mode forwarding refused
+PASS legacy no guard
+PASS v4 ceiling requires empty v6 deny guard
+PASS v4 guard cannot be bypassed selecting other interface
+PASS guard from v4 settings validated
+PASS legacy v6 draft cannot apply with v4 profile
+PASS IPv6 editor names and family
+PASS IPv4 editor preserved
+PASS RETURN local chain shadows later rule
+PASS IGMP modeled
+PASS sample counted
+Sample modeled 124 symbolic 26 skipped 96
+PASS native syntax normalization accepts equivalent guard
+PASS runtime widened address rejected
+PASS runtime early accept rejected
+PASS explicit reverse grant is scoped and NEW
+PASS no implicit reverse grant
+PASS reverse host mode rejected
+PASS QUIC and DoT VPN scoped
+PASS protocol restrictions before SPI
+PASS VPN protocol exception does not remove whole scope
+PASS protocol exception outside both LAN and VPN rejected
+PASS mandatory IPv6 toggle shown and posted
+EXIT 0 PASS count 41
+RC22
+PASS four scoped jumps IPv4
+PASS untracked traffic covered IPv4
+PASS no ACCEPT IPv4
+PASS protocol-specific exceptions IPv4
+PASS terminal DROP IPv4
+PASS generated integrity IPv4
+PASS missing jump refused IPv4
+PASS earlier ACCEPT refused IPv4
+PASS altered chain refused IPv4
+PASS duplicate jump refused IPv4
+PASS disabled compatibility IPv4
+PASS four scoped jumps IPv6
+PASS untracked traffic covered IPv6
+PASS no ACCEPT IPv6
+PASS protocol-specific exceptions IPv6
+PASS terminal DROP IPv6
+PASS generated integrity IPv6
+PASS missing jump refused IPv6
+PASS earlier ACCEPT refused IPv6
+PASS altered chain refused IPv6
+PASS duplicate jump refused IPv6
+PASS disabled compatibility IPv6
+PASS invalid host_egress_allow_tcp
+PASS invalid host_egress_allow_udp
+PASS invalid host_egress_tcp
+PASS invalid host_egress_udp
+PASS IPv6 exception cannot be prefix
+PASS negated state complement
+PASS NAT state excluded
+PASS IPv6 form revision marker
+PASS IPv6 controller stale revision guard
+EXIT 0 PASS count 31
+SHA256 5d570929e1c77cb1dfa747b17935c4a2f0507b4a740d779736e62fbefb0be2fb
+Offline: kernel, browser and DietPi production not tested. No automatic application. IPv6 guard must be applied before IPv4 if IPv6 is available and individual IPv4 profiles are enabled. Provisioning VLAN and remaining architecture roadmap not complete.
+PASS wildcard covers exact interface
+PASS exact does not cover wildcard
+PASS nested wildcard
+PASS separate wildcard disjoint
+PASS negative wildcard excludes matching exact
+PASS negative wildcard covers disjoint exact
+PASS negative wildcard subset reversed
+PASS opposite exact and wildcard partial overlap
+PASS embedded plus refused
+PASS negative MAC disjoint
+PASS negative MAC covers different valid source
+PASS state alias normalized
+PASS legacy negated state complement
+PASS disjoint RETURN skipped and conditional child proved
+PASS partial child match not proved
+PASS two-level context resolution
+PASS cycle bounded and not proved
+PASS mutating target creates comparison barrier
+PASS logging does not create false barrier
+PASS sample skip reasons reconcile
+Sample {"skipped":96,"limited":false,"seen":220,"modeled":124,"compared":124,"symbolic":26,"barriers":36,"resolved":1,"reasons":{"nonterminal":52,"opaque-target":36,"unsupported-match":8},"union_proofs":[],"unmodeled_rows":[{"line":43,"chain":"INPUT","reason":"opaque-target"},{"line":44,"chain":"INPUT","reason":"opaque-target"},{"line":45,"chain":"INPUT","reason":"opaque-target"},{"line":46,"chain":"INPUT","reason":"opaque-target"},{"line":47,"chain":"INPUT","reason":"opaque-target"},{"line":48,"chain":"INPUT","reason":"opaque-target"},{"line":49,"chain":"INPUT","reason":"opaque-target"},{"line":50,"chain":"INPUT","reason":"opaque-target"},{"line":51,"chain":"INPUT","reason":"opaque-target"},{"line":52,"chain":"INPUT","reason":"opaque-target"},{"line":53,"chain":"INPUT","reason":"opaque-target"},{"line":54,"chain":"INPUT","reason":"opaque-target"},{"line":55,"chain":"INPUT","reason":"opaque-target"},{"line":56,"chain":"INPUT","reason":"opaque-target"},{"line":61,"chain":"INPUT","reason":"opaque-target"},{"line":74,"chain":"INPUT","reason":"unsupported-match"},{"line":77,"chain":"INPUT","reason":"opaque-target"},{"line":80,"chain":"INPUT","reason":"unsupported-match"},{"line":81,"chain":"INPUT","reason":"unsupported-match"},{"line":82,"chain":"INPUT","reason":"unsupported-match"},{"line":83,"chain":"INPUT","reason":"unsupported-match"},{"line":84,"chain":"INPUT","reason":"unsupported-match"},{"line":85,"chain":"INPUT","reason":"unsupported-match"},{"line":128,"chain":"INPUT","reason":"nonterminal"},{"line":129,"chain":"INPUT","reason":"nonterminal"},{"line":130,"chain":"INPUT","reason":"nonterminal"},{"line":131,"chain":"INPUT","reason":"nonterminal"},{"line":132,"chain":"INPUT","reason":"nonterminal"},{"line":133,"chain":"INPUT","reason":"nonterminal"},{"line":134,"chain":"INPUT","reason":"nonterminal"},{"line":135,"chain":"INPUT","reason":"nonterminal"},{"line":136,"chain":"INPUT","reason":"nonterminal"},{"line":137,"chain":"INPUT","reason":"nonterminal"},{"line":138,"chain":"INPUT","reason":"nonterminal"},{"line":139,"chain":"INPUT","reason":"nonterminal"},{"line":140,"chain":"INPUT","reason":"nonterminal"},{"line":141,"chain":"INPUT","reason":"nonterminal"},{"line":142,"chain":"INPUT","reason":"nonterminal"},{"line":143,"chain":"INPUT","reason":"nonterminal"},{"line":144,"chain":"INPUT","reason":"nonterminal"},{"line":145,"chain":"INPUT","reason":"nonterminal"},{"line":146,"chain":"INPUT","reason":"nonterminal"},{"line":147,"chain":"INPUT","reason":"nonterminal"},{"line":148,"chain":"INPUT","reason":"nonterminal"},{"line":149,"chain":"INPUT","reason":"nonterminal"},{"line":160,"chain":"INPUT","reason":"nonterminal"},{"line":163,"chain":"LOG-DROP","reason":"nonterminal"},{"line":177,"chain":"FORWARD","reason":"opaque-target"},{"line":178,"chain":"FORWARD","reason":"opaque-target"},{"line":179,"chain":"FORWARD","reason":"opaque-target"},{"line":180,"chain":"FORWARD","reason":"opaque-target"},{"line":181,"chain":"FORWARD","reason":"opaque-target"},{"line":182,"chain":"FORWARD","reason":"opaque-target"},{"line":183,"chain":"FORWARD","reason":"opaque-target"},{"line":184,"chain":"FORWARD","reason":"opaque-target"},{"line":185,"chain":"FORWARD","reason":"opaque-target"},{"line":186,"chain":"FORWARD","reason":"opaque-target"},{"line":187,"chain":"FORWARD","reason":"opaque-target"},{"line":188,"chain":"FORWARD","reason":"opaque-target"},{"line":204,"chain":"FORWARD","reason":"opaque-target"},{"line":207,"chain":"FORWARD","reason":"opaque-target"},{"line":216,"chain":"FORWARD","reason":"opaque-target"},{"line":217,"chain":"FORWARD","reason":"opaque-target"},{"line":218,"chain":"FORWARD","reason":"opaque-target"},{"line":219,"chain":"FORWARD","reason":"opaque-target"},{"line":240,"chain":"FORWARD","reason":"opaque-target"},{"line":243,"chain":"FORWARD","reason":"nonterminal"},{"line":255,"chain":"IPTM-BL","reason":"nonterminal"},{"line":257,"chain":"IPTM-BL","reason":"nonterminal"},{"line":259,"chain":"IPTM-BL","reason":"nonterminal"},{"line":261,"chain":"IPTM-BL","reason":"nonterminal"},{"line":263,"chain":"IPTM-BL","reason":"nonterminal"},{"line":265,"chain":"IPTM-BL","reason":"nonterminal"},{"line":267,"chain":"IPTM-BL","reason":"nonterminal"},{"line":269,"chain":"IPTM-BL","reason":"nonterminal"},{"line":271,"chain":"IPTM-BL","reason":"nonterminal"},{"line":273,"chain":"IPTM-BL","reason":"nonterminal"},{"line":275,"chain":"IPTM-BL","reason":"nonterminal"},{"line":277,"chain":"IPTM-BL","reason":"nonterminal"},{"line":279,"chain":"IPTM-BL","reason":"nonterminal"},{"line":292,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":294,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":296,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":298,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":300,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":302,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":304,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":306,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":308,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":310,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":312,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":314,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":316,"chain":"IPTM-BLD","reason":"nonterminal"},{"line":320,"chain":"OUTPUT","reason":"opaque-target"},{"line":345,"chain":"IPTM-WAN-IN","reason":"unsupported-match"},{"line":355,"chain":"IPTM-WAN-IN","reason":"nonterminal"}]}
+PASS normal direct IPv4 write
+PASS normal direct IPv6 write
+PASS pending journal blocks settings direct write
+PASS pending journal blocks direct v4 write
+PASS pending journal blocks direct v6 write
+PASS pending journal blocks IPv6 reset
+PASS pending journal blocks direct confirmation deletion
+PASS direct writes resume after cleared journal
+PASS symlink lock refused
+PASS world writable lock refused
+PASS busy lock bounded
+PASS released lock reusable
+PASS matching draft can be removed
+PASS trial binds to exact settings
+PASS trial rejects missing revision
+PASS trial rejects old empty revision
+PASS trial rejects changed settings
+PASS guided revision explicitly binds changed candidate
+PASS guided revision rejects invalid value
+PASS shared integrity accepts generated IPv4
+PASS shared integrity refuses modified IPv4
+PASS shared integrity accepts generated IPv6
+PASS shared integrity refuses modified IPv6
+PASS shared integrity rejects invalid family
+PASS union adjacent ranges
+PASS union excludes uncovered port
+PASS union does not mix verdicts
+PASS union does not widen protocol
+PASS union does not widen interface
+PASS union accepts tighter later interface
+PASS union of conntrack states
+PASS union of TCP flags
+PASS union refuses dynamic set predicates
+PASS union honors budget
+PASS joint shadow integrated
+PASS mutation barrier prevents joint shadow
+PASS per-rule reason includes opaque target
+PASS all excluded rows classified
+PASS UI evidence rendered
+PASS generated IPv4 rule present
+PASS generated IPv4 guard passes 
+PASS removed guard rejected
+PASS widened ACCEPT rejected
+PASS early ACCEPT rejected
+PASS early RETURN rejected
+PASS early mutation rejected
+PASS early DROP allowed
+PASS early proven deny-only chain allowed
+PASS early goto cannot bypass guard
+PASS goto comment cannot impersonate jump
+PASS deny chain containing ACCEPT refused
+PASS alternate route invalidates IPv4 binding
+PASS ambiguous explicit IPv4 binding blocks apply
+PASS failed route inventory does not imply exclusivity
+PASS IPv6 verified LAN and VPN bindings
+PASS IPv6 conflicting narrower routed prefix suppresses binding
+PASS IPv6 conflicting broader routed prefix suppresses binding
+PASS IPv6 main direct route supports unnumbered interface
+PASS IPv6 routed prefix alone not direct evidence
+PASS generated IPv6 VPN binding present
+PASS generated IPv6 guard passes 
+PASS removed IPv6 guard rejected
+PASS IPv6 early permit rejected
+PASS failed IPv6 route inventory blocks guarded apply
+PASS dedicated public IPv6 WAN verified
+PASS mixed public and ULA WAN not classified public
+PASS shared IPv6 WAN not classified public
