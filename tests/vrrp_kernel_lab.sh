@@ -34,8 +34,8 @@ done
 # Separate PID files and foreground processes, isolated namespaces.
 ip netns exec "$ns_a" keepalived -t -f "$work/0.conf"
 ip netns exec "$ns_b" keepalived -t -f "$work/1.conf"
-ip netns exec "$ns_a" keepalived -n -l -P -f "$work/0.conf" -p "$work/a.pid" -r "$work/ar.pid" >"$work/a.log" 2>&1 & a=$!
-ip netns exec "$ns_b" keepalived -n -l -P -f "$work/1.conf" -p "$work/b.pid" -r "$work/br.pid" >"$work/b.log" 2>&1 & b=$!
+ip netns exec "$ns_a" keepalived -n -l -P -f "$work/0.conf" -p "$work/a.pid" -r "$work/ar.pid" -c "$work/ac.pid" -b "$work/ab.pid" >"$work/a.log" 2>&1 & a=$!
+ip netns exec "$ns_b" keepalived -n -l -P -f "$work/1.conf" -p "$work/b.pid" -r "$work/br.pid" -c "$work/bc.pid" -b "$work/bb.pid" >"$work/b.log" 2>&1 & b=$!
 has_vip(){ ip -n "$1" -4 -o addr show dev lan0 | grep -q ' 192\.0\.2\.1/24 '; }
 for i in {1..20};do
  if has_vip "$ns_a" && ! has_vip "$ns_b";then break;fi

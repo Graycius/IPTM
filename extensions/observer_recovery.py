@@ -75,7 +75,7 @@ def persist(state):
 
 def cycle(policy,state,now,run=systemctl,save=persist):
     state=validate_state(state)
-    if any(x['at']>now for x in state['events']):return ['clock-reversed']
+    if any(x['at']>now for x in state['events']):return [('clock','clock-reversed')]
     results=[]
     for name in policy['services']:
         health=probe(name,run)
