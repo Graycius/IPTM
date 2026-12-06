@@ -40,3 +40,5 @@ jobs:
         run: python3 tests/wan_runtime_test.py
       - name: Device observation tests
         run: python3 tests/automatic_device_test.py
+      - name: Incident notification tests
+        run: python3 tests/incident_notification_test.py

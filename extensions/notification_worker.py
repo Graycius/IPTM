@@ -112,15 +112,107 @@ def validate_job(job,now):
         raise ValueError('Tempi job non validi')
     if not isinstance(job.get('config_sha'),str) or not re.fullmatch(r'[0-9a-f]{64}',job['config_sha']):
         raise ValueError('Impronta job non valida')
+    if job.get('kind') not in (None,INCIDENT_KIND):raise ValueError('Tipo job non valido')
     channels=job.get('channels')
     if channels is not None and (not isinstance(channels,list) or not channels or len(channels)>2 or any(not isinstance(x,str) or x not in ('Telegram','Webhook') for x in channels) or len(set(channels))!=len(channels)):
         raise ValueError('Canali job non validi')
     return job
 
-def enqueue(data,msg):
+
+# Opt-in incident notifications, independent of dashboard requests.
+# Use the same thresholds and discontinuity rules as the PHP local report.
+INCIDENT_KIND='ct_incident'
+INCIDENT_STATE='ct-incident.state'
+
+def incident_events(samples, now):
+    if not isinstance(samples,list) or len(samples)>288:
+        raise ValueError('invalid samples')
+    state='unknown'; high=low=0; last=None; events=[]
+    for s in samples:
+        if not isinstance(s,dict) or type(s.get('at')) is not int or s['at']<=0 or (last and s['at']<=last['at']) or not isinstance(s.get('boot'),str):
+            raise ValueError('invalid sample')
+        ct=s.get('ct'); cap=s.get('max')
+        ratio=100*ct/cap if type(ct) is int and 0<=ct<2**63 and type(cap) is int and 0<cap<2**63 else None
+        gap=not last or s['boot']!=last['boot'] or s['at']-last['at']>900 or cap!=last.get('max')
+        if gap or ratio is None:
+            if state=='pressure':
+                events.append((s['at'],'interrupted',None))
+            state='unknown'; high=low=0
+        if ratio is not None:
+            if ratio>=85:
+                high+=1;low=0
+                if high>=2 and state!='pressure':
+                    state='pressure';events.append((s['at'],'pressure',ratio))
+            elif ratio<=70:
+                low+=1;high=0
+                if low>=2 and state!='normal':
+                    if state=='pressure':events.append((s['at'],'normal',ratio))
+                    state='normal'
+            else:high=low=0
+        last=s
+    if not last or now-last['at']>900 or last['at']>now+60:
+        return []
+    return events
+
+def incident_enabled(data, c):
+    # Require explicit consent and agreement of both saved config sources.
+    # A partially completed save cannot redirect an incident to old credentials.
+    try:
+        s=json.loads(safe_read(data/'settings.json',2097152))
+        n=s.get('notify') if isinstance(s,dict) else None
+        if not isinstance(n,dict) or not isinstance(n.get('ev'),list) or INCIDENT_KIND not in n['ev']:
+            return False
+        return bool(c.get('tg_token') or c.get('webhook')) and all(isinstance(n.get(k,''),str) and n.get(k,'')==c.get(k,'') for k in ('tg_token','tg_chat','webhook'))
+    except (OSError,ValueError,TypeError):
+        return False
+
+def incident_prepare(data,d,c,now):
+    # Called under the existing drain lock. No historical replay at activation,
+    # after destination changes, or after an unreadable history.
+    path=d/INCIDENT_STATE
+    if not incident_enabled(data,c):
+        path.unlink(missing_ok=True)
+        return
+    fp=hashlib.sha256(json.dumps(c,sort_keys=True).encode()).hexdigest()
+    try:
+        cursor=json.loads(safe_read(path,4096))
+        if not isinstance(cursor,dict) or set(cursor)!={'fingerprint','after'} or type(cursor['after']) is not int or not 0<cursor['after']<=now+60:
+            raise ValueError('invalid incident cursor')
+    except FileNotFoundError:
+        cursor=None
+    if cursor is None or cursor['fingerprint']!=fp:
+        put(path,{'fingerprint':fp,'after':now})
+        return
+    try:
+        events=incident_events(json.loads(safe_read(data/'aggregate-observations.json',2097152)),now)
+    except FileNotFoundError:
+        return
+    for at,event,ratio in events:
+        if at<=cursor['after'] or at>now+60:continue
+        # Do not backfill old events following a worker outage.
+        if now-at>900:
+            cursor['after']=at;continue
+        if event=='interrupted':
+            msg='IPTM: monitoraggio conntrack interrotto; stato non determinato.'
+        elif event=='pressure':
+            msg=f'IPTM: pressione conntrack osservata ({ratio:.1f}%).'
+        else:
+            msg=f'IPTM: occupazione conntrack rientrata ({ratio:.1f}%).'
+        # Record cursor after durable enqueue; a crash between these writes
+        # can duplicate a notification, but does not silently lose a queued event.
+        if not enqueue(data,msg,kind=INCIDENT_KIND,expected=fp):
+            break
+        cursor['after']=at
+        put(path,cursor)
+    put(path,cursor)
+
+def enqueue(data,msg,*,kind=None,expected=None):
     c=config(data) if (data/'notify.env').exists() else {}
-    if not c.get('tg_token') and not c.get('webhook'): return True
+    if not c.get('tg_token') and not c.get('webhook'): return kind is None
+    if kind not in (None,INCIDENT_KIND): raise ValueError('invalid event type')
+    if kind==INCIDENT_KIND and not incident_enabled(data,c): return False
     fingerprint=hashlib.sha256(json.dumps(c,sort_keys=True).encode()).hexdigest()
+    if expected is not None and expected!=fingerprint:return False
     d=queue_dir(data)
     fd=os.open(d/'enqueue.lock',os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
     with os.fdopen(fd,'rb') as lock:
@@ -129,7 +221,10 @@ def enqueue(data,msg):
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if sum(1 for _ in d.glob('*.json'))>=MAX_JOBS:
             record(d,'enqueue','full'); return False
-        now=int(time.time()); put(d/(f'{now:012d}-'+secrets.token_hex(16)+'.json'),{'created':now,'next':now,'attempt':0,'message':msg[:2048],'config_sha':fingerprint}); record(d,'enqueue','queued'); return True
+        now=int(time.time())
+        job={'created':now,'next':now,'attempt':0,'message':msg[:2048],'config_sha':fingerprint}
+        if kind is not None:job['kind']=kind
+        put(d/(f'{now:012d}-'+secrets.token_hex(16)+'.json'),job); record(d,'enqueue','queued'); return True
 
 def drain(data,delivery=deliver):
     d=queue_dir(data); now=int(time.time())
@@ -140,12 +235,17 @@ def drain(data,delivery=deliver):
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         c=config(data) if (data/'notify.env').exists() else {}
         fingerprint=hashlib.sha256(json.dumps(c,sort_keys=True).encode()).hexdigest()
+        try:incident_prepare(data,d,c,now)
+        except (OSError,ValueError,TypeError):
+            print('IPTM notifica: monitoraggio incidenti non disponibile',file=sys.stderr)
         processed=0
         for path in sorted(d.glob('*.json'))[:MAX_JOBS]:
             try:
                 job=validate_job(json.loads(safe_read(path)),now)
             except (OSError,ValueError,TypeError,KeyError):
                 path.unlink(missing_ok=True); record(d,'worker','invalid'); print('IPTM notifica: job non valido eliminato',file=sys.stderr); continue
+            if job.get('kind')==INCIDENT_KIND and not incident_enabled(data,c):
+                path.unlink();record(d,'worker','cancelled');continue
             if job.get('config_sha')!=fingerprint:
                 path.unlink(); record(d,'worker','cancelled'); print('IPTM notifica: destinazione cambiata, job annullato',file=sys.stderr); continue
             if now-job['created']>MAX_AGE or job['attempt']>=5:

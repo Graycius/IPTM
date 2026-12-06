@@ -311,7 +311,7 @@ function iptm_pressure_report(array $samples): void {
     $r=iptm_conntrack_pressure($samples,time());
     $labels=['normal'=>'Nella soglia di rientro','pressure'=>'Pressione osservata','unknown'=>'Non determinato'];
     echo '<h3>Segnalazioni conntrack</h3><p><strong>'.h($labels[$r['state']]).'</strong> · '.(int)$r['valid'].' misure valide · Picco '.($r['peak']===null?'non disponibile':h(number_format($r['peak'],1).'%')).'</p>';
-    echo '<p class="mut">Due campioni consecutivi da 85% attivano la segnalazione; due al massimo al 70% la chiudono. Cambio capacità, riavvio, dato assente o intervallo oltre 15 minuti interrompono la continuità. Ricostruzione dalla finestra conservata, senza notifiche esterne o azioni sul firewall.</p>';
+    echo '<p class="mut">Due campioni consecutivi da 85% attivano la segnalazione; due al massimo al 70% la chiudono. Cambio capacità, riavvio, dato assente o intervallo oltre 15 minuti interrompono la continuità. Ricostruzione dalla finestra conservata, senza azioni sul firewall. Le notifiche di pressione e rientro si attivano separatamente in Amministrazione → Notifiche.</p>';
     if($r['events']){
         $rows=array_map(static fn($v)=>[date('Y-m-d H:i:s',$v[0]),$v[1],$v[2]===null?'—':number_format($v[2],1).'%'],array_reverse($r['events']));
         iptm_view_table(['Ora locale','Evento osservato','Occupazione'],$rows,'Transizioni conntrack');
