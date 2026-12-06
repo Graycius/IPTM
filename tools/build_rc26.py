@@ -82,6 +82,9 @@ def main():
     subprocess.run(['sudo','-n',sys.executable,'-B',str(stage/'setup/test_setup.py')],check=True)
     shutil.rmtree(stage);shutil.rmtree(old)
     (out/'SHA256.txt').write_text(''.join(f'{digest(p.read_bytes())}  {p.name}\n' for p in sorted(out.glob('*.zip'))))
+    (out/'ROADMAP.md').write_bytes(setup['ROADMAP.md'])
+    commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
+    (out/'BUILD_INFO.txt').write_text(f'Versione: {NEW}\nCommit sorgente: {commit}\nComponenti nativi: {len(source)-1}\nVerifiche: integrita ZIP, manifest, PHP/Python/shell, verify-only, parser RC25, test installer/recovery superati.\nNessun deploy o collaudo DietPi reale.\n')
     print('RC26 candidate archives verified. No system deployment.')
 
 if __name__=='__main__':main()

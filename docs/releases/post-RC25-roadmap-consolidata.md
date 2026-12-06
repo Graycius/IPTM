@@ -1,10 +1,12 @@
-# IPTM — intervento cumulativo di consolidamento
+# IPTM 7.0.0 RC26 (6.99.26) — elaborato cumulativo di sviluppo e collaudo
+
+**Stato: release candidata, non stabile.** Il presente documento riunisce le funzionalità realizzate, i pacchetti e le prove, con i requisiti residui espliciti. Nessuna modifica al gateway di produzione. Non equivale alla chiusura dell'intera roadmap.
 
 ## Interventi effettivi
 
 - PBR IPv4: campo opzionale `wan.preferences` nel piano console esistente, massimo 64 host LAN esatti, con WAN preferita e fallback alla strategia di base quando indisponibile. Il selettore conserva i mark conntrack esistenti. Non modifica automaticamente i permessi firewall. Esempio: `"preferences": [{"host":"192.168.10.2","interface":"eth1"}]` all'interno di `wan`. Applicare solo attraverso il ciclo stage/trial/confirm già previsto. Non è PBR IPv6, non attesta l'identità MAC e non è una configurazione UI.
-- Vault portabile: `tools/iptm_bundle_vault.py`, da usare con age installato sul client, per cifrare il bundle JSON già esportabile dalla UI, conservare il file cifrato su supporto o filesystem remoto montato, decifrare su client di recupero. Chiave privata separata, niente passphrase HTTP, nessun overwrite, file 0600, scrittura atomica su FS che supporta hardlink. Non è un backup remoto schedulato, non contiene necessariamente tutti i segreti o lo stato host. Il JSON decifrato deve passare il validatore di importazione IPTM. Esempi: `age-keygen -o identity.txt`; `python3 tools/iptm_bundle_vault.py encrypt config.json /percorso/backup.age --recipient age1...`; `python3 tools/iptm_bundle_vault.py decrypt backup.age restored.json --identity identity.txt`. Conservare identity.txt separatamente, mai sul gateway remoto. Verificare il ripristino su istanza indipendente.
-- CI: test unitari aggiuntivi, compilazione Python, snapshot sorgenti ZIP con SHA256. Snapshot NON installabile: non sostituisce manifest, release versionata e installer. Test age simulato; nessun recapito o filesystem remoto verificato.
+- Vault portabile: `tools/iptm_bundle_vault.py`, da usare con age installato sul client, per cifrare il bundle JSON già esportabile dalla UI, conservare il file cifrato su supporto o filesystem remoto montato, decifrare su client di recupero. Chiave privata separata, niente passphrase HTTP, nessun overwrite, file 0600, scrittura atomica su FS che supporta hardlink. Questo strumento client è distinto dal nuovo worker schedulato descritto sotto; nessuno dei due costituisce un backup integrale dello stato host. Il JSON decifrato deve passare il validatore di importazione IPTM. Esempi: `age-keygen -o identity.txt`; `python3 tools/iptm_bundle_vault.py encrypt config.json /percorso/backup.age --recipient age1...`; `python3 tools/iptm_bundle_vault.py decrypt backup.age restored.json --identity identity.txt`. Conservare identity.txt separatamente, mai sul gateway remoto. Verificare il ripristino su istanza indipendente.
+- CI: regressioni PHP/Python, sintassi shell, prove kernel isolate, cifratura e decifratura con age reale, test installer e recovery. Il builder produce update nativo, setup e sorgenti versionati; lo snapshot git separato resta un archivio di sviluppo non installabile.
 
 - Quarantena preventiva VLAN: whitelist esplicita MAC su VLAN esistente distinta da gestione/WAN/VPN, DROP per transito in ingresso dei MAC non approvati anche prima dello SPI. Configurazione web, controllo doppio stack e integrità in Apply/confirm; non è NAC 802.1X, non blocca INPUT o traffico L2. Nessun dispositivo classificato automaticamente dalla cache. Collaudo VLAN reale necessario.
 
@@ -12,17 +14,17 @@
 
 - Esportazione manuale IPFIX v10 da Connessioni: template IPv4/IPv6 e contatori unsigned64 esatti, accounting mancante distinto con template separato, sequenze e messaggi limitati. Solo tuple originali TCP/UDP attive, senza record di chiusura o delta, nessun invio remoto. File contiene IP e porte, accesso admin auditato. Riferimenti: https://www.rfc-editor.org/rfc/rfc7011.html e https://www.iana.org/assignments/ipfix .
 
-- Hairpin NAT 1:1 facoltativo: solo LAN primaria e host direttamente connesso, DNAT su ingresso LAN e MASQUERADE vincolato alla destinazione originale conntrack; nessun ACCEPT. Proxy ARP non modificato. Test di sintassi dei piani IPv4/IPv6 in namespace Linux isolato, senza traffico verso reti esterne.
+- Hairpin NAT 1:1 facoltativo: solo LAN primaria e host direttamente connesso, DNAT su ingresso LAN e MASQUERADE vincolato alla destinazione originale conntrack; nessun ACCEPT. Proxy ARP non modificato. Test di sintassi e di traffico ICMP in namespace Linux isolati, senza traffico verso reti esterne.
 
 ## Matrice residua e criteri di chiusura
 
 | Area | Stato reale / criterio di chiusura |
 |---|---|
-| NAT 1:1 hairpin e proxy ARP | Hairpin sulla LAN primaria implementato; proxy ARP, topologie ulteriori e collaudo di traffico ancora aperti |
+| NAT 1:1 hairpin e proxy ARP | Hairpin sulla LAN primaria implementato e provato con ICMP in namespace; proxy ARP, ulteriori topologie e prove su host aperti |
 | NetFlow/IPFIX | Esportazione manuale snapshot IPFIX v10 dual-stack implementata; collector continuo, record scaduti, timeout, perdita dati, retention e interoperabilità con collector esterno aperti |
 | Quarantena automatica | Implementata come limite preventivo FORWARD su VLAN dedicata, allowlist MAC esplicita, nessun ACCEPT, verifica IPv6; identità forte, accesso locale e isolamento L2 richiedono ulteriori controlli e test host |
 | Identificativi regole | UUID persistenti delle regole manuali IPv4 nella bozza e import/export delle regole attive; ID gruppi ACL e fingerprint per le generate, non UUID stabili delle espansioni o recupero dal kernel |
-| Contatori automatici per regola | Raccolta IPv4/IPv6 nel timer watch, 6 campioni/famiglia, massimo 24 ore e 2 MiB; verifica boot/layout/reset; collaudo del timer reale aperto |
+| Contatori automatici per regola | Raccolta IPv4/IPv6 nel timer dedicato, 6 campioni/famiglia, massimo 24 ore e 2 MiB; verifica boot/layout/reset; collaudo del timer reale aperto |
 | Correlazione temporale | Implementato confronto aggregato tra alert EVE e CrowdSec JSON con intervallo esplicito; verifica ban effettivo e collaudo con log reali restano aperti |
 | PBR | Preferenze host IPv4 nel runtime console; test kernel, UI, IPv6 e interazione NAT/QoS ancora aperti |
 | Automazioni | Parziale: eventi/monitor read-only; azioni tipizzate, autorizzazioni, cooldown, rollback e journal |
@@ -32,13 +34,13 @@
 | UI/UX | Aperto: test browser mobile/accessibilità, form, tabelle, navigazione, guide |
 | Architettura | Aperto: integrazione moduli, audit privilegi, ownership, manifest e migrazioni |
 | DietPi | Aperto: install/update/rollback/power loss e traffico IPv4/IPv6 reali |
-| Distribuzione | Snapshot sorgenti soltanto, nessun pacchetto installabile o merge |
+| Distribuzione | Update nativo da RC25, setup pulito e sorgenti versionati; parser RC25 e verify-only verificati in CI. Installazione reale e merge ancora aperti |
 
 Non dichiarare 7.0.0 stabile fino alla chiusura dei criteri e a collaudi riproducibili su host indipendente. I test unitari non sono una certificazione del kernel. Nessun aggiornamento del gateway eseguito.
 
 ## Raccolta automatica per regola
 
-Il timer watch esistente acquisisce snapshot tramite iptables-save -c e ip6tables-save -c, senza mutazioni. Archivio root 0600 per famiglia, lock e sostituzione durevole, massimo 2000 regole/campione e 6 campioni; esclusione campioni oltre 24 ore alla lettura e al nuovo salvataggio, confronto solo stesso boot/layout. Contatori unsigned64 esatti. UI amministratore in Operazioni / Storico. Identità tramite impronta e occorrenza, non UUID; non rileva tutti i reset transitori. Il timer e la distribuzione del driver sul gateway non sono stati collaudati.
+Il timer dedicato acquisisce snapshot tramite iptables-save -c e ip6tables-save -c, senza mutazioni. Archivio root 0600 per famiglia, lock e sostituzione durevole, massimo 2000 regole/campione e 6 campioni; esclusione campioni oltre 24 ore alla lettura e al nuovo salvataggio, confronto solo stesso boot/layout. Contatori unsigned64 esatti. UI amministratore in Operazioni / Storico. Identità tramite impronta e occorrenza, non UUID; non rileva tutti i reset transitori. Il timer e la distribuzione del driver sul gateway non sono stati collaudati.
 
 ## Distribuzione candidata RC26
 
@@ -55,3 +57,16 @@ Verifica snapshot backup: usa il lock condiviso `request-transaction.lock` già 
 ## Identità individuale delle regole manuali
 
 L'editor IPv4 assegna UUID v4 alle regole manuali al primo salvataggio, conserva l'identità in modifica/spostamento/toggle e genera un nuovo UUID in duplicazione. I metadati sono commenti esterni alla sintassi kernel; import delle regole attive li conserva, import delle disattivate segue il comportamento preesistente. Corretto lo spostamento attraverso blocchi generati e la duplicazione all'interno di un blocco. Le regole generate conservano i propri ID di sezione, non UUID stabili per tutte le espansioni. Un dump iptables-save privo di commenti non recupera gli UUID. Non sono autorizzazioni né chiavi di matching live.
+
+## Consegna unica e verifica
+
+L'artifact `IPTM-RC26-candidate-packages` della pipeline contiene:
+
+- `IPTM_7.0.0_RC26_UPDATE_DA_RC25.zip`: aggiornamento nativo, solo per base RC25;
+- `IPTM_7.0.0_RC26_SETUP_COMPLETO.zip`: setup pulito Debian 12/13 amd64;
+- `IPTM_7.0.0_RC26_SORGENTI.zip`: sorgenti distribuiti e strumento vault;
+- `ROADMAP.md`: questo elaborato;
+- `SHA256.txt`: impronte dei tre ZIP;
+- `BUILD_INFO.txt`: commit sorgente, versione e verifiche del builder.
+
+Controllare le impronte contro l'artifact SHA-256 separato e una fonte GitHub attendibile prima di usare i pacchetti. In una directory con i tre ZIP: `sha256sum -c SHA256.txt`. Per il setup, estrarre in una directory di laboratorio e usare `bash install.sh --verify-only`. Nessun pacchetto deve essere applicato al gateway operativo prima di prova su host isolato con accesso console, backup ripristinabile e piano di rollback. I risultati della pipeline sono pubblicati nella sezione Actions del repository per il commit indicato in BUILD_INFO.txt.

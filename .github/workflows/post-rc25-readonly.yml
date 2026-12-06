@@ -81,7 +81,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: IPTM-RC26-candidate-packages
-          path: /tmp/iptm-rc26/*.zip
+          path: /tmp/iptm-rc26/
       - uses: actions/upload-artifact@v4
         with:
           name: IPTM-RC26-SHA256
