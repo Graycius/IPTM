@@ -6,13 +6,15 @@
 - Vault portabile: `tools/iptm_bundle_vault.py`, da usare con age installato sul client, per cifrare il bundle JSON già esportabile dalla UI, conservare il file cifrato su supporto o filesystem remoto montato, decifrare su client di recupero. Chiave privata separata, niente passphrase HTTP, nessun overwrite, file 0600, scrittura atomica su FS che supporta hardlink. Non è un backup remoto schedulato, non contiene necessariamente tutti i segreti o lo stato host. Il JSON decifrato deve passare il validatore di importazione IPTM. Esempi: `age-keygen -o identity.txt`; `python3 tools/iptm_bundle_vault.py encrypt config.json /percorso/backup.age --recipient age1...`; `python3 tools/iptm_bundle_vault.py decrypt backup.age restored.json --identity identity.txt`. Conservare identity.txt separatamente, mai sul gateway remoto. Verificare il ripristino su istanza indipendente.
 - CI: test unitari aggiuntivi, compilazione Python, snapshot sorgenti ZIP con SHA256. Snapshot NON installabile: non sostituisce manifest, release versionata e installer. Test age simulato; nessun recapito o filesystem remoto verificato.
 
+- Quarantena preventiva VLAN: whitelist esplicita MAC su VLAN esistente distinta da gestione/WAN/VPN, DROP per transito in ingresso dei MAC non approvati anche prima dello SPI. Configurazione web, controllo doppio stack e integrità in Apply/confirm; non è NAC 802.1X, non blocca INPUT o traffico L2. Nessun dispositivo classificato automaticamente dalla cache. Collaudo VLAN reale necessario.
+
 ## Matrice residua e criteri di chiusura
 
 | Area | Stato reale / criterio di chiusura |
 |---|---|
 | NAT 1:1 hairpin e proxy ARP | Aperto: design per zona, ownership ARP, collisioni con indirizzi gateway, rollback e test namespace/host |
 | NetFlow/IPFIX | Aperto: collector limitato, export template e sequenze, timeout flussi, IPv6, perdita dati e retention |
-| Quarantena automatica | Aperto: policy opt-in per VLAN, identità non basata solo su cache, eccezioni amministrative, rollback |
+| Quarantena automatica | Implementata come limite preventivo FORWARD su VLAN dedicata, allowlist MAC esplicita, nessun ACCEPT, verifica IPv6; identità forte, accesso locale e isolamento L2 richiedono ulteriori controlli e test host |
 | Identificativi regole | Parziale: ID gruppi ACL e fingerprint; migrazione UUID singole regole e import/export |
 | Contatori automatici per regola | Parziale: storico manuale; helper read-only limitato, raccolta e reset/boot/ordine |
 | Correlazione temporale | Parziale: confronto CIDR dual-stack senza timestamp decisione affidabile; correlare eventi strutturati con finestre esplicite |

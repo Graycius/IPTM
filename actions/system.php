@@ -92,6 +92,14 @@ case 'sec_preset': {
                 }
             }
             if ($sec === 'router') {
+                $q=$_POST['quarantine_vlan']??null;
+                if(!is_string($q)||strlen($q)>4096)$err[]='Modulo quarantena VLAN incompleto.';
+                else{
+                    $q=trim($q);
+                    if(($S['quarantine_vlan']??'')!==$q&&($_POST['quarantine_confirm']??null)!=='1')$err[]='Confermare esplicitamente la modifica della quarantena VLAN.';
+                    $S['quarantine_vlan']=$q;
+                    try{iptm_quarantine_plan($S);}catch(Throwable $e){$err[]=$e->getMessage();}
+                }
                 $timeRaw=$_POST['time_gate4']??null;
                 if(!is_string($timeRaw)||strlen($timeRaw)>8192)$err[]='Modulo limiti temporali incompleto o non valido.';
                 else{

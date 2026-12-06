@@ -10,7 +10,7 @@ function S_def(): array {
         'lan_tcp_accept' => 0, 'docker_accept' => 0, 'docker_nets' => '172.16.0.0/12', 'bcast_accept' => 0, 'dhcp_accept' => 1, 'coap_accept' => 0, 'lan_out_fwd' => 0, 'cs_set_match' => 0,
         'dos' => 0, 'dos_name' => 'synflood', 'dos_syn' => 50, 'dos_burst' => 100, 'ssh_limit' => 0, 'ssh_port' => 22, 'telnet_limit' => 0, 'telnet_port' => 23, 'lim_hits' => 4, 'lim_secs' => 60,
         'ssh_acc' => 0, 'ssh_nets' => '', 'ssh_acc_port' => 22, 'ssh_conn' => 10, 'ssh_hits' => 15, 'ssh_secs' => 60, 'ssh_name' => 'sshbf',
-        'crowdsec' => 0, 'cs_set' => '', 'cs_in' => CS_CHAIN, 'cs_fwd' => CS_CHAIN, 'cs_docker' => 1, 'conn_limit' => 0, 'cl_max' => 50, 'rpfilter' => 0, 'bw_on' => 0, 'bw_up' => 2000, 'bw_down' => 10000, 'mac_only' => 0, 'mac_allow' => '', 'alg_ftp' => 0, 'alg_tftp' => 0, 'alg_sip' => 0, 'alg_destinations' => '', 'fqdn_rules' => '', 'wg_dns' => 0, 'wg_dns_ip' => '', 'wg_on' => 0, 'wg_port' => 51820, 'wg_if' => 'wg0', 'wg_input' => 0, 'wg_lan' => 1, 'wg_internet' => 0, 'wg_net' => '', 'wg_local_tcp' => '', 'wg_local_udp' => '', 'wg_fwd_nets' => '', 'wg_fwd_tcp' => '', 'wg_fwd_udp' => '', 'iso_on' => 0, 'iso_nets' => '', 'guest_on' => 0, 'guest_nets' => '', 'guest_ports' => '53,67', 'guest_allow' => '', 'mac_block' => '', 'quic_block' => 0, 'lan_cl' => 0, 'lan_cl_max' => 1000, 'svc_ban' => 0, 'sb_ports' => '22,23,3389,5900', 'sb_hits' => 6, 'sb_secs' => 60, 'sb_ban' => 3600, 'ui_nets' => '', 'bad_mss' => 0, 'udp_rl' => 0, 'ul_rate' => 200, 'ul_burst' => 400, 'web_rl' => 0, 'wl_rate' => 50, 'wl_burst' => 100, 'wl_ports' => '80,443', 'amp_block' => 0, 'bl_log' => 0, 'bl_aggregate' => 0, 'manual_allow' => '',
+        'crowdsec' => 0, 'cs_set' => '', 'cs_in' => CS_CHAIN, 'cs_fwd' => CS_CHAIN, 'cs_docker' => 1, 'conn_limit' => 0, 'cl_max' => 50, 'rpfilter' => 0, 'bw_on' => 0, 'bw_up' => 2000, 'bw_down' => 10000, 'mac_only' => 0, 'mac_allow' => '', 'alg_ftp' => 0, 'alg_tftp' => 0, 'alg_sip' => 0, 'alg_destinations' => '', 'fqdn_rules' => '', 'wg_dns' => 0, 'wg_dns_ip' => '', 'wg_on' => 0, 'wg_port' => 51820, 'wg_if' => 'wg0', 'wg_input' => 0, 'wg_lan' => 1, 'wg_internet' => 0, 'wg_net' => '', 'wg_local_tcp' => '', 'wg_local_udp' => '', 'wg_fwd_nets' => '', 'wg_fwd_tcp' => '', 'wg_fwd_udp' => '', 'iso_on' => 0, 'iso_nets' => '', 'guest_on' => 0, 'guest_nets' => '', 'guest_ports' => '53,67', 'guest_allow' => '', 'mac_block' => '', 'quarantine_vlan'=>'', 'quic_block' => 0, 'lan_cl' => 0, 'lan_cl_max' => 1000, 'svc_ban' => 0, 'sb_ports' => '22,23,3389,5900', 'sb_hits' => 6, 'sb_secs' => 60, 'sb_ban' => 3600, 'ui_nets' => '', 'bad_mss' => 0, 'udp_rl' => 0, 'ul_rate' => 200, 'ul_burst' => 400, 'web_rl' => 0, 'wl_rate' => 50, 'wl_burst' => 100, 'wl_ports' => '80,443', 'amp_block' => 0, 'bl_log' => 0, 'bl_aggregate' => 0, 'manual_allow' => '',
         'closeports' => 0, 'close_range' => '1:1023', 'final_drop' => 0, 'logdrop_on' => 0, 'ld_src_rate' => '10/sec', 'ld_src_burst' => 20, 'ld_glob_rate' => '200/sec', 'ld_glob_burst' => 400, 'ld_prefix' => 'IPT-DROP: ',
         'raw_lo' => 0, 'raw_drop' => 0, 'raw_tcp' => '135,137,138,139,445', 'raw_udp' => '135,137,138,139,445,1900',
         'log_in' => 0, 'log_out' => 0, 'log_drop' => 0, 'log_rate' => '10/min', 'loopback' => 0, 'dmz_on' => 0, 'dmz_ip' => '', 'dmz_excl' => '22', 'fwd' => [], 'acl' => [], 'svc_in' => [], 'svc_fwd' => [], 'apps' => [],
@@ -1984,7 +1984,41 @@ function iptm_time_gate_extended(array $S,int $family,?array $V=null): array {
     return $plan;
 }
 
+
+/** Default-deny outbound routed access on an explicitly selected VLAN.
+ * An approved MAC only returns to the ordinary policy; it is not authentication. */
+function iptm_quarantine_plan(array $S,?array $links=null): array {
+    $raw=$S['quarantine_vlan']??'';
+    if(!is_string($raw)||strlen($raw)>4096)throw new RuntimeException('Quarantena: configurazione non valida.');
+    if($raw==='')return [];
+    $parts=explode('|',$raw);
+    if(count($parts)!==2)throw new RuntimeException('Quarantena: formato VLAN|MAC,MAC.');
+    [$iface,$macs]=array_map('trim',$parts);
+    $V=is_array($S['v6']??null)?$S['v6']:[];
+    if(!iptm_policy_interface($iface)||!empty($S['single_nic'])||in_array($iface,[$S['lan_if']??'', $S['wan_if']??'', $S['wg_if']??'', $V['lan_if']??'', $V['wan_if']??'', $V['wg_if']??''],true)||in_array($iface,iptm_internet_egress_ifaces($S),true))throw new RuntimeException('Quarantena: usare VLAN distinta dalle interfacce di gestione, WAN e VPN.');
+    if($links===null){
+        [$rc,$out]=run([BIN_IP,'-j','-d','link','show','dev',$iface],null,4.0,65536);
+        if($rc!==0||!is_string($out)||strlen($out)>65536)throw new RuntimeException('Quarantena: VLAN non verificabile.');
+        $links=json_decode($out,true,32,JSON_THROW_ON_ERROR);
+    }
+    if(!array_is_list($links)||count($links)!==1||($links[0]['ifname']??null)!==$iface||($links[0]['linkinfo']['info_kind']??null)!=='vlan'||!empty($links[0]['master']))throw new RuntimeException('Quarantena: serve VLAN esistente non slave.');
+    $ids=$macs===''?[]:explode(',',$macs);
+    if(count($ids)>128)throw new RuntimeException('Quarantena: massimo 128 MAC.');
+    $allowed=[];
+    foreach($ids as $mac){
+        $mac=strtolower(trim($mac));
+        if(!preg_match('/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/D',$mac)||$mac==='00:00:00:00:00:00'||(hexdec(substr($mac,0,2))&1)||isset($allowed[$mac]))throw new RuntimeException('Quarantena: MAC duplicato o non unicast.');
+        $allowed[$mac]=true;
+    }
+    $chain='IPTM-QUARANTINE';
+    $rules=[];
+    foreach(array_keys($allowed) as $mac)$rules[]="-A $chain -m mac --mac-source $mac -j RETURN";
+    $rules[]="-A $chain -j DROP";
+    return ['FORWARD'=>["-A FORWARD -i $iface -j $chain"],$chain=>$rules];
+}
+
 function gen_sections(array $S): array {
+    $quarantine=iptm_quarantine_plan($S);
     $nat11=iptm_nat11_plan($S);
     $extendedGate4=iptm_time_gate_extended($S,4);
     $timeGate4=iptm_time_gate4_plan($S);
@@ -2063,6 +2097,8 @@ function gen_sections(array $S): array {
         $add($id,'Limite temporale servizi locali IPv4','filter',$chain,'top',$chain==='OUTPUT'?-90:0,$rules);
     }
     if($extendedGate4)$warn[]='Limiti temporali locali IPv4: verificare accesso amministrativo anche dopo la scadenza. Nessun ACCEPT creato.';
+    foreach($quarantine as $chain=>$rules)$add($chain==='FORWARD'?'quarantine-hook':'quarantine-chain','Quarantena preventiva VLAN','filter',$chain,'top',0,$rules);
+    if($quarantine)$warn[]='Quarantena VLAN: i MAC non approvati non possono iniziare o continuare transito in uscita dalla VLAN. Non protegge INPUT o L2 e non autentica i MAC.';
     $guard4=iptm_vpn_guard_plan($S,4);
     if($guard4){$add('wg-egress-guard','VPN: limite uscita per sorgente','filter','FORWARD','top',0,$guard4);$warn[]='Limite uscita tunnel: blocca anche i flussi già stabiliti fuori dal tunnel. Non crea route o permessi. Verificare IPv6, DNS locale e indirizzi dei client.';}
     if(iptm_wg_profiles4_enabled($S))$warn[]='WireGuard: profili IPv4 individuali attivi per nuove connessioni; occorrono anche le autorizzazioni VPN/servizi. Se IPv6 è disponibile, configurare e applicare prima i profili IPv6; le sessioni già stabilite non sono limitate dai profili.';
@@ -2872,6 +2908,7 @@ function iptm_filter_phase(string $id): int {
         'mac-input' => IptmFilterPhase::THREAT_BLOCK,
         'mac-forward' => IptmFilterPhase::THREAT_BLOCK,
         'mac-only' => IptmFilterPhase::THREAT_BLOCK,
+        'quarantine-hook' => IptmFilterPhase::THREAT_BLOCK,
         'iot-local' => IptmFilterPhase::THREAT_BLOCK,
         'dot' => IptmFilterPhase::RESTRICTION,
         'quic' => IptmFilterPhase::RESTRICTION,
@@ -3278,7 +3315,7 @@ function iptm_compile_model(array &$M, array $S, bool $allowDnsGuardRemoval = fa
         }
     }
     // Do not share a generated time-gate chain with unrelated manual rules.
-    $tg=array_merge(iptm_time_gate4_plan($S),iptm_time_gate_extended($S,4));
+    $tg=array_merge(iptm_time_gate4_plan($S),iptm_time_gate_extended($S,4),iptm_quarantine_plan($S));
     $ti=tb($M,'filter');
     if($tg&&$ti>=0)foreach($M[$ti]['items'] as $item){
         if($item['t']==='chain'&&!in_array($item['n'],['INPUT','OUTPUT','FORWARD'],true)&&isset($tg[$item['n']]))throw new RuntimeException('Limite temporale: catena riservata già presente.');

@@ -256,8 +256,40 @@ function iptm_time_gate_extended_integrity(string $text,array $S,int $family): s
     }catch(Throwable $e){return 'Limiti temporali estesi IPv'.$family.': '.$e->getMessage().'. Rigenera e verifica la bozza.';}
 }
 
+
+function iptm_quarantine_integrity(string $text,array $S,?array $links=null): string {
+    try{
+        $plan=iptm_quarantine_plan($S,$links);if(!$plan)return '';
+        $filter=iptm46_index($text)['filter'];$child='IPTM-QUARANTINE';
+        $normal=static fn($r)=>preg_replace_callback('/(--mac-source\s+)([0-9a-fA-F:]{17})(?=\s)/',static fn($m)=>$m[1].strtolower($m[2]),$r);
+        $actual=$filter[$child]['rules']??[];
+        if(($filter[$child]['policy']??null)!=='-'||array_map($normal,$actual)!==$plan[$child])throw new RuntimeException('catena quarantena alterata');
+        $count=0;
+        foreach($filter['FORWARD']['rules']??[] as $r){
+            if($r===$plan['FORWARD'][0]){$count++;continue;}
+            if($count)continue;
+            if(!preg_match('/^-A FORWARD (.+)$/D',$r,$m)||!iptm_antispoof_is_jump($m[1]))throw new RuntimeException('precedenza non verificabile');
+            $target=iptm_shadow_target($m[1]);
+            if(in_array($target,['DROP','REJECT','LOG','NFLOG','ULOG'],true))continue;
+            if($target!==null&&iptm_antispoof_deny_chain($target,$filter))continue;
+            throw new RuntimeException('possibile bypass prima della quarantena');
+        }
+        if($count!==1)throw new RuntimeException('hook mancante o duplicato');
+        return '';
+    }catch(Throwable $e){return 'Quarantena VLAN: '.$e->getMessage().'. Rigenera e verifica la bozza.';}
+}
+function iptm_quarantine_ipv6_live(array $S): string {
+    if(empty($S['quarantine_vlan']))return '';
+    try{
+        [$rc,$live]=priv('save6');
+        if($rc!==0||!is_string($live)||iptm_quarantine_integrity($live,$S)!=='')return 'Quarantena VLAN: applicare prima la protezione IPv6 corrispondente; stato IPv6 non verificato.';
+        return '';
+    }catch(Throwable $e){return 'Quarantena VLAN: stato IPv6 non verificabile.';}
+}
+
 function iptm_managed_policy_integrity(string $text,array $S,string $family): string {
     if(!in_array($family,['4','6'],true))return 'Famiglia firewall non valida.';
+    if(($bad=iptm_quarantine_integrity($text,$S))!=='')return $bad;
     if(($bad=iptm_time_gate_extended_integrity($text,$S,(int)$family))!=='')return $bad;
     if(($bad=iptm_vpn_guard_integrity($text,$S,(int)$family))!=='')return $bad;
     if(($bad=iptm_host_egress_integrity($text,$S,(int)$family))!=='')return $bad;
@@ -1093,6 +1125,7 @@ function iptm_wg6_integrity(string $text,array $S,bool $runtime=false): string {
  * IPv6 is available but its equivalent ceiling is not verified in the kernel. */
 function iptm_wg6_live_guard(array $S): string {
     if(iptm_gateway_ipv6_disabled())return '';
+    if(($bad=iptm_quarantine_ipv6_live($S))!=='')return $bad;
     if(($bad=iptm_vpn_guard_ipv6_live($S))!=='')return $bad;
     if(!iptm_wg_profiles4_enabled($S))return '';
     [$rc,$live]=priv('save6');
@@ -1178,6 +1211,8 @@ function v6_gen(array $V,array $iotPolicies=[],array $iotExceptions=[],array $pr
     $wg6=iptm_wg6_plan($V,$protocolExceptions);foreach(array_keys($wg6) as $c)if(!in_array($c,['INPUT','FORWARD'],true))$L[]=":$c - [0:0]";
     $extendedGate6=iptm_time_gate_extended($protocolExceptions,6,$V);
     foreach(array_keys($extendedGate6) as $c)if(!in_array($c,['INPUT','OUTPUT','FORWARD'],true))$L[]=":$c - [0:0]";
+    $quarantine=iptm_quarantine_plan(array_replace($protocolExceptions,['v6'=>$V]));
+    if($quarantine)$L[]=':IPTM-QUARANTINE - [0:0]';
     // Optional IPv6 host-only OUTPUT restrictions; do not alter default policy or INPUT/FORWARD.
     $hostPlan=iptm_host_egress_plan($protocolExceptions,6);
     if($hostPlan){$L[]=':IPTM6-HOST-EGRESS - [0:0]';foreach($hostPlan as $rules)array_push($L,...$rules);}
@@ -1221,6 +1256,7 @@ function v6_gen(array $V,array $iotPolicies=[],array $iotExceptions=[],array $pr
     }
     array_push($L,...iptm_iot_v6_restrictions($V,$iotPolicies,$iotExceptions));
     array_push($L,...iptm_acl6_plan($V));
+    foreach($quarantine as $rules)array_push($L,...$rules);
     foreach($extendedGate6 as $rules)array_push($L,...$rules);
     foreach ($core as $rules) array_push($L,...$rules['spi']);
     foreach ($core as $rules) array_push($L,...$rules['control']);
