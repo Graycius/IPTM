@@ -44,3 +44,34 @@ function ips_parse(string $txt): array {   // fast.log di Suricata (IPv4 e IPv6)
     return $o;
 }
 
+/** Filter the entire parsed sample before pagination; no command or state mutation. */
+function iptm_conn_filters(array $query): array {
+    $read=static function(string $k)use($query): string {
+        $v=$query[$k]??'';if(!is_string($v)||strlen($v)>80)throw new InvalidArgumentException('Filtro non valido: '.$k);
+        return trim($v);
+    };
+    $f=['family'=>$read('ct_family'),'ip'=>$read('ct_ip'),'proto'=>strtolower($read('ct_proto')),'port'=>$read('ct_port'),'state'=>strtoupper($read('ct_state')),'page'=>$read('ct_page')];
+    if(!in_array($f['family'],['','4','6'],true))throw new InvalidArgumentException('Famiglia IP non valida.');
+    if($f['ip']!==''&&!filter_var($f['ip'],FILTER_VALIDATE_IP))throw new InvalidArgumentException('Indirizzo IP non valido.');
+    if($f['ip']!=='')$f['ip']=inet_ntop(inet_pton($f['ip']));
+    if(!preg_match('/^[a-z0-9_-]{0,20}$/D',$f['proto'])||!preg_match('/^[A-Z_]{0,32}$/D',$f['state']))throw new InvalidArgumentException('Protocollo o stato non valido.');
+    if($f['port']!==''&&(!ctype_digit($f['port'])||(int)$f['port']>65535))throw new InvalidArgumentException('Porta non valida.');
+    if($f['page']!==''&&(!ctype_digit($f['page'])||(int)$f['page']<1||(int)$f['page']>10000))throw new InvalidArgumentException('Pagina non valida.');
+    $f['page']=$f['page']===''?1:(int)$f['page'];
+    return $f;
+}
+function iptm_conn_filtered(array $rows,array $f,int $limit=100): array {
+    $matches=[];$limit=max(1,min(300,$limit));$ip=$f['ip']===''?null:inet_pton($f['ip']);
+    foreach($rows as $r){
+        $family=str_contains($r['src'],':')?'6':'4';
+        if($f['family']!==''&&$family!==$f['family'])continue;
+        if($ip!==null&&inet_pton($r['src'])!==$ip&&inet_pton($r['dst'])!==$ip)continue;
+        if($f['proto']!==''&&$r['proto']!==$f['proto'])continue;
+        if($f['state']!==''&&$r['state']!==$f['state'])continue;
+        if($f['port']!==''&&!(($r['sport']!==''&&(int)$r['sport']===(int)$f['port'])||($r['dport']!==''&&(int)$r['dport']===(int)$f['port'])))continue;
+        $matches[]=$r;
+    }
+    usort($matches,static fn($a,$b)=>($b['bytes']<=>$a['bytes'])?:strcmp(implode('|',[$a['src'],$a['dst'],$a['proto'],$a['sport'],$a['dport']]),implode('|',[$b['src'],$b['dst'],$b['proto'],$b['sport'],$b['dport']])));
+    $total=count($matches);$pages=max(1,(int)ceil($total/$limit));$p=min($pages,$f['page']);
+    return ['total'=>$total,'page'=>$p,'pages'=>$pages,'rows'=>array_slice($matches,($p-1)*$limit,$limit)];
+}

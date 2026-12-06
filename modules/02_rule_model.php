@@ -149,3 +149,53 @@ function ins_index_raw(array $items, string $ch, string $pos): int {
 }
 function lint_rule(string $r): bool { return (bool)preg_match('/^-A [A-Za-z0-9_.:-]{1,28}( [^\x00-\x1f]*)?$/', $r) && stripos($r, 'COMMIT') === false; }
 
+/** Structural comparison only: preserves per-chain order and duplicate rules.
+ * Counters and standalone comments are excluded, never predicates or targets.
+ * Reject unmodelled input rather than reporting false equality.
+ */
+function iptm_revision_index(string $text): array {
+    if(strlen($text)>4194304||substr_count($text,"\n")>20000)throw new RuntimeException('Configurazione oltre i limiti del confronto.');
+    $tables=[];$table=null;
+    foreach(preg_split('/\r?\n/',$text) as $line){
+        $line=trim($line);
+        if($line===''||str_starts_with($line,'#'))continue;
+        if(preg_match('/^\*([A-Za-z0-9_]+)$/D',$line,$m)){
+            if($table!==null||isset($tables[$m[1]]))throw new RuntimeException('Tabelle duplicate o incomplete.');
+            $table=$m[1];$tables[$table]=[];continue;
+        }
+        if($line==='COMMIT'){
+            if($table===null)throw new RuntimeException('COMMIT senza tabella.');
+            $table=null;continue;
+        }
+        if($table===null)throw new RuntimeException('Riga fuori tabella.');
+        if(preg_match('/^:([A-Za-z0-9_.:-]+)\s+(-|ACCEPT|DROP|REJECT)\s+\[\d+:\d+\]$/D',$line,$m)){
+            if(isset($tables[$table][$m[1]]))throw new RuntimeException('Catena duplicata.');
+            $tables[$table][$m[1]]=['policy'=>$m[2],'rules'=>[]];continue;
+        }
+        if(preg_match('/^(?:\[\d+:\d+\]\s+)?(-A\s+([A-Za-z0-9_.:-]+)(?:\s+.+)?)$/D',$line,$m)){
+            if(!isset($tables[$table][$m[2]]))throw new RuntimeException('Catena non dichiarata.');
+            $tables[$table][$m[2]]['rules'][]=$m[1];continue;
+        }
+        throw new RuntimeException('Sintassi non modellata nel confronto.');
+    }
+    if($table!==null||!isset($tables['filter'])||!$tables['filter'])throw new RuntimeException('Configurazione incompleta o filter assente.');
+    foreach(['INPUT','FORWARD','OUTPUT'] as $chain)if(!isset($tables['filter'][$chain])||$tables['filter'][$chain]['policy']==='-')throw new RuntimeException('Policy filter di base mancante.');
+    return $tables;
+}
+function iptm_revision_diff(string $before,string $after): array {
+    $a=iptm_revision_index($before);$b=iptm_revision_index($after);
+    $rows=[];$changed=0;$firstRule=static fn(array $r,int $i): string=>$r[$i]??'—';
+    foreach(array_unique(array_merge(array_keys($a),array_keys($b))) as $t){
+        $ac=$a[$t]??[];$bc=$b[$t]??[];
+        foreach(array_unique(array_merge(array_keys($ac),array_keys($bc))) as $c){
+            $old=$ac[$c]??null;$new=$bc[$c]??null;
+            if($old===$new)continue;
+            $changed++;$x=$old['rules']??[];$y=$new['rules']??[];
+            $i=0;$n=min(count($x),count($y));
+            while($i<$n&&$x[$i]===$y[$i])$i++;
+            $different=$i<count($x)||$i<count($y);
+            if(count($rows)<200)$rows[]=[$t,$c,$old['policy']??'—',$new['policy']??'—',count($x),count($y),$different?$i+1:'—',$different?$firstRule($x,$i):'—',$different?$firstRule($y,$i):'—'];
+        }
+    }
+    return ['changed'=>$changed,'rows'=>$rows,'truncated'=>$changed>count($rows)];
+}

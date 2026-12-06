@@ -755,14 +755,19 @@ function iptm_ip_html(string $ip, string $port=''): string {
 function pg_conns() {
     [$c, $o, $e] = priv('conns'); echo '<div class=card><h2>Connessioni attive</h2>';
     if ($c) { echo '<p class=mut>Non leggibili (serve il modulo nf_conntrack): ' . h($e) . '</p></div>'; return; }
-    $cn = conn_parse($o); $by = []; $src = []; foreach ($cn as $x) { $by[$x['proto'] . ($x['state'] ? '/' . $x['state'] : '')] = ($by[$x['proto'] . ($x['state'] ? '/' . $x['state'] : '')] ?? 0) + 1; $src[$x['src']] = ($src[$x['src']] ?? 0) + 1; } arsort($by); arsort($src); $tb = []; foreach ($cn as $x) $tb[$x['src']] = ($tb[$x['src']] ?? 0) + (int)$x['bytes']; arsort($tb);
+    $cn = conn_parse($o);
+    try{$filters=iptm_conn_filters($_GET);$filtered=iptm_conn_filtered($cn,$filters);}catch(InvalidArgumentException $e){iptm_view_error($e->getMessage());echo '<p><a href="?p=conns">Azzera filtri</a></p></div>';return;}
+    $by = []; $src = []; foreach ($cn as $x) { $by[$x['proto'] . ($x['state'] ? '/' . $x['state'] : '')] = ($by[$x['proto'] . ($x['state'] ? '/' . $x['state'] : '')] ?? 0) + 1; $src[$x['src']] = ($src[$x['src']] ?? 0) + 1; } arsort($by); arsort($src); $tb = []; foreach ($cn as $x) $tb[$x['src']] = ($tb[$x['src']] ?? 0) + (int)$x['bytes']; arsort($tb);
     echo '<p class=mut>' . count($cn) . ' connessioni. ' . implode(' · ', array_map(fn($k, $v) => h($k) . ' <b>' . $v . '</b>', array_keys($by), $by)) . '</p><div class=iptm-stat-sources><div class=card><h3>Origini più attive</h3><table class=iptm-conns-summary><thead><tr><th scope=col>Dispositivo / origine</th><th scope=col>Conn.</th><th scope=col>Azioni</th></tr></thead><tbody>';
     foreach (array_slice($src, 0, 8, true) as $k => $v) echo '<tr><td>' . iptm_ip_html((string)$k) . '</td><td>' . $v . '</td><td>' . blk_btn($k, 'p=conns') . '</td></tr>'; echo '</tbody></table></div><div class=card><h3>Più traffico (origine)</h3><table class=iptm-conns-summary><thead><tr><th scope=col>Dispositivo / origine</th><th scope=col>Traffico</th></tr></thead><tbody>'; foreach (array_slice($tb, 0, 8, true) as $k => $v) echo '<tr><td>' . iptm_ip_html((string)$k) . '</td><td>' . hb((int)$v) . '</td></tr>'; echo '</tbody></table><p class=mut>Richiede la contabilità conntrack (Hardening kernel).</p></div></div>
-<p><input id=tfilter data-table="#ctab" placeholder="Filtra (IP, porta, protocollo, stato)…"></p><div class="iptm-conns-scroll" data-iptm-layout="scroll" role="region" aria-label="Elenco connessioni" tabindex="0"><table id="ctab" class="iptm-conns-table"><colgroup><col class="ct-proto"><col class="ct-state"><col class="ct-source"><col class="ct-dest"><col class="ct-traffic"><col class="ct-ttl"><col class="ct-actions"></colgroup><thead><tr><th scope=col>Proto</th><th scope=col>Stato</th><th scope=col>Origine</th><th scope=col>Destinazione</th><th scope=col>Traffico</th><th scope=col>TTL</th><th scope=col>Azioni</th></tr></thead><tbody>';
-    usort($cn, fn($a, $b) => $b['bytes'] <=> $a['bytes']);
-    foreach (array_slice($cn, 0, 300) as $x) echo '<tr><td data-label="Proto" class="ct-proto">' . h($x['proto']) . '</td><td data-label="Stato" class="ct-state">' . h($x['state']) . '</td><td data-label="Origine" class="ct-source">' . iptm_ip_html((string)$x['src'], $x['sport'] !== '' ? ':'.$x['sport'] : '') . '</td><td data-label="Destinazione" class="ct-dest">' . iptm_ip_html((string)$x['dst'], $x['dport'] !== '' ? ':'.$x['dport'] : '') . '</td><td data-label="Traffico" class="ct-traffic">' . hb($x['bytes']) . '</td><td data-label="TTL" class="ct-ttl">' . h((string)$x['ttl']) . 's</td><td data-label="Azioni" class="ct-actions"><div class="ops iptm-conns-actions">
+<form method=get class="iptm-workspace-form"><input type=hidden name=p value=conns><div class=row>' . '<label class=fl><span>Famiglia</span>'.sel('ct_family',[''=>'Tutte','4'=>'IPv4','6'=>'IPv6'],$filters['family']).'</label>' . '<label class=fl><span>IP origine o destinazione</span><input name=ct_ip value="'.h($filters['ip']).'"></label><label class=fl><span>Protocollo</span><input name=ct_proto value="'.h($filters['proto']).'"></label><label class=fl><span>Porta</span><input name=ct_port inputmode=numeric value="'.h($filters['port']).'"></label><label class=fl><span>Stato</span><input name=ct_state value="'.h($filters['state']).'"></label></div><div class=ops><button type=submit>Filtra campione</button><a class="btn s" href="?p=conns">Azzera</a></div></form><p class=mut>'.(int)$filtered['total'].' corrispondenze su '.count($cn).' righe lette; non costituisce un conteggio garantito dell’intera tabella kernel. I riepiloghi sopra riguardano il campione non filtrato.</p><div class="iptm-conns-scroll" data-iptm-layout="scroll" role="region" aria-label="Elenco connessioni" tabindex="0"><table id="ctab" class="iptm-conns-table"><colgroup><col class="ct-proto"><col class="ct-state"><col class="ct-source"><col class="ct-dest"><col class="ct-traffic"><col class="ct-ttl"><col class="ct-actions"></colgroup><thead><tr><th scope=col>Proto</th><th scope=col>Stato</th><th scope=col>Origine</th><th scope=col>Destinazione</th><th scope=col>Traffico</th><th scope=col>TTL</th><th scope=col>Azioni</th></tr></thead><tbody>';
+    foreach ($filtered['rows'] as $x) echo '<tr><td data-label="Proto" class="ct-proto">' . h($x['proto']) . '</td><td data-label="Stato" class="ct-state">' . h($x['state']) . '</td><td data-label="Origine" class="ct-source">' . iptm_ip_html((string)$x['src'], $x['sport'] !== '' ? ':'.$x['sport'] : '') . '</td><td data-label="Destinazione" class="ct-dest">' . iptm_ip_html((string)$x['dst'], $x['dport'] !== '' ? ':'.$x['dport'] : '') . '</td><td data-label="Traffico" class="ct-traffic">' . hb($x['bytes']) . '</td><td data-label="TTL" class="ct-ttl">' . h((string)$x['ttl']) . 's</td><td data-label="Azioni" class="ct-actions"><div class="ops iptm-conns-actions">
 <form method=post>' . fh('p=conns') . '<input type=hidden name=action value=conn_kill>' . implode('', array_map(fn($k) => '<input type=hidden name=' . $k . ' value="' . h($x[$k]) . '">', ['proto', 'src', 'dst', 'sport', 'dport'])) . '<button class="s sm" title="Chiudi questa connessione" aria-label="Chiudi questa connessione">Chiudi</button></form>' . blk_btn($x['src'], 'p=conns') . '</div></td></tr>';
-    echo '</tbody></table></div></div>';
+    echo '</tbody></table></div>';
+    $params=['ct_family'=>$filters['family'],'ct_ip'=>$filters['ip'],'ct_proto'=>$filters['proto'],'ct_port'=>$filters['port'],'ct_state'=>$filters['state']];
+    echo '<nav class=ops aria-label="Pagine connessioni"><span>Pagina '.(int)$filtered['page'].' di '.(int)$filtered['pages'].'</span>';
+    foreach([-1=>'Precedente',1=>'Successiva'] as $delta=>$label){$next=$filtered['page']+$delta;if($next>=1&&$next<=$filtered['pages'])echo '<a class="btn s" href="?'.h(http_build_query(['p'=>'conns','ct_page'=>$next]+$params)).'">'.h($label).'</a>';}
+    echo '</nav></div>';
 }
 /**
  * One logical device per MAC across IEEE/neighbor inventory and DHCP/ARP leases.
@@ -1135,10 +1140,28 @@ function pg_history() {
         try{$old=iptm_rules_backup_read($compare);$current=$compare[7]==='6'?v6_get():get_draft();
             // Render a single bounded comparison rather than spawning diff for every row.
             if(strlen($current)>4194304)throw new RuntimeException('Bozza oltre 4 MiB.');
-            if($old===$current)echo '<p>Nessuna differenza.</p>';else{echo '<details open><summary>Backup</summary><pre>'.iptm_view_text(substr($old,0,65536)).'</pre></details><details><summary>Bozza attuale</summary><pre>'.iptm_view_text(substr($current,0,65536)).'</pre></details><p class="mut">Anteprime fino a 64 KiB per versione.</p>';}
+            iptm_revision_render($old,$current,'Backup','Bozza');
+            if($old===$current)echo '<p>Nessuna differenza nei byte.</p>';else{echo '<details open><summary>Backup</summary><pre>'.iptm_view_text(substr($old,0,65536)).'</pre></details><details><summary>Bozza attuale</summary><pre>'.iptm_view_text(substr($current,0,65536)).'</pre></details><p class="mut">Anteprime fino a 64 KiB per versione.</p>';}
         }catch(Throwable $e){iptm_view_error($e->getMessage());}}
     iptm_view_end();
-    if ($admin) iptm_rule_backup_tools();
+    if($admin){
+        iptm_rule_backup_tools();
+        iptm_view_start('Deriva delle configurazioni','Confronto strutturale, in sola lettura. Le differenze possono dipendere anche da integrazioni esterne legittime.');
+        echo iptm_view_link('history','Controlla IPv4',['drift'=>'4']).iptm_view_link('history','Controlla IPv6',['drift'=>'6']);
+        $family=$_GET['drift']??'';
+        if(in_array($family,['4','6'],true)){
+            try{
+                $draft=$family==='6'?v6_get():get_draft();
+                [$rc,$persistent]=run([BIN_SUDO,'-n',HELPER,$family==='6'?'cat6':'cat'],null,8.0,4194305);
+                [$lc,$live]=run([BIN_SUDO,'-n',HELPER,$family==='6'?'save6':'save'],null,8.0,4194305);
+                if($rc!==0||$lc!==0||!is_string($persistent)||!is_string($live))throw new RuntimeException('Configurazione persistente o kernel non leggibile.');
+                iptm_revision_render($persistent,$draft,'Persistente','Bozza');
+                iptm_revision_render($persistent,$live,'Persistente','Kernel');
+                echo '<p class=mut>Acquisizioni successive: non sono uno snapshot atomico. La bozza può coincidere con il file persistente quando non ne esiste una separata.</p>';
+            }catch(Throwable $e){iptm_view_error('Confronto non disponibile: '.($e instanceof RuntimeException?$e->getMessage():'errore di acquisizione'));}
+        }
+        iptm_view_end();
+    }
     iptm_view_start('Registro operazioni','Ultime 80 righe disponibili; nessuna modifica ai log.');
     $rows=[];$file=DATA_DIR.'/audit.log';if(is_file($file)&&!is_link($file)&&($fp=@fopen($file,'rb'))){$size=filesize($file);if($size>131072){fseek($fp,-131072,SEEK_END);fgets($fp);} $tail=stream_get_contents($fp,131072);fclose($fp);foreach(array_slice(array_reverse(explode("\n",trim((string)$tail))),0,80) as $line)if($line!=='')$rows[]=array_pad(explode("\t",$line,4),4,'');}
     iptm_view_table(['Quando','Utente','IP','Operazione'],$rows,'Operazioni recenti');iptm_view_end();
@@ -1656,4 +1679,11 @@ function pg_admin() {
 
 function hit_cell(array $HL, string $t, string $c, string $r): string {
     $x = $HL[$t . '|' . $c . '|' . rkey($r)] ?? null; if (!$x) return ''; return $x['p'] ? '<small title="' . h(hb($x['b'])) . '"><b>' . number_format($x['p']) . '</b> pkt</small>' : '<small class=mut title="mai scattata dall\'ultimo caricamento">0</small>';
+}
+
+function iptm_revision_render(string $before,string $after,string $from,string $to): void {
+    $d=iptm_revision_diff($before,$after);
+    echo '<h3>'.h($from.' → '.$to).'</h3><p>'.(int)$d['changed'].' catene differenti. Il confronto esclude contatori e commenti autonomi; non prova equivalenza semantica.</p>';
+    if($d['rows'])iptm_view_table(['Tabella','Catena','Policy prima','Policy dopo','Regole prima','Regole dopo','Prima posizione diversa','Prima','Dopo'],$d['rows'],'Differenze strutturali');
+    if($d['truncated'])echo '<p class=mut>Mostrate le prime 200 catene differenti.</p>';
 }
