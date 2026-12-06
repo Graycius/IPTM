@@ -164,7 +164,7 @@ function iptm_revision_index(string $text): array {
             $table=$m[1];$tables[$table]=[];continue;
         }
         if($line==='COMMIT'){
-            if($table===null)throw new RuntimeException('COMMIT senza tabella.');
+            if($table===null||!$tables[$table])throw new RuntimeException('COMMIT senza tabella o tabella vuota.');
             $table=null;continue;
         }
         if($table===null)throw new RuntimeException('Riga fuori tabella.');
@@ -198,4 +198,22 @@ function iptm_revision_diff(string $before,string $after): array {
         }
     }
     return ['changed'=>$changed,'rows'=>$rows,'truncated'=>$changed>count($rows)];
+}
+
+/** NAT inventory lists configured rules only; never infers reachability. */
+function iptm_nat_inventory(string $text,int $limit=200): array {
+    $tables=iptm_revision_index($text);$rows=[];$total=0;$limit=max(1,min(500,$limit));
+    foreach($tables['nat']??[] as $chain=>$data){
+        foreach($data['rules'] as $i=>$raw){
+            $total++;if(count($rows)>=$limit)continue;
+            // Keep the full exact rule; target classification only for a simple
+            // unambiguous jump token outside quoted comments.
+            preg_match_all('/"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|\S+/',$raw,$tokens);
+            $target='';foreach($tokens[0] as $idx=>$token){
+                if(in_array($token,['-j','--jump','-g','--goto'],true)){$target=$tokens[0][$idx+1]??'';break;}
+            }
+            $rows[]=[$chain,$i+1,in_array($target,['DNAT','SNAT','MASQUERADE','REDIRECT','NETMAP'],true)?$target:'Altro / catena',$raw];
+        }
+    }
+    return ['total'=>$total,'rows'=>$rows,'truncated'=>$total>count($rows)];
 }

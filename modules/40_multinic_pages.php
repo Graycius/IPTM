@@ -79,6 +79,7 @@ function iptm_multinic_input(): array {
     return ['backend'=>(string)($_POST['backend']??''), 'strategy'=>(string)($_POST['strategy']??''), 'nics'=>$rows, 'fabric'=>iptm_fabric_post()];
 }
 function pg_multinic(): void {
+    iptm_routing_panel();
     $ro=($_SESSION['role']??'viewer')!=='admin';
     [$rc,$out,$err]=priv('multi-nic',null,['status']);
     $status=$rc===0?json_decode($out,true):null;
@@ -298,4 +299,42 @@ function pg_multinic(): void {
     echo '</div></div></section>';
     echo '</div>'; // Removed obsolete advanced-network shortcuts card.
 
+}
+
+/** Bounded iproute2 JSON formatting. Unknown selectors remain visible as JSON. */
+function iptm_routing_rows(string $json,int $limit=200): array {
+    if(strlen($json)>1048576)throw new RuntimeException('Dump routing oltre il limite.');
+    $items=json_decode($json,true,32,JSON_THROW_ON_ERROR);
+    if(!is_array($items)||!array_is_list($items))throw new RuntimeException('Dump routing non valido.');
+    $rows=[];$limit=max(1,min(500,$limit));
+    foreach($items as $item){
+        if(!is_array($item)||!$item||array_is_list($item))throw new RuntimeException('Elemento routing non valido.');
+        if(count($rows)>=$limit)continue;
+        $field=static function(string $key)use($item): string{
+            $v=$item[$key]??null;
+            return is_string($v)||is_int($v)?(string)$v:'—';
+        };
+        $rows[]=[$field('priority'),$field('table'),$field('dst'),$field('dev'),$field('gateway'),$field('metric'),json_encode($item,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)];
+    }
+    return ['total'=>count($items),'rows'=>$rows,'truncated'=>count($items)>count($rows)];
+}
+function iptm_routing_panel(): void {
+    if(($_SESSION['role']??'viewer')!=='admin')return;
+    iptm_view_start('Routing e policy routing','Inventario di sola lettura: non modifica route, gateway o marcature. Non verifica il failover.');
+    echo iptm_view_link('multinic','Route e regole IPv4',['route_audit'=>'4']).iptm_view_link('multinic','Route e regole IPv6',['route_audit'=>'6']);
+    $family=$_GET['route_audit']??'';
+    if(in_array($family,['4','6'],true)){
+        foreach(['Route'=>['route','show','table','all'],'Regole RPDB'=>['rule','show']] as $label=>$args){
+            echo '<h3>'.h($label).'</h3>';
+            try{
+                [$rc,$out]=run(array_merge([BIN_IP,'-j','-'.$family],$args),null,5.0,1048576);
+                if($rc!==0||!is_string($out))throw new RuntimeException('Dump non disponibile.');
+                $data=iptm_routing_rows($out);
+                echo '<p>'.(int)$data['total'].' elementi letti. '.($data['truncated']?'Mostrati i primi 200.':'').'</p>';
+                if($data['rows'])iptm_view_table(['Priorità','Tabella','Destinazione','Interfaccia','Gateway','Metrica','Dettagli JSON'],$data['rows'],$label);
+            }catch(Throwable $e){iptm_view_error('Inventario routing non disponibile o incompleto.');}
+        }
+        echo '<p class=mut>Le tabelle implicite e i nexthop multipli sono riportati come forniti da iproute2; i dump sono acquisiti separatamente.</p>';
+    }
+    iptm_view_end();
 }

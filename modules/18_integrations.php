@@ -103,12 +103,14 @@ function api_payload_status(): array {
 
 function api_payload_conns(): array {
     if (function_exists('conntrack_live')) {
-        $ct = conntrack_live(80);
-        return ['total' => $ct['total'], 'top_src' => $ct['top_src'], 'top_dst' => $ct['top_dst'], 'by_proto' => $ct['by_proto'], 'sample' => array_map(fn($r) => [
+        $rows=iptm_conntrack_read();
+        if($rows===null)return ['available'=>false,'total'=>null,'sample'=>[],'top_src'=>[],'top_dst'=>[],'by_proto'=>[]];
+        $ct=iptm_conntrack_summary($rows,80);
+        return ['available'=>true,'scope'=>'parsed_sample','total' => $ct['total'], 'top_src' => $ct['top_src'], 'top_dst' => $ct['top_dst'], 'by_proto' => $ct['by_proto'], 'sample' => array_map(fn($r) => [
             'proto' => $r['proto'], 'src' => $r['src'], 'dst' => $r['dst'], 'sport' => $r['sport'], 'dport' => $r['dport'], 'state' => $r['state'],
         ], $ct['rows'])];
     }
-    return ['total' => 0, 'sample' => []];
+    return ['available'=>false,'total'=>null,'sample'=>[],'top_src'=>[],'top_dst'=>[],'by_proto'=>[]];
 }
 
 function api_payload_decisions(): array {

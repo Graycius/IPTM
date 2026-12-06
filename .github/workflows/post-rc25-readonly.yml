@@ -1,0 +1,23 @@
+name: Post-RC25 read-only regression
+on:
+  push:
+    branches:
+      - develop/rc25-diagnostica-avanzata
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    if: github.ref == 'refs/heads/develop/rc25-diagnostica-avanzata'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP version and syntax
+        run: |
+          php -v
+          find modules actions loader tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Read-only tests
+        run: |
+          php tests/lab_decision_test.php
+          php tests/advanced_readonly_test.php
+          php tests/network_inventory_test.php

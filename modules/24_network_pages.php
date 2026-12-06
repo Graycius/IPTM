@@ -812,7 +812,31 @@ function iptm_forward_row($index,array $row): string {
         iptm_edit_check($key.'[del]','Elimina')];
     return '<tr><td>'.implode('</td><td>',$cells).'</td></tr>';
 }
+function iptm_nat_inventory_panel(): void {
+    if(($_SESSION['role']??'viewer')!=='admin')return;
+    iptm_view_start('Inventario NAT','Regole configurate, non verifica dei servizi raggiungibili. Nessuna modifica al firewall.');
+    foreach(['4'=>'IPv4','6'=>'IPv6'] as $family=>$label)foreach(['draft'=>'Bozza','live'=>'Kernel'] as $source=>$name)
+        echo iptm_view_link('forward',$label.' · '.$name,['nat_inventory'=>(string)$family.'-'.$source]);
+    $choice=$_GET['nat_inventory']??'';
+    if(is_string($choice)&&in_array($choice,['4-draft','4-live','6-draft','6-live'],true)){
+        try{
+            [$family,$source]=explode('-',$choice,2);
+            if($source==='draft')$text=$family==='6'?v6_get():get_draft();
+            else{
+                [$rc,$text]=run([BIN_SUDO,'-n',HELPER,$family==='6'?'save6':'save'],null,8.0,4194305);
+                if($rc!==0||!is_string($text))throw new RuntimeException('Dump non disponibile.');
+            }
+            $r=iptm_nat_inventory($text);
+            echo '<p>'.(int)$r['total'].' regole NAT configurate. '.($r['truncated']?'Mostrate le prime 200.':'').'</p>';
+            if($r['rows'])iptm_view_table(['Catena','Posizione','Target indicativo','Regola'],$r['rows'],'Regole NAT');
+            else echo '<p>Nessuna regola NAT nel dump verificato.</p>';
+            echo '<p class=mut>DNAT non implica autorizzazione FORWARD; controllare routing e policy separatamente.</p>';
+        }catch(Throwable $e){iptm_view_error('Inventario NAT non disponibile o sintassi non modellata.');}
+    }
+    iptm_view_end();
+}
 function pg_forward(): void {
+    iptm_nat_inventory_panel();
     $S=S_get();wan_warn($S);
     iptm_view_start('NAT e inoltro porte','Configura i servizi raggiungibili dalla WAN. Le modifiche vengono salvate nella bozza; verifica prima di applicare.');
     $body='<h3>Inoltri configurati</h3><div class="iptm-table-scroll" role="region" aria-label="Inoltri" tabindex="0"><table id="ftab"><thead><tr>';
