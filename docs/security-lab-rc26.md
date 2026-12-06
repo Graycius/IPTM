@@ -17,3 +17,5 @@ The synthetic namespace also checks a source-filter positive control on a reacha
 Optional interval analysis partitions ports 1–65535 for each of TCP and UDP under a fixed synthetic NEW tuple and source port 49152. It only claims modeled coverage for a strict filter-only subset. Unsupported rules, NAT, dynamic modules, ambiguous paths or exceeded budgets yield no complete coverage. This is not a port scan or kernel proof.
 
 The batch implementation has been consolidated into the existing numbered packet-tracer module, preserving the RC25 native parser's 43-module invariant. No update validator restrictions were relaxed. The release version and manifest have not yet been bumped or rebuilt.
+
+The source-guard test now requires an actually accepted static positive control, not merely a declared exception. The kernel fixture checks TCP sessions established before a synthetic allow-rule removal, and fresh connections to the same listening service afterward, in IPv4 and IPv6. This is not a full conntrack state-space proof.

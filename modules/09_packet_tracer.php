@@ -315,8 +315,11 @@ function iptm_security_lab(array $model, array $packet, array $allowed, bool $st
             foreach($model[$idx]['items'] as $entry) if($entry['t']==='chain' && $entry['n']===$chain && in_array($entry['p'],['ACCEPT','DROP'],true)) {$declared=true;break;}
             if(!$declared)$notes[]='Policy della catena '.$chain.' non attestabile.';
         }
-        if(str_starts_with($name,'Sorgente non ammessa ')&&!$allowed)
-            $notes[]='Nessun servizio di controllo autorizzato: il blocco non dimostra l’anti-spoofing.';
+        if(str_starts_with($name,'Sorgente non ammessa ')){
+            $control=strtoupper($probeProto).' '.$probePort;$positive=false;
+            foreach($rows as $previous)if($previous['scenario']===$control&&$previous['verdict']==='ACCEPT'&&$previous['status']==='COERENTE (STATICO)'){$positive=true;break;}
+            if(!$allowed||!$positive)$notes[]='Controllo positivo assente o non superato: il blocco non dimostra l’anti-spoofing.';
+        }
         if($packet['flow']==='forward' && $packet['in']===$packet['out'])
             $notes[]='Ingresso e uscita coincidono: percorso L3 ipotizzato, isolamento L2 non verificabile.';
         // Never call a dynamic or incomplete result a pass. A possible exposure

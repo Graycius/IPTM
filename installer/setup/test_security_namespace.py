@@ -41,6 +41,39 @@ def udp(family, addr, port):
         except TimeoutError:
             return False
 
+def established_fixture(binary, family, addr):
+    """Prove established traffic survives removal of the NEW allow rule."""
+    rule = ["-i", "lo", "-p", "tcp", "--dport", "18445", "-j", "ACCEPT"]
+    cmd(binary, "-w", "2", "-A", "INPUT", *rule)
+    removed = False
+    try:
+        with socket.socket(family, socket.SOCK_STREAM) as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.settimeout(0.7)
+            listener.bind((addr, 18445))
+            listener.listen(2)
+            with socket.socket(family, socket.SOCK_STREAM) as client:
+                client.settimeout(0.7)
+                client.connect((addr, 18445))
+                peer, _ = listener.accept()
+                with peer:
+                    peer.settimeout(0.7)
+                    cmd(binary, "-w", "2", "-D", "INPUT", *rule)
+                    removed = True
+                    client.sendall(b"IPTM established")
+                    received = peer.recv(64) == b"IPTM established"
+                    with socket.socket(family, socket.SOCK_STREAM) as fresh:
+                        fresh.settimeout(0.7)
+                        try:
+                            fresh.connect((addr, 18445))
+                            blocked = False
+                        except (TimeoutError, ConnectionRefusedError):
+                            blocked = True
+                    return received, blocked
+    finally:
+        if not removed:
+            cmd(binary, "-w", "2", "-D", "INPUT", *rule)
+
 def run_fixture(parent_inode):
     if namespace() == parent_inode or {name for _, name in socket.if_nameindex()} != {"lo"}:
         raise RuntimeError("Isolation guard failed; no network mutation performed")
@@ -66,6 +99,9 @@ def run_fixture(parent_inode):
             check(suffix + " TCP blocked", tcp(family, address, 18444), False)
             check(suffix + " UDP allowed", udp(family, address, 18443), True)
             check(suffix + " UDP blocked", udp(family, address, 18444), False)
+            established, new_blocked = established_fixture(binary, family, address)
+            check(suffix + " established survives rule removal", established, True)
+            check(suffix + " new connection blocked after rule removal", new_blocked, True)
         except (OSError, subprocess.SubprocessError) as exc:
             results.append({"test": suffix, "status": "ERROR", "reason": str(exc)[:240]})
     if shutil.which("iptables"):

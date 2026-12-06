@@ -49,3 +49,6 @@ $coverage=iptm_security_lab_intervals(parse_rules($base."-A INPUT -m set --match
 check_lab($coverage['covered']===0&&$coverage['status']==='INDETERMINATO','dynamic match cannot prove complete port range');
 $coverage=iptm_security_lab_intervals(parse_rules($base."COMMIT\n*nat\n:PREROUTING ACCEPT [0:0]\n-A PREROUTING -p tcp --dport 80 -j REDIRECT --to-ports 8080\nCOMMIT\n"),$p,[]);
 check_lab($coverage['covered']===0,'NAT invalidates port partition proof');
+
+$r=iptm_security_lab(parse_rules($base."COMMIT\n"),$p,['udp/51820'],true);
+check_lab($get($r,'Sorgente non ammessa 10.0.0.1')['status']==='INDETERMINATO','declared but denied control cannot prove source guard');
