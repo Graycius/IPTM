@@ -1,0 +1,26 @@
+<?php
+// Run from a checkout: php installer/setup/test_security_lab.php
+require_once __DIR__.'/../../modules/02_rule_model.php';
+require_once __DIR__.'/../../modules/09_packet_tracer.php';
+require_once __DIR__.'/../../modules/security_lab.php';
+function check_lab(bool $ok,string $label):void {if(!$ok){fwrite(STDERR,"FAIL $label\n");exit(1);}echo "PASS $label\n";}
+$p=['family'=>'4','flow'=>'local','in'=>'wan0','out'=>'','src'=>'198.51.100.10','dst'=>'192.0.2.1','sport'=>'49152','dport'=>'22','proto'=>'tcp','state'=>'NEW','direction'=>'ORIGINAL','local_ips'=>['192.0.2.1'],'local_ip'=>'192.0.2.1'];
+$base="*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n";
+$get=static function($rows,$name){foreach($rows as $row)if($row['scenario']===$name)return $row;throw new RuntimeException('Missing case');};
+$rules=parse_rules($base."-A INPUT -i wan0 -p udp --dport 51820 -j ACCEPT\nCOMMIT\n");
+$r=iptm_security_lab($rules,$p,['udp/51820'],true);
+check_lab(count($r)===18,'18 static IPv4 cases');
+check_lab($get($r,'TCP 8080')['status']==='COERENTE (STATICO)','management denied');
+check_lab($get($r,'UDP 51820')['status']==='COERENTE (STATICO)','explicit VPN exception');
+$r=iptm_security_lab(parse_rules($base."-A INPUT -p tcp --dport 8080 -j ACCEPT\nCOMMIT\n"),$p,[],false);
+check_lab($get($r,'TCP 8080')['possible_exposure'],'unexpected allow visible');
+check_lab($get($r,'TCP 8080')['status']==='SCOSTAMENTO (STATICO)','unexpected allow differs');
+$r=iptm_security_lab(parse_rules($base."-A INPUT -m set --match-set blocked src -j DROP\nCOMMIT\n"),$p,[],false);
+check_lab($get($r,'TCP 8080')['status']==='INDETERMINATO','dynamic ipset not a pass');
+$r=iptm_security_lab(parse_rules(''),$p,[],false);
+check_lab($get($r,'TCP 8080')['status']==='INDETERMINATO','missing filter not a pass');
+check_lab(iptm_security_lab_allowed('udp/51820, tcp/443 udp/51820')===['udp/51820','tcp/443'],'exception deduplication');
+try{iptm_security_lab_allowed('tcp/65536');check_lab(false,'invalid port');}catch(InvalidArgumentException $e){check_lab(true,'invalid port rejected');}
+$p6=array_replace($p,['family'=>'6','src'=>'2001:db8:1::10','dst'=>'2001:db8:2::1','local_ips'=>['2001:db8:2::1'],'local_ip'=>'2001:db8:2::1']);
+$r=iptm_security_lab($rules,$p6,['udp/51820'],true);
+check_lab(count($r)===16,'16 static IPv6 cases');

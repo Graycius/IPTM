@@ -1443,10 +1443,12 @@ function pg_impact() {
 
 function pg_tracer() {
     global $M;$interfaces=sys_ifaces();$interfaces['lo']=['127.0.0.1/8','::1/128'];
-    if(($_GET['family']??'4')==='6'){
+    if(($_GET['family']??'4')==='6'||($_GET['batch_family']??'4')==='6'){
         [$rc,$addresses]=run([BIN_IP,'-o','-6','addr','show'],null,3.0,1048576);
         if($rc===0)foreach(explode("\n",$addresses) as $line)if(preg_match('/^\d+:\s+([^@\s:]+)(?:@[^\s]+)?\s+inet6\s+(\S+)/',$line,$m)&&isset($interfaces[$m[1]])&&v6_prefixes_ok($m[2]))$interfaces[$m[1]][]=$m[2];
     }
+    require_once __DIR__.'/security_lab.php';
+    iptm_security_lab_view($interfaces,$M);
     $options=[''=>'Non specificata'];foreach(array_keys($interfaces) as $name)$options[$name]=$name;
     $query=fn($key,$default='')=>is_string($_GET[$key]??null)?$_GET[$key]:$default;
     iptm_view_start('Simula un pacchetto IPv4 / IPv6','Controlla il percorso nella bozza, non nella rete attiva. Non invia pacchetti e non modifica regole.');
