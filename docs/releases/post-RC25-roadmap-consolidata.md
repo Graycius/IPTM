@@ -43,3 +43,5 @@ Il timer watch esistente acquisisce snapshot tramite iptables-save -c e ip6table
 ## Distribuzione candidata RC26
 
 Il builder `tools/build_rc26.py` crea un albero di distribuzione 6.99.26 a partire dal checkout, rigenera manifest e SHA-256, compone update nativo da RC25, setup pulito e sorgenti versionati. Il parser originale RC25 verifica il nuovo archivio e l'installer è sottoposto a verify-only e ai test di staging/recovery. Il ramo di sviluppo conserva il sorgente base RC25; la versione è stampata nell'albero di distribuzione, non in main. I timer aggregate e counter sono ora distinti e condividono il generatore delle unità fra setup e postinstall; i timer non applicano policy e rispettano il cambio release. L'installazione reale su DietPi non è verificata.
+
+La pipeline include inoltre un test di traffico ICMP in namespace isolati: verifica hairpin IPv4 senza concessione FORWARD implicita e transito IPv4/IPv6 consentito o negato secondo la whitelist VLAN. Il test usa un ingresso veth con il nome dell'interfaccia VLAN, non verifica tagging 802.1Q o switching L2 reale. Non è un collaudo DietPi.

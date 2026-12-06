@@ -60,6 +60,8 @@ jobs:
         run: python3 -m compileall -q extensions tools tests
       - name: Kernel syntax in isolated namespace
         run: bash tests/kernel_syntax.sh
+      - name: Isolated kernel traffic tests
+        run: bash tests/kernel_traffic.sh
       - name: Build source snapshot (not installable)
         run: |
           mkdir -p /tmp/iptm-source

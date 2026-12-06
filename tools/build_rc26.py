@@ -79,7 +79,7 @@ def main():
         b=subprocess.check_output(['git','show','95fdde0d72fb7a6cfd399eea20b9ece1ebeb65a8:extensions/'+n],cwd=ROOT)
         (old/n).write_bytes(b)
     subprocess.run([sys.executable,'-c','import native_update as n,sys; v,d=n.parse_package(sys.argv[1],sys.argv[2]); assert v=="6.99.26"; print("RC25 parser:",v,len(d),"verified components")',str(update),sha],cwd=old,check=True)
-    subprocess.run(['sudo','-n',sys.executable,str(stage/'setup/test_setup.py')],check=True)
+    subprocess.run(['sudo','-n',sys.executable,'-B',str(stage/'setup/test_setup.py')],check=True)
     shutil.rmtree(stage);shutil.rmtree(old)
     (out/'SHA256.txt').write_text(''.join(f'{digest(p.read_bytes())}  {p.name}\n' for p in sorted(out.glob('*.zip'))))
     print('RC26 candidate archives verified. No system deployment.')
