@@ -85,8 +85,10 @@ case 'sec_preset': {
                     if(!is_string($raw)||strlen($raw)>4096)$err[]='Modulo NAT 1:1 incompleto o non valido.';
                     else{
                         $raw=trim($raw);
-                        if(($S['nat11']??'')!==$raw&&($_POST['nat11_confirm']??null)!=='1')$err[]='Confermare esplicitamente la modifica NAT 1:1.';
-                        $S['nat11']=$raw;
+                        $hairpin=$_POST['nat11_hairpin']??'0';
+                        if(!in_array($hairpin,['0','1'],true))$err[]='Indicatore hairpin non valido.';
+                        if((($S['nat11']??'')!==$raw||(int)($S['nat11_hairpin']??0)!==(int)$hairpin)&&($_POST['nat11_confirm']??null)!=='1')$err[]='Confermare esplicitamente la modifica NAT 1:1.';
+                        $S['nat11']=$raw;$S['nat11_hairpin']=(int)$hairpin;
                         try{iptm_nat11_plan($S);}catch(Throwable $e){$err[]=$e->getMessage();}
                     }
                 }

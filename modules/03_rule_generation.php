@@ -4,7 +4,7 @@
 //   # >>> IPTM:<id> ...   /   # <<< IPTM:<id>
 // dentro rules.v4. Il resto del file (le tue regole) non viene toccato.
 function S_def(): array {
-    return ['iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'time_gate4'=>'', 'time_gate_local4'=>'', 'wg_egress4'=>'', 'wg_egress6'=>'', 'wg_profiles4' => '', 'wg_profiles_enabled' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'nat11'=>'', 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
+    return ['iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'time_gate4'=>'', 'time_gate_local4'=>'', 'wg_egress4'=>'', 'wg_egress6'=>'', 'wg_profiles4' => '', 'wg_profiles_enabled' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'nat11'=>'', 'nat11_hairpin'=>0, 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
         'spi' => 0, 'antispoof' => 0, 'antispoof_mc' => 0, 'spoof_on' => 0, 'spoof_if' => '', 'spoof_nets' => '', 'invalid' => 0, 'blockping' => 0, 'ident' => 0, 'multicast' => 0,
         'icmp_limit' => 0, 'icmp_echo_rate' => '2/sec', 'icmp_echo_burst' => 5, 'icmp_other_rate' => '5/sec', 'icmp_other_burst' => 10, 'igmp_accept' => 0,
         'lan_tcp_accept' => 0, 'docker_accept' => 0, 'docker_nets' => '172.16.0.0/12', 'bcast_accept' => 0, 'dhcp_accept' => 1, 'coap_accept' => 0, 'lan_out_fwd' => 0, 'cs_set_match' => 0,
@@ -146,7 +146,9 @@ function iptm_nat11_nonhost(string $ip,string $nets): bool {
 function iptm_nat11_plan(array $S,?array $known=null): array {
     $raw=$S['nat11']??'';
     if(!is_string($raw)||strlen($raw)>4096)throw new RuntimeException('NAT 1:1: elenco non valido.');
-    if(trim($raw)==='')return [];
+    $hairpin=$S['nat11_hairpin']??0;
+    if(!in_array($hairpin,[0,1,'0','1',false,true],true))throw new RuntimeException('NAT 1:1: indicatore hairpin non valido.');
+    if(trim($raw)===''){if($hairpin)throw new RuntimeException('Hairpin 1:1: associazioni mancanti.');return [];}
     $wan=$S['wan_if']??'';$lan=$S['lan_if']??'';
     if(!is_string($wan)||!is_string($lan)||!iptm_policy_interface($wan)||!iptm_policy_interface($lan)||$wan===$lan||!empty($S['single_nic'])||!in_array($wan,iptm_internet_egress_ifaces($S),true))throw new RuntimeException('NAT 1:1: WAN e LAN distinte obbligatorie.');
     $known=$known??iptm_nat11_live_addresses();
@@ -155,6 +157,18 @@ function iptm_nat11_plan(array $S,?array $known=null): array {
     if($nets==='')throw new RuntimeException('NAT 1:1: reti LAN assenti.');
     $local=[];
     foreach($known as $addresses)foreach((array)$addresses as $address)if(is_string($address))$local[explode('/',$address,2)[0]]=true;
+    $hairpinNets=[];
+    if($hairpin){
+        $bound=iptm_lan_ingress_pairs((string)($S['lan_ingress_map']??''));
+        foreach((array)$known[$lan] as $addr){
+            if(!is_string($addr))continue;
+            $net=iptm_trusted_lan_nets($addr);
+            if($net===''||str_contains($net,',')||!iptm_scope_within_lan($net,$nets)||str_ends_with($net,'/32'))continue;
+            foreach($bound as $scope=>$iface)if($iface!==$lan&&(iptm_scope_within_lan($scope,$net)||iptm_scope_within_lan($net,$scope)))continue 2;
+            $hairpinNets[$net]=true;
+        }
+        if(!$hairpinNets||count($hairpinNets)>16)throw new RuntimeException('Hairpin 1:1: rete connessa LAN non verificabile.');
+    }
     $lines=preg_split('/\r?\n/',trim($raw));if(count($lines)>32)throw new RuntimeException('NAT 1:1: massimo 32 associazioni.');
     $plan=['PREROUTING'=>[],'POSTROUTING'=>[],'IPTM-NAT11'=>[]];$external=[];$internal=[];
     foreach(explode(',',$nets) as $net)if($net!=='')$plan['IPTM-NAT11'][]="-A IPTM-NAT11 -d $net -j RETURN";
@@ -178,6 +192,16 @@ function iptm_nat11_plan(array $S,?array $known=null): array {
         $plan['PREROUTING'][]="-A PREROUTING -i $wan -d $ext -j DNAT --to-destination $int";
         $plan['POSTROUTING'][]="-A POSTROUTING -s $int -o $wan -m conntrack --ctdir ORIGINAL -j IPTM-NAT11";
         $plan['IPTM-NAT11'][]="-A IPTM-NAT11 -s $int -j SNAT --to-source $ext";
+        if($hairpin){
+            $matched=false;
+            foreach(array_keys($hairpinNets) as $net){
+                if(!iptm_scope_within_lan($int,$net))continue;
+                $matched=true;
+                $plan['PREROUTING'][]="-A PREROUTING -i $lan -s $net -d $ext -j DNAT --to-destination $int";
+                $plan['POSTROUTING'][]="-A POSTROUTING -o $lan -s $net -d $int -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdst $ext -j MASQUERADE";
+            }
+            if(!$matched)throw new RuntimeException('Hairpin 1:1: host interno non connesso direttamente alla LAN primaria.');
+        }
     }
     return $plan['PREROUTING']?$plan:[];
 }

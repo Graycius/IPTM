@@ -24,4 +24,12 @@ foreach(['192.168.1.0','192.168.1.255'] as $bad){
 }
 try{iptm_nat11_address_inventory('[{"ifname":"eth0"}]');n11check(false,'incomplete inventory');}catch(RuntimeException $e){}
 n11check(!iptm_nat11_nonhost('192.0.2.10','192.0.2.10/31'),'point to point');
+$hair=array_replace($s,['nat11_hairpin'=>1]);
+$h=iptm_nat11_plan($hair,$known);
+n11check(in_array('-A PREROUTING -i eth1 -s 192.168.1.0/24 -d 192.0.2.10 -j DNAT --to-destination 192.168.1.10',$h['PREROUTING'],true),'hairpin DNAT scoped');
+n11check(in_array('-A POSTROUTING -o eth1 -s 192.168.1.0/24 -d 192.168.1.10 -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdst 192.0.2.10 -j MASQUERADE',$h['POSTROUTING'],true),'hairpin SNAT original destination');
+$hairDump=$base.implode("\n",array_merge(...array_values($h)))."\nCOMMIT\n";
+n11check(iptm_nat11_integrity($hairDump,$hair,$known)==='','hairpin integrity');
+try{iptm_nat11_plan(array_replace($hair,['nat11'=>'192.0.2.10|192.168.2.10','lan_nets'=>'192.168.1.0/24,192.168.2.0/24']),$known);n11check(false,'remote host');}catch(RuntimeException $e){}
+try{iptm_nat11_plan(array_replace($hair,['nat11'=>'']),$known);n11check(false,'missing mapping');}catch(RuntimeException $e){}
 echo "OK: routed IPv4 1:1 NAT plan".PHP_EOL;

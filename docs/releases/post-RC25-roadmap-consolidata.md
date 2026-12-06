@@ -12,11 +12,13 @@
 
 - Esportazione manuale IPFIX v10 da Connessioni: template IPv4/IPv6 e contatori unsigned64 esatti, accounting mancante distinto con template separato, sequenze e messaggi limitati. Solo tuple originali TCP/UDP attive, senza record di chiusura o delta, nessun invio remoto. File contiene IP e porte, accesso admin auditato. Riferimenti: https://www.rfc-editor.org/rfc/rfc7011.html e https://www.iana.org/assignments/ipfix .
 
+- Hairpin NAT 1:1 facoltativo: solo LAN primaria e host direttamente connesso, DNAT su ingresso LAN e MASQUERADE vincolato alla destinazione originale conntrack; nessun ACCEPT. Proxy ARP non modificato. Test di sintassi dei piani IPv4/IPv6 in namespace Linux isolato, senza traffico verso reti esterne.
+
 ## Matrice residua e criteri di chiusura
 
 | Area | Stato reale / criterio di chiusura |
 |---|---|
-| NAT 1:1 hairpin e proxy ARP | Aperto: design per zona, ownership ARP, collisioni con indirizzi gateway, rollback e test namespace/host |
+| NAT 1:1 hairpin e proxy ARP | Hairpin sulla LAN primaria implementato; proxy ARP, topologie ulteriori e collaudo di traffico ancora aperti |
 | NetFlow/IPFIX | Esportazione manuale snapshot IPFIX v10 dual-stack implementata; collector continuo, record scaduti, timeout, perdita dati, retention e interoperabilità con collector esterno aperti |
 | Quarantena automatica | Implementata come limite preventivo FORWARD su VLAN dedicata, allowlist MAC esplicita, nessun ACCEPT, verifica IPv6; identità forte, accesso locale e isolamento L2 richiedono ulteriori controlli e test host |
 | Identificativi regole | Parziale: ID gruppi ACL e fingerprint; migrazione UUID singole regole e import/export |
