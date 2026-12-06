@@ -5077,6 +5077,7 @@ if [ -n "$SQM_IF" ]; then
             awk '{print $2, $1}' "$new" > "$st"; rm -f "$new"
             # alert sui contatori regole (se abilitati)
             "$BASH" "$0" rule-alerts >/dev/null 2>&1 || true
+            iptm_run_driver /usr/local/lib/iptables-manager/web/releases/6.99.25/extensions/counter_observer.py collect >/dev/null || true
             exit 0 ;;
   devices-scan) known="$VAR/known-macs"; first=0; [ -f "$known" ] || { first=1; : > "$known"; }
             ip -4 neigh show 2>/dev/null | awk '/lladdr/ && $NF!="FAILED"{for(i=1;i<=NF;i++) if($i=="lladdr") print tolower($(i+1)), $1}' | sort -u | while read -r mac ip; do
@@ -5717,6 +5718,9 @@ PY_LAN
   suricata-eve-summary)
     [ "$#" -eq 1 ] || exit 2
     iptm_exec_driver /usr/local/lib/iptables-manager/iptm-crowdsec-audit.py --eve-summary ;;
+  counter-history)
+    [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[46]$ ]] || exit 2
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/6.99.25/extensions/counter_observer.py read "$2" ;;
   operator-insights)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^(crowdsec|suricata|network|qos)$ ]] || exit 2
     iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/6.99.25/extensions/operator_insights.py "$2" ;;

@@ -50,6 +50,10 @@ jobs:
         run: python3 tests/bundle_vault_test.py
       - name: Security temporal correlation tests
         run: python3 tests/security_correlation_test.py
+      - name: Automatic rule counters
+        run: python3 tests/counter_observer_test.py
+      - name: Helper shell syntax
+        run: bash -n runtime/iptm-helper
       - name: Python syntax
         run: python3 -m compileall -q extensions tools tests
       - name: Kernel syntax in isolated namespace

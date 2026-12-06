@@ -22,7 +22,7 @@
 | NetFlow/IPFIX | Esportazione manuale snapshot IPFIX v10 dual-stack implementata; collector continuo, record scaduti, timeout, perdita dati, retention e interoperabilità con collector esterno aperti |
 | Quarantena automatica | Implementata come limite preventivo FORWARD su VLAN dedicata, allowlist MAC esplicita, nessun ACCEPT, verifica IPv6; identità forte, accesso locale e isolamento L2 richiedono ulteriori controlli e test host |
 | Identificativi regole | Parziale: ID gruppi ACL e fingerprint; migrazione UUID singole regole e import/export |
-| Contatori automatici per regola | Parziale: storico manuale; helper read-only limitato, raccolta e reset/boot/ordine |
+| Contatori automatici per regola | Raccolta IPv4/IPv6 nel timer watch, 6 campioni/famiglia, massimo 24 ore e 2 MiB; verifica boot/layout/reset; collaudo del timer reale aperto |
 | Correlazione temporale | Implementato confronto aggregato tra alert EVE e CrowdSec JSON con intervallo esplicito; verifica ban effettivo e collaudo con log reali restano aperti |
 | PBR | Preferenze host IPv4 nel runtime console; test kernel, UI, IPv6 e interazione NAT/QoS ancora aperti |
 | Automazioni | Parziale: eventi/monitor read-only; azioni tipizzate, autorizzazioni, cooldown, rollback e journal |
@@ -35,3 +35,7 @@
 | Distribuzione | Snapshot sorgenti soltanto, nessun pacchetto installabile o merge |
 
 Non dichiarare 7.0.0 stabile fino alla chiusura dei criteri e a collaudi riproducibili su host indipendente. I test unitari non sono una certificazione del kernel. Nessun aggiornamento del gateway eseguito.
+
+## Raccolta automatica per regola
+
+Il timer watch esistente acquisisce snapshot tramite iptables-save -c e ip6tables-save -c, senza mutazioni. Archivio root 0600 per famiglia, lock e sostituzione durevole, massimo 2000 regole/campione e 6 campioni; esclusione campioni oltre 24 ore alla lettura e al nuovo salvataggio, confronto solo stesso boot/layout. Contatori unsigned64 esatti. UI amministratore in Operazioni / Storico. Identità tramite impronta e occorrenza, non UUID; non rileva tutti i reset transitori. Il timer e la distribuzione del driver sul gateway non sono stati collaudati.

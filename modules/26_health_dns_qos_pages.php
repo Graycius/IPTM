@@ -1754,6 +1754,20 @@ function iptm_revision_render(string $before,string $after,string $from,string $
 
 function iptm_counter_history_panel(): void {
     if(($_SESSION['role']??'viewer')!=='admin'){iptm_view_error('Sezione riservata agli amministratori.');return;}
+    iptm_view_start('Campioni automatici IPv4 e IPv6','Ultimi sei campioni per famiglia, massimo 24 ore, 2000 regole per campione. Il timer watch acquisisce soltanto impronte e contatori; nessuna modifica alle regole.');
+    foreach(['4','6'] as $family){
+        echo '<h3>IPv'.h($family).'</h3>';
+        [$rc,$raw]=priv('counter-history',null,[$family]);
+        $s=$rc===0?json_decode($raw,true):null;
+        if(!is_array($s)||empty($s['available'])){echo '<p>Campioni non disponibili.</p>';continue;}
+        echo '<p>Ultimo campione: '.(int)($s['age']??0).' secondi fa. Contatori diminuiti esclusi: '.(int)($s['reset']??0).'.</p>';
+        $rows=[];foreach($s['samples']??[] as $r)$rows[]=[date('Y-m-d H:i:s',(int)$r[0]),$r[1],$r[2]];
+        iptm_view_table(['Ora locale','Regole','Impronta layout'],$rows,'Campioni automatici');
+        if(($s['status']??'')==='observed')iptm_view_table(['Impronta / occorrenza','Delta pacchetti','Delta byte'],$s['rows']??[],'Ultimi due campioni');
+        else echo '<p>Confronto non disponibile: campioni insufficienti oppure layout/boot modificato.</p>';
+    }
+    echo '<p class=mut>Impronte non equivalenti a UUID. Reset tra campioni e modifiche transitorie possono non essere rilevati. Nessun dato di flusso archiviato.</p>';
+    iptm_view_end();
     iptm_view_start('Campioni manuali IPv4','Massimo sei campioni locali di contatori e occupazione conntrack; nessun indirizzo di flusso o payload archiviato. Intervallo minimo 60 secondi.');
     iptm_view_form('operations&t=history','counter_capture');iptm_view_submit('Registra campione');
     iptm_view_form('operations&t=history','counter_clear');iptm_view_submit('Azzera solo lo storico','d');
