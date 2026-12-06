@@ -3,7 +3,7 @@
 function iptm_iot_policy_options(): array {
     return [
       'internet'=>'Blocca Internet (solo se WAN separata)',
-      'lan'=>'Blocca accesso alle altre reti LAN',
+      'lan'=>'Blocca reti LAN instradate e richieste TCP/UDP al router (eccetto DNS/DHCP); rigenerare anche IPv6 se attivo',
       'dns'=>'Blocca DNS esterni sulla porta 53 (TCP/UDP)',
       'dot'=>'Blocca DNS-over-TLS sulla porta 853',
       'quic'=>'Blocca QUIC / HTTP3 (UDP 443)',

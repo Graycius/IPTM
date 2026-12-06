@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""IPTM 6.0.41: non-invasive diagnostics adapted from IPTM 6.11.3.
+"""IPTM 6.99.23: non-invasive diagnostics adapted from IPTM 6.11.3.
 
 Concepts adopted from IPTM6 acceptance, external_checks, suricata_inspect
 and legacy_audit. This is NOT the IPTM6 root worker and deliberately has no
 mutation APIs. The report is local evidence, not proof of LAN/WAN reachability.
 """
 
-from command_transport import capture
+from command_transport import capture, read_private_json
 import json
 import os
 import pathlib
@@ -19,8 +19,13 @@ import sys
 SERVICES=(('pihole-FTL','Pi-hole FTL'),('unbound','Unbound'),('crowdsec','CrowdSec'),('suricata','Suricata'))
 TX_PATHS=(('/var/lib/iptm-network-runtime/transaction.json','Rete'),
           ('/var/lib/iptm-qos-engine/active.json','QoS'),
-          ('/var/lib/iptm-update-recovery/state.json','Aggiornamento'))
-PENDING={'pending','applying','persisting','partial','rollback-failed','recovery-failed','unknown'}
+          ('/var/lib/iptm-sqm-uplink/state.json','SQM uplink'),
+          ('/var/lib/iptm-sqm-reconcile/state.json','SQM reconcile'))
+TERMINAL={'confirmed','rolled-back','restored','completed','recovered','cancelled'}
+MARKERS=(('/var/lib/iptm-update-recovery/pending.json','Aggiornamento'),
+         ('/var/lib/iptables-manager/pending.json','Firewall IPv4 (percorso predefinito)'),
+         ('/var/lib/iptm/ipv6-control/pending.json','Firewall IPv6'),
+         ('/var/lib/iptables-manager/backups/dns-guard/pending.json','DNS Guard (percorso predefinito)'))
 
 def cmd(argv,seconds=1.5):
     """Fixed binary and argument arrays only; no shell. No raw logs released."""
@@ -62,15 +67,26 @@ def ipv6_disabled():
 
 def transactions():
     found=[]
-    for name,label in TX_PATHS:
-        path=pathlib.Path(name)
+    for name,label in MARKERS:
         try:
-            if path.is_symlink() or not path.is_file() or path.stat().st_size>65536:continue
-            doc=json.loads(path.read_text(encoding='utf8'))
-            if not isinstance(doc,dict):continue
-            state=doc.get('state','')
-            if isinstance(state,str) and state in PENDING:found.append(label+': '+state)
-        except (ValueError,OSError,UnicodeError):continue
+            pathlib.Path(name).lstat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            found.append(label+': stato non verificabile')
+        else:
+            found.append(label+': journal presente')
+    for name,label in TX_PATHS:
+        try:
+            doc=read_private_json(name,limit=1024*1024)
+            if doc is None:continue
+            states=[doc[k] for k in ('state','status') if k in doc]
+            if not states or any(type(x) is not str for x in states) or len(set(states))!=1:
+                found.append(label+': stato non verificabile')
+            elif states[0] not in TERMINAL:
+                found.append(label+': transazione non conclusa o stato sconosciuto')
+        except (ValueError,OSError,UnicodeError,TypeError):
+            found.append(label+': journal non verificabile')
     return found
 
 def udp_dns(port):
@@ -148,7 +164,7 @@ def report():
                 'Nessuna risposta dal loopback:'+str(port)+'; il servizio può ascoltare su un altro IP/porta')
     pending=transactions()
     add('Ripristino','Transazioni locali','warn' if pending else 'ok',
-        '; '.join(pending) if pending else 'Nessuna transazione sospesa rilevata nei registri noti')
+        '; '.join(pending) if pending else 'Nessuna transazione sospesa rilevata nei registri controllati; percorsi personalizzati non inclusi')
     add('Ripristino','Protezione di rete','info',
         'IPTM guard attivo' if status['iptm-guard'] else 'Controllare lo stato del watchdog quando si applicano modifiche al firewall')
     counts={kind:sum(r['status']==kind for r in checks) for kind in ('ok','warn','info')}

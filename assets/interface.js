@@ -5,10 +5,10 @@ let tableSequence=0;
 function searchableReadOnlyTable(table){
  // Do not hide editable rows: a filtered-out checkbox could otherwise be
  // accidentally submitted. Search only large read-only data sets.
- const rows=[...table.querySelectorAll(':scope > tbody > tr')].filter(row=>row.querySelector('td'));
- if(rows.length<16||table.querySelector('input,select,textarea,button,[contenteditable]'))return;
+ const rows=[...table.querySelectorAll(':scope > tbody > tr')].filter(row=>row.querySelector('td')&&!row.hidden&&!row.hasAttribute('aria-hidden'));
+ if(rows.length<16||table.querySelector('input,select,textarea,button,[contenteditable],a[href],form,[role=button]'))return;
  if(table.dataset.iptmSearch==='1')return;
- const wrapper=table.closest('.iptm-table-scroll,.iptm-rule-table-scroll');
+ const wrapper=table.closest('.iptm-table-scroll,.iptm-rule-table-scroll,[data-iptm-layout="scroll"]');
  if(!wrapper)return;
  table.dataset.iptmSearch='1';
  const tools=document.createElement('div');tools.className='iptm-table-tools';tools.setAttribute('role','search');
@@ -18,40 +18,36 @@ function searchableReadOnlyTable(table){
  label.htmlFor=id;label.textContent='Filtra '+heading;
  input.id=id;input.type='search';input.placeholder='Cerca nelle righe';input.setAttribute('aria-label','Filtra '+heading);
  out.setAttribute('aria-live','polite');
+ const clear=document.createElement('button');clear.type='button';clear.textContent='Azzera filtro';clear.addEventListener('click',()=>{input.value='';update();input.focus();});
  const normalize=text=>String(text||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('it');
- const values=rows.map(row=>normalize(row.textContent));
- const update=()=>{let n=0;const query=normalize(input.value.trim());rows.forEach((row,i)=>{const visible=!query||values[i].includes(query);if(row.hidden===visible)row.hidden=!visible;if(visible)n++;});out.textContent=n+' / '+rows.length+' righe';};
+ const update=()=>{let n=0;const query=normalize(input.value.trim());rows.forEach(row=>{const visible=!query||normalize(row.textContent).includes(query);if(row.hidden===visible)row.hidden=!visible;if(visible)n++;});out.textContent=n+' / '+rows.length+' righe';};
  input.addEventListener('input',update);
- tools.append(label,input,out);wrapper.before(tools);update();
+ tools.append(label,input,clear,out);wrapper.before(tools);update();
 }
 function tables(scope){
+ fieldGrids(scope);
  const page=document.getElementById('iptm-page-body');if(!page)return;
  for(const t of scope.querySelectorAll('table:not([data-iptm-enhanced])')){
   if(!page.contains(t))continue;
   t.dataset.iptmEnhanced='1';
-  let w=t.closest('.iptm-table-scroll,.iptm-rule-table-scroll');
+  let w=t.closest('.iptm-table-scroll,.iptm-rule-table-scroll,[data-iptm-layout="scroll"]');
   if(!w){w=document.createElement('div');w.className='iptm-table-scroll';t.before(w);w.append(t);}
+  else if(w.matches('[data-iptm-layout="scroll"]'))w.classList.add('iptm-table-scroll');
   if(!w.hasAttribute('tabindex'))w.tabIndex=0;
   if(!w.hasAttribute('role'))w.setAttribute('role','region');
   if(!w.hasAttribute('aria-label')&&!w.hasAttribute('aria-labelledby'))w.setAttribute('aria-label',(t.caption?.textContent||t.getAttribute('aria-label')||t.closest('.card')?.querySelector('h2,h3')?.textContent||'Tabella dati').trim());
   searchableReadOnlyTable(t);
  }
 }
-function panelSearch(){
- const page=document.getElementById('iptm-page-body');if(!page)return;
- const cards=[...page.querySelectorAll(':scope > .card, :scope > [data-iptm-fragment] > .card, :scope > [data-fragment] > .card')].filter(el=>el.querySelector(':scope > h2,:scope > h3'));
- const old=page.querySelector(':scope > .iptm-page-index[data-iptm-generated]');
- if(cards.length<3){old?.remove();return;}
- const index=document.createElement('details');index.className='iptm-page-index';index.dataset.iptmGenerated='1';index.open=old?.open??false;
- const title=document.createElement('summary');title.textContent='Sezioni della pagina ('+cards.length+')';
- const nav=document.createElement('nav');nav.setAttribute('aria-label','Indice della pagina');index.append(title,nav);
- cards.forEach((card,i)=>{
-  const heading=card.querySelector(':scope > h2,:scope > h3');
-  if(!card.id){let id='iptm-section-'+(i+1);while(document.getElementById(id))id+='x';card.id=id;}
-  card.classList.add('iptm-panel-anchor');
-  const a=document.createElement('a');a.href='#'+encodeURIComponent(card.id);a.textContent=heading.textContent.trim();nav.append(a);
- });
- if(old)old.replaceWith(index);else page.prepend(index);
+// A field grid shares label, control and help baselines. Only opt in
+// when all direct visible children follow the known field markup.
+function fieldGrids(scope){
+ for(const row of scope.querySelectorAll('.row')){
+  if(!row.closest('#iptm-page-body'))continue;
+  const fields=[...row.children].filter(e=>!e.matches('input[type=hidden], [hidden], script, template'));
+  const eligible=fields.length>1&&fields.every(e=>e.matches('label.fl,div.fl')&&e.firstElementChild?.matches('span')&&e.children.length>=2&&e.children.length<=3&&e.children[1].matches('input:not([type=hidden]),select,textarea,button,.ops')&&(e.children.length===2||e.children[2].matches('small')));
+  row.classList.toggle('iptm60-field-grid',eligible);
+ }
 }
 function policy(){
  const root=document.querySelector('.fw-policy-sections'),input=document.getElementById('fw-policy-search');if(!root||!input||!one(root,'iptmPolicyReady'))return;
@@ -194,8 +190,15 @@ function applicationSelection(){
  form.addEventListener('change',update);form.addEventListener('iptm:selection-change',update);form.addEventListener('click',e=>{if(e.target.closest('button[type=button]'))queueMicrotask(update);});
  toolbar.append(label,input,select,clear,count);form.prepend(toolbar);update();
 }
+// Reveal only proven dependent parameters. Never disable, clear or submit them.
+function dependentSettings(){
+ if(new URLSearchParams(location.search).has('fix'))return;
+ const rows=[...document.querySelectorAll('[data-iptm57-dependent]')];
+ const update=()=>{const searching=!!document.getElementById('fw-policy-search')?.value.trim();for(const row of rows){const form=row.closest('form,fieldset');if(!form)continue;const control=(row.closest('form')||form).querySelector('input[role="switch"][name="'+row.dataset.iptm57Dependent+'"]');row.classList.toggle('iptm57-dependent-off',!!control&&!control.checked&&!searching);}};
+ update();document.addEventListener('change',update);document.getElementById('fw-policy-search')?.addEventListener('input',update);
+}
 function hydrate(scope=document){
- const tasks=[['tables',()=>tables(scope)],['policy',policy],['pihole',pihole],['dns',dnsFlow],['qos',qosCountdown],['search',panelSearch],['apps',applicationSelection]];
+ const tasks=[['dependent',dependentSettings],['tables',()=>tables(scope)],['policy',policy],['pihole',pihole],['dns',dnsFlow],['qos',qosCountdown],['apps',applicationSelection]];
  for(const [name,task] of tasks){try{task();}catch(error){console.warn('IPTM: componente non disponibile: '+name);}}
 }
 document.addEventListener('change',e=>{

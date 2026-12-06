@@ -61,9 +61,9 @@ function pg_dns_guard(): void {
     $timeout=(int)($initial['timeout']??5);
     $ready=$_SESSION['dns_guard_ready']??null;
     $canApply=$admin && is_array($ready) && (int)($ready['until']??0)>=time();
-    echo '<div class=hero><h2>DNS e TLS · resilienza e privacy</h2><p>Scegli la catena DNS, controlla i servizi e prepara le impostazioni con un unico wizard. Le funzioni avanzate sono raccolte sotto, senza modifiche automatiche.</p></div>';
+    echo '<div class=hero><h2>DNS e TLS · resilienza e privacy</h2><p>Controlla i servizi e configura DNSCrypt, TLS/SNI e Anti-DPI. Per scegliere il percorso dei resolver usa la pagina DNS.</p></div>';
     if(!$guardVerified)echo '<p class="msg warn">Diagnostica avanzata non disponibile: '.h(substr(trim($err?:$out),0,350)).'. Nessun servizio viene considerato assente.</p>';
-    pg_dns_tls_wizard($state);
+    echo '<p><a class="btn s" href="?p=dns#dns-architecture">Configura percorso DNS</a></p>';
     [$z2rc,$z2out]=priv('zapret2',null,['status']);
     $z2=$z2rc===0?json_decode($z2out,true):null;
     if(!is_array($z2) || empty($z2['ok']))$z2=[];
@@ -113,9 +113,9 @@ function pg_dns_guard(): void {
     echo '<details class="iptm-dns-inline"><summary>Ispezione TLS/SNI · anteprima opzionale</summary><label class=fl>Domini da rilevare, uno per riga<textarea name=sni_domains rows=3 maxlength=4096 placeholder="example.org">'.h(implode("\n",(array)($initial['sni_domains']??[]))).'</textarea></label>';
     echo '<label class=fl>Politica<select name=sni_mode><option value=alert'.(($initial['sni_mode']??'alert')==='alert'?' selected':'').'>Segnala (nessun blocco)</option><option value=drop'.(($initial['sni_mode']??'alert')==='drop'?' selected':'').'>Proponi DROP (solo se IPS inline attivo)</option></select></label>';
     echo '<p class=mut>La lettura riguarda solo l’SNI presente in chiaro nel ClientHello TLS. ECH può nascondere il dominio reale; TLS/QUIC non riconosciuto non viene inventato.</p></details>';
-    echo '<p class="mut">Anti-DPI si configura in un unico posto: <a href="#dns-zapret-manager">installa, salva profilo, verifica, prova e conferma rollback</a>. Questa sezione DNSCrypt non ripete le hostlist.</p>';
+    echo '<p class="mut">Anti-DPI si configura in un unico posto: <a href="#dns-zapret-manager">gestisci Anti-DPI</a>. Questa sezione DNSCrypt non ripete le hostlist.</p>';
     echo '</form></div></details>';
-    echo '<details class="card iptm-dns-fold" id="dns-zapret-manager" open><summary><b>Anti-DPI selettivo · percorso unico</b> · scegli motore, installa, verifica, attiva e conferma</summary>';
+    echo '<details class="card iptm-dns-fold" id="dns-zapret-manager" open><summary><b>Anti-DPI selettivo</b> · abilita o disabilita</summary>';
     pg_zapret_manager();
     echo '</details>';
     $last=$_SESSION['dns_guard_preview']??null;
@@ -136,7 +136,7 @@ function pg_zapret_manager(): void {
     $statusVerified=$rc===0 && !empty($state['ok']);
     $cfg=is_array($state['configuration']??null)?$state['configuration']:[];
     echo '<div class="card"><h3>Anti-DPI · Zapret2 e versione classica</h3>';
-    echo '<p class="mut">I due motori mantengono binari e configurazioni separati. Predefinito: Zapret2/nfqws2. Nessun motore viene attivato né modifica NFQUEUE automaticamente.</p>';
+    echo '<p class="mut">I due motori mantengono binari e configurazioni separati. Predefinito: Zapret2/nfqws2. Abilita usa il profilo salvato, verifica i prerequisiti e attiva anche al riavvio.</p>';
     echo '<p><a class="btn s" href="?p=dnsguard&amp;zapret_engine=zapret2">'.($engine==='zapret2'?'● ':'').'Zapret2 · nfqws2</a> ';
     echo '<a class="btn s" href="?p=dnsguard&amp;zapret_engine=classic">'.($engine==='classic'?'● ':'').'Classico · nfqws</a></p>';
     $managed=!empty($state['installed']);
@@ -148,7 +148,24 @@ function pg_zapret_manager(): void {
     if($statusVerified && !$managed)echo '<p class="mut">Il controllo operativo richiede il binario gestito: '.h((string)($state['managed_binary']??'')).'.</p>';
     if(!$admin){echo '</div>';return;}
     $h='<input type="hidden" name="zapret_engine" value="'.h($engine).'">';
-    echo '<h4>1. Installazione motore · se già presente, passa al profilo</h4>';
+    [$liveRc,$liveOut]=run([BIN_SUDO,'-n',HELPER,'anti-dpi-live','status'],null,20.0,4096);
+    $live=$liveRc===0?json_decode($liveOut,true):null;
+    if(!is_array($live)||empty($live['ok']))$live=['state'=>'unavailable'];
+    $mode=$live['state']??'unavailable';
+    $persist=!empty($live['persistent']);
+    $active=in_array($mode,['pending','confirmed','degraded'],true);
+    $enabled=$mode==='confirmed' && $persist;
+    $same=($live['engine']??$engine)===$engine && (!$persist||($live['persistent_engine']??$engine)===$engine);
+    $canEnable=$statusVerified && $managed && !empty($state['configured']) && $same && ($mode==='inactive'||($mode==='confirmed'&&!$persist));
+    $op=($active||$persist)&&!$canEnable?'stop':'enable';
+    $label=$op==='stop'?'Disabilita Anti-DPI':'Abilita Anti-DPI';
+    echo '<div class="card"><p><b>Stato:</b> '.h($enabled?'Attivo · avvio automatico':($mode==='unavailable'?'Non verificabile':($mode==='degraded'?'Attivazione incompleta':($active?'Attivo senza conferma di persistenza':($persist?'Avvio automatico configurato · non attivo':'Disabilitato'))))).'</p>';
+    if($active)echo '<p>Motore in uso: '.h((string)($live['engine']??'')).'</p>';
+    if($mode==='unavailable')echo '<p class="mut">Stato non verificabile: riprova dopo il controllo del servizio.</p>';
+    elseif($canEnable||$op==='stop')echo '<form method="post">'.fh('p=dnsguard').$h.'<input type="hidden" name="action" value="antidpi_live"><input type="hidden" name="antidpi_op" value="'.$op.'"><button class="'.($op==='stop'?'d':'g').'">'.h($label).'</button></form>';
+    else echo '<button disabled>Abilita Anti-DPI</button><p class="mut">Serve un motore installato e un profilo salvato.</p>';
+    echo '<p class="mut">Abilita esegue i controlli locali e salva l’avvio automatico. Se un controllo fallisce, annulla la nuova attivazione. La navigazione dei client non è verificabile dal gateway. Disabilita arresta il servizio e annulla l’avvio automatico.</p></div>';
+    echo '<details'.(!$managed||empty($state['configured'])?' open':'').'><summary>Motore e profilo · impostazioni tecniche</summary><h4>Installazione motore</h4>';
     echo '<form method="post">'.fh('p=dnsguard').$h.'<input type="hidden" name="action" value="zapret_manage"><input type="hidden" name="zapret_op" value="latest"><button class="s">Cerca ultima release '.h($engine).'</button></form>';
     $candidate=$_SESSION['iptm_zapret_latest_'.$engine]??null;
     if(is_array($candidate) && (int)($candidate['at']??0)>=time()-600) {
@@ -162,48 +179,16 @@ function pg_zapret_manager(): void {
         echo '<details><summary>Installazione classica manuale, URL + SHA-256</summary><form method="post">'.fh('p=dnsguard').$h.'<input type="hidden" name="action" value="zapret_manage"><input type="hidden" name="zapret_op" value="install">';
         echo '<label class="fl">URL HTTPS ufficiale<input name="zapret_url" required maxlength="240"></label><label class="fl">SHA-256 indipendente<input name="zapret_sha256" required pattern="[a-f0-9]{64}"></label><button>Installa binario classico</button></form></details>';
     }
-    echo '<h4>2. Configura e salva il profilo (senza attivazione)</h4>';
+    echo '<h4>Profilo Anti-DPI</h4>';
     echo '<form method="post">'.fh('p=dnsguard').$h.'<input type="hidden" name="action" value="zapret_manage"><input type="hidden" name="zapret_op" value="configure">';
     echo '<label class="fl">Interfaccia WAN<input name="zapret_wan" pattern="[A-Za-z0-9_.:-]{1,15}" required value="'.h((string)($cfg['wan_if']??'')).'"></label>';
     echo '<label class="fl">Reti client IPv4 private (una per riga)<textarea name="zapret_clients" rows="3" maxlength="2048" required>'.h(implode("\n",(array)($cfg['clients']??[]))).'</textarea></label>';
     echo '<label class="fl">Domini (uno per riga)<textarea name="zapret_domains" rows="9" required data-antidpi-profile-domains>'.h(implode("\n",(array)($cfg['domains']??[]))).'</textarea></label>';
     echo '<label class="fl">Numero NFQUEUE<input type="number" name="zapret_queue" min="100" max="999" value="'.(int)($cfg['queue']??200).'"></label>';
     echo '<label class="fl">Profilo descrittivo (nessuna conversione automatica dei parametri nfqws1)<select name="zapret_strategy"><option value="multisplit"'.(($cfg['strategy']??'')==='multisplit'?' selected':'').'>multisplit</option><option value="fake"'.(($cfg['strategy']??'')==='fake'?' selected':'').'>fake</option></select></label>';
-    echo '<button data-antidpi-profile-save>Salva profilo '.h($engine).' senza attivazione</button></form>';
+    echo '<button data-antidpi-profile-save>Salva profilo '.h($engine).'</button></form>';
     pg_antidpi_internet_sources($engine,!empty($state['configured']));
-    echo '<h4>3. Anteprima e controllo prerequisiti</h4>';
-    echo '<form method="post">'.fh('p=dnsguard').$h.'<input type="hidden" name="action" value="zapret_manage"><input type="hidden" name="zapret_op" value="preview"><button class="s">Genera anteprima</button></form>';
-    $last=$_SESSION['zapret_preview_'.$engine]??null;
-    if(is_array($last))echo '<details open><summary>Anteprima '.h($engine).' · non applicata</summary><pre>'.h(json_encode($last,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)).'</pre></details>';
-    // Real deployment is intentionally separate from inert saved profiles.
-    [$liveRc,$liveOut]=run([BIN_SUDO,'-n',HELPER,'anti-dpi-live','status'],null,8.0,2048);
-    $live=$liveRc===0?json_decode($liveOut,true):null;
-    if(!is_array($live) || empty($live['ok']))$live=['state'=>'unavailable'];
-    echo '<h4>4. Prova reale di 120 secondi, quindi conferma o rollback</h4>';
-    echo '<p>Stato NFQUEUE: <b>'.h((string)($live['state']??'unknown')).'</b>';
-    if(($live['state']??'')==='pending')echo ' · rollback tra '.(int)($live['seconds_remaining']??0).' secondi';
-    echo '. Prima dell’attivazione accertati che questa macchina instradi il traffico IPv4 dei client. Il profilo da solo non attiva Anti-DPI.</p>';
-    echo '<form method="post">'.fh('p=dnsguard').$h.'<input type="hidden" name="action" value="antidpi_live"><input type="hidden" name="antidpi_op" value="preflight"><button class="s">Controlla gateway, binario e iptables</button></form>';
-    if(($live['state']??'')==='inactive' && $managed && !empty($state['configured'])) {
-        echo '<form method="post">'.fh('p=dnsguard').$h.'<input type="hidden" name="action" value="antidpi_live"><input type="hidden" name="antidpi_op" value="start">';
-        echo '<button class="g">Attiva Anti-DPI con rollback (120 s)</button></form>';
-    }
-    if(($live['state']??'')==='pending') {
-        echo '<form method="post">'.fh('p=dnsguard').$h.'<input type="hidden" name="action" value="antidpi_live"><input type="hidden" name="antidpi_op" value="confirm"><button class="g">Conferma prova Anti-DPI</button></form>';
-    }
-    if(($live['state']??'')==='confirmed') {
-        if(empty($live['persistent'])) {
-            echo '<form method="post">'.fh('p=dnsguard').$h.'<input type="hidden" name="action" value="antidpi_live"><input type="hidden" name="antidpi_op" value="persist-enable">';
-            echo '<button class="g">Rendi Anti-DPI persistente al riavvio</button></form>';
-        } else {
-            echo '<p><b>Persistenza attiva</b> · motore: '.h((string)($live['persistent_engine']??'')).'</p>';
-            echo '<form method="post">'.fh('p=dnsguard').$h.'<input type="hidden" name="action" value="antidpi_live"><input type="hidden" name="antidpi_op" value="persist-disable"><button class="s">Disabilita avvio Anti-DPI al prossimo boot</button></form>';
-        }
-    }
-    if(in_array($live['state']??'',['pending','confirmed'],true))echo '<form method="post">'.fh('p=dnsguard').$h.'<input type="hidden" name="action" value="antidpi_live"><input type="hidden" name="antidpi_op" value="stop"><button class="d">Disattiva Anti-DPI ora e al boot</button></form>';
-    echo '<p class="mut">Se il test non è pronto, IPTM non inserisce alcuna regola. Dopo aver avviato la prova, verifica dal client selezionato; la conferma è disponibile quando lo stato diventa pending. Senza conferma, il timer tenta di rimuovere la catena. La persistenza si abilita solo dopo una prova confermata; se il boot fallisce, IPTM disabilita il riavvio automatico.</p>';
-    echo '<p class="mut">Prova limitata a FORWARD TCP 80/443 con --queue-bypass; avvio persistente su richiesta con watchdog al boot. Il watchdog non sostituisce un accesso console.</p>';
-    echo '<p class="mut">Zapret2 usa Lua e --lua-desync. La sola etichetta della vecchia strategia non viene trasformata in argomenti eseguibili: configurazione avanzata da validare separatamente.</p></div>';
+    echo '</details></div>';
 }
 
 /** One import workflow: curated services, TXT/hosts and online collections. */
@@ -214,7 +199,7 @@ function pg_antidpi_internet_sources(string $engine, bool $configured=false): vo
     $catalog=is_array($state['catalog']??null)?$state['catalog']:[];
     $ready=($state['state']??'')!=='unavailable';
     echo '<details class="iptm-dns-inline iptm-import-unico" id="antidpi-import-unico" open><summary><b>Importazione domini · unica</b> · servizi noti, TXT e liste online</summary>';
-    echo '<p class="mut">Un solo percorso: <b>seleziona servizi e raccolte → completa tutti i download → importa i domini nel riquadro del profilo → controlla e salva → preflight/prova</b>. La pagina non viene ricaricata durante i download. Nessuna regola NFQUEUE viene applicata.</p>';
+    echo '<p class="mut">Importa domini nel profilo e salva le impostazioni. La pagina non viene ricaricata durante i download. Nessuna regola NFQUEUE viene applicata.</p>';
     if(!$configured)echo '<p class="mut">Non hai ancora un profilo salvato: puoi importare ugualmente. Completa WAN e reti client nel modulo sopra, quindi conferma l’anteprima; il profilo sarà creato insieme alla lista.</p>';
     if(($state['state']??'')==='unavailable')echo '<p class="msg warn">Helper per le liste non raggiungibile: verifica il log e i permessi prima di avviare l’importazione.</p>';
     echo '<form method="post" id="iptm-antidpi-unified-import" data-antidpi-unified>'.fh('p=dnsguard');

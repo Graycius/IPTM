@@ -26,7 +26,7 @@ import subprocess
 import sys
 from typing import Any
 
-VERSION = '6.0.41'
+VERSION = '6.99.23'
 MAX_FILES = 384
 MAX_FILE_BYTES = 256 * 1024
 MAX_SCAN_ENTRIES = 20000

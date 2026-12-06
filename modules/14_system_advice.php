@@ -209,7 +209,7 @@ function pg_advise(): void {
             $title=(string)($p['title']??'');
             echo '<tr><td>'.iptm_edit_check('sel[]','Seleziona '.$title,false,(string)$p['id']).'</td><td>'.iptm_view_text([1=>'Alta',2=>'Media',3=>'Bassa'][$p['priority']]??$p['priority']).'</td><td>'.iptm_view_text($p['cat']).'</td><td><strong>'.iptm_view_text($title).'</strong><p>'.iptm_view_text($p['why']).'</p></td></tr>';
         }
-        echo '</tbody></table></div><div class="iptm-workspace-actions"><button type="submit" class="g">Salva selezione nella bozza</button><button type="submit" class="s" name="apply" value="1">Salva e prova con rollback</button></div></form>';
+        echo '</tbody></table></div><div class="iptm-workspace-actions"><button type="submit" class="g">Salva selezione nella bozza</button><a class="btn s" href="?p=apply">Apri Applica firewall</a></div></form>';
     } else {
         $rows=[];foreach($groups['todo'] as $p)$rows[]=[$p['title'],$p['cat'],$p['why']];
         iptm_view_table(['Opzione','Categoria','Motivazione'],$rows,'Proposte in consultazione');

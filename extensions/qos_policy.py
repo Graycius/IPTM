@@ -17,7 +17,7 @@ PLAN=BASE/'plan.json'; ACTIVE=BASE/'active.json'
 IFACE=re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$')
 TOKEN=re.compile(r'^[a-f0-9]{64}$')
 CHAIN=re.compile(r'^IPTM_QP_[A-F0-9]{8}$')
-VERSION='6.0.41'
+VERSION='6.99.23'
 UNIT=pathlib.Path('/etc/systemd/system/iptm-qos-policy-restore.service')
 SCRIPT=f'/usr/local/lib/iptables-manager/web/releases/{VERSION}/extensions/qos_policy.py'
 DSCP={'realtime':46,'interactive':34,'normal':0,'background':8}
@@ -136,7 +136,8 @@ def validate_active(profile):
     if not isinstance(profile.get('sha256'),str) or not TOKEN.fullmatch(profile['sha256']):
         raise PolicyError('SHA del profilo salvato non valido')
     profile_data=validate({'interface':profile.get('interface'),'rules':profile.get('rules')})
-    if not isinstance(profile.get('created'),int) or profile['created'] < 1:
+    validate_overlap(profile_data['rules'])
+    if type(profile.get('created')) is not int or profile['created'] < 1:
         raise PolicyError('timestamp del profilo non valido')
     return profile_data
 

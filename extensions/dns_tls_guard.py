@@ -22,7 +22,7 @@ import time
 import secrets
 from datetime import datetime, timezone
 
-VERSION='6.0.41'
+VERSION='6.99.23'
 CONFIG_CANDIDATES=(Path('/etc/dnscrypt-proxy/dnscrypt-proxy.toml'),Path('/etc/dnscrypt-proxy.toml'))
 BACKUP=Path('/var/lib/iptables-manager/backups/dns-guard')
 EVE=Path('/var/log/suricata/eve.json')
@@ -64,7 +64,7 @@ def decode_pinned_doh(stamp):
         if endpoint not in (str(ip), f'{ip}:443', f'[{ip}]:443'):
             fail('Usa solamente il servizio DoH HTTPS sulla porta 443')
     except (UnicodeDecodeError,ValueError):fail('Indirizzo nello stamp non valido')
-    if not ip.is_global:fail('Lo stamp deve usare un IP Internet pubblico')
+    if not ip.is_global or ip.is_multicast or ip.is_reserved or ip.is_unspecified:fail('Lo stamp deve usare un IP Internet pubblico')
     hashes=[]
     while True:
         if p>=len(b):fail('Elenco hash stamp troncato')
@@ -82,7 +82,7 @@ def decode_pinned_doh(stamp):
     if hostname.count(':')==1:
         hostname,port=hostname.rsplit(':',1)
         if port!='443':fail('Il probe TLS supporta solo DoH sulla porta 443')
-    if not HOST_RE.fullmatch(hostname) or not uri.startswith('/') or '\\' in uri or any(ord(c)<33 for c in uri):fail('Hostname o percorso DoH non valido')
+    if not HOST_RE.fullmatch(hostname) or not uri.startswith('/') or '\\' in uri or any(ord(c)<33 or ord(c)>126 for c in uri):fail('Hostname o percorso DoH non valido')
     if p<len(b):fail('Campi stamp ulteriori non supportati: verifica manuale richiesta')
     return {'ip':str(ip),'hostname':hostname,'cert_pins_sha256':hashes,'path':uri}
 
@@ -113,13 +113,16 @@ def validate(payload, require_stamps=True):
     if not isinstance(boot,list) or len(boot)>4:fail('Massimo 4 IP bootstrap')
     bootstrap=[]
     for addr in boot:
+        if not isinstance(addr,str) or '%' in addr:fail('IP bootstrap non valido')
         try:ip=ipaddress.ip_address(addr)
         except (ValueError,TypeError):fail('IP bootstrap non valido')
-        if not ip.is_global:fail('Il bootstrap richiede un IP Internet pubblico')
+        if not ip.is_global or ip.is_multicast or ip.is_reserved or ip.is_unspecified:fail('Il bootstrap richiede un IP Internet pubblico')
         rendered=('[%s]:53'%ip) if ip.version==6 else '%s:53'%ip
         if rendered not in bootstrap:bootstrap.append(rendered)
-    try:t=int(payload.get('timeout',5))
-    except (TypeError,ValueError):fail('Timeout non valido')
+    raw_timeout=payload.get('timeout',5)
+    if type(raw_timeout) is int:t=raw_timeout
+    elif isinstance(raw_timeout,str) and re.fullmatch(r'[0-9]{1,2}',raw_timeout):t=int(raw_timeout)
+    else:fail('Timeout non valido')
     if t<2 or t>15:fail('Timeout consentito: 2–15 secondi')
     sni=validate_domains(payload.get('sni_domains',[]))
     dpi=validate_domains(payload.get('dpi_domains',[]),dpi=True)
@@ -227,7 +230,7 @@ def probe_stamp(info,timeout=6):
     ip=info['ip'];host=info['hostname'];uri='https://'+host+info['path']
     curl_ip=('[%s]'%ip) if ':' in ip else ip
     # -f is intentionally omitted: DoH endpoints commonly return HTTP 400 to GET without DNS query.
-    run_checked(['curl','--silent','--show-error','--output','/dev/null','--noproxy','*','--proto','=https',
+    run_checked(['curl','-q','--globoff','--silent','--show-error','--output','/dev/null','--noproxy','*','--proto','=https',
                  '--max-time',str(timeout),'--connect-timeout',str(timeout),
                  '--resolve',f'{host}:443:{curl_ip}',uri],timeout=timeout+3)
 

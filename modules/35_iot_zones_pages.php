@@ -165,6 +165,15 @@ function pg_zones() {
     echo '<h3>Dispositivi e filtri IoT</h3><p><a class="btn s" href="?p=topology">Apri mappa interattiva della rete</a></p>';
     echo '<p class="msg"><b>Policy IoT salvate: '.(int)$iotPolicyCount.'.</b> Le sezioni IPTM:iot-&lt;mac&gt; rimangono nella bozza finché sono abilitate qui. Rimuovi i filtri soltanto deselezionandoli e salvando: nessuna disattivazione automatica.</p>'; 
     echo '<p class="mut">Una riga per dispositivo. <b>Seleziona</b> prepara l’anteprima MAC. <b>Salva tutte le selezioni</b> memorizza classi, selezione e filtri IoT in una singola bozza, senza applicazione al kernel. Passa sui flag per la descrizione completa.</p>';
+    if(($_SESSION['role']??'')==='admin') {
+        $localRows=array_filter($iotPolicySaved,fn($flags)=>in_array('lan',(array)$flags,true));
+        if($localRows){
+            echo '<details class="iptm-zone-policy"><summary>Eccezioni servizi locali per dispositivo (IPv4 e IPv6)</summary><p class="mut">Indica fino a 12 porte TCP e UDP aggiuntive per MAC. Le eccezioni non creano ACCEPT e non annullano quarantena o altre restrizioni. Per IPv6 rigenera separatamente la bozza. Per cancellare le eccezioni lascia i due campi vuoti.</p>';
+            foreach($localRows as $mac=>$flags){$entry=$S['iot_local_ports'][$mac]??[];
+                echo '<form method="post" class="iptm-classic-form">'.fh('p=zones').'<input type="hidden" name="action" value="iot_local_ports_save"><input type="hidden" name="mac" value="'.h($mac).'"><div class="row"><b>'.h($mac).'</b><label class="fl">TCP<input name="tcp" maxlength="100" value="'.h((string)($entry['tcp']??'')).'" placeholder="1883"></label><label class="fl">UDP<input name="udp" maxlength="100" value="'.h((string)($entry['udp']??'')).'" placeholder="5683,5353"></label><button class="s" type="submit">Salva eccezioni</button></div></form>';
+            }echo '</details>';
+        }
+    }
     if ($inventoryReady) {
         echo '<p class="mut">Dispositivi individuati: '.count((array)($inventory['devices']??[])).' · IoT suggeriti dal vendor: '.$suggested.'. Rilevazione OUI locale, senza inviare indirizzi MAC online. <a href="?p=devices">Inventario e classificazione</a></p>';
     } else {

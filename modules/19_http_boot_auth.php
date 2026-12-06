@@ -7,15 +7,10 @@ ini_set('session.cookie_httponly', '1');
 session_name('iptmgr'); session_start();
 iptm_security_headers(true);
 if (!ip_ok()) { http_response_code(403); exit('Accesso negato da questo indirizzo (vedi ALLOWED_NETS).'); }
-if (!empty($_SESSION['u']) && time() - (int)($_SESSION['t'] ?? time()) > IDLE_SECS) { $_SESSION = []; session_regenerate_id(true); }   // sessione scaduta per inattivita'
+if (!empty($_SESSION['u']) && (time() - (int)($_SESSION['t'] ?? 0) > IDLE_SECS || !is_int($_SESSION['issued'] ?? null) || $_SESSION['issued'] > time() || time() - $_SESSION['issued'] >= ABS_SESSION_SECS)) { $_SESSION = []; session_regenerate_id(true); }   // sessione scaduta per inattivita'
 if (!empty($_SESSION['u'])) $_SESSION['t'] = time();
 if (empty($_SESSION['csrf']) || !is_string($_SESSION['csrf']) || !preg_match('/^[a-f0-9]{64}$/D', $_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(32));
 
-// API read-only con token in header, mai in URL — prima del login HTML
-if (isset($_GET['api']) && function_exists('api_dispatch')) {
-    if (!is_string($_GET['api']) || strlen($_GET['api']) > 128) { http_response_code(400); exit('Richiesta API non valida.'); }
-    api_dispatch($_GET['api']);
-}
 
 
 if (!is_dir(DATA_DIR) || !is_writable(DATA_DIR)) {
@@ -24,10 +19,16 @@ if (!is_dir(DATA_DIR) || !is_writable(DATA_DIR)) {
 }
 $uin = (string)(S_get()['ui_nets'] ?? '');   // restrizione opzionale (Sicurezza → Accesso alla gestione)
 if ($uin !== '' && !ip_in_nets(preg_replace('/^::ffff:/', '', $_SERVER['REMOTE_ADDR'] ?? ''), $uin)) { http_response_code(403); exit('Accesso negato: indirizzo non incluso tra le reti di gestione.'); }
+// API read-only con token in header, mai in URL — prima del login HTML
+if (isset($_GET['api']) && function_exists('api_dispatch')) {
+    if (!is_string($_GET['api']) || strlen($_GET['api']) > 128) { http_response_code(400); exit('Richiesta API non valida.'); }
+    api_dispatch($_GET['api']);
+}
+
 $authF = DATA_DIR . '/auth.json'; $tokF = DATA_DIR . '/setup-token.txt';
 
 function shell_page(string $title, string $body): string {
-    return '<!doctype html><html lang="it"><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>' . h($title) . '</title><link rel="stylesheet" href="?iptm_asset=app.css&amp;v=' . APP_VERSION . '"></head><body><main class="wrap narrow">' . $body . '</main></body></html>';
+    return '<!doctype html><html lang="it"><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>' . h($title) . '</title><link rel="stylesheet" href="?iptm_asset=app.css&amp;v=' . APP_VERSION . '"></head><body><main class="wrap narrow">' . $body . '</main><script src="?iptm_asset=wizard.js&amp;v=' . APP_VERSION . '"></script></body></html>';
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -55,47 +56,74 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (isset($_POST[$field]) && (!is_string($_POST[$field]) || strlen($_POST[$field]) > 4096)) { http_response_code(400); exit('Credenziali non valide.'); }
         }
     }
-    if ($a === 'setup' && !users_get() && is_file($tokF)) {
+    if ($a === 'setup') {
+        $setupLock = iptm_setup_lock();
+        try {
+        if (users_get() || !is_file($tokF)) { flash('Setup non disponibile.', 'err'); } else {
         $pw = (string)($_POST['pw'] ?? '');
-        if (($setupToken = trim((string)iptm_read_local_state($tokF,4096))) === '' || !hash_equals($setupToken, trim((string)($_POST['token'] ?? '')))) flash('Codice di setup errato.', 'err');
+        if (!iptm_setup_token_fresh($tokF) || ($setupToken = trim((string)iptm_read_local_state($tokF,4096))) === '' || !hash_equals($setupToken, trim((string)($_POST['token'] ?? '')))) flash('Codice di setup errato.', 'err');
         elseif (strlen($pw) < MIN_PW || $pw !== ($_POST['pw2'] ?? '')) flash('Password troppo corta (min ' . MIN_PW . ') o diversa dalla conferma.', 'err');
-        else { users_put(['admin' => ['hash' => iptm_password_hash($pw), 'role' => 'admin', 'totp' => '']]); @unlink($tokF); flash('Password impostata: accedi.'); }
+        else { users_put(['admin' => ['hash' => iptm_password_hash($pw), 'role' => 'admin', 'totp' => '', 'epoch' => bin2hex(random_bytes(16))]]); if (!@unlink($tokF)) error_log('IPTM: pulizia token setup fallita'); flash('Password impostata: accedi.'); }
+        }
+        } finally { flock($setupLock, LOCK_UN); fclose($setupLock); }
         go();
     }
     if ($a === 'login' && users_get()) {
         $ff = DATA_DIR . '/fails.json'; $ip = (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown');
-        $flock = fopen($ff . '.lock', 'c');
-        if (!$flock || !flock($flock, LOCK_EX)) { if (is_resource($flock)) fclose($flock); http_response_code(503); exit('Rate-limit temporaneamente non disponibile'); }
+        try { $flock = iptm_identity_lock($ff . '.lock'); } catch (Throwable $e) { http_response_code(503); exit('Rate-limit temporaneamente non disponibile'); }
         try { $stored = iptm_read_local_state($ff); $decoded = $stored === null ? [] : json_decode($stored,true,64,JSON_THROW_ON_ERROR); }
         catch (Throwable $e) { flock($flock, LOCK_UN); fclose($flock); http_response_code(503); exit('Storico dei tentativi non verificabile: login sospeso'); }
         if (!is_array($decoded)) { flock($flock, LOCK_UN); fclose($flock); http_response_code(503); exit('Storico dei tentativi non valido: login sospeso, non azzerato'); }
         $fl = iptm_login_failures_prune($decoded,time(),$ip);
         $fl[$ip] ??= [];
-        if (count($fl[$ip]) >= 5) { flock($flock, LOCK_UN); fclose($flock); flash('Troppi tentativi: riprova tra 10 minuti.', 'err'); go(); }
         $U = users_get(); $nm = strtolower(trim((string)($_POST['user'] ?? 'admin'))) ?: 'admin'; $u = $U[$nm] ?? null;
-        $okp = iptm_password_verify((string)($_POST['pw'] ?? ''), is_array($u) ? (string)($u['hash'] ?? '') : null); $oko = $okp && $u && (empty($u['totp']) || totp_ok($u['totp'], (string)($_POST['otp'] ?? '')));
-        if ($oko) { flock($flock, LOCK_UN); fclose($flock); if (!session_regenerate_id(true)) { http_response_code(503); exit('Sessione non rinnovabile'); } $_SESSION['u'] = $nm; $_SESSION['role'] = in_array($u['role'] ?? '', ['admin', 'viewer'], true) ? $u['role'] : 'viewer'; $_SESSION['csrf'] = bin2hex(random_bytes(32)); $_SESSION['t'] = time(); audit('login'); notify('login', "Accesso di $nm da $ip"); go('p=status'); }
-        $fl[$ip][] = time();
-        $payload = json_encode($fl);
-        if (!is_string($payload) || !atomic_data_write($ff, $payload, 0600)) { flock($flock, LOCK_UN); fclose($flock); http_response_code(503); exit('Impossibile aggiornare il rate-limit'); }
-        flock($flock, LOCK_UN); fclose($flock); sleep(1); notify('loginfail', "Accesso fallito per «{$nm}» da $ip"); flash($okp ? 'Codice 2FA errato.' : 'Credenziali errate.', 'err'); go();
+        $accountKey = preg_match('/^[a-z0-9_.-]{2,20}$/D', $nm) ? 'acct:' . $nm : null;
+        if ($accountKey !== null && count($fl[$accountKey] ?? []) >= 8) { flock($flock, LOCK_UN); fclose($flock); flash('Troppi tentativi: riprova tra 10 minuti.', 'err'); go(); }
+        if (count($fl[$ip]) >= 5) { flock($flock, LOCK_UN); fclose($flock); flash('Troppi tentativi: riprova tra 10 minuti.', 'err'); go(); }
+        // Reserve before expensive password hashing, so concurrent requests cannot bypass limits.
+        $attemptTime=time(); $fl[$ip][]=$attemptTime;
+        if ($accountKey !== null) $fl[$accountKey][]=$attemptTime;
+        $payload=json_encode($fl);
+        if (!is_string($payload) || !atomic_data_write($ff,$payload,0600)) { fclose($flock); http_response_code(503); exit('Impossibile aggiornare il rate-limit'); }
+        flock($flock,LOCK_UN); fclose($flock);
+        $okp = iptm_password_verify((string)($_POST['pw'] ?? ''), is_array($u) ? (string)($u['hash'] ?? '') : null); $oko = $okp && $u && empty($u['totp']);
+        if ($okp && $u && !empty($u['totp'])) {
+            $step=iptm_totp_step($u['totp'],(string)($_POST['otp']??''),(int)($u['totp_last']??-1));
+            if ($step!==null) {
+                $U[$nm]['totp_last']=$step;
+                try { users_put($U); $oko=true; }
+                catch (Throwable $e) { http_response_code(503); exit('Verifica 2FA non registrabile: attendi un nuovo codice e riprova.'); }
+            }
+        }
+        if ($oko) {
+            // Remove just this successful reservation; do not erase other pending attempts.
+            try { iptm_login_release_reservation($ff,$ip,$accountKey,$attemptTime); } catch (Throwable $e) { error_log('IPTM: pulizia tentativo valido non riuscita'); }
+            $latest=users_get()[$nm]??null; if (!is_array($latest) || !hash_equals(iptm_identity_stamp($u),iptm_identity_stamp($latest))) { flash('Credenziali modificate: ripeti il login.', 'err'); go(); }
+ if (!session_regenerate_id(true)) { http_response_code(503); exit('Sessione non rinnovabile'); } $_SESSION = []; $_SESSION['u'] = $nm; $_SESSION['role'] = in_array($u['role'] ?? '', ['admin', 'viewer'], true) ? $u['role'] : 'viewer'; $_SESSION['csrf'] = bin2hex(random_bytes(32)); $_SESSION['t'] = time(); $_SESSION['issued'] = time(); $_SESSION['identity_stamp'] = iptm_identity_stamp($u); audit('login'); notify('login', "Accesso di $nm da $ip"); go('p=status'); }
+        sleep(1); notify('loginfail', "Accesso fallito per «{$nm}» da $ip"); flash('Credenziali o codice 2FA non validi.', 'err'); go();
     }
     if ($a === 'logout') { session_destroy(); header('Location: ?p=status', true, 303); exit; }
 }
 
 function flashes(): string {
-    $o = ''; foreach ($_SESSION['flash'] ?? [] as [$t, $m]) {
-        $type = in_array($t, ['ok','err','warn'], true) ? $t : 'err';
-        $o .= '<div class="msg ' . $type . '" role="' . ($type === 'err' ? 'alert' : 'status') . '">' . h($m) . '</div>';
-    } unset($_SESSION['flash']); return $o ? '<div id=toasts>' . $o . '</div>' : '';
+    $o=iptm_notice_batch($_SESSION['flash']??[],($_SESSION['role']??'viewer')==='admin'); unset($_SESSION['flash']); return $o ? '<section id="iptm-notices" aria-label="Notifiche della pagina"><h2>Notifiche</h2>' . $o . '</section>' : '';
 }
-if (!users_get()) {
+$needsSetup = !users_get();
+if ($needsSetup) {
+$setupLock = iptm_setup_lock();
+try {
+$needsSetup = !users_get();
+if ($needsSetup) {
     // Created owner-only from the start (temp file 0600 + atomic rename): no window in which the
     // one-time setup code is readable under the default umask.
-    if (!is_file($tokF) && !atomic_data_write($tokF, bin2hex(random_bytes(8)), 0600)) {
+    if (!iptm_setup_token_fresh($tokF) && !atomic_data_write($tokF, bin2hex(random_bytes(16)), 0600)) {
         http_response_code(503);
         exit(shell_page('Setup', '<div class=card><h2>Codice di setup non creato</h2><p>Impossibile scrivere ' . h($tokF) . ': controlla proprietario e permessi di ' . h(DATA_DIR) . '.</p></div>'));
     }
+}
+} finally { flock($setupLock, LOCK_UN); fclose($setupLock); }
+}
+if ($needsSetup) {
     exit(shell_page('Setup', '<div class=card><h2>Prima configurazione</h2>' . flashes() . '<p>Per sicurezza leggi il codice di setup dal server:</p><pre>cat ' . h($tokF) . '</pre><form method=post><input type=hidden name=csrf value="' . h($_SESSION['csrf']) . '"><input type=hidden name=action value=setup>
 <label class=fl><span>Codice di setup</span><input name=token required></label><label class=fl><span>Nuova password (min ' . MIN_PW . ' caratteri)</span><input type=password name=pw required></label><label class=fl><span>Conferma</span><input type=password name=pw2 required></label><button>Imposta password</button></form></div>'));
 }
@@ -110,7 +138,7 @@ if (empty($_SESSION['u'])) {
     exit(shell_page('Accesso', '<div class=card><h2>🔥 iptables Manager</h2>' . flashes() . '<form method=post><input type=hidden name=csrf value="' . h($_SESSION['csrf']) . '"><input type=hidden name=action value=login><label class=fl><span>Utente</span><input name=user value=admin autocomplete=username></label><label class=fl><span>Password</span><input type=password name=pw autofocus required autocomplete=current-password></label><label class=fl><span>Codice 2FA (se attivo)</span><input name=otp inputmode=numeric autocomplete=one-time-code></label><button>Entra</button></form></div>'));
 }
 $iptmAccounts = users_get();
-if (!isset($iptmAccounts[me()]) || !is_array($iptmAccounts[me()]) || empty($iptmAccounts[me()]['hash'])) {
+if (!isset($iptmAccounts[me()]) || !is_array($iptmAccounts[me()]) || empty($iptmAccounts[me()]['hash']) || !is_string($_SESSION['identity_stamp'] ?? null) || !hash_equals(iptm_identity_stamp($iptmAccounts[me()]), $_SESSION['identity_stamp'])) {
     // Revoked accounts must not retain even read-only access via an old session.
     $_SESSION = [];
     session_regenerate_id(true);
@@ -144,8 +172,9 @@ function iptm_import_without_legacy_comments(string $draft): array {
 
 /** Single-file portable profile: secrets, session, credentials and privileged system files excluded. */
 function iptm_export_config(): string {
-    $S = S_get(); $blocked = '/(password|passwd|secret|private|api[_-]?key|^api_token$|^token$|^tg_token$|^tg_chat$|webhook|totp|virustotal|abuseipdb|greynoise|^otx$|urlscan|authorization)/i';
+    $S = array_intersect_key(S_get(), S_def()); $blocked = '/(password|passwd|secret|private|api[_-]?key|^api_token$|^token$|^tg_token$|^tg_chat$|webhook|totp|virustotal|abuseipdb|greynoise|^otx$|urlscan|authorization)/i';
     $sanitize = function ($v) use (&$sanitize, $blocked) {
+        if (is_string($v) && preg_match('~^[a-z][a-z0-9+.-]*://[^/\s]*@~i',$v)) return '';
         if (!is_array($v)) return $v;
         $o = [];
         foreach ($v as $k => $x) if (!is_string($k) || !preg_match($blocked, $k)) $o[$k] = $sanitize($x);

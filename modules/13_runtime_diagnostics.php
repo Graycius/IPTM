@@ -5,8 +5,8 @@ function ipset_inventory(): array { return kc('ipinv', 'ipset_inventory_raw'); }
 function ipset_inventory_raw(): array {
     [$c, $o] = priv('ipset-info'); if ($c !== 0) return ['ok' => false, 'sets' => []]; $sets = []; $cur = null;
     foreach (explode("\n", $o) as $l) {
-        if (preg_match('/^Name: (\S+)/', $l, $m)) { $cur = $m[1]; $sets[$cur] = ['name' => $cur, 'type' => '', 'refs' => 0, 'n' => 0]; }
-        elseif ($cur && preg_match('/^Type: (\S+)/', $l, $m)) $sets[$cur]['type'] = $m[1]; elseif ($cur && preg_match('/^References: (\d+)/', $l, $m)) $sets[$cur]['refs'] = (int)$m[1]; elseif ($cur && preg_match('/^Number of entries: (\d+)/', $l, $m)) $sets[$cur]['n'] = (int)$m[1];
+        if (preg_match('/^Name: (\S+)/', $l, $m)) { $cur = $m[1]; $sets[$cur] = ['name' => $cur, 'type' => '', 'family' => '', 'refs' => 0, 'n' => 0]; }
+        elseif ($cur && preg_match('/^Type: (\S+)/', $l, $m)) $sets[$cur]['type'] = $m[1]; elseif ($cur && preg_match('/^Header:.*\bfamily\s+(inet6|inet)\b/', $l, $m)) $sets[$cur]['family'] = $m[1]; elseif ($cur && preg_match('/^References: (\d+)/', $l, $m)) $sets[$cur]['refs'] = (int)$m[1]; elseif ($cur && preg_match('/^Number of entries: (\d+)/', $l, $m)) $sets[$cur]['n'] = (int)$m[1];
     }
     return ['ok' => true, 'sets' => $sets];
 }
@@ -14,7 +14,7 @@ function draft_sets(string $txt): array {
     $o = []; foreach (parse_rules($txt) as $b) if ($b['k'] === 'table') foreach ($b['items'] as $it) if ($it['t'] === 'rule' && $it['on'] && preg_match_all('/--match-set\s+(\S+)/', $it['r'], $m)) foreach ($m[1] as $s) $o[$s] = 1;
     return array_keys($o);
 }
-function own_set(string $n): bool { return (bool)preg_match('/^(al_|bl_|fq_)|^(geo_block|iptm_manual|iptm_allow)(\.t)?$/', $n); }
+function own_set(string $n): bool { return (bool)preg_match('/^(al_|bl_|fq_)|^(geo_block|iptm_manual|iptm_allow)(\.t)?$|^iptm_bl_4_[a-f0-9]{12}$/D', $n); }
 function sets_missing(string $txt, array $have): array { $m = []; foreach (draft_sets($txt) as $s) if (!isset($have[$s]) && !own_set($s)) $m[] = $s; return $m; }
 function set_hint(array $miss, array $have): string {
     $o = []; foreach ($miss as $s) { $c = array_values(array_filter(array_keys($have), fn($h) => str_starts_with($h, $s) || str_starts_with($s, $h) || (stripos($h, 'crowdsec') !== false && stripos($s, 'crowdsec') !== false))); if ($c) $o[] = "per «{$s}» sono presenti: " . implode(', ', array_slice($c, 0, 4)); }

@@ -1,5 +1,5 @@
 <?php
-// ===================== v2: APPLICAZIONE, IPv6, CONFIGURAZIONE GUIDATA =====================
+// ===================== v2: APPLICAZIONE E IPv6 =====================
 function write_live(string $txt, string $fam = '4'): array {
     // Backup verificato, file 0600 e nome univoco anche con due richieste
     // nello stesso secondo. Mai scrivere il nuovo rules.vN se la copia fallisce.
@@ -36,6 +36,17 @@ function iptm_crowdsec_reference_error(string $txt,array $inventory): string {
     if(empty($inventory['ok'])||!is_array($inventory['sets']??null))return 'Inventario CrowdSec non verificabile: applicazione annullata; bozza conservata.';
     $missing=array_diff(array_keys($required),array_keys($inventory['sets']));
     return $missing?'Set CrowdSec richiesti ma assenti: '.implode(', ',$missing).'. Verifica il bouncer e rigenera se necessario; bozza conservata.':'';
+}
+/** Slow bouncer readiness is checked without changing any service or set. */
+function iptm_wait_crowdsec_rules(string $txt,string $family): string {
+    if (!preg_match('/--(?:match|add|del|map)-set\s+crowdsec6?-blacklists/',$txt)) return '';
+    [$rc,$out,$err]=priv('rollback-wait-sets',str_replace("\r\n","\n",$txt),[$family]);
+    return $rc===0 && trim($out)==='crowdsec=ready-names' ? '' : 'Attesa IPSet CrowdSec: '.herr($err.$out).'. Bozza conservata.';
+}
+function iptm_slow_crowdsec_trial(string $candidate,string $previous,array $chains,array $service,string $postServices): bool {
+    return $chains || stripos($candidate.$previous,'crowdsec')!==false ||
+        in_array($service['active']??'',['active','activating','reloading'],true) ||
+        preg_match('/(?:^|\s)crowdsec(?:-firewall-bouncer)?(?:\.service)?(?:\s|$)/',$postServices)===1;
 }
 /** Do not apply a managed IoT policy compiled before the new revocation phase. */
 function iptm_iot_revision_guard(string $txt,string $family,array $settings=[]): string {
@@ -99,6 +110,10 @@ function iptm_mac_ipv6_guard(): string {
  * never mutates the live firewall or the draft.  It is a static guard, NOT an
  * alternative to iptables-restore --test or the timed rollback watchdog. */
 function iptm_iot_rules_diagnose(string $txt): array {
+    if(str_contains($txt,'IPTM46-I-')){
+        try { if(!function_exists('iptm46_expand_compact'))throw new RuntimeException('Validatore non disponibile.');$txt=iptm46_expand_compact($txt); }
+        catch(Throwable $e){return ['Gruppo IoT compatto non verificato: '.$e->getMessage()];}
+    }
     $problems = []; $inFilter = false; $inIoT = false;
     foreach (preg_split('/\r?\n/', $txt) as $index => $raw) {
         $line = trim($raw);
@@ -148,19 +163,49 @@ function iptm_trial_timeout_field(string $family): string {
     $id = 'iptm-trial-secs-'.$family;
     return '<label class="iptm-trial-timeout" for="'.$id.'"><span>Tempo per confermare (secondi)</span><input id="'.$id.'" name="secs" type="number" min="30" max="600" step="1" value="'.iptm_trial_seconds().'" required></label>';
 }
-function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confirmDnsGuardRemoval = false): string {
+/** Shared, read-only policy consistency checks: apply and commit must enforce
+ * identical constraints. Runtime set contents are verified separately. */
+function iptm_managed_policy_integrity(string $text,array $S,string $family): string {
+    if(!in_array($family,['4','6'],true))return 'Famiglia firewall non valida.';
+    if(($bad=iptm_host_egress_integrity($text,$S,(int)$family))!=='')return $bad;
+    if($family==='6')return iptm_wg6_integrity($text,$S);
+    foreach(['iptm_wg_profiles4_integrity','iptm_aggregate_integrity','iptm_mac_opt_integrity'] as $verify)
+        if(($bad=$verify($text,$S))!=='')return $bad;
+    return '';
+}
+function iptm_firewall_settings_hash(): string {
+    return hash('sha256',iptm_read_local_state(DATA_DIR.'/settings.json')??'');
+}
+function iptm_trial_settings_match(array $pending,?string $guidedHash=null): bool {
+    $hash=$guidedHash??($pending['settings_hash']??null);
+    return is_string($hash)&&preg_match('/^[a-f0-9]{64}$/D',$hash)&&hash_equals($hash,iptm_firewall_settings_hash());
+}
+function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confirmDnsGuardRemoval = false, ?string $healthToken = null, ?array $candidateSettings = null): string {
     if (!in_array($fam,['4','6'],true)) return 'Famiglia firewall non valida.';
+    if(iptm_stage_journal_pending())return 'Configurazione interrotta: recuperare il journal prima di applicare.';
+    @set_time_limit(1500);
     $GLOBALS['apply_notes'] = [];
+    unset($GLOBALS['_apply_owned_draft_sha']);
     $GLOBALS['_iptm_post_stage']='firewall:locking';
     // Serialize applies before reading pending/draft; competing POSTs must not race
     // while replacing the live kernel rules and sharing the rollback timer.
     $applyLock = @fopen(DATA_DIR . '/apply.lock', 'c');
     if (!$applyLock || !@flock($applyLock, LOCK_EX | LOCK_NB)) { if (is_resource($applyLock)) fclose($applyLock); return 'Altra applicazione firewall in corso; riprova.'; }
+    $abortSlowTrial=false; $txid='';
     try {
+    if(iptm_stage_journal_pending())return 'Configurazione interrotta: recuperare il journal prima di applicare.';
+    $cfgAtStart=S_get();$trialSettingsHash=iptm_firewall_settings_hash();
+    if(!hash_equals((string)($GLOBALS['_settings_read_sha']??''),$trialSettingsHash))return 'Impostazioni cambiate durante la richiesta: ricaricare.';
     $sx = $fam === '6' ? '6' : '';
     // A queued concurrent request can change draft.rules after the page was
     // loaded and before this apply lock was obtained. The expected SHA-256 is
     // set by get_draft()/put_draft() and never trusted from a URL parameter.
+    $GLOBALS['_iptm_post_stage']='firewall:guided_marker';
+    $marker=iptm_health_policy_marker_read();
+    if ($marker!==null && ($healthToken===null || !iptm_health_policy_marker_matches($marker,$healthToken,'starting')))
+        return 'Prova guidata presente: concludila da Salute DietPi prima di un altro Apply.';
+    if ($healthToken!==null && ($fam!=='4' || $candidateSettings===null || !iptm_health_policy_marker_matches($marker,$healthToken,'starting')))
+        return 'Identità della prova guidata non verificabile: nessuna regola applicata.';
     $GLOBALS['_iptm_post_stage']='firewall:draft_revision';
     if ($fam === '4') {
         $expectedDraft = $GLOBALS['_draft_read_sha'] ?? null;
@@ -170,11 +215,14 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
         if (!hash_equals($expectedDraft, hash('sha256', $onDiskDraft)))
             return 'La bozza è cambiata durante la richiesta: applicazione annullata, ricarica.';
     }
+    $GLOBALS['_iptm_post_stage']='firewall:pending_check';
     if (pending() !== null) return 'Esiste un rollback pendente o incompleto: verifica lo stato da console prima di applicare altre regole.';
     // A MAC plan staged while IPv6 was disabled must not be applied after
     // IPv6 is enabled: there would be no IPv6 isolation rules in the draft.
     // This guard is mandatory, including with the 'force' checkbox.
+    $GLOBALS['_iptm_post_stage']='firewall:ipv6_guard';
     if ($fam === '4' && ($ipv6Risk = iptm_mac_ipv6_guard()) !== '') return $ipv6Risk;
+    if ($fam === '4' && ($ipv6Risk = iptm_wg6_live_guard($candidateSettings??S_get())) !== '') return $ipv6Risk;
     if ($fam === '6') {
         $expected6 = $GLOBALS['_v6_read_sha'] ?? null;
         $onDisk6 = v6_get();
@@ -182,24 +230,34 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
             return 'La bozza IPv6 è cambiata o non è verificabile: applicazione annullata, ricarica.';
     }
     $txt = $fam === '6' ? $onDisk6 : $onDiskDraft; // immutable snapshot already revision-checked
-    if (($zoneError=iptm_iot_revision_guard($txt,$fam,$fam==='4'?S_get():[]))!=='') return $zoneError;
+    $GLOBALS['_iptm_post_stage']='firewall:iot_revision';
+    if (($zoneError=iptm_iot_revision_guard($txt,$fam,$fam==='4'?($candidateSettings??S_get()):[]))!=='') return $zoneError;
+    $GLOBALS['_iptm_post_stage']='firewall:crowdsec_readiness';
+    if (($csWait=iptm_wait_crowdsec_rules($txt,$fam))!=='') return $csWait.' Nessuna prova avviata.';
     if (preg_match('/--match-set\s+crowdsec6?-blacklists/',$txt) && ($csError=iptm_crowdsec_reference_error($txt,ipset_inventory_raw()))!=='') return $csError;
+    $GLOBALS['_iptm_post_stage']='firewall:dns_guard';
     if ($fam === '4' && !$confirmDnsGuardRemoval) {
         try {$removed=iptm_dns_guard_losses(rules_live(),$txt);}
         catch(RuntimeException $ex){return 'Confronto protezioni DNS non disponibile: '.$ex->getMessage();}
         if($removed)return 'Protezione DNS/DoT su disco mancante dalla bozza: '.implode(', ',$removed).'. Ripristina in Setup oppure conferma espressamente la rimozione nella pagina Applica. Nessuna regola live modificata.';
     }
     if ($fam === '4') {
-        $cfg = S_get(); $cfgNotes = []; $safeCfg = iptm_safe_settings($cfg,$cfgNotes);
+        $GLOBALS['_iptm_post_stage']='firewall:management_scope';
+        $cfg = $candidateSettings??S_get(); $cfgNotes = []; $safeCfg = iptm_safe_settings($cfg,$cfgNotes);
         if (!empty($safeCfg['lockout_on']) && !empty($safeCfg['lan_nets']) && !iptm_management_nets($safeCfg))
             return 'Rete amministrativa non univoca: impostare Reti amministrative in Sicurezza e rigenerare la bozza. Regole live invariate.';
     }
+    $GLOBALS['_iptm_post_stage']='firewall:rule_safety';
     if ($fam === '4' && ($bad = iptm_reject_unsafe_rules($txt)) !== '') return $bad;
-    if ($fam === '4' && ($iotIssues = iptm_iot_rules_diagnose($txt)))
+    if (($bad=iptm_managed_policy_integrity($txt,$candidateSettings??$cfgAtStart,$fam))!=='') return $bad;
+    if ($fam === '4' && ($iotIssues = iptm_iot_rules_diagnose(iptm_mac_opt_expand($txt,$candidateSettings??S_get()))))
         return 'Policy IoT non applicabile: '.implode('; ', $iotIssues).'. Rigenera la bozza IoT: nessuna regola caricata.';
     if ($fam === '6' && !$force && preg_match_all('/--match-set\s+(\S+)/', $txt, $mm6)) { $inv6 = ipset_inventory(); if ($inv6['ok']) { $ms6 = array_values(array_filter(array_unique($mm6[1]), fn($x) => !isset($inv6['sets'][$x]))); if ($ms6) return 'Set ipset inesistenti nel sistema: ' . implode(', ', $ms6) . '. Il bouncer CrowdSec è avviato? (set IPv6: ' . CS_V6 . '-0 …)'; } }
     if ($fam === '4') {
-        if (!$force) {
+        if (($macError=iptm_prepare_mac_sets($candidateSettings??S_get()))!=='') return $macError.' Nessuna prova firewall avviata.';
+        if (($aggregateError=iptm_prepare_aggregates($candidateSettings??S_get()))!=='') return $aggregateError.' Nessuna prova firewall avviata.';
+        $GLOBALS['_iptm_post_stage']='firewall:equivalence';
+        if (!$force && $healthToken===null) {
             $cur = rules_live();
             if ($cur !== '' && rules_equiv($txt, $cur)) {
                 [$runtimeCode, $runtimeText, $runtimeErr] = priv('save');
@@ -207,27 +265,31 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
                     return 'Impossibile verificare le regole realmente caricate nel kernel: ' . herr($runtimeErr);
                 if (!rules_equiv($txt, $runtimeText))
                     return 'Le regole persistenti coincidono con la bozza, ma il kernel è diverso (Docker/CrowdSec/modifiche runtime). Nessuna modifica automatica: controlla il runtime e riprova dalla console.';
+                if (array_filter(draft_sets($txt),fn($n)=>preg_match('/^(?:bl_|fq_|al_|geo_block$|iptm_manual$|iptm_allow$|iptm_mac_|iptm_bl_)/D',$n))) {
+                    [$bootRc,$bootOut,$bootErr]=priv('ipset-persist-candidate',$txt,['4']);
+                    if ($bootRc!==0) return 'Cache IPSet non verificata: persistenza e rimozione bozza annullate. '.herr($bootErr.$bootOut);
+                }
                 $wc = $txt !== $cur ? write_live($txt, '4')[0] : 0;
                 if ($wc !== 0) return 'Persistenza delle regole equivalenti fallita; bozza conservata.';
-                iptm_draft_remove_if_same($txt,'4');
+                try{iptm_draft_remove_if_same($txt,'4');}catch(Throwable $e){flash('Regole confermate; bozza conservata: '.herr($e->getMessage()),'warn');}
                 return '@skip';
             }
         }
         $GLOBALS['_iptm_post_stage']='firewall:chain_normalization';
         [$t2, $fx, $ms] = fix_chain_decls($txt);
         if ($ms) return 'La bozza salta a catene che non esistono né nel kernel né nella bozza: ' . implode(', ', $ms) . '. Dichiarale o rimuovi le regole (Strumenti → Rilevamento sistema).';
-        if ($fx) { $txt = $t2; if (!put_draft($txt)) return 'Impossibile salvare la bozza normalizzata; applicazione annullata.'; $GLOBALS['apply_notes'][] = ['ok', 'Dichiarate nella bozza le catene create a runtime (restano vuote finché il servizio non le ricrea): ' . implode(', ', $fx)]; }
+        if ($fx) { $txt = $t2; if (!put_draft($txt)) return 'Impossibile salvare la bozza normalizzata; applicazione annullata.'; $GLOBALS['_apply_owned_draft_sha']=hash('sha256',$txt); $GLOBALS['apply_notes'][] = ['ok', 'Dichiarate nella bozza le catene create a runtime (restano vuote finché il servizio non le ricrea): ' . implode(', ', $fx)]; }
         $inv = ipset_inventory();
         if ($inv['ok']) { $miss = sets_missing($txt, $inv['sets']); if ($miss && !$force) return 'Set ipset inesistenti nel sistema: ' . implode(', ', $miss) . '. ' . set_hint($miss, $inv['sets']) . ' Usa Strumenti → Rilevamento sistema → «Usa i set e la catena CrowdSec rilevati», oppure «forza» per ignorare.'; }
         $GLOBALS['_iptm_post_stage']='firewall:preflight';
-        try { $pf = apply_preflight($txt); }
+        try { $pf = apply_preflight(iptm_mac_opt_expand($txt,$candidateSettings??S_get()),$candidateSettings); }
         catch (\Throwable $ex) {
             $incident=iptm_request_id();
             error_log('IPTM preflight '.$incident.' class='.get_class($ex).' file='.basename($ex->getFile()).':'.$ex->getLine());
             return 'Preflight firewall/IoT non disponibile (rif. '.$incident.'). Nessuna regola applicata. Controlla il log PHP e non usare «Forza» per aggirare un errore interno.';
         }
-        if ($pf['block'] !== '' && (!empty(S_get()['continuity_priority']) || str_starts_with($pf['block'], 'LAN→WAN:') || !$force || str_contains($txt,'--mac-source')))
-            return $pf['block'] . (str_contains($txt,'--mac-source')
+        if ($pf['block'] !== '' && (!empty(S_get()['continuity_priority']) || str_starts_with($pf['block'], 'LAN→WAN:') || !$force || str_contains($txt,'--mac-source') || str_contains($txt,'iptm_mac_v1_') || iptm_wg_profiles4_enabled($candidateSettings??S_get())))
+            return $pf['block'] . ((str_contains($txt,'--mac-source')||str_contains($txt,'iptm_mac_v1_'))
                 ? ' Per le policy MAC non è consentito aggirare il controllo amministrativo con «Forza».'
                 : ' (Con «forza» procedi comunque.)');
         foreach ($pf['warn'] as $w) $GLOBALS['apply_notes'][] = ['err', '⚠ ' . $w];
@@ -241,7 +303,8 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
                 $GLOBALS['apply_notes'][] = ['err', 'Preserve runtime: ' . $err];
             }
         }
-        ipsets_prepare();
+        if (($bad=iptm_managed_policy_integrity($txt,$candidateSettings??$cfgAtStart,'4'))!=='') return $bad;
+        if (($setError=ipsets_prepare())!=='') return $setError.' Nessuna prova firewall avviata.';
     }
     $GLOBALS['_iptm_post_stage']='firewall:syntax_test';
     [$c, $o, $e] = priv('test' . $sx, $txt); if ($c) return (($fam === '4' && str_contains($txt, '--mac-source')) ? 'Test iptables-restore della bozza IoT fallito: ' : 'Test fallito: ') . herr(trim($o . $e)) . ' Nessuna regola applicata. Verifica moduli xt_mac, catene e backend iptables.';
@@ -272,10 +335,28 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
             ' Controlla da SSH: ip6tables-save, ip6tables -t filter -S, ip6tables -V e /proc/sys/net/ipv6/conf/all/disable_ipv6.';
     // A backup that cannot pass iptables-restore --test is NOT a safety net.
     // Refuse the new policy BEFORE arm/start, preserving connectivity.
+    if (($csWait=iptm_wait_crowdsec_rules($live,$fam))!=='') return $csWait.' Nessuna prova avviata.';
     [$safeRc,$safePrevious,$safeError]=iptm_recovery_prepare($live,$fam);
     if($safeRc!==0)return 'Preflight rollback non superato; nessuna regola applicata. '.$safeError;
     if(!hash_equals(hash('sha256',$live),hash('sha256',$safePrevious)))
-        $GLOBALS['apply_notes'][]=['err','Snapshot contiene IPSet dinamici CrowdSec obsoleti: il watchdog userà una copia normalizzata.'];
+        return 'Snapshot precedente non integralmente ripristinabile: nessuna prova avviata.';
+    // New dynamic feeds must not be used before their first successful load.
+    // Keep existing empty sets compatible; they may be intentionally empty.
+    $newDynamicSets = array_values(array_filter(array_diff(draft_sets($txt),draft_sets($live)),
+        fn($n)=>preg_match('/^(?:bl_[a-z0-9]{1,16}|bl_spamhaus_edrop|geo_block|fq_[a-z0-9]{1,12})$/D',$n)));
+    if ($newDynamicSets) {
+        $setInv=ipset_inventory_raw();
+        if (!$setInv['ok']) return 'Stato delle nuove liste IPSet non verificabile: riprova dopo il caricamento. Nessuna prova avviata.';
+        $unready=array_values(array_filter($newDynamicSets,fn($n)=>empty($setInv['sets'][$n]['n'])));
+        if ($unready) return 'Liste IPSet nuove non ancora popolate: '.implode(', ',$unready).'. Attendi il caricamento o verifica le sorgenti in Liste; nessuna prova avviata.';
+    }
+    // Before arming the trial, persist verified sets used by both the old
+    // boot policy and the candidate. A failed write must not become a boot
+    // policy referencing sets that cannot be reconstructed after power loss.
+    if (array_filter(draft_sets($txt),fn($n)=>preg_match('/^(?:bl_|fq_|al_|geo_block$|iptm_manual$|iptm_allow$|iptm_mac_|iptm_bl_)/D',$n))) {
+        [$bootRc,$bootOut,$bootErr]=priv('ipset-persist-candidate',$txt,[$fam]);
+        if ($bootRc!==0) return 'Cache IPSet per riavvio non verificata: nessuna prova avviata. '.herr($bootErr.$bootOut);
+    }
     $rb = DATA_DIR . "/rollback$sx.rules"; $pf = DATA_DIR . '/pending.json'; $ap = DATA_DIR . "/applied$sx.rules";
     $secs = max(30, min(600, $secs));
     $csch = ($fam === '4' && !empty(S_get()['crowdsec'])) ? cs_chains_for(S_get(), $txt) : [];
@@ -284,21 +365,28 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
     // systemd-run leaves the administrator locked out without a rollback.
     if (!atomic_data_write($rb, $live, 0600) || !atomic_data_write($ap, $txt, 0600))
         return 'Impossibile salvare il rollback: nessuna regola caricata.';
-    $trialSettings = $fam === '4' ? @file_get_contents(DATA_DIR . '/settings.json') : false;
-    $trialSettingsHash = is_string($trialSettings) ? hash('sha256',$trialSettings) : '';
-    $txid = bin2hex(random_bytes(16)); // identificativo monotematico per il timer indipendente
-    $pendingData = json_encode(['until' => time() + $secs, 'secs' => $secs, 'fam' => $fam,
+    if(!hash_equals($trialSettingsHash,iptm_firewall_settings_hash()))return 'Impostazioni cambiate durante il preflight: nessuna prova avviata.';
+    $txid = $healthToken??bin2hex(random_bytes(16)); // identificativo condiviso con il marker guidato
+    [$setSnapshotRc,$setSnapshotOut,$setSnapshotErr] = priv('rollback-sets',$live,[$fam,$txid]);
+    if ($setSnapshotRc !== 0) return 'Backup IPSet per rollback non verificato: nessuna prova avviata. '.herr($setSnapshotErr.$setSnapshotOut);
+    $slowTrial=iptm_slow_crowdsec_trial($txt,$live,$csch,svc_state('crowdsec-firewall-bouncer'),post_conf()['services']);
+    // Initial independent watchdog remains armed as a fallback. Only after
+    // health checks do we arm a shorter confirmation timer for the same txid.
+    $initialSecs=$slowTrial ? $secs+600 : $secs;
+    $pendingData = json_encode(['until' => time() + $initialSecs, 'secs' => $secs, 'fam' => $fam,
+                                'preparing' => $slowTrial,
                                 'txid' => $txid, 'status' => 'pending', 'health_ok' => false, 'settings_hash' => $trialSettingsHash, 'rules_hash' => hash('sha256',$txt), 'rollback_hash' => hash('sha256',$live)]);
     if (!is_string($pendingData) || !atomic_data_write($pf, $pendingData, 0600))
         return 'Impossibile registrare il rollback automatico: nessuna regola caricata.';
     $GLOBALS['_iptm_post_stage']='firewall:watchdog';
-    [$watchCode, $watchOut, $watchErr] = priv('rollback-arm', null, [(string)$secs, $fam, $txid]);
+    [$watchCode, $watchOut, $watchErr] = priv('rollback-arm', null, [(string)$initialSecs, $fam, $txid]);
     if ($watchCode !== 0) {
         // systemd-run may have started a timer even when its client exits with
         // an error. Keep the txid journal so an uncertain timer is harmless
         // and cannot roll back a later transaction. Operator recovery required.
         return 'Avvio watchdog NON verificato: regole non applicate. Stato pending conservato per sicurezza; verificare e riconciliare da console prima di riprovare. ' . herr($watchOut . $watchErr);
     }
+    $abortSlowTrial=$slowTrial;
     if (time() >= (int)(json_decode($pendingData, true)['until'] ?? 0))
         return 'Finestra di sicurezza scaduta durante il preflight: nessuna regola caricata; watchdog mantenuto per riconciliazione.';
     $GLOBALS['_iptm_post_stage']='firewall:restore_live';
@@ -309,7 +397,7 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
         $cancelled = false;
         if ($backCode === 0) {
             [$cancelCode] = priv('rollback-cancel', null, [$txid]);
-            if ($cancelCode === 0) { @unlink($pf); $cancelled = true; }
+            if ($cancelCode === 0) { @unlink($pf); $cancelled = true; $abortSlowTrial=false; }
         }
         // If restore or timer cancellation failed, retain the independent watchdog.
         $recovery = $backCode !== 0 ? 'ripristino immediato non riuscito; watchdog mantenuto' :
@@ -321,6 +409,7 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
     if ($postCode !== 0 || str_contains($po, 'FAIL'))
         $GLOBALS['apply_notes'][] = ['err', 'POST-APPLY NON COMPLETATO: servizi e script devono essere verificati. Codice ' . $postCode . '. ' . herr($po . "\n" . $postErr)];
     elseif (trim($po) !== '') $GLOBALS['apply_notes'][] = ['ok', "Servizi post-applicazione:\n" . trim($po)];
+    if ($postCode===0 && !str_contains($po,'FAIL') && ($csWait=iptm_wait_crowdsec_rules($txt,$fam))!=='') return $csWait.' Ripristino automatico predisposto.';
     [$testCode, $st, $testErr] = priv('selftest');
     $bad = array_values(array_filter(explode("\n", trim($st)), fn($l) => str_starts_with(trim($l), 'FAIL')));
     if ($testCode !== 0 || $bad)
@@ -335,13 +424,36 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
     if (time() >= (int)$record['until']) return 'Prova scaduta: rollback automatico attivo.';
     [$runtimeRc,$runtimeText,$runtimeErr]=priv('save'.$sx);
     if($runtimeRc!==0 || !preg_match('/^\*filter\s*$/m',$runtimeText)) return 'Snapshot runtime dopo la prova non disponibile: watchdog attivo.';
+    if ($slowTrial) {
+        if (($csWait=iptm_wait_crowdsec_rules($runtimeText,$fam))!=='') return $csWait.' Ripristino automatico predisposto.';
+        // Do not extend beyond the original watchdog. The short watchdog is
+        // armed first; if that fails the original still protects this trial.
+        $now=time();
+        if ($now+$secs >= (int)$record['until']) return 'Inizializzazione CrowdSec oltre il limite: ripristino automatico predisposto.';
+        [$confirmArmRc,,$confirmArmErr]=priv('rollback-arm',null,[(string)$secs,$fam,$txid,'confirm']);
+        if ($confirmArmRc!==0) return 'Timer di conferma non verificato: '.herr($confirmArmErr).'. Ripristino automatico predisposto.';
+        $record['until']=$now+$secs;
+        $record['preparing']=false;
+    }
+    if (time() >= (int)$record['until']) return 'Prova scaduta durante la verifica: rollback automatico attivo.';
     $record['runtime_hash']=iptm_runtime_fingerprint($runtimeText);
     $record['health_ok'] = true;
     if (!atomic_data_write($pf, json_encode($record), 0600))
         return 'Impossibile registrare esito dei test: rollback automatico attivo.';
+    $abortSlowTrial=false;
     $GLOBALS['apply_notes'][] = ['ok', 'Prova attiva: verifica SSH, DNS e LAN da un altro collegamento, poi conferma.'];
     return '';
     } finally {
+        // A failed initialization should not leave the trial waiting for the
+        // extended fallback. Never cancel the original watchdog here.
+        if ($abortSlowTrial && $txid!=='') {
+            try {
+                $current=pending();
+                if (($current['txid']??null)===$txid && ($current['health_ok']??false)!==true) {
+                    priv('rollback-arm',null,['10',$fam,$txid,'abort']);
+                }
+            } catch (Throwable $ignored) { /* original timer remains armed */ }
+        }
         iptm_release_apply_lock($applyLock);
     }
 }
@@ -356,51 +468,116 @@ function iptm_runtime_fingerprint(string $text): string {
     }
     return hash('sha256',implode("\n",$lines));
 }
-/** Single staging path for portable import and wizard. Caller holds apply.lock. */
-/** Stage ordinary settings/restore through the same nonblocking transaction gate as the wizard. */
-function iptm_stage_settings(array $settings,string $draft4): void {
-    $lock=@fopen(DATA_DIR.'/apply.lock','c');
-    if(!$lock||!@flock($lock,LOCK_EX|LOCK_NB)){if(is_resource($lock))fclose($lock);throw new RuntimeException('Altra transazione in corso.');}
-    try {iptm_stage_configuration($settings,$draft4);} finally {iptm_release_apply_lock($lock);}
+/** Persistent draft-only transaction. Never changes the running firewall. */
+function iptm_stage_journal_path(): string {return DATA_DIR.'/configuration-stage.journal';}
+function iptm_stage_journal_pending(): bool {
+    $path=iptm_stage_journal_path();clearstatcache(true,$path);return file_exists($path)||is_link($path);
 }
-function iptm_stage_configuration(array $settings,string $draft4,?string $draft6=null): void {
-    if(pending() !== null)throw new RuntimeException('Transazione firewall pendente.');
-    if(trim($draft4)==='')throw new RuntimeException('Bozza IPv4 vuota.');
-    foreach(['4'=>$draft4,'6'=>$draft6] as $family=>$draft){
-        if($draft===null||($family===6&&trim($draft)===''))continue;
-        [$rc,$out,$err]=priv($family===6?'test6':'test',$draft);
-        if($rc!==0)throw new RuntimeException('Test bozza IPv'.$family.' fallito: '.herr($out.$err));
+function iptm_stage_sync_dir(): void {
+    $fp=@fopen(DATA_DIR,'r');if(!$fp)throw new RuntimeException('Directory transazione non sincronizzabile.');
+    try {if(!function_exists('fsync')||!@fsync($fp))throw new RuntimeException('Sincronizzazione directory fallita.');}finally{fclose($fp);}
+}
+function iptm_stage_limits(): array {return ['settings.json'=>2097152,'draft.rules'=>4194304,'draft6.rules'=>4194304];}
+function iptm_stage_read(string $name): ?string {return iptm_read_local_state(DATA_DIR.'/'.$name,iptm_stage_limits()[$name],$name!=='settings.json');}
+function iptm_stage_hash(?string $value): ?string {return $value===null?null:hash('sha256',$value);}
+function iptm_stage_write(string $name,?string $value): void {
+    $file=DATA_DIR.'/'.$name;
+    if($value===null){if(iptm_stage_read($name)!==null&&!@unlink($file))throw new RuntimeException('Rimozione stato fallita: '.$name);}
+    elseif(!atomic_data_write($file,$value,0600))throw new RuntimeException('Scrittura stato fallita: '.$name);
+    iptm_stage_sync_dir();
+    if(iptm_stage_read($name)!==$value)throw new RuntimeException('Verifica stato fallita: '.$name);
+}
+function iptm_stage_lock_all(): array {
+    $locks=[];try{foreach(['settings.lock','draft.lock','draft6.lock'] as $name)$locks[]=iptm_identity_lock(DATA_DIR.'/'.$name);return $locks;}
+    catch(Throwable $e){foreach(array_reverse($locks) as $fp)fclose($fp);throw $e;}
+}
+function iptm_stage_clear_journal(): void {
+    if(!@unlink(iptm_stage_journal_path()))throw new RuntimeException('Journal non rimosso; recupero necessario.');
+    iptm_stage_sync_dir();
+}
+/** Caller holds all three state locks. Validate ALL records before rollback.
+ * Unknown concurrent changes must never be overwritten. */
+function iptm_stage_recover_locked(): void {
+    $raw=iptm_read_local_state(iptm_stage_journal_path(),16*1048576);
+    if($raw===null)return;
+    $j=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
+    if(!is_array($j)||($j['schema']??null)!==1||!in_array($j['state']??null,['prepared','committed'],true)||!is_array($j['files']??null)||!isset($j['files']['settings.json'],$j['files']['draft.rules']))throw new RuntimeException('Journal non valido.');
+    $old=[];
+    foreach($j['files'] as $name=>$r){
+        if(!isset(iptm_stage_limits()[$name])||!is_array($r)||!array_key_exists('old',$r)||!array_key_exists('before',$r)||!array_key_exists('after',$r))throw new RuntimeException('Record journal non valido.');
+        $v=$r['old']===null?null:(is_string($r['old'])?base64_decode($r['old'],true):false);
+        if($v===false||($v!==null&&strlen($v)>iptm_stage_limits()[$name])||iptm_stage_hash($v)!==$r['before']||($r['after']!==null&&(!is_string($r['after'])||!preg_match('/^[a-f0-9]{64}$/D',$r['after']))))throw new RuntimeException('Integrità journal non valida.');
+        $cur=iptm_stage_hash(iptm_stage_read($name));
+        if($j['state']==='committed'?$cur!==$r['after']:($cur!==$r['before']&&$cur!==$r['after']))throw new RuntimeException('Stato concorrente inatteso: '.$name.'. Nessuna sovrascrittura.');
+        $old[$name]=$v;
     }
-    $observed=$GLOBALS['_draft_read_sha']??null;
+    if($j['state']==='prepared')foreach(array_reverse($old,true) as $name=>$v){if(iptm_stage_read($name)!==$v)iptm_stage_write($name,$v);}
+    iptm_stage_clear_journal();
+    unset($GLOBALS['_Sc'],$GLOBALS['_settings_read_sha'],$GLOBALS['_draft_read_sha'],$GLOBALS['_v6_read_sha']);
+}
+function iptm_stage_recover(): void {
+    $apply=@fopen(DATA_DIR.'/apply.lock','c');
+    if(!$apply||!flock($apply,LOCK_EX|LOCK_NB)){if(is_resource($apply))fclose($apply);throw new RuntimeException('Altra transazione in corso.');}
+    try{if(pending()!==null)throw new RuntimeException('Risolvere prima la prova firewall pendente.');$locks=iptm_stage_lock_all();try{iptm_stage_recover_locked();}finally{foreach(array_reverse($locks) as $fp)fclose($fp);}}finally{iptm_release_apply_lock($apply);}
+}
+/** Called with apply.lock held. All old bytes are preserved, including absence. */
+function iptm_stage_transaction(?array $settings,string $draft4,?string $draft6=null): void {
+    if(iptm_stage_journal_pending())throw new RuntimeException('Recuperare prima la transazione di configurazione.');
+    if(pending()!==null||trim($draft4)==='')throw new RuntimeException('Prova pendente o bozza vuota.');
     $has6=$draft6!==null&&trim($draft6)!=='';
-    $observed6=$has6?v6_expected():null;
-    $settingsObserved=$GLOBALS['_settings_read_sha']??null;
-    $old=S_get();$old4=get_draft();$old6=$has6?v6_get():null;
-    if(is_string($settingsObserved)&&isset($GLOBALS['_settings_read_sha'])&&!hash_equals($settingsObserved,$GLOBALS['_settings_read_sha']))throw new RuntimeException('Impostazioni modificate durante la preparazione.');
-    if($has6&&is_string($observed6)&&!hash_equals($observed6,hash('sha256',$old6)))throw new RuntimeException('Bozza IPv6 modificata durante la preparazione.');
-    if(is_string($observed)&&!hash_equals($observed,hash('sha256',$old4)))throw new RuntimeException('Bozza IPv4 modificata durante la preparazione.');
-    if(is_file(DATA_DIR.'/settings.json')&&settings_snapshot('stage-profile')===null)throw new RuntimeException('Backup impostazioni non riuscito.');
-    if(!atomic_data_write(DATA_DIR.'/backups/rules.v4.'.gmdate('Ymd-His').'.'.bin2hex(random_bytes(4)),$old4,0600))throw new RuntimeException('Backup bozza non riuscito.');
-    if($has6&&!atomic_data_write(DATA_DIR.'/backups/rules.v6.'.gmdate('Ymd-His').'.'.bin2hex(random_bytes(4)),$old6,0600))throw new RuntimeException('Backup bozza IPv6 non riuscito.');
-    $done=[];
+    if($has6&&($bad=iptm_wg6_integrity($draft6,$settings??S_get()))!=='')throw new RuntimeException($bad);
+    foreach(['4'=>$draft4,'6'=>$has6?$draft6:null] as $family=>$draft){if($draft===null)continue;if(strlen($draft)>4194304)throw new RuntimeException('Bozza oltre 4 MiB.');$syntaxDraft=$draft;if($family===4&&str_contains($draft,'iptm_mac_v1_')){if(($bad=iptm_mac_opt_integrity($draft,$settings??S_get()))!=='')throw new RuntimeException($bad);$syntaxDraft=iptm_mac_opt_expand($draft,$settings??S_get());}[$rc,$out,$err]=priv($family===6?'test6':'test',$syntaxDraft);if($rc!==0)throw new RuntimeException('Test bozza fallito: '.herr($out.$err));}
+    $expected4=$GLOBALS['_draft_read_sha']??null;$expected6=$has6?v6_expected():null;$expectedS=$GLOBALS['_settings_read_sha']??null;
+    $locks=iptm_stage_lock_all();
     try{
-        S_put($settings);$done[]='settings';
-        if(!put_draft($draft4))throw new RuntimeException('Scrittura bozza IPv4 fallita');$done[]='4';
-        if($draft6!==null&&trim($draft6)!==''){if(!v6_put($draft6))throw new RuntimeException('Scrittura bozza IPv6 fallita');$done[]='6';}
-    }catch(Throwable $failure){
-        $issues=[];foreach(array_reverse($done) as $part){try{
-            if($part==='settings')S_put($old);
-            elseif($part==='4'){if(!put_draft($old4))$issues[]='IPv4';}
-            elseif($part==='6'){if(!v6_put($old6, true))$issues[]='IPv6';}
-        }catch(Throwable $ignored){$issues[]=$part;}}
-        throw new RuntimeException($failure->getMessage().($issues?' — ripristino incompleto: '.implode(', ',$issues):' — scritture parziali compensate'));
-    }
+        if(iptm_stage_journal_pending())throw new RuntimeException('Recuperare prima la transazione di configurazione.');
+        $oldS=iptm_stage_read('settings.json');$old4=iptm_stage_read('draft.rules');$live4=$old4??rules_live();
+        if($settings===null&&$oldS===null)throw new RuntimeException('Impostazioni già assenti.');
+        if(is_string($expectedS)&&!hash_equals($expectedS,hash('sha256',$oldS??'')))throw new RuntimeException('Impostazioni modificate: ricaricare.');
+        if(is_string($expected4)&&!hash_equals($expected4,hash('sha256',$live4)))throw new RuntimeException('Bozza IPv4 modificata: ricaricare.');
+        $before=['settings.json'=>$oldS,'draft.rules'=>$old4];
+        $json=null;
+        if($settings!==null){$settings['lan_tcp_accept']=0;$settings['docker_accept']=0;$settings['apps']=array_values(array_diff((array)($settings['apps']??[]),['docker']));$settings['settings_schema']=SETTINGS_SCHEMA;$json=json_encode($settings,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);}
+        $after=['settings.json'=>$json,'draft.rules'=>$draft4];
+        if($has6){$old6=iptm_stage_read('draft6.rules');$effective6=$old6;if($effective6===null){[$rc,$out]=priv('cat6');$effective6=$rc===0?$out:'';}if(is_string($expected6)&&!hash_equals($expected6,hash('sha256',$effective6)))throw new RuntimeException('Bozza IPv6 modificata: ricaricare.');$before['draft6.rules']=$old6;$after['draft6.rules']=$draft6;}
+        foreach($after as $name=>$value)if($value!==null&&strlen($value)>iptm_stage_limits()[$name])throw new RuntimeException('Stato troppo grande: '.$name);
+        if($oldS!==null&&settings_snapshot($settings===null?'reset':'stage-profile')===null)throw new RuntimeException('Backup impostazioni non riuscito.');
+        if(!atomic_data_write(DATA_DIR.'/backups/rules.v4.'.gmdate('Ymd-His').'.'.bin2hex(random_bytes(4)),$live4,0600))throw new RuntimeException('Backup bozza non riuscito.');
+        if($has6&&!atomic_data_write(DATA_DIR.'/backups/rules.v6.'.gmdate('Ymd-His').'.'.bin2hex(random_bytes(4)),$effective6,0600))throw new RuntimeException('Backup bozza IPv6 non riuscito.');
+        $j=['schema'=>1,'state'=>'prepared','files'=>[]];
+        foreach($before as $name=>$v)$j['files'][$name]=['old'=>$v===null?null:base64_encode($v),'before'=>iptm_stage_hash($v),'after'=>iptm_stage_hash($after[$name])];
+        if(!atomic_data_write(iptm_stage_journal_path(),json_encode($j,JSON_THROW_ON_ERROR),0600))throw new RuntimeException('Preparazione journal fallita.');
+        iptm_stage_sync_dir();
+        try{
+            foreach($after as $name=>$v)iptm_stage_write($name,$v);
+            $j['state']='committed';if(!atomic_data_write(iptm_stage_journal_path(),json_encode($j,JSON_THROW_ON_ERROR),0600))throw new RuntimeException('Commit journal fallito.');
+            iptm_stage_sync_dir();iptm_stage_clear_journal();
+        }catch(Throwable $e){try{iptm_stage_recover_locked();}catch(Throwable $recovery){throw new RuntimeException('Transazione interrotta; recupero richiesto: '.$recovery->getMessage(),0,$e);}throw new RuntimeException('Transazione interrotta: '.$e->getMessage(),0,$e);}
+        $GLOBALS['_settings_read_sha']=hash('sha256',$json??'');$GLOBALS['_draft_read_sha']=hash('sha256',$draft4);
+        if($settings===null)unset($GLOBALS['_Sc']);else $GLOBALS['_Sc']=$settings;
+        if($has6)$GLOBALS['_v6_read_sha']=hash('sha256',$draft6);
+        iptm_rotate_backups('settings',10);
+    }finally{foreach(array_reverse($locks) as $fp)fclose($fp);}
 }
-function confirm_pending(): string {
+function iptm_reset_settings_transaction(string $draft): void {
+    $lock=@fopen(DATA_DIR.'/apply.lock','c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){if(is_resource($lock))fclose($lock);throw new RuntimeException('Altra transazione in corso.');}
+    try{iptm_stage_transaction(null,$draft);}finally{iptm_release_apply_lock($lock);}
+}
+function iptm_stage_settings(array $settings,string $draft4,?string $draft6=null): void {
+    $lock=@fopen(DATA_DIR.'/apply.lock','c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){if(is_resource($lock))fclose($lock);throw new RuntimeException('Altra transazione in corso.');}
+    try{iptm_stage_configuration($settings,$draft4,$draft6);}finally{iptm_release_apply_lock($lock);}
+}
+function iptm_stage_configuration(array $settings,string $draft4,?string $draft6=null): void {iptm_stage_transaction($settings,$draft4,$draft6);}
+function confirm_pending(?string $healthToken=null,?string $confirmedSettingsHash=null): string {
+    $GLOBALS['_iptm_firewall_committed']=false;
     $applyLock = @fopen(DATA_DIR . '/apply.lock', 'c');
     if (!$applyLock || !@flock($applyLock, LOCK_EX | LOCK_NB)) { if (is_resource($applyLock)) fclose($applyLock); return 'Applicazione firewall ancora in corso: attendi prima di confermare.'; }
+    $settingsLock=null;
     try {
+    if(iptm_stage_journal_pending())return 'Configurazione interrotta: recuperare il journal; watchdog attivo.';
     $p = pending();
+    $marker=iptm_health_policy_marker_read();
+    if (($marker!==null || $healthToken!==null) && ($healthToken===null || !iptm_health_policy_marker_matches($marker,$healthToken,'pending') || !is_array($p) || !hash_equals($healthToken,(string)($p['txid']??'')))) return 'Conferma guidata non autorizzata; watchdog conservato.';
     if (!$p) return 'Nessuna applicazione in attesa (forse è già scaduta e annullata).';
     // A late confirmation can race the independent watchdog; never promote an
     // already-expired experimental ruleset to the persistent boot rules.
@@ -409,6 +586,7 @@ function confirm_pending(): string {
     // Never confirm an IPv4-only MAC policy after IPv6 has become available.
     // Leave the pending watchdog armed so its rollback remains effective.
     if ($fam === '4' && ($ipv6Risk = iptm_mac_ipv6_guard()) !== '') return $ipv6Risk . ' Il watchdog di rollback rimane attivo.';
+    if ($fam === '4' && ($ipv6Risk = iptm_wg6_live_guard(S_get())) !== '') return $ipv6Risk.' Watchdog attivo.';
     $sx = $fam === '6' ? '6' : '';
     // A failed health check is not safe to confirm, even if the browser stayed
     // connected. Leave the independent rollback watchdog armed.
@@ -428,6 +606,18 @@ function confirm_pending(): string {
     if($runtimeCode!==0 || trim((string)$runtimeRules)==='') return 'Runtime non verificabile: watchdog attivo. '.herr($runtimeErr);
     if(!is_string($p['runtime_hash']??null) || !hash_equals($p['runtime_hash'],iptm_runtime_fingerprint($runtimeRules))) return 'Le regole runtime sono cambiate durante la prova o manca il nuovo snapshot: conferma negata; watchdog attivo.';
     if (time() >= (int)$p['until']) return 'Prova scaduta durante i test: rollback attivo.';
+    $cfg=S_get();
+    $settingsLock=iptm_identity_lock(DATA_DIR.'/settings.lock');
+    if(iptm_stage_journal_pending())return 'Configurazione interrotta: watchdog attivo.';
+    if($healthToken!==null&&$confirmedSettingsHash===null)return 'Revisione guidata mancante: watchdog attivo.';
+    if(!iptm_trial_settings_match($p,$healthToken!==null?$confirmedSettingsHash:null)||!hash_equals((string)($GLOBALS['_settings_read_sha']??''),iptm_firewall_settings_hash()))
+        return 'Impostazioni cambiate durante la prova: conferma negata, watchdog attivo.';
+    if ($fam==='4' && str_contains($txt,'iptm_mac_v1_')) {
+        [$mc,$mo,$me]=priv('ipset-mac-verify',$txt);
+        if($mc!==0)return 'IPSet MAC alterati o non verificabili: conferma negata, watchdog attivo. '.herr($me.$mo);
+    }
+    if (($bad=iptm_managed_policy_integrity($txt,$cfg,$fam))!=='') return $bad.' Watchdog attivo.';
+    if(time()>=(int)$p['until'])return 'Prova scaduta durante la verifica di integrità: rollback attivo.';
     [$c, $e] = write_live($txt, $fam);
     if ($c) return 'Regole attive ma NON salvate su file; watchdog ancora attivo: ' . $e;
     [$cc, $co, $ce] = priv('rollback-cancel', null, isset($p['txid']) ? [(string)$p['txid']] : []);
@@ -449,21 +639,25 @@ function confirm_pending(): string {
         }
         return 'Impossibile verificare l’arresto del watchdog: ' . $recovery . '. ' . herr($co . $ce);
     }
+    // Persistent rules and cancellation are verified. Later cleanup failure must
+    // never cause the caller to revert only the settings.
+    $GLOBALS['_iptm_firewall_committed']=true;
     if (!@unlink(DATA_DIR . '/pending.json'))
-        return 'Regole salvate, ma impossibile chiudere pending.json: necessario intervento da console.';
+        return 'Regole salvate e watchdog disarmato, ma impossibile chiudere pending.json: necessario intervento da console.';
     if ($fam === '4') {
         // Never delete a different draft created by another administrator
         // between the last read and successful firewall confirmation.
         iptm_draft_remove_if_same($txt,'4');
-        priv('ipset-persist');
+        [$persistRc,$persistOut,$persistErr]=priv('ipset-persist');
+        if ($persistRc!==0) flash('Regole confermate; salvataggio IPSet non verificato, copia precedente conservata. '.herr($persistErr.$persistOut),'err');
         $currentSettings = @file_get_contents(DATA_DIR . '/settings.json');
-        if (is_string($currentSettings) && !empty($p['settings_hash']) && hash_equals((string)$p['settings_hash'],hash('sha256',$currentSettings))) {
+        if (is_string($currentSettings) && !empty($confirmedSettingsHash??$p['settings_hash']) && hash_equals((string)($confirmedSettingsHash??$p['settings_hash']),hash('sha256',$currentSettings))) {
             if (atomic_data_write(DATA_DIR . '/last-good.json',$currentSettings,0600))
                 atomic_data_write(DATA_DIR . '/last-good.time',(string)time(),0600);
         }
-    } else iptm_draft_remove_if_same($txt,'6');
+    } else {try{iptm_draft_remove_if_same($txt,'6');}catch(Throwable $e){flash('Regole IPv6 confermate; bozza conservata: '.herr($e->getMessage()),'warn');}}
     return '';
-    } finally { iptm_release_apply_lock($applyLock); }
+    } finally { if(is_resource($settingsLock))fclose($settingsLock);iptm_release_apply_lock($applyLock); }
 }
 function revert_pending(?string $expectedTxid = null): string {
     // The privileged recovery path owns apply.lock. Do not acquire it in PHP
@@ -481,7 +675,7 @@ function revert_pending(?string $expectedTxid = null): string {
     return '';
 }
 
-function v6_def(): array { return ['on' => 0, 'mode' => 'host', 'lan_if' => '', 'wan_if' => '', 'lan_prefix' => 'fe80::/10', 'icmp' => 1, 'dhcp6' => 1, 'ssh' => 1, 'ssh_port' => 22, 'ports' => '', 'log' => 0, 'crowdsec' => 0, 'cs_sets' => '', 'bogon' => 1, 'ssh_rl' => 1, 'invalid' => 1, 'rpfilter' => 0, 'dot_block' => 0, 'quic_block' => 0, 'wg_on' => 0, 'wg_if' => 'wg0', 'wg_prefix' => '', 'wg_port' => 51820, 'wg_input' => 0, 'wg_lan' => 1, 'wg_internet' => 0]; }
+function v6_def(): array { return ['on' => 0, 'mode' => 'host', 'lan_if' => '', 'wan_if' => '', 'lan_prefix' => 'fe80::/10', 'icmp' => 1, 'dhcp6' => 1, 'ssh' => 1, 'ssh_port' => 22, 'ports' => '', 'log' => 0, 'crowdsec' => 0, 'cs_sets' => '', 'bogon' => 1, 'ssh_rl' => 1, 'invalid' => 1, 'rpfilter' => 0, 'dot_block' => 0, 'quic_block' => 0, 'wg_on' => 0, 'wg_if' => 'wg0', 'wg_prefix' => '', 'wg_profiles6' => '', 'wg_profiles6_enabled' => 0, 'wg_port' => 51820, 'wg_input' => 0, 'wg_lan' => 1, 'wg_internet' => 0, 'wg_lan_to_vpn' => 0]; }
 function v6_get(): string {
     $f = DATA_DIR . '/draft6.rules';
     $s = iptm_read_local_state($f, 4194304, true);
@@ -501,9 +695,9 @@ function v6_expected(): ?string {
 function v6_put(string $t, bool $compensating=false): bool {
     if (strlen($t) > 4194304) throw new RuntimeException('Bozza IPv6 oltre 4 MiB');
     if (!is_dir(DATA_DIR) && !@mkdir(DATA_DIR, 0700, true) && !is_dir(DATA_DIR)) return false;
-    $lock = @fopen(DATA_DIR . '/draft6.lock', 'c');
-    if (!$lock || !@flock($lock, LOCK_EX)) { if (is_resource($lock)) fclose($lock); throw new RuntimeException('Lock bozza IPv6 non disponibile'); }
+    $lock = iptm_identity_lock(DATA_DIR . '/draft6.lock');
     try {
+        if(iptm_stage_journal_pending())throw new RuntimeException('Recuperare prima la transazione di configurazione.');
         $f = DATA_DIR . '/draft6.rules';
         $cur = iptm_read_local_state($f, 4194304, true);
         if ($cur === null) { [$rc, $out] = priv('cat6'); $cur = $rc === 0 ? $out : ''; }
@@ -516,9 +710,9 @@ function v6_put(string $t, bool $compensating=false): bool {
     } finally { @flock($lock, LOCK_UN); @fclose($lock); }
 }
 function v6_reset_draft(): bool {
-    $lock = @fopen(DATA_DIR . '/draft6.lock', 'c');
-    if (!$lock || !@flock($lock, LOCK_EX)) { if (is_resource($lock)) fclose($lock); throw new RuntimeException('Lock bozza IPv6 non disponibile'); }
+    $lock = iptm_identity_lock(DATA_DIR . '/draft6.lock');
     try {
+        if(iptm_stage_journal_pending())throw new RuntimeException('Recuperare prima la transazione di configurazione.');
         $f = DATA_DIR . '/draft6.rules';
         $cur = iptm_read_local_state($f, 4194304, true);
         if ($cur === null) return true;
@@ -538,9 +732,157 @@ function v6_prefixes_ok(string $v): bool {
     }
     return true;
 }
-function v6_gen(array $V): string {
+/** IPv6 counterpart for selective IoT policies. No automatic application or MAC-based L2 isolation claim. */
+function iptm_iot_v6_restrictions(array $V,array $policies,array $exceptions=[]): array {
+    $exceptions=iptm_iot_local_ports_normalize($exceptions,$policies);
+    $rules=[];$lan=(string)($V['lan_if']??'');$wan=(string)($V['wan_if']??'');
+    $prefixes=array_values(array_unique(array_filter(explode(',',(string)($V['lan_prefix']??'')),fn($n)=>$n!==''&&v6_prefixes_ok($n)&&!str_ends_with($n,'/0'))));
+    if(!empty($V['wg_on'])&&v6_prefixes_ok((string)($V['wg_prefix']??'')))foreach(explode(',',(string)$V['wg_prefix']) as $n)if($n!==''&&!str_ends_with($n,'/0'))$prefixes[]=$n;
+    foreach($policies as $mac=>$flags){
+        if(!is_string($mac)||!preg_match('/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/D',$mac)||!is_array($flags))continue;
+        $b="-A FORWARD -m mac --mac-source $mac";
+        if(in_array('forward',$flags,true)){$rules[]="$b -j DROP";continue;}
+        if(in_array('lan',$flags,true)){
+            foreach(array_unique(array_merge($prefixes,['fc00::/7','fe80::/10'])) as $n)$rules[]="$b -d $n -j DROP";
+            $i="-A INPUT -m mac --mac-source $mac -m conntrack --ctdir ORIGINAL";
+            foreach(['tcp','udp'] as $proto)$rules[]=$i.' '.iptm_iot_local_port_predicate($proto,$exceptions[$mac][$proto]??'',true).' -j DROP';
+        }
+        if(in_array('internet',$flags,true)&&iptm_policy_interface($wan)&&$lan!==$wan)$rules[]="$b -o $wan -j DROP";
+        foreach(['dns'=>53,'dot'=>853] as $flag=>$port)if(in_array($flag,$flags,true))foreach(['tcp','udp'] as $proto)$rules[]="$b -p $proto --dport $port -j DROP";
+        if(in_array('quic',$flags,true))$rules[]="$b -p udp --dport 443 -j DROP";
+        if(in_array('vpn',$flags,true)){$rules[]="$b -p udp -m multiport --dports 500,4500,1194,51820 -j DROP";$rules[]="$b -p tcp --dport 1723 -j DROP";}
+    }return array_values(array_unique($rules));
+}
+/** IPv6 address inventory: global-scope addresses only (includes ULA).
+ * Missing data is not evidence that a prefix is on an interface. */
+function iptm_antispoof_inventory6(): array {
+    if(isset($GLOBALS['_iptm_antispoof_inventory6']))return $GLOBALS['_iptm_antispoof_inventory6'];
+    if(!defined('BIN_IP')||!function_exists('run'))return [];
+    [$rc,$text]=run([BIN_IP,'-o','-6','addr','show','scope','global'],null,3.0,1048576);$out=[];
+    if($rc===0)foreach(explode("\n",$text) as $line)if(preg_match('~^\d+:\s+([^@\s:]+)(?:@[^\s]+)?\s+inet6\s+([0-9a-f:]+/[0-9]{1,3})(?:\s|$)~i',$line,$m)&&v6_prefixes_ok($m[2]))$out[$m[1]][]=$m[2];
+    return $GLOBALS['_iptm_antispoof_inventory6']=$out;
+}
+function iptm_antispoof_bindings6(array $V,array $inventory):array {
+    $pairs=[[(string)($V['lan_if']??''),(string)($V['lan_prefix']??'')]];
+    if(!empty($V['wg_on']))$pairs[]=[(string)($V['wg_if']??''),(string)($V['wg_prefix']??'')];
+    $out=[];
+    foreach($pairs as [$iface,$prefixes]){
+        if(!iptm_policy_interface($iface)||!v6_prefixes_ok($prefixes))continue;
+        foreach(explode(',',$prefixes) as $net){
+            [$ip,$bits]=array_pad(explode('/',$net,2),2,'128');$net=$ip.'/'.$bits;
+            // Link-local, multicast, unspecified and special-use ranges must not be bound globally.
+            if(!(preg_match('/^[23]/i',$ip)&&(int)$bits>=3)&&!(iptm_prefix_contains_host('fc00::/7',$ip)&&(int)$bits>=7))continue;
+            $matches=[];
+            foreach($inventory as $other=>$addresses)foreach($addresses as $address){
+                if(!v6_prefixes_ok($address))continue;
+                [$base,$len]=array_pad(explode('/',$address,2),2,'128');
+                if((int)$bits>=(int)$len&&iptm_prefix_contains_host($address,$ip)){$matches[$other]=true;break;}
+                if($other!==$iface&&(int)$len>(int)$bits&&iptm_prefix_contains_host($net,$base)){$matches[$other]=true;break;}
+            }
+            if(array_keys($matches)===[$iface])$out[$net]=$iface;
+        }
+    }
+    return $out;
+}
+/** IPv6 individual ceilings. Canonical addresses prevent equivalent duplicate peers.
+ * Separate from grants; no forwarding or routing is enabled by these profiles. */
+function iptm_wg6_required(array $V,array $S): bool {
+    return !empty($V['wg_profiles6_enabled']) || ($V['wg_profiles6']??'')!=='' || iptm_wg_profiles4_enabled($S);
+}
+function iptm_wg6_net_inside(string $net,array $parents): bool {
+    if(!v6_prefixes_ok($net)||str_contains($net,','))return false;
+    [$ip,$len]=array_pad(explode('/',$net,2),2,'128');
+    foreach($parents as $p){[$base,$bits]=array_pad(explode('/',$p,2),2,'128');if((int)$len>=(int)$bits&&iptm_prefix_contains_host($p,$ip))return true;}
+    return false;
+}
+function iptm_wg6_profiles(array $V,array $S=[]): array {
+    if(!is_string($V['wg_profiles6']??''))throw new InvalidArgumentException('Profili VPN IPv6: tipo non valido.');
+    if(!in_array($V['wg_profiles6_enabled']??0,[0,1,'0','1',false,true],true))throw new InvalidArgumentException('Profili VPN IPv6: flag non valido.');
+    $raw=$V['wg_profiles6']??'';if(strlen($raw)>8192)throw new InvalidArgumentException('Profili VPN IPv6: dimensione eccessiva.');
+    if(!iptm_wg6_required($V,$S))return [];
+    foreach(['wg_if','lan_if','wan_if','lan_prefix','wg_prefix','mode'] as $field)if(!is_string($V[$field]??null))throw new InvalidArgumentException('Profili VPN IPv6: campo non valido: '.$field);
+    $wg=$V['wg_if'];$lan=$V['lan_if'];$wan=$V['wan_if'];
+    if(iptm_wg_profiles4_enabled($S)&&$wg!==($S['wg_if']??'wg0'))throw new InvalidArgumentException('Profili VPN IPv6: selezionare la stessa interfaccia VPN protetta in IPv4.');
+    if(!iptm_policy_interface($wg)||$wg===$lan||$wg===$wan)throw new InvalidArgumentException('Profili VPN IPv6: interfaccia VPN non distinta.');
+    if(!v6_prefixes_ok((string)($V['lan_prefix']??''))||(($V['wg_prefix']??'')!==''&&!v6_prefixes_ok((string)$V['wg_prefix'])))throw new InvalidArgumentException('Profili VPN IPv6: prefissi non validi.');
+    if($raw==='')return [];
+    if(empty($V['wg_on'])||!v6_prefixes_ok((string)($V['wg_prefix']??'')))throw new InvalidArgumentException('Profili VPN IPv6: attivare VPN e prefissi peer.');
+    $peers=explode(',',$V['wg_prefix']);$local=explode(',',(string)($V['lan_prefix']??''));$rows=explode(';',$raw);$out=[];
+    if(count($rows)>32)throw new InvalidArgumentException('Profili VPN IPv6: massimo 32 peer.');
+    foreach($rows as $row){
+        $parts=explode('|',$row);if(count($parts)!==8)throw new InvalidArgumentException('Profili VPN IPv6: servono 8 campi.');
+        [$ip,$lt,$lu,$dest,$ft,$fu,$internet,$reverse]=$parts;
+        if(!filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV6))throw new InvalidArgumentException('Profili VPN IPv6: indirizzo host non valido.');
+        $ip=inet_ntop(inet_pton($ip));
+        if(isset($out[$ip])||!iptm_wg6_net_inside($ip,$peers)||(!iptm_prefix_contains_host('2000::/3',$ip)&&!iptm_prefix_contains_host('fc00::/7',$ip))||!in_array($internet,['0','1'],true)||!in_array($reverse,['0','1'],true))throw new InvalidArgumentException('Profili VPN IPv6: peer duplicato, fuori prefisso o flag non valido.');
+        foreach(['lt','lu','ft','fu'] as $k){if($$k==='-')$$k='';elseif($$k===''||!v_ok('ports',$$k))throw new InvalidArgumentException('Profili VPN IPv6: porte non valide.');}
+        $nets=$dest==='-'?[]:explode(',',$dest);
+        if(count($nets)>8||((bool)$nets!==($ft!==''||$fu!=='')))throw new InvalidArgumentException('Profili VPN IPv6: destinazioni e porte incoerenti.');
+        foreach($nets as $net)if(!iptm_wg6_net_inside($net,$local)||!iptm_policy_interface($lan)||$lan===$wan)throw new InvalidArgumentException('Profili VPN IPv6: destinazione non LAN distinta.');
+        if(($internet==='1'||$nets||$reverse==='1')&&($V['mode']??'host')!=='router')throw new InvalidArgumentException('Profili VPN IPv6: inoltro richiede modalità router.');
+        if($internet==='1'&&(!iptm_policy_interface($wan)||$wan===$lan))throw new InvalidArgumentException('Profili VPN IPv6: WAN distinta obbligatoria.');
+        if($reverse==='1'&&(!iptm_policy_interface($lan)||$lan===$wan))throw new InvalidArgumentException('Profili VPN IPv6: LAN distinta obbligatoria.');
+        $out[$ip]=compact('lt','lu','nets','ft','fu','internet','reverse');
+    }return $out;
+}
+function iptm_wg6_plan(array $V,array $S=[]): array {
+    $profiles=iptm_wg6_profiles($V,$S);if(!iptm_wg6_required($V,$S))return [];
+    $wg=$V['wg_if'];$lan=$V['lan_if'];$wan=$V['wan_if'];$ci='IPTM6-WGP-IN';$cf='IPTM6-WGP-FW';$cr='IPTM6-WGP-TO';
+    $plan=['INPUT'=>["-A INPUT -i $wg -m conntrack --ctstate NEW,UNTRACKED -j $ci"],'FORWARD'=>["-A FORWARD -i $wg -m conntrack --ctstate NEW,UNTRACKED -j $cf","-A FORWARD -o $wg -m conntrack --ctstate NEW,UNTRACKED -j $cr"],$ci=>[],$cf=>[],$cr=>[]];
+    $internal=array_unique(array_merge(['::/128','::1/128','fc00::/7','fe80::/10','ff00::/8'],explode(',',$V['lan_prefix']),array_filter(explode(',',$V['wg_prefix']))));
+    foreach($profiles as $ip=>$p){
+        $src="-s $ip/128 -m conntrack --ctstate NEW";
+        foreach(['tcp'=>'lt','udp'=>'lu'] as $proto=>$key)if($p[$key]!=='')$plan[$ci][]="-A $ci $src -p $proto ".port_opt($p[$key]).' -j RETURN';
+        foreach($p['nets'] as $net)foreach(['tcp'=>'ft','udp'=>'fu'] as $proto=>$key)if($p[$key]!=='')$plan[$cf][]="-A $cf $src -o $lan -d $net -p $proto ".port_opt($p[$key]).' -j RETURN';
+        if($p['internet']==='1'){foreach($internal as $net)$plan[$cf][]="-A $cf -s $ip/128 -d $net -j DROP";$plan[$cf][]="-A $cf $src -o $wan -j RETURN";}
+        if($p['reverse']==='1')foreach(explode(',',$V['lan_prefix']) as $net)$plan[$cr][]="-A $cr -i $lan -s $net -d $ip/128 -m conntrack --ctstate NEW -j RETURN";
+    }
+    foreach([$ci,$cf,$cr] as $c)$plan[$c][]="-A $c -j DROP";
+    return $plan;
+}
+/** Check exact guard bodies and earliest base-chain positions before application.
+ * No force override; validation is against the actual candidate, not comments. */
+function iptm_wg6_runtime_rule_key(string $rule): string {
+    if(!preg_match('/^-A ([A-Za-z0-9_.:-]+) (?:(.*?)\s+)?-j ([A-Za-z0-9_.:-]+)$/D',$rule,$m))throw new RuntimeException('Regola runtime VPN non riconoscibile.');
+    $pred=iptm_shadow_predicate(trim($m[2]??''));if($pred===null)throw new RuntimeException('Predicato runtime VPN non riconoscibile.');
+    foreach(['-s','-d'] as $key)if(isset($pred[$key])){
+        [$ip,$bits,$width,$neg]=$pred[$key];$bin=inet_pton($ip);
+        for($i=$bits;$i<$width;$i++){$byte=intdiv($i,8);$bin[$byte]=chr(ord($bin[$byte])&~(1<<(7-$i%8)));}
+        $pred[$key]=[inet_ntop($bin),$bits,$width,$neg];
+    }
+    ksort($pred);return json_encode([$m[1],$m[3],$pred],JSON_THROW_ON_ERROR);
+}
+function iptm_wg6_integrity(string $text,array $S,bool $runtime=false): string {
+    $V=array_replace(v6_def(),is_array($S['v6']??null)?$S['v6']:[]);
+    if(!isset($S['v6']['wg_if']))$V['wg_if']=(string)($S['wg_if']??'wg0');
+    try{
+        $plan=iptm_wg6_plan($V,$S);if(!$plan)return '';
+        $filter=iptm46_index($text)['filter'];
+        $same=static function(array $actual,array $expected)use($runtime):bool{if(!$runtime)return $actual===$expected;return array_map('iptm_wg6_runtime_rule_key',$actual)===array_map('iptm_wg6_runtime_rule_key',$expected);};
+        foreach($plan as $c=>$rules){
+            $actual=$filter[$c]['rules']??[];
+            if(in_array($c,['INPUT','FORWARD'],true)){
+                $core=iptm_filter_core($c,6);$expected=array_merge($core['loop'],$core['invalid'],$core['antispoof-core'],$rules);
+                if(!$same(array_slice($actual,0,count($expected)),$expected))throw new RuntimeException('precedenza guardia '.$c);
+            }elseif(($filter[$c]['policy']??'')!=='-'||!$same($actual,$rules))throw new RuntimeException('contenuto guardia '.$c);
+        }
+        return '';
+    }catch(Throwable $e){return 'Profili WireGuard IPv6: rigenerare la bozza ('.$e->getMessage().'). Nessuna applicazione.';}
+}
+/** Cross-family preflight. Existing IPv4 restrictions cannot be promoted while
+ * IPv6 is available but its equivalent ceiling is not verified in the kernel. */
+function iptm_wg6_live_guard(array $S): string {
+    if(!iptm_wg_profiles4_enabled($S)||iptm_gateway_ipv6_disabled())return '';
+    [$rc,$live]=priv('save6');
+    if($rc!==0||!is_string($live)||trim($live)==='')return 'Profili VPN: stato IPv6 del kernel non verificabile. Nessuna applicazione IPv4.';
+    if(iptm_wg6_integrity($live,$S,true)!=='')return 'Profili VPN: applicare prima la bozza IPv6 con i profili corrispondenti. La guardia IPv6 attiva non coincide con la configurazione; nessuna applicazione IPv4.';
+    return '';
+}
+function v6_gen(array $V,array $iotPolicies=[],array $iotExceptions=[],array $protocolExceptions=[]): string {
     $V = array_replace(v6_def(),$V);
-    foreach(['lan_if','wan_if','wg_if','lan_prefix','wg_prefix','ports','cs_sets','mode'] as $field)
+    foreach (['on','icmp','dhcp6','ssh','log','crowdsec','bogon','ssh_rl','invalid','rpfilter','dot_block','quic_block','wg_on','wg_input','wg_lan','wg_internet','wg_profiles6_enabled','wg_lan_to_vpn'] as $flag)
+        if (!in_array($V[$flag],[0,1,'0','1',false,true],true)) throw new RuntimeException('Indicatore IPv6 non valido: '.$flag);
+    foreach(['lan_if','wan_if','wg_if','lan_prefix','wg_prefix','ports','cs_sets','mode','wg_profiles6'] as $field)
         if(!is_string($V[$field]))throw new RuntimeException('Campo IPv6 non valido: '.$field);
     foreach(['ssh_port','wg_port'] as $field)
         if(!is_string($V[$field])&&!is_int($V[$field]))throw new RuntimeException('Porta IPv6 non valida: '.$field);
@@ -551,11 +893,17 @@ function v6_gen(array $V): string {
     if (!empty($V['wg_on']) && (!iptm_policy_interface((string)$V['wg_if']) || in_array($V['wg_if'],[$lan,$wan],true))) throw new RuntimeException('Interfaccia WireGuard IPv6 non distinta');
     if (!empty($V['wg_on']) && ($wan==='' || (string)$V['wg_port']==='' || !v_ok('port',(string)$V['wg_port']))) throw new RuntimeException('WireGuard IPv6: WAN e porta valida obbligatorie.');
     if (!empty($V['wg_on']) && ($V['wg_prefix']??'')!=='' && !v6_prefixes_ok((string)$V['wg_prefix'])) throw new RuntimeException('Prefisso WireGuard IPv6 non valido');
+    if(!empty($V['wg_lan_to_vpn'])&&(empty($V['wg_on'])||$V['mode']!=='router'||$lan===''||$lan===$wan||!v6_prefixes_ok((string)$V['wg_prefix'])))throw new RuntimeException('LAN verso VPN IPv6 richiede modalità router, LAN distinta e prefissi peer.');
     if (!v_ok('setlist',(string)$V['cs_sets'])) throw new RuntimeException('Set CrowdSec IPv6 non validi');
     $L = ['# Generato da iptables-manager (IPv6)', '*filter', ':INPUT DROP [0:0]', ':FORWARD DROP [0:0]', ':OUTPUT ACCEPT [0:0]'];
+    $wg6=iptm_wg6_plan($V,$protocolExceptions);foreach(array_keys($wg6) as $c)if(!in_array($c,['INPUT','FORWARD'],true))$L[]=":$c - [0:0]";
+    // Optional IPv6 host-only OUTPUT restrictions; do not alter default policy or INPUT/FORWARD.
+    $hostPlan=iptm_host_egress_plan($protocolExceptions,6);
+    if($hostPlan){$L[]=':IPTM6-HOST-EGRESS - [0:0]';foreach($hostPlan as $rules)array_push($L,...$rules);}
     // Same filter skeleton as IPv4. IPv6 keeps its existing default DROP.
     $core=[];foreach (['INPUT','FORWARD'] as $c) $core[$c]=iptm_filter_core($c,6);
     foreach (['loop','invalid','antispoof-core'] as $phase) foreach ($core as $rules) array_push($L,...$rules[$phase]);
+    foreach($wg6 as $rules)array_push($L,...$rules);
     // Verify a distinct public IPv6 WAN using the live IPv6 address inventory.
     $external=false;
     if ($wan!=='' && $wan!==$lan && $wan!==$V['wg_if'] && !preg_match('/^(?:wg|tun|tap|docker|veth|ifb|br-)/i',$wan) && function_exists('run') && defined('BIN_IP')) {
@@ -563,22 +911,39 @@ function v6_gen(array $V): string {
         if ($rc===0) foreach (explode("\n",$text) as $row) if (preg_match('/\binet6 ([0-9a-f:]+)\//i',$row,$m) && filter_var($m[1],FILTER_VALIDATE_IP,FILTER_FLAG_IPV6|FILTER_FLAG_NO_PRIV_RANGE|FILTER_FLAG_NO_RES_RANGE) && preg_match('/^[23]/',$m[1])) {$external=true;break;}
     }
     if (!empty($V['bogon']) && $external) foreach (['INPUT','FORWARD'] as $c) foreach (['::1/128','fc00::/7','2001:db8::/32'] as $n) $L[] = "-A $c -i $wan -s $n -j DROP";
+    if(!empty($V['bogon']))foreach(iptm_antispoof_bindings6($V,iptm_antispoof_inventory6()) as $net=>$iface)foreach(['INPUT','FORWARD'] as $c)$L[]="-A $c ! -i $iface -s $net -j DROP";
     if (!empty($V['crowdsec'])) {
         $sets=array_filter(explode(',',(string)$V['cs_sets']));
         $iv6=ipset_inventory();
         if (!$sets || empty($iv6['ok'])) throw new RuntimeException('CrowdSec IPv6: inventario set non verificabile.');
         foreach($sets as $x) {
             if (!isset($iv6['sets'][$x])) throw new RuntimeException('CrowdSec IPv6: set assente: '.$x);
+            $info=$iv6['sets'][$x];
+            if (($info['family']??'')!=='inet6' || !in_array($info['type']??'',['hash:ip','hash:net'],true))
+                throw new RuntimeException('CrowdSec IPv6: famiglia o tipo del set incompatibile/non verificabile: '.$x);
             foreach (['INPUT','FORWARD'] as $c) $L[]="-A $c -m set --match-set $x src -j DROP";
         }
     }
     if (!empty($V['dot_block']) || !empty($V['quic_block'])) {
         if ($lan==='' || $lan===$wan) throw new RuntimeException('Blocco DoT/QUIC IPv6: serve LAN distinta.');
-        foreach (explode(',',$V['lan_prefix']) as $src) {
-            if (!empty($V['quic_block'])) $L[]="-A FORWARD -i $lan -s $src -p udp --dport 443 -j DROP";
-            if (!empty($V['dot_block'])) foreach (['tcp','udp'] as $proto) $L[]="-A FORWARD -i $lan -s $src -p $proto --dport 853 -j DROP";
+        $prefixes=explode(',',$V['lan_prefix']);$scopes=[$lan=>$prefixes];
+        if(!empty($V['wg_on'])&&v6_prefixes_ok((string)$V['wg_prefix']))$scopes[$V['wg_if']]=explode(',',$V['wg_prefix']);
+        $allPrefixes=array_merge(...array_values($scopes));$except=[];$counts=['quic'=>0,'dot'=>0];
+        foreach(['quic','dot'] as $id){
+            $raw=$protocolExceptions[$id.'_except6']??'';
+            if(!is_string($raw))throw new RuntimeException('Eccezione IPv6 non valida.');
+            $except[$id]=iptm_protocol_exception_hosts($raw,6);
+            if(!empty($V[$id.'_block']))iptm_protocol_scope_check($except[$id],$allPrefixes);
         }
+        foreach($scopes as $in=>$nets)foreach($nets as $src)foreach(['quic','dot'] as $id)if(!empty($V[$id.'_block'])){
+            foreach(iptm_protocol_block_ranges($src,$except[$id]) as $range)foreach($id==='dot'?['tcp','udp']:['udp'] as $proto){
+                $port=$id==='dot'?853:443;$L[]="-A FORWARD -i $in -s $range -p $proto --dport $port -j DROP";
+                if(++$counts[$id]>2048)throw new RuntimeException('Troppe regole IPv6 per le eccezioni.');
+            }
+        }
+        foreach($counts as $id=>$count)if(!empty($V[$id.'_block'])&&!$count)throw new RuntimeException('Eccezioni IPv6: blocco '.$id.' completamente rimosso; disattivarlo esplicitamente.');
     }
+    array_push($L,...iptm_iot_v6_restrictions($V,$iotPolicies,$iotExceptions));
     foreach ($core as $rules) array_push($L,...$rules['spi']);
     foreach ($core as $rules) array_push($L,...$rules['control']);
     // NDP/RA and DHCPv6 are control exceptions; do not require NEW.
@@ -608,6 +973,7 @@ function v6_gen(array $V): string {
             if (!empty($V['wg_input'])) $L[] = "-A INPUT -i $wg -s $src -j ACCEPT";
             if ($V['mode']==='router' && !empty($V['wg_lan']) && $lan !== '') foreach (explode(',',$V['lan_prefix']) as $dst) if (!str_ends_with($dst,'/0')) $L[] = "-A FORWARD -i $wg -o $lan -s $src -d $dst -j ACCEPT";
             if (!empty($V['wg_internet']) && $V['mode'] === 'router' && $wan !== '' && $wan !== $wg && $wan !== $lan) $L[] = "-A FORWARD -i $wg -o $wan -s $src -j ACCEPT";
+            if(!empty($V['wg_lan_to_vpn']))foreach(explode(',',$V['lan_prefix']) as $net)$L[]="-A FORWARD -i $lan -o $wg -s $net -d $src -j ACCEPT";
         }
     }
     if ($lan !== '' && ($lan !== $wan || $V['mode'] === 'host')) foreach (explode(',',$V['lan_prefix']) as $src) {
@@ -631,9 +997,6 @@ function v6_gen(array $V): string {
     $L[] = 'COMMIT'; return implode("\n",$L)."\n";
 }
 
-const ZSVC = ['dns' => ['DNS locale', 'tcp,udp', '53', ''], 'dhcp' => ['Server DHCP', 'udp', '67,68', '', true], 'smb' => ['Condivisione file Windows (SMB)', 'tcp', '139,445', ''], 'nfs' => ['NFS', 'tcp,udp', '2049', ''],
-    'mqtt' => ['MQTT', 'tcp', '1883,8883', ''], 'hass' => ['Home Assistant', 'tcp', '8123', ''], 'plex' => ['Plex', 'tcp', '32400', ''], 'ntp' => ['Server orario (NTP)', 'udp', '123', ''],
-    'snmp' => ['SNMP', 'udp', '161', ''], 'mdns' => ['mDNS / Bonjour', 'udp', '5353', '224.0.0.251'], 'ssdp' => ['UPnP / SSDP', 'udp', '1900', '239.255.255.250']];
 function cut40(string $s): string { preg_match('/^.{0,40}/us', $s, $m); return $m[0] ?? ''; }
 function zero_skeleton(): string {
     $t = fn($n, $cs) => "*$n\n" . implode('', array_map(fn($c) => ":$c ACCEPT [0:0]\n", $cs)) . "COMMIT\n";
@@ -644,8 +1007,8 @@ function zero_skeleton(): string {
 function minimal_settings(array $keep = []): array {
     $S = S_def();
     // topologia / identità di rete
-    foreach (['wan_if', 'lan_if', 'lan_ingress_map', 'external_ifs', 'wan_rfc1918_spoof', 'lan_nets', 'mgmt_nets', 'ui_nets', 'mgmt_ports', 'ssh_acc', 'ssh_nets', 'ssh_acc_port', 'ssh_conn', 'ssh_hits', 'ssh_secs', 'guest_on', 'guest_nets', 'guest_ports', 'guest_allow', 'iso_on', 'iso_nets', 'iot_policies', 'masq_ifs', 'single_nic', 'nat_masq', 'mss', 'dns_redirect', 'dns_ip', 'dot_block',
-              'wg_dns', 'wg_dns_ip', 'wg_on', 'wg_if', 'wg_port', 'wg_input', 'wg_lan', 'wg_net', 'wg_internet', 'wg_local_tcp', 'wg_local_udp', 'wg_fwd_nets', 'wg_fwd_tcp', 'wg_fwd_udp', 'wg_lan_to_vpn', 'drop_chain'] as $k) {
+    foreach (['wan_if', 'lan_if', 'lan_ingress_map', 'external_ifs', 'wan_rfc1918_spoof', 'lan_nets', 'mgmt_nets', 'ui_nets', 'mgmt_ports', 'ssh_acc', 'ssh_nets', 'ssh_acc_port', 'ssh_conn', 'ssh_hits', 'ssh_secs', 'guest_on', 'guest_nets', 'guest_ports', 'guest_allow', 'iso_on', 'iso_nets', 'iot_policies', 'iot_local_ports', 'internet_ifs', 'masq_ifs', 'nat_zone_map', 'host_egress_tcp', 'host_egress_udp', 'host_egress_allow', 'host_egress_tcp6', 'host_egress_udp6', 'host_egress_allow6', 'host_egress_allow_tcp', 'host_egress_allow_udp', 'host_egress_allow_tcp6', 'host_egress_allow_udp6', 'single_nic', 'nat_masq', 'mss', 'dns_redirect', 'dns_ip', 'dot_block', 'dot_except4', 'dot_except6',
+              'wg_profiles4', 'wg_profiles_enabled', 'wg_dns', 'wg_dns_ip', 'wg_on', 'wg_if', 'wg_port', 'wg_input', 'wg_lan', 'wg_net', 'wg_internet', 'wg_local_tcp', 'wg_local_udp', 'wg_fwd_nets', 'wg_fwd_tcp', 'wg_fwd_udp', 'wg_lan_to_vpn', 'drop_chain'] as $k) {
         if (array_key_exists($k, $keep) && $keep[$k] !== '' && $keep[$k] !== null) $S[$k] = $keep[$k];
     }
     // nucleo sempre attivo: SPI, anti-spoof, invalid, drop finale
@@ -670,86 +1033,3 @@ function minimal_settings(array $keep = []): array {
     $S['acl'] = [];
     return $S;
 }
-
-function iptm_validate_wizard_answers(array $answers): void {
-    $choices=['mode'=>['host','router','single'],'level'=>['base','standard'],'vpn'=>['none','wireguard','openvpn'],'base'=>['keep','zero'],'logging'=>['none','drops','all'],'recovery'=>['yes','no']];
-    foreach($choices as $key=>$options)if(isset($answers[$key])&&(!is_string($answers[$key])||!in_array($answers[$key],$options,true)))throw new RuntimeException('Scelta wizard non valida: '.$key);
-    foreach(['ssh_from','svcs','lists'] as $key){if(!isset($answers[$key]))continue;if(!is_array($answers[$key])||count($answers[$key])>100)throw new RuntimeException('Lista wizard non valida: '.$key);foreach($answers[$key] as $value)if(!is_string($value)||strlen($value)>100)throw new RuntimeException('Voce wizard non valida: '.$key);}
-    if(isset($answers['fwd'])){if(!is_array($answers['fwd'])||count($answers['fwd'])>100)throw new RuntimeException('Port forwarding non valido');foreach($answers['fwd'] as $row){if(!is_array($row))throw new RuntimeException('Riga port forwarding non valida');foreach($row as $value)if(!is_string($value)||strlen($value)>100)throw new RuntimeException('Campo port forwarding non valido');}}
-    foreach($answers as $key=>$value)if(!in_array($key,['ssh_from','svcs','lists','fwd'],true)&&(!is_scalar($value)||strlen((string)$value)>4096))throw new RuntimeException('Campo wizard non valido: '.$key);
-    if(!empty($answers['dns_local'])&&!in_array($answers['dns_local'],['0','no','false'],true)&&!filter_var($answers['dns_ip']??'',FILTER_VALIDATE_IP,FILTER_FLAG_IPV4))throw new RuntimeException('DNS locale: indirizzo IPv4 obbligatorio.');
-}
-function zero_build(array $A): array {
-    iptm_validate_wizard_answers($A);
-    $S = S_def(); $w = []; $g = fn($k, $d = '') => trim((string)($A[$k] ?? $d)); $yes = fn($k) => !empty($A[$k]) && !in_array($A[$k], ['no', '0', 'false'], true);
-    $mode = in_array($g('mode'), ['router', 'single', 'host'], true) ? $g('mode') : 'host'; $routing = $mode !== 'host';
-    $wan = v_ok('if', $g('wan_if')) ? $g('wan_if') : ''; $lan = ($g('lan_nets') !== '' && v_ok('nets', $g('lan_nets'))) ? $g('lan_nets') : '';
-    $S['wan_if'] = $wan; $S['lan_nets'] = $lan; $S['single_nic'] = $mode === 'single' ? 1 : 0;
-    if ($lan === '' || !iptm_vpn_networks($lan)) throw new RuntimeException('Indicare almeno una subnet LAN IPv4 specifica: nessuna bozza modificata.');
-    if ($routing && ($wan==='' || $wan==='lo')) throw new RuntimeException('Interfaccia WAN obbligatoria in modalità gateway.');
-    $lvl = in_array($g('level'), ['base', 'standard'], true) ? $g('level') : 'standard';
-    foreach (['spi', 'antispoof', 'invalid', 'final_drop'] as $o) $S[$o] = 1;
-    if ($lvl !== 'base') foreach (['icmp_limit', 'igmp_accept', 'dos', 'closeports'] as $o) $S[$o] = 1;
-    if ($lvl === 'strict' || $lvl === 'paranoid') {
-        $S['ident'] = 1; $S['multicast'] = ($routing && wan_ready($S)) ? 1 : 0; $S['drop_frag'] = 1; if ($routing) { $S['egress_smtp'] = 1; $S['lan_flood'] = 1; }
-        $wip = sys_ifaces()[$wan][0] ?? ''; if ($mode === 'router' && $wan !== '' && $wip !== '' && !preg_match('/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/', $wip)) $S['bogon_wan'] = 1;
-    }
-    if ($lvl === 'paranoid') {
-        // Maximum practical hardening inspired by commercial UTM / CIS benchmarks
-        $S['stealth'] = 1; $S['synproxy'] = 1; $S['sp_ports'] = ''; $S['tarpit'] = tarpit_ok() ? 1 : 0;
-        $S['dns_rebind'] = $routing ? 1 : 0; $S['bad_mss'] = 1; $S['amp_block'] = $routing ? 1 : 0;
-        $S['udp_rl'] = 1; $S['web_rl'] = $routing ? 1 : 0; $S['conn_limit'] = 1; $S['cl_max'] = 40;
-        $S['blockping'] = $routing ? 1 : 0; $S['quic_block'] = $routing ? 1 : 0;
-        $S['raw_drop'] = 1; $S['logdrop_on'] = 1; $S['drop_chain'] = $S['drop_chain'] ?: 'LOG-DROP';
-        $S['ps_hits'] = 10; $S['ps_secs'] = 45; $S['ps_ban'] = 7200; // more aggressive port-scan
-        $S['raw_invalid'] = 1; $S['arp_protect'] = 1; $S['tcp_fastopen_off'] = 1;
-        $S['glob_new_limit'] = 1; $S['gn_rate'] = 80; $S['gn_burst'] = 160;
-        if ($routing) { $S['svc_ban'] = 1; $S['sb_ports'] = '22,23,3389,5900,445,139'; $S['sb_hits'] = 5; $S['sb_secs'] = 45; $S['sb_ban'] = 7200; }
-    }
-    if ($lvl !== 'base' && $lan !== '') $S['portscan'] = 1;
-    $S['harden'] = ['rpf' => '2'] + array_fill_keys(
-        $lvl === 'base' ? ['syncookies', 'bcast', 'bogus', 'srcroute', 'redirects'] :
-        ($lvl === 'standard' ? ['syncookies', 'bcast', 'bogus', 'srcroute', 'redirects', 'sendredir', 'rfc1337'] :
-        array_keys(HARDEN)), 1);
-    if (in_array($g('logging'), ['drops', 'all'], true)) { $S['drop_chain'] = 'LOG-DROP'; $S['logdrop_on'] = 1; if ($g('logging') === 'all' && wan_ready($S)) { $S['log_in'] = 1; $S['log_out'] = $routing ? 1 : 0; } }
-    $vpn = in_array($g('vpn'), ['wireguard', 'openvpn'], true) ? $g('vpn') : 'none'; $vif = v_ok('if', $g('vpn_if')) ? $g('vpn_if') : ''; $vnet = ($vpn !== 'none' && $g('vpn_net') !== '' && v_ok('nets', $g('vpn_net'))) ? $g('vpn_net') : ''; $vport = v_ok('port', $g('vpn_port')) && $g('vpn_port') !== '' ? $g('vpn_port') : ($vpn === 'openvpn' ? '1194' : '51820');
-    if ($routing && $yes('nat') && $wan !== '') { $S['nat_masq'] = 1; $S['masq_ifs'] = $wan . (($vpn !== 'none' && $vif !== '') ? ',' . $vif : ''); }
-    if ($routing) $S['mss'] = 1;
-    if ($yes('dns_local') && v_ok('ip', $g('dns_ip')) && $g('dns_ip') !== '' && $lan !== '') { $S['dns_redirect'] = 1; $S['dns_ip'] = $g('dns_ip'); $S['dot_block'] = $yes('dot') ? 1 : 0; }
-    $row = fn($name, $proto, $ports, $src = '', $dst = '', $iif = '', $after = 0) => ['on' => 1, 'name' => cut40($name), 'iif' => $iif, 'src' => $src, 'dst' => $dst, 'proto' => $proto, 'ports' => $ports, 'ct' => '', 'act' => 'ACCEPT', 'after' => $after];
-    $wp = v_ok('ports', $g('web_ports', '80,443,8089,8489')) && $g('web_ports', '80,443,8089,8489') !== '' ? $g('web_ports', '80,443,8089,8489') : '80,443,8089,8489';
-    $S['svc_in'][] = $row('Gestione web', 'tcp', $wp, $lan);
-    $from = (array)($A['ssh_from'] ?? []); $sp = v_ok('port', $g('ssh_port', '22')) && $g('ssh_port', '22') !== '' ? $g('ssh_port', '22') : '22';
-    $extraWeb = ($yes('pihole_web') && v_ok('ports', $g('pihole_ports', '8089,8489')))
-        ? explode(',', $g('pihole_ports', '8089,8489')) : [];
-    $S['lockout_on'] = $lan !== '' ? 1 : 0;
-    $S['mgmt_ports'] = implode(',', array_slice(array_unique(array_merge(explode(',', $wp), [$sp], $extraWeb)), 0, 15));
-    if ($g('gateway_ip') !== '' && !v_ok('ip', $g('gateway_ip'))) $w[] = 'Gateway dichiarato non valido: controlla il routing prima di Applica.';
-    if ($g('recovery') === 'no') $w[] = 'Nessuna console indipendente: verifica da un client LAN e usa il watchdog prima di confermare.';
-    if (in_array('lan', $from, true) && $lan !== '') { if ($yes('ssh_limit')) { $S['ssh_acc'] = 1; $S['ssh_nets'] = $lan; $S['ssh_acc_port'] = (int)$sp; } else $S['svc_in'][] = $row('SSH dalla LAN', 'tcp', $sp, $lan); }
-    if (in_array('vpn', $from, true) && $vnet !== '') $S['svc_in'][] = $row('SSH dalla VPN', 'tcp', $sp, $vnet);
-    if ($routing && in_array('wan', $from, true)) { $S['svc_in'][] = $row('SSH da Internet', 'tcp', $sp); if (wan_ready($S)) { $S['ssh_limit'] = 1; $S['ssh_port'] = (int)$sp; } else $w[] = 'SSH da Internet: definisci la WAN per attivare il limite anti brute-force.'; }
-    foreach ((array)($A['svcs'] ?? []) as $id) if (isset(ZSVC[$id])) { [$n, $pp, $ports, $dst] = ZSVC[$id]; $any = !empty(ZSVC[$id][4]); foreach (explode(',', $pp) as $pr) $S['svc_in'][] = $row($n, $pr, $ports, ($dst === '' && !$any) ? $lan : '', $dst); }
-    foreach (preg_split('/[\s;]+/', $g('custom_ports'), -1, PREG_SPLIT_NO_EMPTY) as $c) if (preg_match('/^(tcp|udp):(.+)$/', $c, $m) && v_ok('ports', $m[2])) $S['svc_in'][] = $row('Servizio ' . $c, $m[1], $m[2], $lan);
-    if ($vpn !== 'none') {
-        if (!$vif || $vif==='lo' || !iptm_vpn_networks($vnet) || !v_ok('port',$g('vpn_port')) || $g('vpn_port')==='') throw new RuntimeException('Parametri VPN non validi.');
-        $S['svc_in'][] = $row(($vpn === 'wireguard' ? 'WireGuard' : 'OpenVPN') . ' (ingresso)', 'udp', $vport);
-        $w[]='VPN: accesso ai servizi soltanto se autorizzato; configura inoltro e destinazioni nella pagina VPN.';
-    }
-    if ($yes('docker')) { $S['svc_in'][] = $row('Container Docker', '', '', '172.16.0.0/12', '', '', 1); $S['cs_docker'] = 1; }
-    if ($yes('crowdsec')) $S['crowdsec'] = 1;
-    if ($routing) {
-        foreach (array_filter(explode(',', $lan)) as $n) $S['svc_fwd'][] = ['on' => 1, 'name' => cut40('LAN → Internet ' . $n), 'iif' => '', 'oif' => $wan, 'src' => $n, 'dst' => '', 'proto' => '', 'ports' => '', 'ct' => '', 'act' => 'ACCEPT'];
-        // Inoltro VPN non implicito: configurare destinazioni e servizi esplicitamente.
-        if ($yes('docker')) $S['svc_fwd'][] = ['on' => 1, 'name' => 'Risposte verso Docker', 'iif' => '', 'oif' => '', 'src' => '', 'dst' => '172.16.0.0/12', 'proto' => '', 'ports' => '', 'ct' => 'RELATED,ESTABLISHED', 'act' => 'ACCEPT'];
-        foreach ((array)($A['fwd'] ?? []) as $f) {
-            if (!is_array($f)) continue; $x = ['on' => 1, 'name' => trim((string)($f['name'] ?? '')), 'proto' => in_array($f['proto'] ?? '', ['tcp', 'udp', 'both'], true) ? $f['proto'] : 'both', 'src' => '', 'eport' => trim((string)($f['eport'] ?? '')), 'ip' => trim((string)($f['ip'] ?? '')), 'tport' => trim((string)($f['tport'] ?? ''))];
-            if ($x['eport'] !== '' && preg_match('/^\d{1,5}(:\d{1,5})?$/D', $x['eport']) && v_ok('name', $x['name']) && $x['ip'] !== '' && v_ok('ip', $x['ip']) && v_ok('port', $x['tport'])) $S['fwd'][] = $x; else $w[] = 'Port forward ignorato: «' . $x['name'] . '»';
-        }
-    }
-    foreach ((array)($A['lists'] ?? []) as $id) if (isset(BL_PRESETS[$id])) $S['blocklists'][] = ['on' => 1, 'id' => $id, 'name' => BL_PRESETS[$id][0], 'url' => BL_PRESETS[$id][1], 'dir' => 'in'];
-    $cc = strtoupper(preg_replace('/\s+/', '', $g('geo_codes'))); if ($cc !== '' && v_ok('cc', $cc)) { $S['geo_on'] = 1; $S['geo_codes'] = $cc; $S['geo_dir'] = 'in'; }
-    $v6 = null; if ($yes('v6')) { $v6 = v6_def(); $v6['on'] = 1; $v6['mode'] = $mode === 'router' ? 'router' : 'host'; $S['v6'] = $v6; }
-    return [$S, $w, $v6];
-}
-

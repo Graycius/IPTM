@@ -1,24 +1,6 @@
 <?php
 /* IPTM action domain: dns. Inherits the authenticated controller scope. */
 switch ($a) {
-        case 'dns_wizard_plan': {
-            $back='p=dnsguard#dns-tls-wizard';
-            try {
-                $plan=iptm_dns_wizard_normalize($_POST);
-                unset($_SESSION['iptm_dns_wizard_retry']);
-                $cap=iptm_dns_wizard_capabilities();
-                $warnings=iptm_dns_wizard_summary($plan,$cap);
-                $hash=hash('sha256',json_encode($plan,JSON_THROW_ON_ERROR));
-                $_SESSION['iptm_dns_wizard_plan']=['plan'=>$plan,'warnings'=>$warnings,
-                    'hash'=>$hash,'until'=>time()+600,'draft_rev'=>$rev];
-                flash('Anteprima DNS/TLS validata, senza modifiche live. Controlla le avvertenze; l’Anti-DPI si configura nel pannello dedicato.');
-            } catch (InvalidArgumentException $ex) {
-                unset($_SESSION['iptm_dns_wizard_plan']);
-                $_SESSION['iptm_dns_wizard_retry']=iptm_dns_wizard_retry_capture($_POST,$ex->getMessage());
-                flash($ex->getMessage(),'err');
-            }
-            break;
-        }
         case 'zapret_manage': {
             $back='p=dnsguard';
             $engine=(string)($_POST['zapret_engine']??'zapret2');
@@ -121,22 +103,18 @@ case 'antidpi_live': {
             $op=(string)($_POST['antidpi_op']??'');
             $engine=(string)($_POST['zapret_engine']??'zapret2');
             if(in_array($engine,['zapret2','classic'],true))$back='p=dnsguard&zapret_engine='.$engine.'#dns-zapret-manager';
-            if(!in_array($op,['preflight','start','confirm','stop','persist-enable','persist-disable'],true) || !in_array($engine,['zapret2','classic'],true)) {
+            if(!in_array($op,['enable','stop'],true) || !in_array($engine,['zapret2','classic'],true)) {
                 flash('Operazione Anti-DPI non valida.','err');break;
             }
-            $args=[$op];if(in_array($op,['preflight','start'],true))$args[]=$engine;
-            [$rc,$out,$err]=run(array_merge([BIN_SUDO,'-n',HELPER,'anti-dpi-live'],$args),null,90.0,4096);
+            $args=[$op];if($op==='enable')$args[]=$engine;
+            [$rc,$out,$err]=run(array_merge([BIN_SUDO,'-n',HELPER,'anti-dpi-live'],$args),null,240.0,4096);
             $j=json_decode($out,true);
             if($rc!==0||!is_array($j)||empty($j['ok'])) {
                 flash('Anti-DPI: '.herr((string)($j['error']??$out.$err)),'err');break;
             }
             audit('Anti-DPI '.$op.' engine='.$engine);
-            if($op==='start')flash('Anti-DPI attivato in prova: verifica la navigazione dalla LAN e conferma entro 120 secondi. Altrimenti il watchdog ripristina.','ok');
-            elseif($op==='preflight')flash('Prerequisiti Anti-DPI verificati: nessuna regola attivata.','ok');
-            elseif($op==='stop')flash('Anti-DPI fermato e persistenza al boot disabilitata.','ok');
-            elseif($op==='confirm')flash('Prova confermata. Puoi scegliere separatamente se renderla persistente al riavvio.','ok');
-            elseif($op==='persist-enable')flash('Persistenza abilitata: al boot IPTM verifica il profilo e avvia Anti-DPI con un nuovo watchdog.','ok');
-            else flash('Persistenza disattivata: il processo in corso rimane attivo fino a uno stop esplicito o al riavvio.','ok');
+            if($op==='enable')flash('Anti-DPI attivo e abilitato al riavvio. Controlli locali superati; navigazione dei client da verificare.','ok');
+            else flash('Anti-DPI fermato e persistenza al boot disabilitata.','ok');
             break;
         }
         case 'dns_sni_activate':

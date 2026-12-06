@@ -39,24 +39,6 @@ case 'rule_op': {
             }
             save_model(); flash('Regola salvata nella bozza.'); $back = 'p=rules&t=' . $tn . '&c=' . $f['chain']; break;
         }
-        case 'wizard_add': {
-            $rs = json_decode((string)($_POST['rules'] ?? ''), true); $pos = preg_match('/^(start|last|smart|\d+)$/D', (string)($_POST['pos'] ?? '')) ? $_POST['pos'] : 'smart';
-            if (!is_array($rs) || !$rs) { flash('Nessuna regola da aggiungere.', 'err'); break; }
-            $groups = [];
-            foreach ($rs as $x) {
-                $tn = (string)($x['t'] ?? ''); $r = (string)($x['r'] ?? ''); $ti = tb($M, $tn);
-                if ($ti < 0 || !lint_rule($r) || !chain_ok($tn, $M[$ti]['items'], rchain($r))) { flash('Regola non valida o catena inesistente: ' . $r, 'err'); go($back); }
-                $groups[$tn . '|' . rchain($r)][] = ['t' => 'rule', 'r' => $r, 'on' => true];
-            }
-            $first = true; $c = trim((string)($_POST['cmt'] ?? '')); $c = preg_replace('/[\x00-\x1f]/', ' ', $c);
-            foreach ($groups as $key => $its) {
-                [$tn, $ch] = explode('|', $key, 2); $ti = tb($M, $tn);
-                if ($first && $c !== '') array_unshift($its, ['t' => 'c', 'x' => '# [Wizard] ' . $c]);
-                array_splice($M[$ti]['items'], ins_index($M[$ti]['items'], $ch, $first ? $pos : 'smart'), 0, $its);
-                if ($first) $back = 'p=rules&t=' . $tn . '&c=' . $ch; $first = false;
-            }
-            save_model(); flash('Regole aggiunte alla bozza. Ora usa «Applica & Backup» per provarle.'); break;
-        }
         case 'chain_op': {
             $tn = (string)($_POST['t'] ?? ''); $ti = tb($M, $tn); $ch = (string)($_POST['chain'] ?? ''); $op = (string)($_POST['op'] ?? '');
             if ($ti < 0 || !preg_match('/^[A-Za-z0-9_.:-]{1,28}$/D', $ch)) { flash('Parametri non validi.', 'err'); break; }
@@ -152,7 +134,7 @@ case 'rule_op': {
             $warn = regen($M, $pl['S']);
             $cleaned = iptm_import_without_legacy_comments(ser($M));
             $M = parse_rules($cleaned['draft']);
-            S_put($pl['S']); save_model();
+            iptm_stage_settings($pl['S'],ser($M));$rev=hash('sha256',ser($M));
             flash('Importate ' . count($pl['absorbed']) . ' regole come opzioni (' . count($pl['on']) . ' opzioni attive); rimossi ' . $cleaned['removed'] . ' commenti e regole disattivate della vecchia bozza. Nessuna regola live modificata. Controlla le differenze prima di applicare.'); foreach ($warn as $w) flash('⚠ ' . $w, 'err');
             $back = 'p=apply'; break;
         }
@@ -271,38 +253,34 @@ case 'rule_op': {
         }
         case 'v6_save': {
             $S = S_get(); $V = v6_def(); $err = false;
+            $postedSettings=$_POST['_settings_rev']??null;$actualSettings=$GLOBALS['_settings_read_sha']??null;
+            if(!is_string($postedSettings)||!is_string($actualSettings)||!hash_equals($actualSettings,$postedSettings)){flash('Impostazioni cambiate o modulo IPv6 obsoleto: ricaricare.','err');break;}
+            foreach(['mode','lan_if','wan_if','lan_prefix','ssh_port','ports','wg_prefix','wg_if','wg_port','cs_sets','wg_profiles6','_form_complete','rev6'] as $key)if(!isset($_POST[$key])||!is_string($_POST[$key])){$err=true;break;}
+            foreach(['icmp','dhcp6','ssh','log','crowdsec','bogon','ssh_rl','wg_on','wg_input','wg_lan','wg_internet','wg_profiles6_enabled','wg_profiles6_disable_confirm','wg_lan_to_vpn'] as $key)if(isset($_POST[$key])&&$_POST[$key]!=='1')$err=true;
+            if($err||$_POST['_form_complete']!=='1'||!preg_match('/^[a-f0-9]{64}$/D',$_POST['rev6'])||!in_array($_POST['mode'],['host','router'],true)){flash('Modulo IPv6 incompleto o non valido: nessuna modifica.','err');break;}
+            $V['wg_profiles6']=$_POST['wg_profiles6'];$V['wg_profiles6_enabled']=(isset($_POST['wg_profiles6_enabled'])||iptm_wg_profiles4_enabled($S))?1:0;
+            if(!empty($V['wg_profiles6'])&&!$V['wg_profiles6_enabled']){flash('Attivare i profili IPv6 oppure rimuoverli prima di disattivare.','err');break;}
+            $prevV=array_replace(v6_def(),is_array($S['v6']??null)?$S['v6']:[]);
+            if(iptm_wg6_required($prevV,[])&&!$V['wg_profiles6_enabled']&&$V['wg_profiles6']===''&&($_POST['wg_profiles6_disable_confirm']??'')!=='1'){flash('Confermare esplicitamente la disattivazione delle restrizioni IPv6.','err');break;}
+
             foreach (['mode' => ['host', 'router']] as $k => $l) $V[$k] = in_array($_POST[$k] ?? '', $l, true) ? $_POST[$k] : 'host';
             foreach (['lan_if', 'wan_if'] as $k) { $V[$k] = trim((string)($_POST[$k] ?? '')); if (!v_ok('if', $V[$k])) $err = true; }
             $V['lan_prefix'] = preg_replace('/\s+/', '', (string)($_POST['lan_prefix'] ?? '')); if (!v6_prefixes_ok($V['lan_prefix'])) $err = true;
             $V['ssh_port'] = trim((string)($_POST['ssh_port'] ?? '22')); if (!v_ok('port', $V['ssh_port']) || $V['ssh_port'] === '') $err = true; $V['ports'] = trim((string)($_POST['ports'] ?? '')); if (!v_ok('ports', $V['ports'])) $err = true;
-            foreach (['icmp', 'dhcp6', 'ssh', 'log', 'crowdsec', 'bogon', 'ssh_rl', 'wg_on', 'wg_input', 'wg_lan', 'wg_internet'] as $k) $V[$k] = empty($_POST[$k]) ? 0 : 1; $V['on'] = 1;
+            foreach (['icmp', 'dhcp6', 'ssh', 'log', 'crowdsec', 'bogon', 'ssh_rl', 'wg_on', 'wg_input', 'wg_lan', 'wg_internet','wg_lan_to_vpn'] as $k) $V[$k] = empty($_POST[$k]) ? 0 : 1; $V['on'] = 1;
             $V['wg_prefix'] = preg_replace('/\s+/', '', (string)($_POST['wg_prefix'] ?? '')); if ($V['wg_prefix'] !== '' && !v6_prefixes_ok($V['wg_prefix'])) $err = true;
             $V['wg_if'] = trim((string)($_POST['wg_if'] ?? 'wg0')); if (!v_ok('if', $V['wg_if'])) $err = true;
             $V['wg_port'] = trim((string)($_POST['wg_port'] ?? '51820')); if (!v_ok('port', $V['wg_port']) || $V['wg_port'] === '') $err = true;
             $V['cs_sets'] = preg_replace('/\s+/', '', (string)($_POST['cs_sets'] ?? '')); if (!v_ok('setlist', $V['cs_sets'])) $err = true;
             if ($err) { flash('Valori IPv6 non validi.', 'err'); break; } $V['dot_block']=(int)!empty($S['dot_block']); $V['quic_block']=(int)!empty($S['quic_block']); $S['v6'] = $V;
             $oldV6 = v6_get();
-            try { $newV6=iptm_v6_preserve_managed($oldV6,v6_gen($V),$V['wan_if']); } catch (Throwable $ex) { flash($ex->getMessage(),'err'); break; }
-            if (!v6_put($newV6)) { flash('Impossibile salvare bozza IPv6.', 'err'); break; }
-            try { S_put($S); }
-            catch (Throwable $ex) {
-                // Rollback compensativo della bozza, con CAS per non cancellare
-                // un eventuale salvataggio intervenuto fra le due operazioni.
-                $revWasPresent = array_key_exists('rev6', $_POST);
-                $oldRev = $_POST['rev6'] ?? null; unset($_POST['rev6']);
-                try {
-                    $restored = v6_put($oldV6);
-                    flash('Impostazioni IPv6 non salvate: ' . $ex->getMessage() . ($restored ? ' Bozza ripristinata.' : ' ATTENZIONE: ripristino bozza fallito.'), 'err');
-                } catch (Throwable $recoverErr) {
-                    flash('Impostazioni IPv6 non salvate e bozza non ripristinata: ' . $recoverErr->getMessage(), 'err');
-                } finally { if ($revWasPresent) $_POST['rev6'] = $oldRev; }
-                break;
-            }
+            try { $newV6=iptm_v6_preserve_managed($oldV6,v6_gen($V,(array)($S['iot_policies']??[]),(array)($S['iot_local_ports']??[]),$S),$V['wan_if']); } catch (Throwable $ex) { flash($ex->getMessage(),'err'); break; }
+            try{iptm_stage_settings($S,$draftTxt,$newV6);}catch(Throwable $ex){flash('Bozza IPv6 non salvata: '.$ex->getMessage(),'err');break;}
             flash('Bozza IPv6 generata.'); break;
         }
-        case 'v6_raw': if (!v6_put(str_replace("\r\n", "\n", (string)($_POST['txt'] ?? '')))) { flash('Salvataggio IPv6 fallito.', 'err'); break; } flash('Testo IPv6 salvato nella bozza.'); break;
-        case 'v6_test': { if (!v6_put(str_replace("\r\n", "\n", (string)($_POST['txt'] ?? '')))) { flash('Bozza IPv6 non salvata.', 'err'); break; } [$c, $o, $e] = priv('test6', v6_get()); flash($c === 0 ? '✔ Sintassi IPv6 valida.' : '✖ Errore: ' . trim($o . $e), $c === 0 ? 'ok' : 'err'); break; }
-        case 'v6_apply': { try { $secs = iptm_trial_seconds($_POST['secs'] ?? null); } catch (RuntimeException $e) { flash($e->getMessage(), 'err'); break; } if (!v6_put(str_replace("\r\n", "\n", (string)($_POST['txt'] ?? '')))) { flash('Bozza IPv6 non salvata.', 'err'); break; } unset($_POST['rev6']); if (apply_result(do_apply($secs, '6'))) flash('Regole IPv6 applicate in prova: verifica la rete e conferma.'); break; }
+        case 'v6_raw': if(!is_string($_POST['txt']??null)){flash('Testo IPv6 non valido.','err');break;} if (!v6_put(str_replace("\r\n", "\n", (string)($_POST['txt'] ?? '')))) { flash('Salvataggio IPv6 fallito.', 'err'); break; } flash('Testo IPv6 salvato nella bozza.'); break;
+        case 'v6_test': { if(!is_string($_POST['txt']??null)){flash('Testo IPv6 non valido.','err');break;} if (!v6_put(str_replace("\r\n", "\n", (string)($_POST['txt'] ?? '')))) { flash('Bozza IPv6 non salvata.', 'err'); break; } [$c, $o, $e] = priv('test6', v6_get()); flash($c === 0 ? '✔ Sintassi IPv6 valida.' : '✖ Errore: ' . trim($o . $e), $c === 0 ? 'ok' : 'err'); break; }
+        case 'v6_apply': { if(!is_string($_POST['txt']??null)){flash('Testo IPv6 non valido.','err');break;} try { $secs = iptm_trial_seconds($_POST['secs'] ?? null); } catch (RuntimeException $e) { flash($e->getMessage(), 'err'); break; } if (!v6_put(str_replace("\r\n", "\n", (string)($_POST['txt'] ?? '')))) { flash('Bozza IPv6 non salvata.', 'err'); break; } unset($_POST['rev6']); if (apply_result(do_apply($secs, '6'))) flash('Regole IPv6 applicate in prova: verifica la rete e conferma.'); break; }
         case 'v6_write': {
             // Salvare per il boot SENZA il test rollback può tagliare fuori
             // l'IPv6 al prossimo riavvio. Usare Applica IPv6 + conferma.
@@ -326,7 +304,7 @@ case 'rule_op': {
         case 'draft_reset': @unlink(DATA_DIR . '/draft.rules'); flash('Bozza scartata: ricaricato il file attuale.'); break;
         case 'fw_restore_saved': {
             [$c, $o, $e] = priv('fw-heal', null, ['force']); audit('fw_restore_saved rc=' . $c);
-            flash($c === 0 ? 'Firewall ripristinato dalle regole salvate. ' . trim($o) : 'Ripristino non riuscito: ' . trim($o . $e), $c === 0 ? 'ok' : 'err'); $back = 'p=status'; break;
+            flash($c === 0 ? 'Firewall ripristinato dalle regole salvate. ' . trim($o) : 'Ripristino non riuscito: ' . trim($o . $e), $c === 0 ? 'ok' : 'err'); $back = 'p=apply'; break;
         }
         case 'manual_convert_exact_all': {
             global $M, $draftTxt;
@@ -349,8 +327,7 @@ case 'rule_op': {
                 flash($rep['msg'] ?? 'Conversione fallita', 'err');
                 $back = 'p=manual'; break;
             }
-            S_put($S);
-            put_draft(ser($M));
+            iptm_stage_settings($S,ser($M));$rev=hash('sha256',ser($M));
             $draftTxt = ser($M);
             flash($rep['msg'] . ' Ricarica per analizzare il resto.');
             $back = 'p=manual'; break;
@@ -372,7 +349,7 @@ case 'manual_convert': {
                 $by = []; foreach ($co['rules'] ?? [] as $cr) if (isset(BUILTIN[$cr['t'] ?? '']) && lint_rule((string)$cr['r'])) $by[$cr['t'] . '|' . rchain($cr['r'])][] = ['t' => 'rule', 'r' => $cr['r'], 'on' => true];
                 foreach ($by as $kk => $blk) { [$t, $c] = explode('|', $kk, 2); ensure_table($M, $t); ensure_chain($M, $t, $c); $ti = tb($M, $t); $at = out_of_region($M[$ti]['items'], anchor_index($M[$ti]['items'], $c, (string)($co['an'] ?? 'end'))); array_splice($M[$ti]['items'], $at, 0, $blk); }
             }
-            S_put($S); save_model(); audit($a . ' ' . ($co['name'] ?? $id));
+            iptm_stage_settings($S,ser($M));$rev=hash('sha256',ser($M)); audit($a . ' ' . ($co['name'] ?? $id));
             flash(['copt_toggle' => 'Opzione «' . ($co['name'] ?? '') . '» ' . (empty($co['on']) ? 'attivata' : 'disattivata') . ' nella bozza.', 'copt_delete' => 'Opzione eliminata (le sue regole non sono più nella bozza).', 'copt_unmanage' => 'Opzione sciolta: le regole sono tornate manuali.'][$a] . ($w ? ' Avvisi: ' . implode('; ', $w) : '')); break;
         }
         case 'copt_add': {
@@ -385,12 +362,12 @@ case 'manual_convert': {
             if (!$rules || count($rules) > 200) { flash('Inserisci da 1 a 200 regole, una per riga, nel formato «-A INPUT ...» oppure «nat -A PREROUTING ...».' . ($bad ? ' Non valide: ' . implode(' | ', array_slice($bad, 0, 3)) : ''), 'err'); break; }
             if ($bad) { flash('Righe non valide: ' . implode(' | ', array_slice($bad, 0, 3)) . '. Nulla è stato creato.', 'err'); break; }
             $S = copt_add($S, (string)($_POST['name'] ?? ''), (string)($_POST['an'] ?? 'end'), $rules, (string)($_POST['desc'] ?? ''));
-            $w = regen($M, $S); S_put($S); save_model(); audit('copt_add ' . end($S['custom_opts'])['name']);
+            $w = regen($M, $S); iptm_stage_settings($S,ser($M));$rev=hash('sha256',ser($M)); audit('copt_add ' . end($S['custom_opts'])['name']);
             flash('Opzione personalizzata creata (' . count($rules) . ' regole). Applica la bozza per attivarla nel firewall.' . ($w ? ' Avvisi: ' . implode('; ', $w) : '')); break;
         }
         case 'rules_verify': {
             $report = [];
-            ipsets_prepare();
+            if (($setError=ipsets_prepare())!=='') { flash($setError,'err'); break; }
             [$c, $o, $e] = priv('test', $draftTxt);
             $report[] = ['Sintassi bozza', $c === 0 ? 'ok' : 'err', $c === 0 ? 'iptables-restore --test OK' : trim($o . $e)];
             [$c2, $chk] = priv('rules-check');
@@ -442,49 +419,9 @@ case 'manual_convert': {
             $back = 'p=apply'; break;
         }
         case 'save_file':
-            // Never allow a permanent boot write to interleave a firewall apply
-            // or a concurrent draft edit. Order locks: apply -> draft.
-            $al=@fopen(DATA_DIR.'/apply.lock','c');
-            if (!$al || !@flock($al,LOCK_EX|LOCK_NB)) {
-                if (is_resource($al)) @fclose($al);
-                flash('Altra applicazione in corso: salvataggio annullato.','err');break;
-            }
-            $dl=@fopen(DATA_DIR.'/draft.lock','c');
-            if (!$dl || !@flock($dl,LOCK_EX|LOCK_NB)) {
-                if (is_resource($dl)) @fclose($dl);
-                @flock($al,LOCK_UN);@fclose($al);
-                flash('Bozza occupata: salvataggio annullato.','err');break;
-            }
-            try {
-                if (is_file(DATA_DIR.'/pending.json')) {
-                    flash('Rollback in sospeso: non salvare nuove regole permanenti.','err');break;
-                }
-                if (($ipv6Risk = iptm_mac_ipv6_guard()) !== '') {flash($ipv6Risk, 'err');break;}
-                $onDiskDraft=get_draft();
-                if (!hash_equals(hash('sha256',$draftTxt),hash('sha256',$onDiskDraft))) {
-                    flash('Bozza modificata: salvataggio annullato. Ricarica.','err');break;
-                }
-                try {$removed=iptm_dns_guard_losses(rules_live(),$draftTxt);}
-                catch(RuntimeException $ex){flash('Verifica DoT/DNS impossibile: '.$ex->getMessage(),'err');break;}
-                // Simplified flow: allow saving drafts that drop DNS/DoT guards.
-                if ($removed) {
-                    $GLOBALS['apply_notes'] = $GLOBALS['apply_notes'] ?? [];
-                }
-                ipsets_prepare(); [$c,$o,$e]=priv('test',$draftTxt);
-                if ($c) {flash('Non salvo: bozza non valida. '.herr($o.$e),'err');break;}
-                // draft.lock serializes all ordinary draft writes through commit.
-                [$c,$e]=write_live($draftTxt);
-                if ($c) flash('Scrittura fallita: '.herr($e),'err');
-                else {
-                    if (is_file(DATA_DIR.'/draft.rules') && !@unlink(DATA_DIR.'/draft.rules'))
-                        flash('Regole permanenti salvate, ma bozza non eliminata: controlla lo stato.','err');
-                    else flash('Salvato in '.RULES_FILE.' (backup creato). NON è stato applicato al firewall in esecuzione.');
-                }
-            } finally {
-                @flock($dl,LOCK_UN);@fclose($dl);
-                @flock($al,LOCK_UN);@fclose($al);
-            }
-            break;
+            // Legacy POST remains recognized but cannot bypass a protected trial.
+            flash('Salvataggio permanente consentito soltanto dopo Applica in prova e Conferma. Nessuna modifica eseguita.', 'err');
+            $back='p=apply'; break;
         case 'apply':
             try { $secs = iptm_trial_seconds($_POST['secs'] ?? null); } catch (RuntimeException $e) { flash($e->getMessage(), 'err'); break; }
             if (apply_result(do_apply($secs, '4', false, true))) flash('Regole applicate in prova: verifica la rete e conferma.');

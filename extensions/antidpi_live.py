@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Guarded forwarding-only NFQUEUE trial with explicit, rollback-protected boot persistence.
 
-Persistence is opt-in only after the administrator confirms a live trial. A boot
+Explicit enable activates the saved profile and persistence after local checks. A boot
 job rechecks profile hashes and local routing before installing rules; an
 independent timer disables persistence after boot failures.
 """
@@ -14,6 +14,7 @@ LOCK=pathlib.Path('/run/lock/iptm-antidpi-live.lock')
 CHAIN='IPTM_DPI_TRIAL'
 UNIT='iptm-antidpi-trial'
 GRACE=120
+AUTO_GRACE=300
 # The independent systemd timer must invoke the very same verified release.
 SCRIPT=str(pathlib.Path(__file__).resolve())
 ENGINE_MOD_DIR=pathlib.Path(__file__).resolve().parent
@@ -267,23 +268,27 @@ def cleanup(state):
     errors=[]
     try:remove_chain()
     except TrialError as e:errors.append(str(e))
-    try:cmd(['systemctl','stop',UNIT+'.service'],15,check=False)
+    try:
+        rc=cmd(['systemctl','stop',UNIT+'.service'],15,check=False)
+        if rc and cmd(['systemctl','is-active','--quiet',UNIT+'.service'],8,check=False) not in (3,4):
+            raise TrialError('Arresto servizio non verificato')
     except TrialError as e:errors.append(str(e))
     if errors:raise TrialError('Ripristino Anti-DPI incompleto: '+'; '.join(errors))
     STATE.unlink(missing_ok=True)
 
-def apply_start(engine,boot=False):
+def apply_start(engine,boot=False,auto=False):
     if current():raise TrialError('Prova precedente in corso: confermare o arrestare')
     preview(engine)
     cfg,argv=config(engine)
     token=secrets.token_hex(12)
+    grace=AUTO_GRACE if auto else GRACE
     state={'token':token,'engine':engine,'started':int(time.time()),
-           'until':int(time.time())+GRACE,'status':'pending','boot':bool(boot),'config_sha':config_digest(cfg)}
+           'until':int(time.time())+grace,'status':'pending','boot':bool(boot),'auto':bool(auto),'config_sha':config_digest(cfg)}
     write_state(state)
     try:
         # Timer is independent; arm BEFORE any live rule or daemon is started.
         secure_file(pathlib.Path(SCRIPT))
-        cmd(['systemd-run','--quiet','--unit='+timer(token),'--on-active='+str(GRACE)+'s',
+        cmd(['systemd-run','--quiet','--unit='+timer(token),'--on-active='+str(grace)+'s',
              '/usr/bin/python3','-B',SCRIPT,'watchdog',token],15)
         cmd(['systemctl','is-active','--quiet',timer(token)+'.timer'],8)
         cmd(['systemd-run','--quiet','--unit='+UNIT,'--property=Restart=on-failure',
@@ -305,8 +310,37 @@ def apply_start(engine,boot=False):
         try:cleanup(state)
         except TrialError:pass # independent timer still armed to retry
         raise
-    return {'ok':True,'state':'pending','rollback_seconds':GRACE,
+    return {'ok':True,'state':'pending','rollback_seconds':grace,
             'engine':engine,'note':'NFQUEUE attiva temporaneamente SOLO sul FORWARD; conferma dopo una prova LAN.'}
+
+def enable_persistent(engine,state):
+    # Called under the same domain lock and mutation admission as start.
+    if state:
+        if state.get('engine')!=engine or state.get('status')!='confirmed':
+            raise TrialError('Disabilita prima Anti-DPI già in esecuzione o in prova')
+        return persistence_enable(state)
+    apply_start(engine,auto=True)
+    state=current()
+    if not state or state.get('status')!='pending' or not state.get('auto'):
+        raise TrialError('Stato nuova attivazione non verificabile; watchdog attivo')
+    try:
+        cfg,_=config(engine)
+        if config_digest(cfg)!=state['config_sha']:
+            raise TrialError('Profilo cambiato durante attivazione')
+        cmd(['ip','link','show','dev',cfg['wan_if']],6)
+        # persistence_enable verifies service, jump and digest. Keep the
+        # rollback timer armed until persistence and local checks succeed.
+        persistence_enable(dict(state,status='confirmed'))
+        return confirm_trial(state)
+    except BaseException as exc:
+        errors=[]
+        try:persistence_disable()
+        except Exception as e:errors.append(str(e))
+        try:cleanup(state)
+        except Exception as e:errors.append(str(e))
+        if errors:raise TrialError('Attivazione fallita; recupero incompleto: '+'; '.join(errors)) from exc
+        raise
+
 
 def main(op,engine=None,token=None):
     if os.geteuid()!=0:raise TrialError('Richiesti privilegi root')
@@ -317,21 +351,26 @@ def main(op,engine=None,token=None):
         state=current()
         if op=='status':
             persisted=persistent()
-            return {'ok':True,'state':state['status'] if state else 'inactive',
+            status=state['status'] if state else 'inactive'
+            if status=='confirmed' and (cmd(['systemctl','is-active','--quiet',UNIT+'.service'],5,False)!=0 or cmd(['iptables','-t','mangle','-C','FORWARD','-j',CHAIN],5,False)!=0):
+                status='degraded'
+            return {'ok':True,'state':status,
                     'engine':state['engine'] if state else None,
                     'persistent':bool(persisted and persisted.get('enabled')),
                     'persistent_engine':persisted['engine'] if persisted and persisted.get('enabled') else None,
                     'seconds_remaining':max(0,state['until']-int(time.time())) if state and state['status']=='pending' else 0}
         if op=='preflight':return preview(engine)
         if op=='start':return apply_start(engine)
+        if op=='enable':return enable_persistent(engine,state)
         if op=='boot':return boot_recover()
         if op=='boot-health':return confirm_boot(state) if state and state['token']==token else {'ok':True,'skipped':True}
         if op=='persist-enable':return persistence_enable(state)
         if op=='persist-disable':return persistence_disable()
         if op=='watchdog':
             if not state or state['token']!=token or state['status']=='confirmed':return {'ok':True,'changed':False}
-            cleanup(state)
-            if state.get('boot'):persistence_disable()
+            try:
+                if state.get('boot') or state.get('auto'):persistence_disable()
+            finally:cleanup(state)
             return {'ok':True,'changed':True,'reverted':True}
         if op=='stop':
             persistence_disable()
@@ -351,7 +390,7 @@ if __name__=='__main__':
         a=sys.argv[1:]
         if len(a) not in (1,2,3):raise TrialError('Argomenti non validi')
         action=a[0]
-        if action in ('preflight','start') and len(a)==2 and a[1] in ('zapret2','classic'):
+        if action in ('preflight','start','enable') and len(a)==2 and a[1] in ('zapret2','classic'):
             result=coordinated_main(action,engine=a[1])
         elif action in ('watchdog','boot-health') and len(a)==2 and re.fullmatch('[a-f0-9]{24}',a[1]):
             result=coordinated_main(action,token=a[1])

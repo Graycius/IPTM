@@ -5,9 +5,9 @@ function pg_apply_extra() {
     $hasS = is_file(DATA_DIR . '/settings.json'); $hasReg = str_contains(ser($M), '# >>> IPTM:');
     if ($hasS && $hasReg) {
         $M2 = $M; regen($M2, S_get());
-        if (!rules_equiv(ser($M2), ser($M))) { [$ad, $rm] = model_delta(ser($M), ser($M2)); echo '<div class="msg err">⚠ La bozza contiene blocchi gestiti che NON corrispondono alle impostazioni salvate (rigenerandoli: +' . $ad . ' / −' . $rm . ' regole). Un «Salva» nelle pagine di impostazioni li sovrascriverebbe: controlla prima la differenza qui sotto.<form method=post data-iptm-layout="mt8">' . fh('p=apply') . '<input type=hidden name=action value=regen_now><button class=s>↻ Rigenera la bozza dalle impostazioni</button></form></div>'; }
+        if (!rules_equiv(ser($M2), ser($M))) { [$ad, $rm] = model_delta(ser($M), ser($M2)); echo '<div class="msg err">⚠ La bozza contiene blocchi gestiti che NON corrispondono alle impostazioni salvate (rigenerandoli: +' . $ad . ' / −' . $rm . ' regole). Un «Salva» nelle pagine di impostazioni li sovrascriverebbe: Controlla le differenze nella bozza e usa «Rigenera tutte le regole» in alto se vuoi ricostruire i blocchi gestiti.</div>'; }
     } elseif ($hasS && !$hasReg && gen_sections(S_get())[0]) {
-        echo '<div class="msg err">⚠ Le impostazioni gestite esistono ma la bozza/il file non contiene i blocchi generati (forse hai scartato la bozza dopo l\'importazione). Un «Salva» verrebbe rifiutato per proteggere le tue regole. Per riallineare: Importa regole → «Azzera impostazioni» e reimporta.</div>';
+        echo '<div class="msg err">⚠ Le impostazioni gestite esistono ma la bozza/il file non contiene i blocchi generati (forse hai scartato la bozza dopo l\'importazione). Un «Salva» verrebbe rifiutato per proteggere le tue regole. Per riallineare dalle impostazioni già salvate usa «Rigenera tutte le regole» in alto, dopo aver verificato le regole manuali.</div>';
     }
     echo '<div class=card><h3>Cosa succede alle regole create da altri programmi</h3><p class=mut>Caricare un file sostituisce <b>tutte</b> le tabelle: ciò che Docker, CrowdSec, fail2ban o i tuoi script aggiungono a runtime sparisce finché non viene ricreato. Dopo ogni applicazione l\'helper riavvia i servizi e lancia lo script indicati qui sotto: se mancano, i client perdono la connessione.</p>';
     if (!$R['ok']) echo '<p class=mut>Stato del kernel non leggibile.</p>';
@@ -289,6 +289,8 @@ function pg_crowdsec() {
     }
 
     if ($tab === 'firewall') {
+        $det=cs_detect();
+        if (!$ro && (!empty($det['sets'])||!empty($det['chain']))) {echo '<form method=post>'.fh('p=crowdsec&t=firewall').'<input type=hidden name=action value=cs_autodetect><button class=s>Collega CrowdSec rilevato</button></form>'; }
         [, $bst] = priv('cs-bouncer-status');
         $mode = ''; $chainOk = false; $apiOk = false; $jumps = [];
         foreach (explode("\n", trim($bst)) as $l) {
@@ -338,11 +340,7 @@ function pg_crowdsec() {
 
         echo '<h3>Integrazione con la bozza firewall</h3>';
         echo '<p class=mut>Dopo il setup del bouncer, abilita l\'integrazione cosi\' che ad ogni «Applica» le catene vengano ripassate al bouncer (che altrimenti perde gli agganci).</p>';
-        $b = opt_rows($S, [
-            ['crowdsec', 'r', 'Abilita l\'integrazione con il firewall', 'Indica al bouncer su quali catene agganciarsi e lo riavvia dopo ogni «Applica». I set li gestisce il bouncer.'],
-            ['cs_docker', 'r', 'Includi anche DOCKER-USER'],
-        ]);
-        echo s_form('security', $b, 'p=crowdsec&t=firewall', true);
+        echo '<p><a class="btn s" href="?p=security">Configura integrazione firewall</a></p>';
         echo '<p class=mut>I set <code>crowdsec-blacklists-N</code> compaiono solo quando ci sono decisioni attive: e\' normale vederli vuoti all\'inizio.</p>';
     }
     echo '</section>';
@@ -417,52 +415,4 @@ function pg_harden() {
 
 
 
-/** Post-upgrade feature adoption wizard: plan-only, no live changes. */
-function iptm_migration_catalog(): array {
-    return [
-      'lan' => ['Rete / NetworkManager', 'Bond, VLAN, multi-NIC e indirizzi aggiuntivi', 'p=multinic', 'network'],
-      'dhcp' => ['DHCP', 'Pi-hole primario e secondo DHCP isolato', 'p=multinic', 'network'],
-      'dns' => ['DNS e privacy', 'Pi-hole, Unbound, DNSCrypt e controlli TLS', 'p=dns', 'dns'],
-      'firewall' => ['Firewall e NAT', 'IPv4 multi-subnet, anti-lockout, ACL e port forwarding', 'p=security', 'network'],
-      'qos' => ['CAKE e IFB', 'Shaping, watchdog e limiti confermati', 'p=sqm', 'network'],
-      'dscp' => ['Priorità DSCP', 'Priorità IPv4 upload e download, da verificare prima di attivare', 'p=sqm', 'network'],
-      'crowdsec' => ['CrowdSec', 'Log e parser installati, bouncer separato', 'p=crowdsec', 'security'],
-      'suricata' => ['Suricata', 'IDS/IPS: interfacce e regole da validare', 'p=ips', 'security'],
-      'iot' => ['Zone e IoT', 'Migrazione IoT Warden, VLAN e inventario MAC', 'p=zones', 'network'],
-      'antidpi' => ['Anti-DPI', 'Conservazione dei profili, nessun NFQUEUE abilitato dal wizard', 'p=dns', 'security'],
-      'wireguard' => ['WireGuard', 'Inventario tunnel e conservazione delle chiavi', 'p=vpn', 'network'],
-      'retention' => ['Backup e retention', 'Verifica degli snapshot prima della pulizia legacy', 'p=config', 'system'],
-      'sysctl' => ['Sysctl e IPv6', 'Esamina le differenze senza cambiare connettività', 'p=health', 'system'],
-    ];
-}
-function pg_upgrade_wizard(): void {
-    $cat=iptm_migration_catalog();
-    $saved=DATA_DIR.'/feature-migration-plan.json';
-    $cur=null;
-    if (is_file($saved) && !is_link($saved) && filesize($saved)<65536)
-        $cur=json_decode((string)file_get_contents($saved),true);
-    $preview=$_SESSION['iptm_feature_migration_preview']??null;
-    $ro=($_SESSION['role']??'viewer')!=='admin';
-    echo '<div class="iptm-task-intro"><div><span class="iptm-eyebrow">AGGIORNAMENTO / MIGRAZIONE</span><h2>Wizard delle nuove funzioni</h2><p>Inventario → Selezione → Anteprima → Piano salvato → Configurazione e verifica. Nessuna policy viene attivata in questa pagina.</p></div><a class="btn s" href="?p=update">Aggiornamenti</a></div>';
-    echo '<div class="iptm-safety-note"><strong>Preflight obbligatorio</strong><span>Verifica backup, SSH, DNS dei client, DHCP, NAT, watchdog e stato Apply. Un piano salvato non è una conferma di sicurezza e non riavvia alcun servizio.</span></div>';
-    echo '<div class="card"><h3>1 · Rilevamento</h3><p>Release attiva <code>'.h(APP_VERSION).'</code>. Il rilevamento indica solo disponibilità software: non certifica che i servizi funzionino.</p>';
-    echo '<p class="mut">Configurazioni legacy e regole manuali non vengono cancellate. Usa la conversione assistita, confronta i risultati e conserva il backup precedente.</p>';
-    echo '<div class="ops"><a class="btn s" href="?p=health">Audit DietPi</a><a class="btn s" href="?p=piholehealth">Pi-hole e DNS</a><a class="btn s" href="?p=manual">Regole legacy</a><a class="btn s" href="?p=sqm">QoS e watchdog</a><a class="btn s" href="?p=config">Verifica backup</a></div></div>';
-    echo '<div class="card"><h3>2 · Scegli cosa configurare</h3><form method="post" action="?p=upgrade-wizard">'.fh('p=upgrade-wizard').'<input type="hidden" name="action" value="feature_migration_preview">';
-    $chosen=is_array($preview)?($preview['selected']??[]):(is_array($cur)?($cur['selected']??[]):[]);
-    foreach ($cat as $id=>$item) {
-        $checked=in_array($id,(array)$chosen,true)?' checked':'';
-        echo '<label class="iptm-migration-option" style="display:flex;gap:12px;align-items:flex-start;padding:12px;border-bottom:1px solid var(--line,#ccc)"><input type="checkbox" name="features[]" value="'.h($id).'"'.$checked.' style="width:18px;height:18px;flex:none;margin:3px 0"><span><b>'.h($item[0]).'</b><small style="display:block;opacity:.8">'.h($item[1]).'</small></span></label>';
-    }
-    if (!$ro) echo '<p><button type="submit">Genera anteprima di migrazione</button></p>';
-    echo '</form></div>';
-    if (is_array($preview)) {
-       echo '<div class="card"><h3>3 · Anteprima (nessuna applicazione)</h3><p>Funzioni selezionate: <b>'.count($preview['selected']??[]).'</b>. Ogni funzione va configurata e verificata singolarmente, mediante le proprie pagine.</p><ul>';
-       foreach ($preview['selected']??[] as $id) if (isset($cat[$id])) echo '<li>'.h($cat[$id][0]).' · <a href="?'.h($cat[$id][2]).'">Apri configurazione</a></li>';
-       echo '</ul><p class="mut">Le configurazioni e i segreti esistenti rimangono invariati; nessun file legacy viene cancellato.</p>';
-       if (!$ro) echo '<form method="post" action="?p=upgrade-wizard">'.fh('p=upgrade-wizard').'<input type="hidden" name="action" value="feature_migration_save"><button type="submit">Salva piano (NON applica alla rete)</button></form>';
-       echo '</div>';
-    }
-    if (is_array($cur)) echo '<div class="card"><h3>4 · Piano salvato</h3><p>Il piano è registrato come bozza di migrazione; le funzioni non sono attivate automaticamente.</p><p>Creato: <code>'.h((string)($cur['created']??'')).'</code> · Selezionate: '.count($cur['selected']??[]).'</p></div>';
-    echo '<div class="card"><h3>5 · Conferma operativa e pulizia legacy</h3><p>Esegui manualmente i controlli DNS dei client, NAT/FORWARD, DHCP, CAKE/IFB, backup e Apply. Soltanto dopo conferma e test post-riavvio valuta il ritiro delle funzioni legacy con gli strumenti specifici.</p><p class="mut">Pulizia automatica di file sconosciuti, catene attive, cron, script IoT Warden e vecchie release bloccata per motivi di sicurezza.</p></div>';
-}
+

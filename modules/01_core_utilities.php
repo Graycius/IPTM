@@ -226,7 +226,7 @@ function iptm_login_failures_prune(array $entries, int $now, string $current, in
     $clean = [];
     foreach ($entries as $address => $times) {
         if (!is_string($address) || strlen($address) > 100 || !is_array($times)) continue;
-        if ($address !== $current && filter_var($address, FILTER_VALIDATE_IP) === false) continue;
+        if ($address !== $current && filter_var($address, FILTER_VALIDATE_IP) === false && !preg_match('/^acct:[a-z0-9_.-]{2,20}$/D', $address)) continue;
         $valid=[];
         // No source needs more than eight timestamps for a five-attempt limit.
         foreach (array_slice($times, -32) as $t) {
@@ -373,7 +373,7 @@ function run(array $cmd, ?string $in = null, float $timeout = 30.0, int $maxOutp
     }
     return [$rc, $out, trim($err)];
 }
-const KC_RO = ['release-list', 'compat6-readiness', 'svc-state', 'cat', 'cat6', 'test', 'test6', 'rollback-prepare', 'rules-performance', 'v6cap', 'v6diag', 'save', 'save6', 'savec', 'journal', 'conf', 'ping', 'notice-status', 'ipset-info', 'ipset-test', 'ipset-hits', 'cs-status', 'conns', 'leases', 'suricata', 'selftest', 'backend', 'lists-status', 'sqm-status', 'sqm-v2-status', 'sqm-v3-status', 'security-integrations', 'suricata-eve-summary', 'sqm-probe', 'sqm-calibrate-status', 'sqm-safe-status', 'sqm-safe-preflight', 'version', 'post-suggest', 'compat', 'tool-status', 'tool-log', 'tool-logs', 'f2b-status', 'cs-decisions', 'vnstat-json', 'watch-status', 'capture', 'wg-status', 'wg-peer-conf', 'wg-peer-qr', 'cs-info', 'cs-collections', 'cs-log-discover', 'cs-scenarios', 'cs-metrics', 'cs-alerts', 'cs-bouncers', 'cs-allowlist', 'cs-acquis', 'su-info', 'su-alerts', 'su-stats', 'su-sources', 'su-config', 'su-test', 'su-rules-list', 'su-local-get', 'cs-parsers', 'cs-bouncer-get', 'cs-bouncer-status', 'cs-simulation', 'rules-check', 'ti-check', 'ti-summary', 'sec-audit', 'sysctl-audit', 'dns-status', 'dns-test'];
+const KC_RO = ['release-list', 'compat6-readiness', 'svc-state', 'cat', 'cat6', 'test', 'test6', 'rollback-prepare', 'rollback-wait-sets', 'rules-performance', 'v6cap', 'v6diag', 'save', 'save6', 'savec', 'journal', 'conf', 'ping', 'notice-status', 'ipset-info', 'ipset-test', 'ipset-hits', 'cs-status', 'conns', 'leases', 'suricata', 'selftest', 'backend', 'lists-status', 'sqm-status', 'sqm-v2-status', 'sqm-v3-status', 'security-integrations', 'suricata-eve-summary', 'sqm-probe', 'sqm-calibrate-status', 'sqm-safe-status', 'sqm-safe-preflight', 'version', 'post-suggest', 'compat', 'tool-status', 'tool-log', 'tool-logs', 'f2b-status', 'cs-decisions', 'vnstat-json', 'watch-status', 'capture', 'wg-status', 'wg-peer-conf', 'wg-peer-qr', 'cs-info', 'cs-collections', 'cs-log-discover', 'cs-scenarios', 'cs-metrics', 'cs-alerts', 'cs-bouncers', 'cs-allowlist', 'cs-acquis', 'su-info', 'su-alerts', 'su-stats', 'su-sources', 'su-config', 'su-test', 'su-rules-list', 'su-local-get', 'cs-parsers', 'cs-bouncer-get', 'cs-bouncer-status', 'cs-simulation', 'rules-check', 'ti-check', 'ti-summary', 'sec-audit', 'sysctl-audit', 'dns-status', 'dns-test'];
 function kc(string $k, callable $f) { return $GLOBALS['_kc'][$k] ??= $f(); }   // cache per richiesta di letture del kernel; si azzera dopo ogni comando che modifica lo stato
 function priv(string $cmd, ?string $in = null, array $args = []): array {
     $readonly = ($cmd==='release-cleanup' && in_array(($args[0]??''),['preview','select-preview','migrate-preview','archive-preview'],true)) || in_array($cmd, KC_RO, true) || (($cmd === 'qos-policy' && ($args[0]??'')==='status') || ($cmd === 'upgrade-cleanup' && in_array(($args[0]??''),['scan','report'],true)) || ($cmd === 'qos-engine' && in_array(($args[0]??''),['status','inspect','calibrate-status','auto-status','traffic-inspect'],true)) || ($cmd === 'security-stack' && in_array(($args[0]??''),['status','plan','suricata-sources'],true)) || ($cmd === 'nm-editor' && in_array(($args[0]??''),['inventory','preview','trial-status'],true))) || ($cmd === 'ipv6-control' && ($args[0] ?? '') === 'status') || ($cmd === 'dns-guard' && in_array(($args[0] ?? ''), ['status','events','preview'], true)) || ($cmd === 'multi-nic' && in_array(($args[0]??''), ['inventory','status'], true)) || ($cmd === 'anti-dpi-sources' && in_array(($args[0] ?? ''), ['status','catalog'], true));
@@ -387,7 +387,16 @@ function priv(string $cmd, ?string $in = null, array $args = []): array {
         : (($cmd === 'maintenance' && ($args[0] ?? '') === 'preflight') ? 45.0
         : (($cmd === 'maintenance' || $cmd === 'security') ? 300.0 : ($readonly ? 12.0 : 180.0)))))));
     if ($cmd==='security-stack' && ($args[0]??'')==='suricata-sources') $deadline=30.0;
-    if ($cmd==='rollback-run') $deadline=240.0;
+    if ($cmd==='rollback-run') $deadline=1500.0;
+    if ($cmd==='rollback-sets') $deadline=300.0;
+    if ($cmd==='rollback-wait-sets') $deadline=240.0;
+    if ($cmd==='rollback-prepare' || $cmd==='test' || $cmd==='test6') $deadline=120.0;
+    if ($cmd==='ipset-info') $deadline=45.0;
+    if ($cmd==='ipset-opt-test') $deadline=135.0;
+    if ($cmd==='ipset-load' || $cmd==='ipset-persist' || $cmd==='ipset-persist-candidate' || $cmd==='ipset-aggregate' || $cmd==='ipset-mac-prepare' || $cmd==='ipset-mac-verify') $deadline=360.0;
+    if ($cmd==='rescue' && ($args[0]??'')==='save') $deadline=360.0;
+    if (in_array($cmd,['post','post-restart','cs-bouncer-set'],true)) $deadline=420.0;
+    if ($cmd==='cs-bouncer-setup' || $cmd==='cs-svc') $deadline=1000.0;
     if ($cmd==='su-update' || ($cmd==='security-stack' && in_array(($args[0]??''),['suricata-apply','suricata-refresh'],true))) $deadline=600.0;
     // Only small stable read-only status commands: avoid repeated sudo/systemctl
     // launches on old ARM hardware. Cache is request-local and invalidated by
@@ -441,25 +450,41 @@ function iptm_read_local_state(string $path, int $limit = 2097152, bool $allowEm
 }
 function atomic_data_write(string $path, string $data, int $mode = 0600): bool {
     $dir = dirname($path);
-    if (!is_dir($dir) && !@mkdir($dir, 0700, true)) return false;
+    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) return false;
+    if (is_link($dir) || ($mode & 0022) || ($mode & ~0777)) return false;
+    $real = realpath($dir);
+    if ($real === false) return false;
+    $snapshot = static function(string $name) {
+        clearstatcache(true, $name);
+        $st = @lstat($name);
+        if ($st === false) return null;
+        if (($st['mode'] & 0170000) !== 0100000 || $st['nlink'] !== 1 || ($st['mode'] & 0022)) return false;
+        return array_intersect_key($st, array_flip(['dev','ino','mode','nlink','uid','gid','size','mtime','ctime']));
+    };
+    $previous = $snapshot($path);
+    if ($previous === false) return false;
     $tmp = @tempnam($dir, '.iptm-');
     if ($tmp === false) return false;
-    $ok = false; $fp = @fopen($tmp, 'wb');
-    if ($fp !== false) {
-        @chmod($tmp, $mode);
-        $len = strlen($data); $off = 0;
-        while ($off < $len) {
-            $n = @fwrite($fp, substr($data, $off, 65536));
-            if ($n === false || $n === 0) break;
-            $off += $n;
-        }
-        $ok = ($off === $len) && @fflush($fp);
-        if ($ok && function_exists('fsync')) $ok = @fsync($fp);
-        @fclose($fp);
-    }
-    if ($ok) $ok = @chmod($tmp, $mode) && @rename($tmp, $path);
-    if (!$ok) @unlink($tmp);
-    return $ok;
+    $ok = false;
+    try {
+        // tempnam can silently fall back to the system temporary directory.
+        if (dirname($tmp) !== $real || !@chmod($tmp, $mode)) return false;
+        $fp = @fopen($tmp, 'r+b');
+        if ($fp === false) return false;
+        try {
+            $len = strlen($data); $off = 0;
+            while ($off < $len) {
+                $n = @fwrite($fp, substr($data, $off, 65536));
+                if ($n === false || $n === 0) break;
+                $off += $n;
+            }
+            $written = ($off === $len) && @fflush($fp);
+            if ($written && function_exists('fsync')) $written = @fsync($fp);
+        } finally { $closed = @fclose($fp); }
+        if (!$written || !$closed || $snapshot($path) !== $previous || realpath($dir) !== $real || is_link($dir)) return false;
+        $ok = @rename($tmp, $path);
+        return $ok;
+    } finally { if (!$ok) @unlink($tmp); }
 }
 function get_draft(): string {
     // A rename atomically replaces the draft: readers need no advisory lock on
@@ -475,12 +500,9 @@ function put_draft(string $t): bool {
     // Lock a STABLE sidecar inode, not draft.rules (renamed on each write).
     // Compare while holding the lock: a POST revision check alone is racy.
     if (!is_dir(DATA_DIR) && !@mkdir(DATA_DIR, 0700, true) && !is_dir(DATA_DIR)) return false;
-    $lock = @fopen(DATA_DIR . '/draft.lock', 'c');
-    if (!$lock || !@flock($lock, LOCK_EX)) {
-        if (is_resource($lock)) fclose($lock);
-        throw new RuntimeException('Lock della bozza non disponibile');
-    }
+    $lock = iptm_identity_lock(DATA_DIR . '/draft.lock');
     try {
+        if(iptm_stage_journal_pending())throw new RuntimeException('Recuperare prima la transazione di configurazione.');
         $f = DATA_DIR . '/draft.rules';
         $cur = iptm_read_local_state($f, 4194304, true);
         if ($cur === null) $cur = rules_live();
@@ -502,12 +524,9 @@ function iptm_draft_remove_if_same(string $expected, string $fam='4'): bool {
     $is6=$fam==='6';
     $base=DATA_DIR . ($is6?'/draft6':'/draft');
     $file=$base.'.rules';
-    $lock=@fopen($base.'.lock','c');
-    if (!$lock || !@flock($lock,LOCK_EX)) {
-        if (is_resource($lock)) @fclose($lock);
-        throw new RuntimeException('Lock bozza non disponibile: mantenere la bozza');
-    }
+    $lock=iptm_identity_lock($base.'.lock');
     try {
+        if(iptm_stage_journal_pending())return false;
         $current=iptm_read_local_state($file, 4194304, true);
         if ($current === null) return true;
         if (!hash_equals(hash('sha256',$expected),hash('sha256',$current))) return false;
@@ -548,7 +567,7 @@ function iptm_rules_backup_path(string $name): ?string {
 function iptm_rules_backup_read(string $name): string {
     $path=iptm_rules_backup_path($name);
     if($path===null)throw new RuntimeException('Backup regole non trovato o non consentito.');
-    $data=@file_get_contents($path,false,null,0,4194305);
+    $data=iptm_read_local_state($path,4194304);
     if(!is_string($data)||trim($data)===''||strlen($data)>4194304)throw new RuntimeException('Backup vuoto, illeggibile o oltre 4 MiB.');
     return $data;
 }

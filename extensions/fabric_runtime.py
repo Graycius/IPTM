@@ -27,7 +27,7 @@ import time
 
 from multinic_manager import inventory, read_profile, validate, ValidationError
 
-VERSION = '6.0.41'
+VERSION = '6.99.23'
 STATE_DIR = Path('/var/lib/iptm-fabric-runtime')
 STATE = STATE_DIR / 'fabric-trial.json'
 LOCK = STATE_DIR / 'fabric-trial.lock'
@@ -86,7 +86,7 @@ def locking(path: Path | None = None):
 
 
 def _links(*, runner=None):
-    result = call(['ip', '-j', 'link', 'show'], runner=runner)
+    result = call(['ip', '-j', '-d', 'link', 'show'], runner=runner)
     try:
         rows = json.loads(result.stdout)
         return {x['ifname']: x for x in rows if isinstance(x, dict) and isinstance(x.get('ifname'), str)}
@@ -127,6 +127,13 @@ def plan(doc: dict, live: dict, links: dict) -> dict:
         if links[parent].get('master') or links[parent].get('linkinfo', {}).get('info_kind') in {'bond','bridge','vlan'}:
             raise TrialError(f'{parent}: parent già controllato da un bridge/bond/VLAN')
         if v['vid'] not in range(1,4095): raise TrialError('VLAN ID non valido')
+        # Reject the same VLAN ID already present on this parent under another name.
+        for existing in links.values():
+            info = existing.get('linkinfo', {})
+            same_parent = (existing.get('link') == parent or
+                           (links[parent].get('ifindex') is not None and existing.get('link_index') == links[parent]['ifindex']))
+            if same_parent and info.get('info_kind') == 'vlan' and info.get('info_data', {}).get('id') == v['vid']:
+                raise TrialError(f'{parent}: VLAN {v["vid"]} già presente con un altro nome')
         results.append({'name': name, 'parent': parent, 'vid': v['vid'], 'zone': v['zone']})
     if len({x['name'] for x in results}) != len(results):
         raise TrialError('VLAN duplicate')
@@ -178,20 +185,29 @@ def _timer_cancel(*, runner=None):
     call(['systemctl', 'stop', TIMER + '.timer'], runner=runner, check=False)
 
 
+def _owned_vlan(details, item, token, links):
+    if not isinstance(details, dict): return False
+    info=details.get('linkinfo', {})
+    parent=links.get(item['parent'], {})
+    same_parent=(details.get('link') == item['parent'] or
+                 (parent.get('ifindex') is not None and details.get('link_index') == parent['ifindex']))
+    return (details.get('ifalias') == f'iptm-fabric-{token}' and same_parent
+            and info.get('info_kind') == 'vlan' and info.get('info_data', {}).get('id') == item['vid'])
+
+
 def _remove_owned(doc: dict, *, runner=None):
     removed=[]; failed=[]
     links=_links(runner=runner)
     for item in reversed(doc.get('vlans', [])):
-        name=item['name']; marker=f"iptm-fabric-{doc['token']}"
+        name=item['name']
         if name not in links:continue
         # Ignore names which may have been recreated by an external manager.
         r=call(['ip','-j','-d','link','show','dev',name],runner=runner,check=False)
         try:
             details=json.loads(r.stdout)[0]
-            alias=details.get('ifalias', '')
         except (ValueError, IndexError, KeyError, TypeError):
-            alias=''
-        if r.returncode or alias != marker:
+            details={}
+        if r.returncode or not _owned_vlan(details,item,doc['token'],links):
             failed.append(f'{name}: alias transazione non corrispondente; intervento manuale necessario')
             continue
         try:
@@ -233,17 +249,19 @@ def apply(expected_hash: str, *, runner=None, live=None, links=None, draft=None)
         raise
     try:
         for item in doc['vlans']:
+            if int(time.time()) >= doc['deadline']: raise TrialError('Tempo prova esaurito')
             name=item['name']
             # Re-check against a concurrent manager creating the same interface.
             if name in _links(runner=runner):raise TrialError(name+': interfaccia comparsa durante attivazione')
-            call(['ip','link','add','link',item['parent'],'name',name,'type','vlan','id',str(item['vid'])],runner=runner)
-            try:
-                call(['ip','link','set','dev',name,'alias',f'iptm-fabric-{token}'],runner=runner)
-            except TrialError:
-                # This invocation has just created the name; do not leave an
-                # alias-less orphan which the conservative rollback can't own.
-                call(['ip','link','delete','dev',name],runner=runner,check=False)
-                raise
+            # Set the ownership marker in the same netlink creation request.
+            # Never delete an unmarked interface if creation fails or times out.
+            call(['ip','link','add','link',item['parent'],'name',name,'alias',f'iptm-fabric-{token}',
+                  'type','vlan','id',str(item['vid'])],runner=runner)
+            current=_links(runner=runner)
+            if not _owned_vlan(current.get(name,{}),item,token,current):
+                raise TrialError(name+': identità VLAN non verificata dopo creazione')
+            # Suppress automatic IPv6 link-local creation; this is a L2-only trial.
+            call(['ip','link','set','dev',name,'addrgenmode','none'],runner=runner)
             call(['ip','link','set','dev',name,'up'],runner=runner)
         return {'ok':True,'status':'pending','token':token,'expires':doc['deadline'],
                 'changes':[v['name'] for v in doc['vlans']], 'confirm':'console-only; no persistence after reboot'}
@@ -283,12 +301,12 @@ def action(op: str, token: str='', *, runner=None):
             for row in doc['vlans']:
                 if row['name'] not in links: raise TrialError('VLAN sparita: '+row['name'])
                 item=call(['ip','-j','-d','link','show','dev',row['name']],runner=runner)
-                if json.loads(item.stdout)[0].get('ifalias')!=f"iptm-fabric-{doc['token']}":
+                if not _owned_vlan(json.loads(item.stdout)[0],row,doc['token'],links):
                     raise TrialError('VLAN non posseduta da IPTM: '+row['name'])
             doc['status']='confirmed';atomic_state(doc)
             _timer_cancel(runner=runner)
             return {'ok':True,'status':'confirmed','persistent':False}
-        if op in {'expire','boot-recover'} and doc['status']!='pending':
+        if op in {'expire','boot-recover'} and doc['status'] not in {'pending','rollback-incomplete'}:
             return {'ok':True,'status':doc['status']}
         if op == 'rollback' and doc['status'] not in {'pending','confirmed','rollback-incomplete'}:
             return {'ok':True,'status':doc['status']}

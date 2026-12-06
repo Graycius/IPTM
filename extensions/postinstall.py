@@ -10,7 +10,7 @@ No tc, iptables, NetworkManager or DNS configuration writes are performed here.
 from __future__ import annotations
 from command_transport import capture
 import base64, importlib.util, json, os, pathlib, re, subprocess, sys, time
-VERSION='6.0.41'
+VERSION='6.99.23'
 ROOT=pathlib.Path('/usr/local/lib/iptables-manager')
 ENGINE=ROOT/f'web/releases/{VERSION}/extensions/qos_engine.py'
 UNIT=pathlib.Path('/etc/systemd/system/iptm-qos-watchdog.service')
@@ -248,6 +248,38 @@ def ensure_retention():
         return {'ok':False,'error':str(exc)[:220]}
 
 
+def ensure_notifications():
+    """Install the unprivileged queue timer only after software commit."""
+    import stat, pwd
+    from command_transport import durable_replace
+    try:
+        data='/var/lib/iptables-manager'
+        cfg=pathlib.Path('/etc/iptables-manager.web.json')
+        if cfg.exists() or cfg.is_symlink():
+            st=cfg.lstat()
+            if not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode&0o022 or st.st_size>65536: raise ValueError('Configurazione web non protetta')
+            doc=json.loads(cfg.read_text()); data=doc.get('DATA_DIR',data)
+        if not isinstance(data,str) or not re.fullmatch(r'/[A-Za-z0-9._/-]{1,200}',data) or '..' in pathlib.Path(data).parts: raise ValueError('DATA_DIR non valido')
+        d=pathlib.Path(data); st=d.lstat()
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != pwd.getpwnam('www-data').pw_uid or st.st_mode&0o022: raise ValueError('DATA_DIR non appartenente a www-data')
+        worker=ENGINE.with_name('notification_worker.py')
+        if not worker.is_file() or worker.is_symlink(): raise ValueError('Worker mancante')
+        desc='Description=IPTM managed notification queue'
+        service=pathlib.Path('/etc/systemd/system/iptm-notification.service'); timer=service.with_suffix('.timer')
+        for path in (service,timer):
+            if path.exists() or path.is_symlink():
+                st=path.lstat()
+                if not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode&0o022 or st.st_nlink!=1 or st.st_size>16384 or desc not in path.read_text().splitlines(): raise ValueError('Unità preesistente non riconosciuta')
+        service_text=f"[Unit]\n{desc}\nAfter=network-online.target\n[Service]\nType=oneshot\nUser=www-data\nGroup=www-data\nExecStart=/usr/bin/python3 -I -B {worker} drain {data}\nTimeoutStartSec=65\nUMask=0077\nNoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=strict\nProtectHome=true\nReadWritePaths={data}\nRestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\nCapabilityBoundingSet=\n"
+        timer_text=f"[Unit]\n{desc}\n[Timer]\nOnBootSec=45s\nOnUnitInactiveSec=60s\nUnit=iptm-notification.service\n[Install]\nWantedBy=timers.target\n"
+        durable_replace(service,service_text.encode(),mode=0o644)
+        durable_replace(timer,timer_text.encode(),mode=0o644)
+        call('systemctl','daemon-reload',timeout=15)
+        call('systemctl','enable','--now',timer.name,timeout=20)
+        return {'ok':True,'timer':timer.name}
+    except (OSError,ValueError,TypeError,KeyError,PostinstallError) as e:
+        return {'ok':False,'error':'Installazione worker notifiche non riuscita: '+type(e).__name__}
+
 def ensure():
     if PENDING.exists() or PENDING.is_symlink():
         raise PostinstallError('Aggiornamento ancora in transazione: handoff rimandato')
@@ -260,11 +292,13 @@ def ensure():
     from command_transport import domain_lock
     with domain_lock(directory/'postinstall.lock'):
         cleanup=cleanup_postcommit()
+        notifications=ensure_notifications()
         result=_ensure_locked()
         result['cleanup']=cleanup
         from native_update import cleanup_after_legacy_commit
         result['release_cleanup']=cleanup_after_legacy_commit(VERSION)
         result['retention']=ensure_retention()
+        result['notifications']=notifications
         return result
 
 def schedule():

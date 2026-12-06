@@ -30,10 +30,9 @@ function pg_rules() {
     $ch = is_string($_GET['c'] ?? null) ? $_GET['c'] : array_key_first($chs); if (!isset($chs[$ch])) $ch = array_key_first($chs);
     $editable = ($_SESSION['role'] ?? 'viewer') === 'admin';
     $draftCount = count(chain_rules($items, $ch));
-    echo iptm_policy_review_ui(ser($M), S_get());
     echo '<section class="iptm-rules-workbench" aria-label="Gestione delle regole firewall">';
     echo '<header class="iptm-workbench-heading"><div><span class="iptm-eyebrow">Firewall / editor regole</span><h2>Regole ' . h($tn) . ' · ' . h($ch) . '</h2><p class="mut">' . $draftCount . ' regole nella bozza · policy ' . h($chs[$ch]) . ' · ordine di valutazione dall’alto verso il basso</p></div>';
-    echo '<div class="iptm-workbench-actions"><a class="btn s" href="?p=rulesaudit">Analizza rules.v4</a>' . ($editable ? '<a class="btn s" href="?p=wizard">Creazione guidata</a><a class="btn" href="?p=rule&amp;t=' . rawurlencode((string)$tn) . '&amp;c=' . rawurlencode((string)$ch) . '">Nuova regola</a>' : '<span class="mut">Sola lettura</span>') . '</div></header>';
+    echo '<div class="iptm-workbench-actions"><a class="btn s" href="?p=rulesaudit">Analizza rules.v4</a>' . ($editable ? '<a class="btn" href="?p=rule&amp;t=' . rawurlencode((string)$tn) . '&amp;c=' . rawurlencode((string)$ch) . '">Nuova regola</a>' : '<span class="mut">Sola lettura</span>') . '</div></header>';
     echo '<nav class="iptm-workbench-tabs" aria-label="Tabelle iptables">';
     foreach ($M as $b) if ($b['k'] === 'table') {
         $name = $b['name']; $current = $name === $tn;
@@ -104,12 +103,6 @@ function pg_rule() {
 <label><input type=checkbox name=off value=1' . ($edit && !$it['on'] ? ' checked' : '') . '> Salva come disattivata (commentata)</label><p><button>💾 Salva nella bozza</button> <a class="btn s" href="?p=rules&t=' . h($tn) . '">Annulla</a></p></form></div>';
 }
 
-function pg_wizard() {
-    echo '<div class="iptm-task-intro"><div><span class="iptm-eyebrow">REGOLE / PROCEDURA GUIDATA</span><h2>Nuova regola firewall</h2><p>Definisci il traffico da gestire, controlla i parametri e salva la regola nella bozza. Il firewall attivo non cambia finché non applichi e confermi.</p></div><a class="btn s" href="?p=rules">Torna alle regole</a></div>';
-    echo '<div class="iptm-safety-note" role="note"><strong>Applicazione sicura</strong><span>Verifica la bozza in Applica e backup. L’applicazione delle regole dispone di rollback; mantieni l’accesso SSH di emergenza.</span></div>';
-    echo '<div class="card iptm-wizard-surface" id="wiz"><div class="steps" aria-label="Fasi della procedura"><span>1 · Obiettivo</span><span>2 · Dettagli</span><span>3 · Posizione</span><span>4 · Riepilogo</span></div><div id="wbody" aria-live="polite"></div></div>';
-}
-
 function pg_chains() {
     global $M;$admin=($_SESSION['role']??'viewer')==='admin';
     iptm_view_start('Struttura del firewall','La policy si applica ai pacchetti non gestiti da alcuna regola. DROP richiede autorizzazioni esplicite per i servizi necessari. Tutte le modifiche riguardano la bozza.');
@@ -147,8 +140,19 @@ function pg_raw() {
     iptm_view_end();
 }
 
+/** Single entry point for rebuilding all managed IPv4 blocks from saved settings. */
+function iptm_render_regenerate_rules(): void {
+    echo '<section class="card iptm61-regenerate" id="rigenera-regole" aria-labelledby="iptm61-regenerate-title"><div><h2 id="iptm61-regenerate-title">Rigenera tutte le regole IPv4</h2><p>Ricostruisce in un colpo solo i blocchi gestiti dalle impostazioni salvate. Le regole manuali fuori dai blocchi IPTM vengono conservate. Non modifica il firewall attivo, né riavvia i servizi.</p></div>';
+    if (($_SESSION['role'] ?? 'viewer') !== 'admin') echo '<p class="mut">Operazione riservata agli amministratori.</p>';
+    elseif (!is_file(DATA_DIR . '/settings.json')) echo '<p class="mut">Salva prima le impostazioni di rete e firewall.</p>';
+    elseif (pending() !== null) echo '<p class="mut">Concludi la prova o il ripristino in corso prima di rigenerare.</p>';
+    else echo '<form method="post" class="iptm61-regenerate-form">'.fh('p=apply').'<input type="hidden" name="action" value="regen_now"><button class="g" type="submit">Rigenera tutte le regole</button></form>';
+    echo '<p class="mut iptm61-regenerate-note">Dopo la rigenerazione controlla la bozza e, se necessario, usa Applica in prova qui sotto. IPv6 si gestisce nella <a href="?p=v6">vista IPv6</a>.</p></section>';
+}
+
 function pg_apply() {
     global $draftTxt, $rev;
+    iptm_render_regenerate_rules();
     $fileTxt = rules_live();
     $mod = $draftTxt !== $fileTxt;
     $u = function_exists('posix_getpwuid') ? posix_getpwuid(posix_geteuid())['name'] : 'www-data';
@@ -191,17 +195,24 @@ function pg_apply() {
     try {$dnsGuardRemoved=iptm_dns_guard_losses($fileTxt,$draftTxt);}
     catch(RuntimeException $ex){$dnsGuardRemoved=[];echo '<p class="msg err">Controllo DNS/DoT non riuscito: '.h($ex->getMessage()).'</p>';}
     if($dnsGuardRemoved)echo '<div class="msg err" role="alert"><strong>La bozza rimuoverebbe protezioni DNS presenti su disco:</strong> '.h(implode(', ',$dnsGuardRemoved)).'. <a href="?p=setup">Ripristina i blocchi nella pagina Setup</a>, oppure conferma espressamente la cancellazione sotto.</div>';
-    echo '<section class="card iptm-apply-primary"><h2>Applica la bozza</h2><p class=mut>Un clic per applicare: IPTM esegue i controlli prima della modifica e attiva il rollback automatico. L’applicazione definitiva delle regole richiede che il canale di gestione rimanga raggiungibile.</p>';
+    echo '<section class="card iptm-apply-primary"><h2>Prova le nuove regole</h2><p>Le impostazioni salvate non sono ancora necessariamente attive. Segui questi tre passaggi:</p><ol class="iptm54-apply-steps"><li><strong>Controlla</strong> le differenze nella bozza. Puoi eseguire un test separato.</li><li><strong>Applica in prova.</strong> IPTM prepara le liste IP e attende CrowdSec se necessario, poi avvia il tempo di conferma dopo i controlli.</li><li><strong>Verifica Internet, DNS e accesso a IPTM.</strong> Conferma solo se tutto funziona, altrimenti ripristina.</li></ol>';
 
     if ($dnsGuardRemoved) echo '<p class="msg warn">La bozza non include alcune protezioni DNS/DoT presenti su disco: verranno rimosse all’applicazione.</p>';
     echo '<div class="ops iptm-action-toolbar">';
-    echo '<form method=post>'.fh('p=apply').'<input type=hidden name=action value=rules_verify><button class=s>Test facoltativo</button></form>';
+    echo '<form method=post>'.fh('p=apply').'<input type=hidden name=action value=rules_verify><button class=s>Controlla senza applicare</button></form>';
     echo '<form method=post class=iptm-action-form>'.fh('p=apply').'<input type=hidden name=action value=apply>'.iptm_trial_timeout_field('4').'<button class=g'.(pending()?' disabled title="Transazione in corso"':'').'>Applica in prova</button></form>';
-    echo '</div><p class=mut>Le regole vengono applicate in prova: verifica SSH, DNS e LAN, poi premi Conferma e salva. Senza conferma si attiva il ripristino automatico. Il caricamento può ricreare le catene runtime di Docker, CrowdSec e fail2ban.</p></section>';
+    echo '</div>';
+    if (($_SESSION['role']??'viewer')==='admin' && !pending()) {
+        $active=live_state(4.0);
+        if (!empty($active['ok']) && empty($active['rules'])) {
+            echo '<div class="msg warn"><p>Nessuna regola attiva rilevata. Puoi recuperare il file salvato senza rigenerare la bozza.</p><form method=post class="ops">'.fh('p=apply').'<input type=hidden name=action value=fw_restore_saved><button class=s>Ripristina regole salvate</button></form></div>';
+        }
+    }
+    echo '<p class=mut>Le regole vengono applicate in prova: verifica SSH, DNS e LAN, poi premi Conferma e salva. Senza conferma si attiva il ripristino automatico. Il caricamento può ricreare le catene runtime di Docker, CrowdSec e fail2ban.</p></section>';
     echo '<details class="card iptm-apply-advanced"><summary><b>Strumenti avanzati</b> · sintassi, pulizia, regole manuali e operazioni sul file</summary><div class=ops data-iptm-layout="ui-0e001e227c">';
     echo '<form method=post>'.fh('p=apply').'<input type=hidden name=action value=test><button class=s>Test solo sintassi</button></form>';
     echo '<form method=post>'.fh('p=apply').'<input type=hidden name=action value=policy_export><button class=s>Esporta policy YAML</button></form>';
-    echo '<form method=post>'.fh('p=apply').'<input type=hidden name=action value=save_file><button class=s>Salva soltanto su disco</button></form>';
+
     echo '<form method=post>'.fh('p=apply').'<input type=hidden name=action value=draft_reset><button class=d>Scarta bozza</button></form></div>';
 
         // --- Pulizia regole obsolete / inutili ---
@@ -329,7 +340,10 @@ function iptm_rule_backup_tools(): void {
     if (($_SESSION['role']??'')==='admin') {
         $eligible=array_values(array_filter($bk, static function($f) { return is_file($f) && !is_link($f) && preg_match('/^rules\.v[46]\.\d{8}-\d{6}$/D',basename($f)); }));
         usort($eligible, static fn($x,$y) => strcmp(basename($y),basename($x)));
-        $eligible=array_values(array_filter(array_slice($eligible,10), static fn($f)=>filemtime($f)<time()-7*86400));
+        $eligible=array_merge(...array_map(static function($family) use ($eligible) {
+            $rows=array_values(array_filter($eligible,static fn($f)=>str_starts_with(basename($f),'rules.v'.$family.'.')));
+            return array_values(array_filter(array_slice($rows,10),static fn($f)=>($mtime=@filemtime($f))!==false && $mtime<time()-7*86400));
+        },['4','6']));
         echo '<div class=card><h3>Pulizia backup automatici</h3><p class=mut>Elimina solo le copie selezionate. I backup recenti e di emergenza sono protetti.</p>';
         if ($eligible) {
             echo '<form method=post>'.fh('p=history').'<input type=hidden name=action value=backup_prune><div data-iptm-layout="ui-9e2a89054c">';
@@ -345,7 +359,7 @@ function pg_guide() {
     $sections=[
         ['1. Rileva il sistema','Controlla interfacce, gateway, servizi e accesso amministrativo. Non scegliere una WAN diversa da quella effettivamente utilizzata.','system','Rilevamento sistema'],
         ['2. Conserva una copia','Esporta il profilo e conserva un backup DietPi. L’export portabile non include tutte le credenziali.','config','Backup e configurazioni'],
-        ['3. Prepara la bozza','Usa il wizard o importa le regole correnti. Controlla sempre LAN, VPN, DNS e le catene di Docker/CrowdSec.','zero','Wizard completo'],
+        ['3. Prepara la bozza','Configura le impostazioni oppure importa le regole correnti. Controlla sempre LAN, VPN, DNS e le catene di Docker/CrowdSec.','setup','Impostazioni di rete'],
         ['4. Analizza le modifiche','Verifica le differenze e simula il traffico. La simulazione non riproduce tutti i moduli o lo stato del kernel.','tracer','Simulazione pacchetto'],
         ['5. Prova e conferma','Mantieni una console locale disponibile. Verifica SSH, navigazione e DNS da un secondo dispositivo durante la prova. Se un controllo fallisce, non confermare.','apply','Applica firewall IPv4'],
         ['6. Controlla prestazioni e servizi','Configura QoS dopo avere verificato WAN e proprietà delle qdisc. Le modifiche DNS, sysctl, reti e servizi hanno procedure dedicate.','health','Salute DietPi']
@@ -361,6 +375,8 @@ function pg_guide() {
 
 /** IPTM 5.30.9: one-click offline rules.v4 audit and in-memory hardening. */
 function pg_rulesaudit() {
+    global $M;
+    echo iptm_policy_review_ui(ser($M), S_get());
     $admin = (($_SESSION['role'] ?? 'viewer') === 'admin');
     echo '<div class="iptm-task-intro"><div><h2>Analizza e ottimizza rules.v4</h2>'
         . '<p>Individua possibili aperture e conflitti. Le correzioni automatiche riguardano solo DROP terminali incondizionati consecutivi identici; le altre richiedono revisione. Nessuna modifica al firewall attivo.</p>'

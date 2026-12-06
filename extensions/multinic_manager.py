@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fabric_manager import FabricError, validate_fabric, plan_fabric
 from traffic_fabric import propose as propose_traffic
 
-VERSION = '6.0.41'
+VERSION = '6.99.23'
 CONFIG_DIR = Path('/etc/iptables-manager')
 PROFILE_PATH = CONFIG_DIR / 'multinic-draft.json'
 IF_RX = re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,14}$')
@@ -463,7 +463,16 @@ def run_cli(argv: list[str], *, live: dict | None = None, path: Path = PROFILE_P
     if operation == 'inventory':
         return {'ok': True, 'inventory': live}
     if operation == 'status':
-        return {'ok': True, 'inventory': live, 'draft': read_profile(path), 'legacy': legacy_wan_status()}
+        draft = read_profile(path)
+        preview = None
+        if isinstance(draft, dict) and isinstance(draft.get('profile'), dict):
+            try:
+                plan = validate(draft['profile'], live)['plan']['fabric_plan']
+                rows = plan['vlan_policy_matrix_preview']
+                preview = {'vlan_policy_matrix_preview': rows[:128], 'row_count': len(rows)}
+            except (ValueError, TypeError, KeyError) as exc:
+                preview = {'error': str(exc)}
+        return {'ok': True, 'inventory': live, 'draft': draft, 'legacy': legacy_wan_status(), 'fabric_preview': preview}
     raw = sys.stdin.buffer.read(MAX_INPUT + 1)
     if len(raw) > MAX_INPUT:
         raise ValidationError('Payload oltre 64 KiB')

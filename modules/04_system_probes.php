@@ -31,6 +31,15 @@ function iptm_ingress_routes(): array {
     }
     return $GLOBALS['_iptm_ingress_routes']=$result;
 }
+/** Read actual sysctls, never write. Includes configured ingress interfaces. */
+function iptm_redirect_status(array $S, ?callable $read=null): array {
+    $read=$read??static fn(string $path)=>@file_get_contents($path);
+    $names=['all','default'];foreach(array_merge([(string)($S['wan_if']??''),(string)($S['lan_if']??''),(string)($S['wg_if']??'')],array_values(iptm_lan_ingress_pairs((string)($S['lan_ingress_map']??'')))) as $iface)
+        if(iptm_policy_interface($iface)&&isset(sys_ifaces()[$iface]))$names[]=$iface;
+    $result=['enabled'=>[],'unknown'=>[],'disabled'=>[]];
+    foreach(array_unique($names) as $name){$v=$read('/proc/sys/net/ipv4/conf/'.$name.'/send_redirects');$v=is_string($v)?trim($v):'';$result[$v==='1'?'enabled':($v==='0'?'disabled':'unknown')][]=$name;}
+    return $result;
+}
 function net_of(string $cidr): string {
     [$ip, $p] = array_pad(explode('/', $cidr), 2, '32');
     if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) || !ctype_digit($p) || (int)$p > 32) throw new InvalidArgumentException('CIDR IPv4 non valido');

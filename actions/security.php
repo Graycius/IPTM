@@ -100,7 +100,7 @@ case 'cs_autodetect': {
                     'Set: ' . (implode(', ', $d['sets']) ?: 'nessuno ancora') .
                     '. Nessuna catena iptables necessaria in questo modo.');
             }
-            $back = 'p=system'; break;
+            $back = 'p=crowdsec&t=firewall'; break;
         }
         case 'tool_install': {
             $tk = (string)($_POST['tool'] ?? ''); $arg = trim((string)($_POST['arg'] ?? '')); $def = tool_defs()[$tk] ?? null;
@@ -252,46 +252,57 @@ case 'cs_autodetect': {
             $plan=$_SESSION['health_policy_preview']??null;
             $secs=filter_var($_POST['secs']??'',FILTER_VALIDATE_INT);
             if (!is_array($plan) || !empty($plan['errors']) || time()-(int)($plan['ts']??0)>1200 || $secs===false || $secs<30 || $secs>600)
-                throw new RuntimeException('Anteprima scaduta o timeout non valido: ripeti il preflight.');
-            if (pending() || iptm_health_policy_marker_read()!==null) throw new RuntimeException('Transazione firewall già attiva.');
+                { flash('Anteprima scaduta o timeout non valido: ripeti il preflight.','err');break; }
+            if (pending() || iptm_health_policy_marker_read()!==null) { flash('Transazione firewall già attiva.','err');break; }
             $S=S_get(); $draft=get_draft();
             if (!hash_equals((string)$plan['settings_hash'],hash('sha256',serialize($S))) ||
                 !hash_equals((string)$plan['draft_hash'],hash('sha256',$draft)))
-                throw new RuntimeException('Impostazioni o bozza modificate dopo il preflight; ripeti la verifica.');
+                { flash('Impostazioni o bozza modificate dopo il preflight; ripeti la verifica.','err');break; }
             $result=iptm_health_policy_preview($S,$plan['selected'],$draft);
-            if (!empty($result['errors'])) throw new RuntimeException('Preflight non più valido: '.implode(' ',$result['errors']));
-            if (!put_draft($result['txt'])) throw new RuntimeException('Impossibile preparare la bozza per la prova.');
-            // Marker blocks legacy one-click confirmation while settings are not yet committed.
+            if (!empty($result['errors'])) {flash('Preflight non più valido: '.implode(' ',$result['errors']),'err');break;}
+            // Reserve a single identity before staging, shared with the watchdog journal.
+            $GLOBALS['_iptm_post_stage']='health:staging';
             $guard=bin2hex(random_bytes(16));
+            $state=['txid'=>$guard,'settings_hash'=>(string)$plan['settings_hash'],
+                'selected'=>$plan['selected'],'original_draft'=>$draft,'trial_hash'=>hash('sha256',$result['txt'])];
             if (!atomic_data_write(iptm_health_policy_marker(),json_encode(['token'=>$guard,'status'=>'starting']),0600)) {
-                put_draft($draft); throw new RuntimeException('Impossibile proteggere la conferma: bozza ripristinata.');
+                flash('Impossibile proteggere la prova: nessuna regola applicata.','err');break;
             }
-            $out=do_apply($secs);
-            $pd=pending();
-            if ($out==='@skip') {
-                @unlink(iptm_health_policy_marker());
-                S_put($result['candidate']);
-                if (get_draft() === $result['txt']) @unlink(DATA_DIR.'/draft.rules');
-                unset($_SESSION['health_policy_preview']);
-                flash('Policy già identica a quella confermata nel kernel: aggiornate soltanto le impostazioni, senza ricaricare iptables.');
+            $_SESSION['health_policy_active']=$state;
+            try {
+                if (!put_draft($result['txt'])) {
+                    flash('Impossibile preparare la bozza. Nessuna prova avviata.','err');
+                    if (iptm_health_policy_abort_unstarted($guard,$state)) unset($_SESSION['health_policy_active']);
+                    break;
+                }
+                $out=do_apply($secs,'4',false,false,$guard,$result['candidate']);
+                // do_apply may normalize the draft using its CAS; retain only our observed revision.
+                $state['trial_hash']=$GLOBALS['_apply_owned_draft_sha']??$state['trial_hash'];
+                $_SESSION['health_policy_active']=$state;
+                $pd=pending();
+            } catch(Throwable $failure) {
+                $state['trial_hash']=$GLOBALS['_apply_owned_draft_sha']??$state['trial_hash'];
+                $_SESSION['health_policy_active']=$state;
+                // No exception text from untrusted state is disclosed by the controller.
+                // Before the watchdog phase, try to compensate only our own draft.
+                $stage=(string)($GLOBALS['_iptm_post_stage']??'');
+                if (!in_array($stage,['firewall:watchdog','firewall:restore_live'],true) && iptm_health_policy_abort_unstarted($guard,$state))
+                    unset($_SESSION['health_policy_active']);
+                throw $failure;
+            }
+            if ($out!=='' || !$pd || !empty($pd['invalid']) || ($pd['fam']??'')!=='4' || !hash_equals($guard,(string)($pd['txid']??'')) || ($pd['health_ok']??false)!==true) {
+                $detail=$out!=='' && $out!=='@skip' ? $out : 'Prova non registrata o non validata correttamente.';
+                $cleaned=!$pd && iptm_health_policy_abort_unstarted($guard,$state);
+                if ($cleaned) unset($_SESSION['health_policy_active']);
+                flash($detail.($cleaned?' Bozza di partenza ripristinata; nessuna conferma.':' Stato conservato: verifica Salute e il watchdog prima di riprovare.'),'err');
                 break;
             }
-            if ($out!=='' || !$pd || empty($pd['txid']) || ($pd['fam']??'')!=='4') {
-                if (!$pd) {
-                    @unlink(iptm_health_policy_marker());
-                    if (get_draft()===$result['txt']) put_draft($draft);
-                }
-                throw new RuntimeException($out!==''?$out:'Prova non registrata correttamente: il watchdog resta da verificare.');
-            }
-            $markerData=json_encode(['token'=>(string)$pd['txid'],'status'=>'pending']);
+            $markerData=json_encode(['token'=>$guard,'status'=>'pending']);
             if (!atomic_data_write(iptm_health_policy_marker(),(string)$markerData,0600)) {
-                $revert=revert_pending();
-                if ($revert==='') { @unlink(iptm_health_policy_marker()); if (get_draft()===$result['txt']) put_draft($draft); }
-                throw new RuntimeException('Impossibile registrare la conferma. '.($revert===''?'Rollback eseguito.':'Rollback NON verificato: '.$revert));
+                flash('Impossibile registrare la conferma. Il watchdog resta attivo; usa Ripristina da Salute.','err');break;
             }
             foreach ($GLOBALS['apply_notes'] ?? [] as [$level,$message]) flash($message,(string)$level);
-            $_SESSION['health_policy_active']=['txid'=>(string)$pd['txid'], 'settings_hash'=>(string)$plan['settings_hash'],
-                'selected'=>$plan['selected'], 'original_draft'=>$draft, 'trial_hash'=>hash('sha256',get_draft())];
+            $_SESSION['health_policy_active']=$state;
             unset($_SESSION['health_policy_preview']);
             flash('Policy temporaneamente attiva. Verifica SSH, Pi-hole e LAN; poi conferma da questa pagina entro '.$secs.' secondi.');
             break;
@@ -299,7 +310,7 @@ case 'cs_autodetect': {
         case 'health_policy_confirm': {
             $back='p=health#health-policy';
             $tx=$_SESSION['health_policy_active']??null; $marker=iptm_health_policy_marker_read();$pd=pending();
-            if (!is_array($tx)||!is_array($marker)||!is_array($pd)||!empty($pd['invalid'])||
+            if (!is_array($tx)||!is_array($marker)||($marker['status']??'')!=='pending'||!is_array($pd)||!empty($pd['invalid'])||($pd['health_ok']??false)!==true||
                 time()>=(int)($pd['until']??0)||!isset($tx['txid'],$marker['token'],$pd['txid'])||
                 !hash_equals((string)$tx['txid'],(string)$pd['txid'])||
                 !hash_equals((string)$tx['txid'],(string)$marker['token']))
@@ -310,13 +321,20 @@ case 'cs_autodetect': {
             [$candidate,$notes,$blocked]=iptm_health_policy_candidate($old,$tx['selected']);
             if ($blocked) throw new RuntimeException('Opzioni ora non consentite: usa Ripristina.');
             S_put($candidate); // If write fails, independent watchdog stays armed.
-            $err=confirm_pending();
+            try { $err=confirm_pending((string)$tx['txid'],(string)($GLOBALS['_settings_read_sha']??'')); }
+            catch(Throwable $failure) {
+                // Pending journal is the authority: do not revert settings if commit may already be complete.
+                if (empty($GLOBALS['_iptm_firewall_committed'])&&pending()!==null) {try {S_put($old);}catch(Throwable $ignored){}}
+                throw $failure;
+            }
             if ($err!=='') {
+                if(!empty($GLOBALS['_iptm_firewall_committed'])){flash($err.' Impostazioni confermate conservate; non ripristinare separatamente.','err');break;}
                 try { S_put($old); $err.=' Impostazioni precedenti ripristinate.'; }
                 catch(Throwable $rollbackErr) { $err.=' ERRORE: ripristino impostazioni non riuscito: '.$rollbackErr->getMessage(); }
-                throw new RuntimeException($err.' Verifica il watchdog prima di ritentare.');
+                flash($err.' Verifica il watchdog prima di ritentare.','err');break;
             }
-            @unlink(iptm_health_policy_marker());unset($_SESSION['health_policy_active']);
+            if (!iptm_health_policy_clear_marker((string)$tx['txid'])) {flash('Regole confermate, ma chiusura del marker non verificata: controlla Salute.','err');break;}
+            unset($_SESSION['health_policy_active']);
             flash('Preflight & Commit confermato: regole e impostazioni sincronizzate.');
             break;
         }

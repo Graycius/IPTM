@@ -28,7 +28,38 @@ RUNTIME={
 }
 REQUIRED=set(RUNTIME)|{'loader/iptables-manager.php','CHANGELOG.md'}
 
+# Separate transport and unpacking budgets: legacy web upload accepts 8 MiB.
+WEB_ARCHIVE_LIMIT = 8 * 1024 * 1024
+LOCAL_ARCHIVE_LIMIT = 18 * 1024 * 1024
+EXPANDED_LIMIT = 18 * 1024 * 1024
+DISK_RESERVE = 16 * 1024 * 1024
+
 class UpdateError(Exception):pass
+
+def preflight_storage(web, data, archive_size):
+    """Estimate peak additional space per filesystem before staging.
+
+    This is a conservative budget, not a reservation against other writers.
+    """
+    budgets = {}
+    def add(path, amount):
+        path = pathlib.Path(path)
+        while not path.exists():
+            if path == path.parent: raise UpdateError('Filesystem aggiornamento non disponibile')
+            path = path.parent
+        device = path.stat().st_dev
+        prior = budgets.get(device, (path, 0))
+        budgets[device] = (prior[0], prior[1] + amount)
+    add(RELEASE_BASE, 2 * sum(len(v) + 4096 for v in data.values()))
+    add(ROOT / 'packages', archive_size + 4096)
+    for name, dest in {**RUNTIME, 'loader/iptables-manager.php': web}.items():
+        old = dest.stat().st_size if dest.exists() else 0
+        add(dest.parent, len(data[name]) + 4096)
+        add(STATE, old + 4096)
+    for path, needed in budgets.values():
+        if shutil.disk_usage(path).free < needed + DISK_RESERVE:
+            raise UpdateError('Spazio insufficiente per aggiornamento e recovery: ' + str(path))
+
 
 def check_dir(path,create=False):
     if path.is_symlink():raise UpdateError('Directory simbolica non autorizzata')
@@ -67,14 +98,14 @@ def read_verified_archive(path,sha):
     fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC)
     try:
         meta=os.fstat(fd)
-        if not stat.S_ISREG(meta.st_mode) or meta.st_nlink!=1 or not 1<=meta.st_size<=18*1024*1024:
+        if not stat.S_ISREG(meta.st_mode) or meta.st_nlink!=1 or not 1<=meta.st_size<=LOCAL_ARCHIVE_LIMIT:
             raise UpdateError('Archivio non regolare o dimensione eccessiva')
-        with os.fdopen(fd,'rb',closefd=False) as f:archive=f.read(18*1024*1024+1)
+        with os.fdopen(fd,'rb',closefd=False) as f:archive=f.read(LOCAL_ARCHIVE_LIMIT+1)
         end=os.fstat(fd)
         if len(archive)!=meta.st_size or (meta.st_mtime_ns,meta.st_ctime_ns,meta.st_nlink)!=(end.st_mtime_ns,end.st_ctime_ns,end.st_nlink):
             raise UpdateError('Archivio modificato durante la lettura')
     finally:os.close(fd)
-    if len(archive)>18*1024*1024 or hashlib.sha256(archive).hexdigest()!=sha:
+    if len(archive)>LOCAL_ARCHIVE_LIMIT or hashlib.sha256(archive).hexdigest()!=sha:
         raise UpdateError('Hash archivio differente o dimensione eccessiva')
     return archive
 
@@ -100,7 +131,7 @@ def pin_web_upload(source, destination, sha):
     if destination.parent.stat().st_mode & 0o077:
         raise UpdateError('Directory copia aggiornamento non privata')
     uid = pwd.getpwnam('www-data').pw_uid
-    data = read_regular(source, owner=uid, private=True, limit=8*1024*1024, parent_owners={uid,0})
+    data = read_regular(source, owner=uid, private=True, limit=WEB_ARCHIVE_LIMIT, parent_owners={uid,0})
     if hashlib.sha256(data).hexdigest() != sha:
         raise UpdateError('SHA-256 del pacchetto diverso da quello autorizzato')
     shared_transport().durable_replace(destination, data, mode=0o600, create_only=True)
@@ -158,7 +189,7 @@ def parse_package(path,sha,require_publisher=False):
                 raise UpdateError('File non regolare nello ZIP')
             if info.file_size>900000 or info.file_size<1:raise UpdateError('Dimensione membro non valida')
             total+=info.file_size
-            if total>18*1024*1024:raise UpdateError('Archivio espanso eccessivo')
+            if total>EXPANDED_LIMIT:raise UpdateError('Archivio espanso eccessivo')
         if z.testzip() is not None:raise UpdateError('CRC archivio non valido')
         manifest=strict_loads(z.read('native-manifest.json'))
         if not isinstance(manifest,dict) or set(manifest)!= {'format','schema','version','sha256'} or manifest['format']!='iptm-native' or (type(manifest['schema']) is not int or manifest['schema']!=1) or not isinstance(manifest['sha256'],dict):
@@ -558,6 +589,7 @@ def _migrate(web,archive,sha,force):
     preflight_network_transactions(version)
     if not pathlib.Path('/etc/systemd/system/iptm-update-recover.service').is_file():
         raise UpdateError('Unità recovery update non presente')
+    preflight_storage(web, data, pathlib.Path(archive).stat().st_size)
     with tempfile.TemporaryDirectory(prefix='.native-stage-',dir=RELEASE_BASE) as stage_str:
         stage=pathlib.Path(stage_str)
         for name,content in data.items():
@@ -680,7 +712,10 @@ def _migrate(web,archive,sha,force):
             except (OSError,ValueError,subprocess.TimeoutExpired) as exc:
                 post_cleanup={'ok':False,'error':str(exc)[:220]}
     # Never delete a release still referenced by a fallback watchdog.
-    cleanup=prune_old_releases(version,current)
+    try:
+        cleanup=prune_old_releases(version,current)
+    except (OSError, ValueError, UpdateError, subprocess.TimeoutExpired) as exc:
+        cleanup={'ok':False,'error':str(exc)[:300],'state':'pending'}
     return {'ok':True,'version':version,'previous':current,'format':'iptm-native',
             'restore':'journal-committed','health_mode':health_mode,'postinstall':migration,
             'cleanup':post_cleanup,'release_cleanup':cleanup}
@@ -813,7 +848,7 @@ def prune_old_releases(current, previous, *, base=RELEASE_BASE, keep=3, cache=No
             version=archive.stem
             if version in archive_protected or version in report['preserved'] or key(version)>key(current):report['archives_preserved'].append(version);continue
             try:
-                if archive.is_symlink() or not archive.is_file() or archive.stat().st_uid or archive.stat().st_mode&0o077 or archive.stat().st_nlink!=1 or archive.stat().st_size>18*1024*1024:
+                if archive.is_symlink() or not archive.is_file() or archive.stat().st_uid or archive.stat().st_mode&0o077 or archive.stat().st_nlink!=1 or archive.stat().st_size>LOCAL_ARCHIVE_LIMIT:
                     report['archives_preserved'].append(version);continue
                 digest=hashlib.sha256(archive.read_bytes()).hexdigest()
                 if parse_package(archive,digest)[0]!=version:report['archives_preserved'].append(version);continue
@@ -856,7 +891,7 @@ def list_local_releases(*, base=RELEASE_BASE, limit=3, cache=None):
         for item in cache.glob('*.zip'):
             if not VERSION_RX.fullmatch(item.stem) or item.is_symlink() or not item.is_file():continue
             st=item.stat()
-            if st.st_uid or st.st_mode&0o077 or st.st_nlink!=1 or not 1<=st.st_size<=18*1024*1024:continue
+            if st.st_uid or st.st_mode&0o077 or st.st_nlink!=1 or not 1<=st.st_size<=LOCAL_ARCHIVE_LIMIT:continue
             try:
                 digest=hashlib.sha256(item.read_bytes()).hexdigest()
                 if parse_package(item,digest)[0]==item.stem:found.append(item.stem)

@@ -264,41 +264,32 @@ function policy_export_yaml(?array $S = null): string {
 }
 
 /** Conntrack live summary for stats/API. */
-function conntrack_live(int $limit = 40): array {
-    $rows = [];
+function iptm_conntrack_read(): ?array {
     [$c, $o] = function_exists('priv') ? priv('conns') : [1, ''];
-    if ($c !== 0 || trim($o) === '') {
+    if ($c !== 0) {
         // fallback
         $o = '';
         if (function_exists('run')) {
             foreach(['/usr/sbin/conntrack','/usr/bin/conntrack','/sbin/conntrack'] as $bin)if(is_executable($bin)){
-                [$rc,$output]=run([$bin,'-L'],null,10.0,2097152);if($rc===0)$o=$output;break;
+                [$rc,$output]=run([$bin,'-L'],null,10.0,2097152);if($rc===0){$o=$output;$c=0;}break;
             }
         }
     }
-    $src = []; $dst = []; $proto = [];
-    foreach (preg_split('/\r?\n/', trim($o)) as $line) {
-        if ($line === '') continue;
-        $r = ['raw' => $line, 'proto' => '', 'src' => '', 'dst' => '', 'sport' => '', 'dport' => '', 'state' => ''];
-        if (preg_match('/^(tcp|udp|icmp)\s+/i', $line, $m)) $r['proto'] = strtolower($m[1]);
-        if (preg_match('/\bsrc=(\S+)/', $line, $m)) $r['src'] = $m[1];
-        if (preg_match('/\bdst=(\S+)/', $line, $m)) $r['dst'] = $m[1];
-        if (preg_match('/\bsport=(\d+)/', $line, $m)) $r['sport'] = $m[1];
-        if (preg_match('/\bdport=(\d+)/', $line, $m)) $r['dport'] = $m[1];
-        if (preg_match('/\b(?:state|tcp)\s*=?\s*([A-Z_]+)/', $line, $m)) $r['state'] = $m[1];
-        $rows[] = $r;
-        if ($r['src'] !== '') $src[$r['src']] = ($src[$r['src']] ?? 0) + 1;
-        if ($r['dst'] !== '') $dst[$r['dst']] = ($dst[$r['dst']] ?? 0) + 1;
-        if ($r['proto'] !== '') $proto[$r['proto']] = ($proto[$r['proto']] ?? 0) + 1;
+    return $c===0 ? conn_parse($o) : null;
+}
+function conntrack_live(int $limit = 40): array {
+    return iptm_conntrack_summary(iptm_conntrack_read() ?? [], $limit);
+}
+/** Shared summary of validated kernel rows; no second kernel read. */
+function iptm_conntrack_summary(array $rows, int $limit = 40): array {
+    $src=[]; $dst=[]; $proto=[];
+    foreach ($rows as $r) {
+        $src[$r['src']]=($src[$r['src']]??0)+1;
+        $dst[$r['dst']]=($dst[$r['dst']]??0)+1;
+        $proto[$r['proto']]=($proto[$r['proto']]??0)+1;
     }
     arsort($src); arsort($dst); arsort($proto);
-    return [
-        'total' => count($rows),
-        'top_src' => array_slice($src, 0, 10, true),
-        'top_dst' => array_slice($dst, 0, 10, true),
-        'by_proto' => $proto,
-        'rows' => array_slice($rows, 0, $limit),
-    ];
+    return ['total'=>count($rows),'top_src'=>array_slice($src,0,10,true),'top_dst'=>array_slice($dst,0,10,true),'by_proto'=>$proto,'rows'=>array_slice($rows,0,max(0,$limit))];
 }
 
 /** Imposta bouncer in mode=ipset (set-only: non inserisce regole, gestisce solo i set). */

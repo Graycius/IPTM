@@ -12,7 +12,7 @@ from command_transport import durable_replace
 from command_transport import capture, strict_json_loads
 import hashlib, json, os, pathlib, re, secrets, subprocess, sys, time
 
-VERSION='6.0.41'
+VERSION='6.99.23'
 BASE=pathlib.Path('/var/lib/iptm-qos-engine')
 LOCK=BASE/'lock';STAGE=BASE/'stage.json';STATE=BASE/'active.json'
 UNIT=pathlib.Path('/etc/systemd/system/iptm-qos-watchdog.service')
@@ -184,8 +184,7 @@ def plan(raw):
     owner=foreign_qos_owner(obj['interface'])
     if owner.get('blocking'):raise QosError('Migrazione richiesta: '+owner['reason'])
     info=inspect(obj['interface'])
-    try:existing=jcmd(['ip','-j','link','show','dev',ifb_name(obj['interface'])])
-    except QosError:existing=[]
+    existing=[link for link in jcmd(['ip','-j','link','show']) if link.get('ifname')==ifb_name(obj['interface'])]
     if existing:raise QosError('IFB già presente: non assumere proprietà')
     obj.update(info);obj['ifb']=ifb_name(obj['interface']);obj['created']=int(time.time());obj['version']=VERSION
     digest=hashlib.sha256(json.dumps(obj,sort_keys=True).encode()).hexdigest()
@@ -237,6 +236,9 @@ def validate_confirmed_state(state, iface=None):
     for name in ('interface','ifb'):
         if not isinstance(state.get(name),str) or not NIC.fullmatch(state[name]):
             raise QosError('Interfaccia CAKE salvata non valida: '+name)
+    validate({k:state.get(k) for k in ('interface','up_mbit','down_mbit','diffserv','nat','wash','ack_filter','overhead','timeout')})
+    if state['ifb']!=ifb_name(state['interface']):
+        raise QosError('IFB salvata non corrispondente alla WAN')
     if iface is not None and state['interface']!=iface:
         raise QosError('WAN scelta differente dal profilo attivo')
     for name in ('up_mbit','down_mbit','ifindex','ifb_ifindex'):
@@ -387,7 +389,7 @@ def ingress_flower_args(iface,ifb,rule,order):
     packets that did not match an application-specific rule.
     """
     if order<0 or order>39:raise QosError('ordine ingresso non valido')
-    if rule['protocol'] not in ('tcp','udp') or not 1<=rule['port']<=65535:
+    if rule['protocol'] not in ('tcp','udp') or type(rule['port']) is not int or not 1<=rule['port']<=65535:
         raise QosError('porta ingresso non valida')
     dscp=rule['dscp']
     if type(dscp) is not int or not 0<=dscp<=63:raise QosError('DSCP ingresso non valido')
@@ -573,6 +575,11 @@ def resume_confirmed_after_boot(obj,boot_id):
     """
     if obj.get('boot_id')==boot_id:return False
     if obj.get('state')!='confirmed':return False
+    try:validate_confirmed_state(obj)
+    except QosError as exc:
+        print('IPTM CAKE boot: '+str(exc),file=sys.stderr,flush=True)
+        return False
+    if foreign_qos_owner(obj['interface']).get('blocking'):return False
     if run(['systemctl','is-active','iptm-sqm-calibrate.timer'],check=False).stdout.strip()=='active':
         return False
     try:info=inspect(obj['interface'])

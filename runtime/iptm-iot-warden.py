@@ -29,7 +29,7 @@ def iptm_capture(argv, **options):
     if source.parent.name == 'runtime':
         module=source.parent.parent/'extensions'/'command_transport.py'
     else:
-        module=Path('/usr/local/lib/iptables-manager/web/releases/6.0.41/extensions/command_transport.py')
+        module=Path('/usr/local/lib/iptables-manager/web/releases/6.99.23/extensions/command_transport.py')
     if not module.is_file() or module.is_symlink():
         raise OSError('Trasporto IPTM assente o non sicuro')
     cached=getattr(iptm_capture,'_module',None)
@@ -107,6 +107,10 @@ class Warden:
         while parent != self.root and parent != parent.parent:
             if parent.is_symlink():
                 raise ValueError(f'percorso con link simbolico: {p}')
+            if self.root == Path('/'):
+                pst=parent.lstat()
+                if not stat.S_ISDIR(pst.st_mode) or pst.st_uid!=0 or pst.st_mode&0o022:
+                    raise ValueError(f'directory superiore non protetta: {parent}')
             parent = parent.parent
         count = total = 0
         fingerprint = hashlib.sha256()

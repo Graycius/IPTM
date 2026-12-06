@@ -87,6 +87,18 @@ function pg_multinic(): void {
     }
     echo '<p class="mut">Editor NetworkManager: per aggiungere o rimuovere porte bond/bridge tramite un clone inattivo usa le proprietà <code>connection.controller</code> (UUID del master) e <code>connection.port-type</code> (bond o bridge); per scollegare la porta imposta entrambe a stringa vuota. L’attivazione richiede sempre un checkpoint D-Bus e conferma.</p>';
     echo '<p class="mut">Riferimento funzionale per la gestione completa NetworkManager: <a target="_blank" rel="noopener noreferrer" href="https://github.com/cockpit-project/cockpit">Cockpit Networking</a>. Non installato da IPTM; le modifiche alla NIC di gestione richiedono sempre checkpoint e conferma.</p>';
+    $preview=$status['fabric_preview']??null;
+    if(is_array($preview)){
+        echo '<details class="card"><summary><b>Matrice segmentazione VLAN (bozza salvata)</b></summary><p class="mut">Solo pianificazione IPv4 NEW: nessuna configurazione di rete, DHCP o firewall applicata. Il default della zona vale anche tra VLAN della stessa zona; le risposte e i servizi locali non sono simulati.</p>';
+        if(isset($preview['error']))echo '<p class="msg warn">'.h((string)$preview['error']).'</p>';
+        else{
+            $rows=(array)($preview['vlan_policy_matrix_preview']??[]);
+            echo '<div data-iptm-layout="scroll"><table><thead><tr><th>Ingresso / origine</th><th>Uscita / destinazione</th><th>Policy</th><th>Motivo</th><th>Predicato NEW (anteprima)</th></tr></thead><tbody>';
+            foreach(array_slice($rows,0,128) as $r)echo '<tr><td>'.h($r['in'].' / '.$r['source']).'</td><td>'.h($r['out'].' / '.$r['destination']).'</td><td>'.h($r['action']).'</td><td>'.h(($r['reason']??'')==='explicit'?'Esplicita':'Default zona').'</td><td><code>'.h((string)($r['predicate']??'')).'</code></td></tr>';
+            echo '</tbody></table></div><p class="mut">'.(int)($preview['row_count']??count($rows)).' percorsi in bozza (visualizzati al massimo 128).</p>';
+        }
+        echo '</details>';
+    }
     $inv=(array)($status['inventory']??[]);
     $ifs=[];$physical=[];$primary='';$routes=(array)($inv['default_routes']??[]);
     $default=(string)($routes[0]['dev']??'');

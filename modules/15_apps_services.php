@@ -260,7 +260,7 @@ function apps_rules(array $S): array {
         if(!in_array($proto,['tcp','udp'],true))continue;
         $srcRaw=trim((string)($row['src']??''));
         $srcList=[];
-        if($srcRaw==='')$srcList=$nets; // bare multiport without -s is treated as all trusted LAN for dedupe
+        if($srcRaw==='')continue; // broad service may be partitioned or scoped by the compiler
         else{
             foreach(preg_split('/\s*,\s*/',$srcRaw)?:[] as $piece){
                 $piece=trim($piece);
@@ -289,6 +289,7 @@ function apps_rules(array $S): array {
         $app=$cat[$id];
         if($app['scope']!=='any'&&!$nets)continue;
         $srcList=$app['scope']==='any'?['']:$nets;
+        if(in_array($id,['mysql','redis','wg_easy','webmin','cockpit','portainer'],true) && trim((string)($S['mgmt_nets']??''))!=='')$srcList=iptm_management_nets($S);
         foreach(apps_parse_ports($app['ports']) as [$proto,$ports]){
             foreach($srcList as $src){
                 $key=$proto.'|'.$src;
@@ -389,7 +390,7 @@ function pg_apps() {
     echo '</table></details>';
 
     echo '<p class=sticky><button>💾 Salva selezione (bozza)</button> '
-        . '<button class=g name=apply value=1>🚀 Salva e applica</button> '
+        . '<a class="btn s" href="?p=apply">Apri Applica firewall</a> '
         . '<span class=mut>Le regole finiscono nei blocchi gestiti «Porte software»; restano modificabili anche da Accesso router.</span></p>';
     echo '</form>';
 }

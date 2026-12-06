@@ -26,7 +26,7 @@ import sys
 import tempfile
 import time
 
-VERSION = '6.0.41'
+VERSION = '6.99.23'
 ROOT = Path('/var/lib/iptm-network-runtime')
 STATE = ROOT / 'transaction.json'
 PLAN = ROOT / 'plan.json'
@@ -95,9 +95,12 @@ def cmd_json(args, runner=None):
 
 def get_live(runner=None):
     links=cmd_json(['ip','-j','-d','link','show'],runner)
-    addresses=cmd_json(['ip','-j','-4','addr','show'],runner)
+    addresses=cmd_json(['ip','-j','addr','show'],runner)
     defaults=cmd_json(['ip','-j','-4','route','show','default'],runner)
-    return {'links':links,'addresses':addresses,'default':defaults}
+    defaults6=cmd_json(['ip','-j','-6','route','show','default'],runner)
+    if not all(isinstance(x,list) for x in (links,addresses,defaults,defaults6)):
+        raise NetworkError('Inventario rete non valido')
+    return {'links':links,'addresses':addresses,'default':defaults,'default6':defaults6}
 
 
 def nic(name):
@@ -156,7 +159,7 @@ def is_physical(link):
 
 
 def protected(live):
-    return {x.get('dev') for x in live['default'] if x.get('dev')} | {
+    return {x.get('dev') for x in live['default']+live.get('default6',[]) if x.get('dev')} | {
         x.get('ifname') for x in live['links'] if x.get('ifname') == 'lo'}
 
 
@@ -178,7 +181,19 @@ def validate_config(raw, live):
     names=physical(live); management=protected(live)
     already_ip,connected=exists_ipv4(live)
     used_networks=list(connected);created=set();steps=[];risks=[]
-    if not management:
+    # Existing VLAN children and staged VLANs must not share a parent/tag.
+    vlan_pairs=set(); occupied_parents=set()
+    for link in names.values():
+        info=link.get('linkinfo') or {}
+        if info.get('info_kind')!='vlan':continue
+        parent=link.get('link')
+        if parent not in names:
+            parent=next((n for n,l in names.items() if l.get('ifindex') is not None and l.get('ifindex')==link.get('link_index')),None)
+        if parent in names:
+            occupied_parents.add(parent)
+            vlan_pairs.add((parent,(info.get('info_data') or {}).get('id')))
+
+    if not any(x.get('dev') for x in live['default']):
         raise NetworkError('Route di gestione WAN sconosciuta: applicazione vietata')
     for key in ('vlans','aliases','bridges','bonds'):
         if not isinstance(raw.get(key,[]),list) or len(raw.get(key,[]))>12:
@@ -188,6 +203,8 @@ def validate_config(raw, live):
         name=nic(v['name']);parent=nic(v['parent']);vid=bounded(v['vid'],1,4094)
         if name in names or name in created or parent not in names or parent in created:
             raise NetworkError('VLAN: parent non esistente o nome duplicato')
+        if (parent,vid) in vlan_pairs:raise NetworkError('VLAN: tag già presente sul parent')
+        vlan_pairs.add((parent,vid))
         link=names[parent]
         if not is_physical(link) or link.get('master') or (link.get('linkinfo') or {}).get('info_kind') in ('bond','bridge','vlan'):
             raise NetworkError('Parent VLAN già asservito ad altra interfaccia')
@@ -216,7 +233,7 @@ def validate_config(raw, live):
         used_networks.append((name,value.network));steps.append({'kind':'alias','interface':name,'address':ip})
     # New bridge and bond creation is limited to free spare physical ports: no
     # DHCP, IP, master, default route or dependent VLAN on a slave.
-    assigned=set(); vlan_parents={x['parent'] for x in steps if x['kind']=='vlan'}
+    assigned=set(); vlan_parents=occupied_parents | {x['parent'] for x in steps if x['kind']=='vlan'}
     for b in raw.get('bridges',[]):
         typed(b,{'name','ports','stp','address'},('name','ports'))
         name=nic(b['name']);ports=b['ports'];stp=b.get('stp',True)
@@ -272,7 +289,7 @@ def validate_config(raw, live):
         for z in zones:
             typed(z,{'name','interface','network'},('name','interface','network'))
             zone=z['name'];iface=nic(z['interface']);subnet=net4(z['network'])
-            if zone not in PHYSICAL_ROLES or zone in znames or iface not in set(names)|created or iface in interfaces:
+            if zone not in PHYSICAL_ROLES or zone in znames or iface not in set(names)|created or iface in interfaces or iface in assigned:
                 raise NetworkError('Firewall: zona duplicata o NIC sconosciuta')
             znames[zone]=z;interfaces.add(iface)
         for a in allow:
@@ -281,7 +298,7 @@ def validate_config(raw, live):
                 raise NetworkError('Firewall: allow zone non valide')
         for n in masq:
             typed(n,{'from','wan'},('from','wan'))
-            if n['from'] not in znames or n['wan'] not in names or n['wan'] not in management:
+            if n['from'] not in znames or n['wan'] not in names or n['wan'] not in {x.get('dev') for x in live['default']}:
                 raise NetworkError('Masquerade: WAN o sorgente non valida')
         steps.append({'kind':'firewall','zones':zones,'allow':allow,'masquerade':masq})
     wan=raw.get('wan',{})
@@ -296,7 +313,7 @@ def validate_config(raw, live):
         for idx,w in enumerate(uplinks):
             typed(w,{'interface','gateway','weight','address'},('interface','gateway','weight'))
             dev=nic(w['interface']);gw=pure_ip(w['gateway']);bounded(w['weight'],1,100)
-            if dev not in names or dev in uplink_names or dev==source:
+            if dev not in names or dev in uplink_names or dev==source or dev in assigned or names[dev].get('master'):
                 raise NetworkError('WAN: interfaccia duplicata o assente')
             if idx==0 and dev not in default_names:raise NetworkError('WAN principale deve coincidere con route attuale')
             wanted_ip=pure_ip(w.get('address'))
@@ -321,7 +338,7 @@ def validate_config(raw, live):
         try:plan=validate_dhcp(dhcp['primary'],dhcp['secondary'])
         except (ValueError,TypeError,KeyError) as exc:raise NetworkError('DHCP: '+str(exc)) from exc
         first=plan['primary']['interface'];second=plan['secondary']['interface']
-        if first not in names or second not in names or first==second:
+        if first not in names or second not in names or first==second or first in assigned or second in assigned:
             raise NetworkError('DHCP: interfacce distinte mancanti')
         # A bond/bridge can legitimately own Pi-hole's LAN address. Slaves
         # cannot own DHCP. The secondary must be a separate physical L2 port.
@@ -357,9 +374,9 @@ def validate_config(raw, live):
             if x['interface'] in names:physical_ref.add(x['interface'])
         for section in (step.get('plan',{}).get('primary',{}),step.get('plan',{}).get('secondary',{})):
             if section.get('interface') in names:physical_ref.add(section['interface'])
-    identity=[(name,names[name].get('address','')) for name in sorted(physical_ref)]
+    identity=[(name,names[name].get('address',''),names[name].get('ifindex')) for name in sorted(physical_ref)]
     mgmt_routes=sorted((str(x.get('dev','')),str(x.get('gateway',''))) for x in live['default'])
-    digest=hashlib.sha256(json.dumps({'steps':steps,'identity':identity,'default':mgmt_routes},
+    digest=hashlib.sha256(json.dumps({'steps':steps,'identity':identity,'default':mgmt_routes,'default6':sorted((str(x.get('dev','')),str(x.get('gateway',''))) for x in live.get('default6',[]))},
                                      sort_keys=True,separators=(',',':')).encode()).hexdigest()
     return {'version':VERSION,'hash':digest,'steps':steps,'management':sorted(x for x in management if x),'risks':risks,
             'rollback_seconds':TTL,'existing_primary_route_unchanged':True}

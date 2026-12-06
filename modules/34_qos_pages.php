@@ -23,8 +23,8 @@ function pg_sqm() {
         $audit=$ir===0?json_decode($io,true):null;
     }
     $ifaces=array_keys(sys_ifaces());
-    echo '<div class="card iptm-qos-workspace"><h2>Qualità del servizio <span class="iptm-qos-subtitle">CAKE / IFB</span></h2>';
-    echo '<nav class="iptm-qos-nav" aria-label="Sezioni qualità del servizio"><a href="#iptm-qos-overview">Panoramica</a><a href="#iptm-qos-shaping">CAKE e rollback</a><a href="#iptm-qos-calibration">Calibrazione e RTT</a><a href="#iptm-qos-priorities">Priorità applicative</a><a href="#iptm-qos-diagnostics">Diagnostica e migrazione</a></nav>';
+    echo '<div class="card iptm-qos-workspace"><h2>Distribuisci la velocità Internet <span class="iptm-qos-subtitle">CAKE / IFB</span></h2>';
+    echo '<nav class="iptm-qos-nav" aria-label="Sezioni qualità del servizio"><a href="#iptm-qos-overview">Panoramica</a><a href="#iptm-qos-shaping">Imposta velocità</a><a href="#iptm-qos-calibration">Misura la connessione</a><a href="#iptm-qos-priorities">Scegli priorità</a><a href="#iptm-qos-diagnostics">Diagnostica e migrazione</a></nav>';
     echo '<div id="iptm-qos-overview" class="iptm-qos-overview">';
     echo '<p class="mut">I limiti sono espressi in Mbit/s effettivi della connessione. Una NIC a 1 Gbit/s non indica la banda disponibile. Questa sezione non esegue shaping finché non confermi una prova protetta dal watchdog.</p>';
     echo '<table><tr><th>Stato kernel</th><th>WAN</th><th>Download</th><th>Upload</th><th>Topologia</th></tr>';
@@ -97,7 +97,7 @@ function pg_sqm() {
     }elseif(($state['state']??'')==='confirmed'){
         echo '<form method="post">'.fh('p=sqm').'<button class="d" name="action" value="qos_disable">Disabilita esclusivamente qdisc gestite da IPTM</button></form>';
     }else{
-        echo '<h3>Nuovo profilo · anteprima prima di applicare</h3>';
+        echo '<h3>Qual è la velocità della tua connessione?</h3><p>Inserisci la banda effettiva di download e upload. Se non la conosci, usa prima la misurazione. L’anteprima non applica il profilo.</p>';
         echo '<form method="post" class="row">'.fh('p=sqm').'<input type="hidden" name="action" value="qos_stage">';
         echo '<label>WAN<select name="interface">';foreach($ifaces as $iface){echo '<option value="'.h($iface).'"'.($iface===$profile?' selected':'').'>'.h($iface).'</option>';}echo '</select></label>';
         foreach([['up_mbit','Upload',40],['down_mbit','Download',150],['overhead','Overhead (byte)',0],['timeout','Rollback automatico (s)',180]] as $f){

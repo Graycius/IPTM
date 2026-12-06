@@ -156,3 +156,68 @@ document.addEventListener('submit', function (event) {
   });
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>refresh(form()));else refresh(form());
 })();
+
+// WireGuard individual profiles: preserve the existing server-side scalar contract.
+(function(){
+  'use strict';
+  for(const root of document.querySelectorAll('[data-wg-editor]')){
+    const value=root.querySelector('[data-wg-value]'), fallback=root.querySelector('[data-wg-fallback]');
+    const rows=root.querySelector('[data-wg-rows]'), controls=root.querySelector('[data-wg-controls]');
+    const template=root.querySelector('[data-wg-template]'), status=root.querySelector('[data-wg-status]');
+    const enabled=root.querySelector('[data-wg-enabled]');
+    const add=root.querySelector('[data-wg-add]'), form=root.closest('form'), ro=root.hasAttribute('data-readonly');
+    if(!value||!rows||!template||!form||!add||!controls||!fallback||!status)continue;
+    const initial=value.value;
+    const decoded=initial===''?[]:initial.split(';').map(s=>s.split('|'));
+    if(decoded.length>32||decoded.some(a=>a.length!==8||!['0','1'].includes(a[6])||!['0','1'].includes(a[7])))continue;
+    const cards=()=>[...rows.querySelectorAll('.iptm-wg-profile')];
+    const fields=card=>[...card.querySelectorAll('[data-wg-field]')];
+    function update(){
+      const list=cards();list.forEach((card,i)=>{card.querySelector('[data-wg-title]').textContent='Peer '+(i+1);});
+      add.disabled=ro||list.length>=32;
+      status.textContent=list.length?list.length+' / 32 profili. I peer non elencati saranno bloccati per le nuove connessioni.':(enabled?.checked?'Nessun peer autorizzato: nuove connessioni bloccate.':'Restrizioni individuali disattivate.');
+    }
+    function append(parts){
+      const card=template.content.firstElementChild.cloneNode(true);
+      fields(card).forEach((el,i)=>{if(i>=6)el.checked=parts[i]==='1';else el.value=parts[i]==='-'?'':parts[i];});
+      rows.append(card);update();return card;
+    }
+    function serialize(){
+      return cards().map(card=>fields(card).map((el,i)=>i>=6?(el.checked?'1':'0'):(i===0?el.value.trim():el.value.trim()||'-')).join('|')).join(';');
+    }
+    for(const parts of decoded)append(parts);
+    fallback.hidden=true;controls.hidden=false;update();
+    if(ro)continue;
+    add.addEventListener('click',()=>{if(cards().length<32){if(enabled)enabled.checked=true;append(['','','','','','','0','0']).querySelector('input').focus();}});
+    enabled?.addEventListener('change',update);
+    rows.addEventListener('click',event=>{
+      const button=event.target.closest('button');if(!button)return;
+      const card=button.closest('.iptm-wg-profile');if(!card)return;
+      if(button.hasAttribute('data-wg-remove')){
+        if(cards().length===1&&!window.confirm('Rimuovere l’ultimo profilo? Se le restrizioni restano attive, tutte le nuove connessioni VPN saranno bloccate.'))return;
+        card.remove();update();add.focus();
+      }else if(button.hasAttribute('data-wg-dns')){
+        for(const el of fields(card).slice(1,3)){
+          const ports=el.value.trim().split(',').filter(Boolean);
+          if(!ports.includes('53'))ports.push('53');el.value=ports.join(',');
+        }
+      }
+    });
+    form.addEventListener('submit',event=>{
+      if(event.defaultPrevented)return;
+      const list=cards(), ips=new Set();
+      for(const card of list){
+        const f=fields(card),ip=f[0].value.trim();
+        const parts=ip.split('.');
+        const ipv6=root.dataset.family==='6';
+        const invalid=(ipv6?(!/^[0-9a-f:]+$/i.test(ip)||!ip.includes(':')||ip==='::'):(parts.length!==4||parts.some(x=>! /^(0|[1-9][0-9]{0,2})$/.test(x)||Number(x)>255)||ip==='0.0.0.0'))||ips.has(ip); // backend checks canonical IPv6 and prefixes
+        if(invalid){event.preventDefault();status.textContent='Indirizzo IP non valido o duplicato.';f[0].focus();return;}
+        ips.add(ip);
+        if(f.slice(1,6).some(el=>/[|;\s]/.test(el.value.trim()))){event.preventDefault();status.textContent='Usare virgole per separare porte e reti, senza spazi o separatori di profilo.';f[1].focus();return;}
+        if(Boolean(f[3].value.trim())!==Boolean(f[4].value.trim()||f[5].value.trim())){event.preventDefault();status.textContent='Destinazioni e porte inoltrate devono essere compilate insieme.';f[3].focus();return;}
+      }
+      const result=serialize();if(result.length>8192){event.preventDefault();status.textContent='Dimensione complessiva dei profili eccessiva.';return;}
+      value.value=result;
+    });
+  }
+})();

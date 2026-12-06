@@ -75,29 +75,21 @@ function pg_topology(): void {
     $ready=!empty($inv['ok']) && isset($inv['devices']) && is_array($inv['devices']);
     $data=$ready?iptm_topology_data($inv,$S):['ok'=>false,'nodes'=>[], 'total'=>0,'warnings'=>0,
       'network_caveat'=>'Inventario MAC non verificato: impossibile creare associazioni.'];
-    echo '<section class="card iptm-topology-page"><div class="iptm-topology-heading"><div><h2>Mappa rete e configurazione visuale</h2>';
-    echo '<p class="mut">Mappa indicativa, basata sui dispositivi rilevati. Le modifiche salvano solo una bozza.</p></div>';
+    echo '<section class="card iptm-topology-page"><div class="iptm-topology-heading"><div><h2>Mappa della rete</h2>';
+    echo '<p class="mut">Mappa indicativa, basata sui dispositivi rilevati. Consultazione: le zone si configurano nella vista Zone e isolamento.</p></div>';
     echo '<span class="b">'.(int)$data['total'].' dispositivi</span></div>';
-    if(!$ready)echo '<div class="msg warn">Lettura MAC non disponibile: '.h((string)($inv['error']??'helper o timeout')).'. Nessuna configurazione può essere salvata. <a href="?p=devices">Verifica inventario</a>.</div>';
-    if($data['total']>200)echo '<div class="msg warn">Mostrati solo i primi 200 nodi: modifica massiva bloccata per non perdere le policy degli altri dispositivi.</div>';
+    if(!$ready)echo '<div class="msg warn">Lettura MAC non disponibile: '.h((string)($inv['error']??'helper o timeout')).'. Inventario non verificato. <a href="?p=devices">Verifica inventario</a>.</div>';
+    if($data['total']>200)echo '<div class="msg warn">Mostrati solo i primi 200 nodi: gli altri dispositivi non sono visualizzati.</div>';
     echo '<div class="iptm-topology-toolbar"><label>Trova dispositivo<input id="iptm-topo-search" type="search" placeholder="MAC, IP, vendor o zona" autocomplete="off"></label>';
     echo '<label>Zona<select id="iptm-topo-filter"><option value="all">Tutte</option><option value="trusted">Fidati</option><option value="iot">IoT</option><option value="guest">Ospiti</option><option value="unknown">Da classificare</option></select></label>';
     echo '<button type="button" class="s" id="iptm-topo-zoom-in" aria-label="Ingrandisci mappa">＋</button><button type="button" class="s" id="iptm-topo-zoom-out" aria-label="Riduci mappa">−</button><button type="button" class="s" id="iptm-topo-reset">Ripristina disposizione</button><a class="btn s" href="?p=zones">Gestione IoT completa</a></div>';
-    echo '<div class="iptm-topology-shell"><div class="iptm-topology-stage" role="region" aria-label="Mappa di rete interattiva, seleziona un dispositivo per configurarlo">';
+    echo '<div class="iptm-topology-shell"><div class="iptm-topology-stage" role="region" aria-label="Mappa di rete interattiva, seleziona un dispositivo per consultarlo">';
     echo '<svg id="iptm-topology-svg" role="group" viewBox="0 0 1120 690" aria-label="Mappa logica della rete"></svg></div>';
     echo '<aside class="iptm-topology-panel" id="iptm-topology-panel" aria-label="Dettaglio del dispositivo selezionato"><h3>Seleziona un nodo</h3><p>Cerca o seleziona un dispositivo.</p></aside></div>';
     if(!empty($data['ipv6_disabled'])) echo '<p class="mut">IPv6 disabilitato.</p>';
     echo '<p class="mut iptm-topology-legend">○ associazione dedotta · <span class="iptm-topology-error-dot">●</span> anomalia o incoerenza · trascina un nodo oppure usa le frecce della tastiera per spostarlo; +/− controllano lo zoom. I MAC randomizzati non identificano in modo affidabile la categoria.</p>';
     echo '<div class="iptm-topology-bottom"><h3>Avvisi e incoerenze</h3><div id="iptm-topology-issues" role="status"></div>';
     echo '<div class="iptm-topology-table-wrap"><table class="iptm-topology-table" id="iptm-topology-table"><thead><tr><th>Dispositivo</th><th>IP</th><th>Zona</th><th>Regole</th><th>Stato dati</th></tr></thead><tbody></tbody></table></div></div>';
-    $canSave=$ready && $data['total']<=200 && (($_SESSION['role']??'')==='admin') && !empty($data['nodes']);
-    if($canSave) {
-        echo '<form id="iptm-topology-save" method="post">'.fh('p=topology')
-            .'<input type="hidden" name="action" value="iot_bulk_save"><input type="hidden" name="return_to_topology" value="1">'
-            .'<div id="iptm-topology-post-data"></div><button type="submit" class="g">Salva tutte le scelte nella bozza IoT</button>'
-            .'<p class="mut">Salva solo una bozza. Per attivarla, usa <b>Applica</b> con recupero automatico.</p></form>';
-    }
-    $data['can_edit']=$canSave;
     $json=json_encode($data,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_INVALID_UTF8_SUBSTITUTE);
     echo '<script type="application/json" id="iptm-topology-data">'.$json.'</script></section>';
 }

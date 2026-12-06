@@ -62,7 +62,7 @@ function pg_health(): void {
                  . h($k).' '.($v?'presente':'assente').($v?'':($dest !== null?' · installa →':' · verifica →')).'</a> ';
         }
         echo '</div><h3>Controlli di configurazione</h3><table><tr><th>Controllo</th><th>Esito</th></tr>';
-        foreach (($j['config_checks']??[]) as $k=>$v) echo '<tr><td>'.h($k).'</td><td>'.($v===0?'OK':'<a href="?p=zero&amp;check='.rawurlencode((string)$k).'" title="Apri wizard di configurazione">Da verificare → Wizard</a>').'</td></tr>';
+        foreach (($j['config_checks']??[]) as $k=>$v) echo '<tr><td>'.h($k).'</td><td>'.($v===0?'OK':'<a href="?p=diag">Da verificare → Diagnostica</a>').'</td></tr>';
         echo '</table>';
         if (!empty($j['permission_findings'])) {
             echo '<h3>Permessi e privacy delle configurazioni</h3><ul>';
@@ -88,11 +88,7 @@ function pg_health(): void {
             foreach ($missingTools as $name) {
                 $def=tool_defs()[$name]; $can=($_SESSION['role']??'')==='admin' && (!empty($ts[$name]['cand']) || empty($ts[$name]['cand_known']));
                 echo '<li><a href="?p=progs#tool-'.h($name).'">'.h($def[0]).'</a> — ';
-                if ($can && $def[2] === '')
-                    echo '<form method=post style="display:inline">'
-                      .fh('p=progs').'<input type=hidden name=action value=tool_install><input type=hidden name=tool value="'.h($name).'">'
-                      .'<button class="s sm" type=submit>Installa ora</button></form>';
-                else echo $can ? 'Apri Programmi per configurare e installare' : 'Repository non disponibile o stato non verificato: apri Programmi per tentare l’installazione manuale';
+                echo $can ? 'Apri Programmi per installare' : 'Disponibilità non verificata: apri Programmi';
                 echo '</li>';
             }
             echo '</ul>';

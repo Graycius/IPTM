@@ -69,7 +69,6 @@ function pg_config(): void {
     } else echo '<p class="mut">Importazione riservata agli amministratori.</p>';
     echo '<p>Passaggio successivo: '.iptm_view_link('apply','Controlla e applica la bozza').'</p>';
     iptm_view_end();
-    echo '<p><a class="btn s" href="?p=history">Versioni, backup e ripristino delle regole</a></p>';
 }
 
 function pg_dnsaudit(): void {
@@ -151,12 +150,14 @@ function iptm_health_policy_preview(array $original, array $selected, string $or
     if ((!empty($candidate['spi']) || !empty($candidate['final_drop'])) && empty($candidate['lockout_on']))
         $errors[]='Anti-lockout LAN obbligatorio con SPI e scarto finale.';
     if ($blocked) $errors[]='Opzioni rifiutate per proteggere la rete: '.implode(', ',$blocked).'. Disattivale e ripeti.';
+    if ((!empty($candidate['spi']) || !empty($candidate['final_drop'])) && !empty($candidate['lan_nets']) && !iptm_management_nets($candidate))
+        $errors[]='Reti amministrative non univoche: definiscile in Sicurezza prima del preflight.';
     $model=parse_rules($originalDraft);
     $warnings=regen($model,$candidate); $txt=ser($model);
     if (strlen($txt)>2097152 || trim($txt)==='') $errors[]='Bozza di regole non valida o troppo grande.';
     $unsafe=iptm_reject_unsafe_rules($txt); if ($unsafe!=='') $errors[]=$unsafe;
     if (!$errors) {
-        $pf=apply_preflight($txt);
+        $pf=apply_preflight($txt,$candidate);
         if (($pf['block']??'')!=='') $errors[]=(string)$pf['block'];
         $warnings=array_merge($warnings,(array)($pf['warn']??[]));
         [$rc,$out,$err]=priv('test',$txt);
@@ -169,12 +170,28 @@ function iptm_health_policy_preview(array $original, array $selected, string $or
 function iptm_health_policy_marker(): string { return DATA_DIR.'/health-policy-commit.json'; }
 function iptm_health_policy_marker_read(): ?array {
     $f=iptm_health_policy_marker();
-    if (is_link($f)) return ['invalid'=>true];
-    if (!is_file($f)) return null;
-    $raw=@file_get_contents($f);
-    if (!is_string($raw) || strlen($raw)>2048) return ['invalid'=>true];
+    try { $raw=iptm_read_local_state($f,2048); } catch(Throwable $e) {return ['invalid'=>true];}
+    if ($raw===null) return null;
     $x=json_decode($raw,true);
-    return is_array($x) && isset($x['token']) && preg_match('/^[a-f0-9]{32}$/D',(string)$x['token']) ? $x : ['invalid'=>true];
+    return is_array($x) && is_string($x['token']??null) && in_array($x['status']??null,['starting','pending'],true) && preg_match('/^[a-f0-9]{32}$/D',$x['token']) ? $x : ['invalid'=>true];
+}
+function iptm_health_policy_marker_matches(?array $marker,string $token,string $status): bool {
+    return is_array($marker) && empty($marker['invalid']) && preg_match('/^[a-f0-9]{32}$/D',$token)===1
+        && is_string($marker['token']??null) && hash_equals($token,$marker['token']) && ($marker['status']??'')===$status;
+}
+function iptm_health_policy_clear_marker(string $token): bool {
+    $marker=iptm_health_policy_marker_read();
+    if (!iptm_health_policy_marker_matches($marker,$token,'starting')&&!iptm_health_policy_marker_matches($marker,$token,'pending')) return false;
+    return @unlink(iptm_health_policy_marker());
+}
+/** Called only when no journal exists; do not overwrite concurrent draft edits. */
+function iptm_health_policy_abort_unstarted(string $token,array $state): bool {
+    if (pending()!==null || !iptm_health_policy_marker_matches(iptm_health_policy_marker_read(),$token,'starting')) return false;
+    try {
+        $current=get_draft();
+        if (!hash_equals(hash('sha256',(string)$state['original_draft']),hash('sha256',$current)) && !iptm_health_policy_restore_draft($state)) return false;
+        return iptm_health_policy_clear_marker($token);
+    } catch(Throwable $e) {return false;}
 }
 function iptm_health_policy_restore_draft(array $p): bool {
     $saved=(string)($p['original_draft']??'');
@@ -207,9 +224,9 @@ function pg_health_policy(): void {
         if (!$ro) {
             $owns=is_array($active) && !empty($active['txid']) && !empty($marker['token']) && hash_equals((string)$active['txid'],(string)$marker['token']) && hash_equals((string)$active['txid'],(string)($pd['txid']??''));
             echo '<div class=ops>';
-            if ($owns && $seconds>0 && empty($pd['invalid']))
+            if ($owns && $seconds>0 && empty($pd['invalid']) && ($pd['health_ok']??false)===true && ($marker['status']??'')==='pending')
                 echo '<form method=post>'.fh('p=health').'<input type=hidden name=action value=health_policy_confirm><button class=g>Conferma definitivamente</button></form>';
-            else echo '<span class=mut>Conferma disponibile solo nella sessione che ha avviato la prova e prima della scadenza.</span>';
+            else echo '<span class=mut>Conferma disponibile soltanto dopo test riusciti, nella sessione che ha avviato la prova e prima della scadenza. In caso di errore usa Ripristina.</span>';
             echo '<form method=post>'.fh('p=health').'<input type=hidden name=action value=health_policy_revert><button class=d>Ripristina subito</button></form></div>';
         }
         echo '<p class=mut>Se il browser perde la connessione, non confermare da un’altra pagina: il watchdog deve poter ripristinare il firewall precedente. Un timeout non dimostra da solo che il recupero sia riuscito.</p>';
@@ -394,12 +411,11 @@ function pg_status() {
     $warn = []; $mod = $draftTxt !== rules_live(); // expensive rule generation belongs in the Rules page
     $pin = $L['ok'] ? ($L['pol']['INPUT'] ?? '?') : 'n/d'; $pfw = $L['ok'] ? ($L['pol']['FORWARD'] ?? '?') : 'n/d'; $closed = $pin === 'DROP';
     $nrules = $L['ok'] ? count($L['rules']) : 0;
-    if (!empty($S['stealth'])) $secLvl = 'Paranoico';
+    if (!empty($S['stealth'])) $secLvl = 'Molto restrittivo';
     elseif (!empty($S['ident']) || !empty($S['multicast']) || !empty($S['portscan'])) $secLvl = 'Rigoroso';
     elseif (!empty($S['icmp_limit']) && !empty($S['dos'])) $secLvl = 'Consigliato';
     else $secLvl = 'Base';
-    $lvlTxt = ['Base' => 'solo le regole essenziali', 'Consigliato' => 'protezione bilanciata per casa e ufficio', 'Rigoroso' => 'più restrittivo: blocca anche scansioni e tentativi sospetti', 'Paranoico' => 'profilo stealth e anti-flood'][$secLvl];
-    $next = ['Base' => ['standard', 'Consigliato'], 'Consigliato' => ['strict', 'Rigoroso']][$secLvl] ?? null;
+    $lvlTxt = ['Base' => 'solo le regole essenziali', 'Consigliato' => 'protezione bilanciata per casa e ufficio', 'Rigoroso' => 'più restrittivo: blocca anche scansioni e tentativi sospetti', 'Molto restrittivo' => 'profilo stealth e anti-flood'][$secLvl];
     $hv = 'verifica in Programmi'; $pn = pending();
     // Leave CrowdSec / Suricata / systemd state checks to their dedicated pages.
 
@@ -414,14 +430,12 @@ function pg_status() {
     if (!$L['ok']) $I[] = ['warn', 'Stato firewall non disponibile. Non significa che sia spento.', '<a class="btn s" href="?p=system">Diagnostica firewall</a>'];
     if ($pn) $I[] = ['bad', 'Transazione firewall in corso: consulta la barra di stato in alto.', ''];
     $adm_ok = ($_SESSION['role'] ?? 'viewer') !== 'viewer';
-    if ($L['ok'] && $nrules === 0) $I[] = ['bad', "Nessuna regola attiva: firewall non filtrante.", '<a class=btn href="?p=apply">Applica la bozza</a> ' . ($adm_ok ? dash_form('fw_restore_saved', '🛟 Ripristina regole salvate', 's') : '')];
-    elseif ($L['ok'] && !$closed) $I[] = ['warn', "Ingressi consentiti (INPUT = " . $pin . ").", '<a class=btn href="?p=zero">Configurazione guidata</a>'];
+    if ($L['ok'] && $nrules === 0) $I[] = ['bad', "Nessuna regola attiva: firewall non filtrante.", '<a class=btn href="?p=apply">Apri applicazione e recupero firewall</a>'];
+    elseif ($L['ok'] && !$closed) $I[] = ['warn', "Ingressi consentiti (INPUT = " . $pin . ").", '<a class=btn href="?p=security">Impostazioni di protezione</a>'];
     if ($mod && !$pn) $I[] = ['warn', "Modifiche non applicate.", '<a class=btn href="?p=apply">Rivedi e applica</a>'];
     // Full watch-status is intentionally not part of the low-latency Dashboard.
     $verdict = 'ok'; foreach ($I as $x) { if ($x[0] === 'bad') { $verdict = 'bad'; break; } if ($x[0] === 'warn') $verdict = 'warn'; }
-    $hd = ['ok' => ['✅', 'Tutto in ordine', 'Regole applicate.'], 'warn' => ['⚠️', 'C\'è qualcosa da sistemare', 'Controlla gli avvisi.'], 'bad' => ['⛔', 'Serve un intervento', 'Controlla gli avvisi.']][$verdict];
-    iptm_dashboard_network_links();
-    echo '<div class="iptm-dashboard-kicker"><span>Stato</span><a href="?p=stats">Statistiche</a></div>';
+    $hd = ['ok' => ['✅', 'Nessun avviso in questa verifica', 'Controllo rapido, non un collaudo completo.'], 'warn' => ['⚠️', 'C\'è qualcosa da sistemare', 'Controlla gli avvisi.'], 'bad' => ['⛔', 'Serve un intervento', 'Controlla gli avvisi.']][$verdict];
     // ---- 1) stato in sintesi: 4 riquadri
     $pct = round($cc * 100 / $cm, 1);
     $wan = ($S['wan_if'] ?? '') !== '' ? 'WAN ' . $S['wan_if'] : 'WAN non impostata'; $lan = ($S['lan_nets'] ?? '') !== '' ? ' · LAN ' . $S['lan_nets'] : '';
@@ -435,46 +449,6 @@ function pg_status() {
     echo '<div class="hero iptm-dashboard-health ' . $verdict . '"><div class=hico aria-hidden="true">' . $hd[0] . '</div><div><h2>' . h($hd[1]) . '</h2><p>' . h($hd[2]) . '</p><p class=mut>Livello «' . h($secLvl) . '» (' . h($lvlTxt) . ') · ' . ($L['ok'] ? $nrules . ' regole attive · ingresso ' . ($closed ? 'chiuso di default' : 'aperto') : 'runtime da verificare') . '</p></div></div>';
     if ($I) { echo '<h2 class="dh iptm-alert-title" id=attention-title>Avvisi</h2><ul class=issues aria-labelledby=attention-title>'; foreach ($I as [$lv, $t, $a]) echo '<li class="iss ' . $lv . '"><span>' . h($t) . '</span><span class=iact>' . $a . '</span></li>'; echo '</ul>'; }
 
-
-    $nman = 0; if ($nman > 0 && ($_SESSION['role'] ?? 'viewer') !== 'viewer') echo '<p class=mut data-iptm-layout="ui-5c2df38eed">🔎 Nella bozza ci sono <b>' . $nman . '</b> regole manuali: <a href="?p=manual">analizza e converti in opzioni</a> (verifica che il comportamento resti identico).</p>';
-    // ---- 2) protezioni aggiuntive: una sola riga compatta
-    echo '<h2 class=dh>Protezioni aggiuntive</h2><div class=chips>'
-       . '<a class=chip3 href="?p=crowdsec"><b>CrowdSec</b> <span class=mut>Apri →</span></a>'
-       . '<a class=chip3 href="?p=ips"><b>Suricata</b> <span class=mut>Apri →</span></a>'
-       . '<a class=chip3 href="?p=progs"><b>fail2ban · Auditd</b> <span class=mut>Apri →</span></a></div>';
-
-    // ---- 3) livello di protezione + profili rapidi
-    echo '<h2 class=dh>Livello di protezione</h2><div class=card><p data-iptm-layout="ui-3e47b193f8"><b>' . h($secLvl) . '</b> <span class=mut>— ' . h($lvlTxt) . '</span></p>';
-    if (($_SESSION['role'] ?? 'viewer') !== 'viewer') {
-        echo '<form method=post class=ops aria-label="Profili rapidi di protezione" style="display:flex;flex-wrap:wrap;gap:8px;margin:0">' . fh('p=status')
-            . '<button class=s name=action value=profile_home aria-label="Applica il profilo Casa alla bozza">🏠 Casa</button>'
-            . '<button class=s name=action value=profile_office aria-label="Applica il profilo Ufficio alla bozza">🏢 Ufficio</button>'
-            . '<span class=mut>Profilo Rigoroso non disponibile su bond0.</span></form>';
-        if ($next) echo '<div data-iptm-layout="mt8">' . dash_form('sec_preset', 'Passa al livello ' . $next[1], 's', ['level' => $next[0]]) . ' <span class=mut>' . h(['standard' => 'limita ping e flood, chiude le porte inutilizzate', 'strict' => 'blocca anche scansioni di porte e frammenti sospetti'][$next[0]]) . '</span></div>';
-        echo '<p class=mut data-iptm-layout="ui-e9adfef7e5">I profili non modificano le regole manuali. Premi <b>Applica</b> per attivarli.</p>';
-    }
-    echo '</div>';
-
-    // Controlli essenziali direttamente in dashboard: bozza oppure applicazione protetta da rollback.
-    if (($_SESSION['role'] ?? 'viewer') !== 'viewer') {
-        echo '<details class=card data-iptm-layout="mt10"><summary><b>🛡 Protezione rapida</b> <span class=mut></span></summary>';
-        echo s_form('security', opt_rows($S, [
-            ['spi', 'r', 'Firewall con policy predefinite sicure'],
-            ['antispoof', 'r', 'Anti-spoofing'],
-            ['invalid', 'r', 'Blocca pacchetti non validi e scansioni TCP'],
-            ['dos', 'r', 'Protezione SYN flood'],
-            ['ssh_limit', 'r', 'Limita tentativi SSH dal WAN'],
-            ['portscan', 'r', 'Rilevamento port scan e ban'],
-            ['crowdsec', 'r', 'Integrazione CrowdSec (richiede bouncer installato)'],
-            ['final_drop', 'r', 'Blocca tutto il traffico non autorizzato']
-        ]), 'p=status', true);
-        echo '<p class=mut>Salva la bozza, poi premi <b>Applica</b>. Il ripristino automatico protegge la connessione.</p></details>';
-    }
-
-
-    // Detailed charts do multiple kernel traversals; compute them only on the Statistics page.
-    echo '<div class=card><h3>Statistiche</h3><p class=mut>Traffico, blocchi e storico.</p>'
-       . '<a class="btn s" href="?p=stats">Apri statistiche</a></div>';
 
     // ---- dettagli tecnici (richiudibili)
     echo '<details class=card><summary><b>Dettagli tecnici</b> <span class=mut></span></summary>';
@@ -1196,16 +1170,17 @@ function impact_analyze(): array {
         $sorted = $rules;
         usort($sorted, fn($a, $b) => $b['p'] <=> $a['p']);
         $out['hot'] = array_slice($sorted, 0, 15);
-        $drops = array_values(array_filter($rules, function ($x) {
-            return (bool)preg_match('/\s-j\s+(DROP|REJECT|TARPIT)\b/', $x['r']);
-        }));
-        usort($drops, fn($a, $b) => $b['p'] <=> $a['p']);
-        $out['top_drop'] = array_slice($drops, 0, 12);
-        $acc = array_values(array_filter($rules, fn($x) => (bool)preg_match('/\s-j\s+ACCEPT\b/', $x['r'])));
-        usort($acc, fn($a, $b) => $b['p'] <=> $a['p']);
-        $out['top_accept'] = array_slice($acc, 0, 10);
-        $never = array_values(array_filter($rules, fn($x) => $x['p'] === 0 && preg_match('/\s-j\s+(DROP|REJECT|ACCEPT)\b/', $x['r'])));
-        $out['never'] = array_slice($never, 0, 20);
+        // A single stable ranking suffices for all three top lists.
+        foreach ($sorted as $x) {
+            if (count($out['top_drop']) >= 12 && count($out['top_accept']) >= 10) break;
+            if (count($out['top_drop']) < 12 && preg_match('/\s-j\s+(DROP|REJECT|TARPIT)\b/', $x['r'])) $out['top_drop'][] = $x;
+            if (count($out['top_accept']) < 10 && preg_match('/\s-j\s+ACCEPT\b/', $x['r'])) $out['top_accept'][] = $x;
+        }
+        unset($sorted);
+        foreach ($rules as $x) {
+            if ($x['p'] === 0 && preg_match('/\s-j\s+(DROP|REJECT|ACCEPT)\b/', $x['r'])) $out['never'][] = $x;
+            if (count($out['never']) >= 20) break;
+        }
         // risks from live
         foreach ($out['pol'] as $ch => $pol) {
             if ($pol === 'ACCEPT' && in_array($ch, ['INPUT', 'FORWARD'], true)) {
@@ -1314,51 +1289,18 @@ function iptm_ops_rule_rows(array $rules, array $f, int $perPage = 80): array {
 }
 /** Compact kernel log parser, no command execution, credentials or packet payloads. */
 function iptm_ops_events(string $journal, string $q = '', int $limit = 100): array {
-    $out = [];
-    $q = substr(trim($q), 0, 80);
-    $lines = preg_split('/\r?\n/', $journal) ?: [];
-    // Scan newest events first, stop after bounding the display.
-    for ($i=count($lines)-1; $i>=0 && count($out)<max(1,min(200,$limit)); --$i) {
-        $line = $lines[$i];
-        if (strlen($line)>8192 || !preg_match('/\b(IPT[A-Za-z0-9_-]{0,40}):/', $line, $m)) continue;
-        if ($q !== '' && stripos($line, $q) === false) continue;
-        preg_match_all('/\b(IN|OUT|SRC|DST|PROTO|SPT|DPT)=([^\s]*)/', $line, $kv, PREG_SET_ORDER);
-        $fields = []; foreach ($kv as $v) $fields[$v[1]] = substr($v[2],0,100);
-        $out[] = ['timestamp'=>substr(trim(substr($line,0,(int)strpos($line,$m[0]))),0,100),'event'=>$m[1],
-            'src'=>$fields['SRC']??'', 'dst'=>$fields['DST']??'',
-            'proto'=>$fields['PROTO']??'', 'port'=>$fields['DPT']??'',
-            'iface'=>$fields['IN']??''];
-    }
-    return $out;
+    $rows=iptm_log_snapshot($journal,$q)['rows'];
+    return array_map(static fn($r)=>['timestamp'=>$r[0],'event'=>$r[1],'iface'=>$r[2]??'','src'=>$r[3]??'','dst'=>$r[4]??'','proto'=>$r[5]??'','port'=>$r[7]??''],array_slice($rows,0,max(1,min(200,$limit))));
 }
 /** Read-only firewall security operations; not the security commit or QoS console. */
 function pg_security_operations(): void {
     $tab = (string)($_GET['t'] ?? 'summary');
-    if (!in_array($tab, ['summary','policies','events'], true)) $tab = 'summary';
+    if (!in_array($tab, ['summary','policies'], true)) $tab = 'summary';
     echo '<div class="card"><h2>Centro operativo · Sicurezza</h2>';
-    echo '<p class=mut>Analisi in sola lettura di regole iptables IPv4, eventi kernel e contatori. Nessuna applicazione, cattura o modifica della rete. I contatori possono azzerarsi dopo riavvii o ricaricamenti.</p>';
+    echo '<p class=mut>Analisi in sola lettura di regole iptables IPv4 e contatori. Nessuna applicazione, cattura o modifica della rete. I contatori possono azzerarsi dopo riavvii o ricaricamenti.</p>';
     echo '<div class=ops><a class="btn '.($tab==='summary'?'g':'s').'" href="?p=operations&amp;t=summary">Panoramica</a> '
         .'<a class="btn '.($tab==='policies'?'g':'s').'" href="?p=operations&amp;t=policies">Esplora policy</a> '
-        .'<a class="btn '.($tab==='events'?'g':'s').'" href="?p=operations&amp;t=events">Eventi firewall</a></div></div>';
-    if ($tab === 'events') {
-        $q=$_GET['q']??''; if (!is_string($q)) $q=''; if (strlen($q)>80) $q=substr($q,0,80);
-        echo '<div class=card><h3>Monitor eventi · Kernel</h3><form method=get class=ops><input type=hidden name=p value=operations><input type=hidden name=t value=events>'
-            .'<input name=q type=search maxlength=80 placeholder="Filtra IP, porta, prefisso" value="'.h($q).'" data-iptm-layout="ui-3948c0f128"> <button class=s>Filtra</button> <a class="btn s" href="?p=operations&amp;t=events">Aggiorna</a></form>';
-        [$c,$o,$err]=priv('journal');
-        if ($c!==0) echo '<div class="msg warn">Log non disponibili: '.h(substr($err,0,180)).'. Non significa che non ci siano eventi.</div>';
-        else {
-            $events=iptm_ops_events($o,$q,100);
-            echo '<p class=mut>'.count($events).' eventi mostrati (massimo 100, dal più recente). Il filtro opera sulle righe ricevute dal journal, non sull’intera cronologia.</p>';
-            if (!$events) echo '<p>Nessun evento corrispondente nell’estratto disponibile.</p>';
-            else {
-                echo '<div data-iptm-layout="scroll"><table><tr><th>Ora / sorgente log</th><th>Tipo</th><th>IN</th><th>Origine</th><th>Destinazione</th><th>Proto</th><th>Porta</th></tr>';
-                foreach ($events as $e) echo '<tr><td>'.h($e['timestamp']).'</td><td>'.h($e['event']).'</td><td>'.h($e['iface']).'</td><td>'.h($e['src']).'</td><td>'.h($e['dst']).'</td><td>'.h($e['proto']).'</td><td>'.h($e['port']).'</td></tr>';
-                echo '</table></div>';
-            }
-        }
-        echo '<p class=ops><a class="btn s" href="?p=monitor">CrowdSec / Monitoraggio</a> <a class="btn s" href="?p=ips&amp;t=avvisi">Alert Suricata</a> <a class="btn s" href="?p=log">Analisi log completa</a></p></div>';
-        return;
-    }
+        .'<a class="btn s" href="?p=log">Registro eventi</a></div></div>';
     $L=live_state();
     if (empty($L['ok'])) {
         echo '<div class="card msg warn">Stato delle policy non disponibile: lettura iptables-save/helper fallita. Non significa che il firewall sia disabilitato. <a href="?p=postcheck">Apri diagnosi</a>.</div>';
@@ -1384,7 +1326,7 @@ function pg_security_operations(): void {
         }
         echo '<p class=ops><a class="btn s" href="?p=operations&amp;t=policies&amp;hit=no">Regole a 0 hit</a> <a class="btn s" href="?p=impact">Confronta bozza e live</a> <a class="btn s" href="?p=tracer">Simula bozza</a></p>';
         echo '<p class=mut>Il tracer usa la <b>bozza</b>, non il kernel: ipset, NAT, stato delle connessioni e regole esterne possono influire sul percorso reale.</p></div>';
-        echo '<div class=card><h3>Indaga un problema</h3><div class=ops><a class="btn s" href="?p=health#health-policy">Salute e Preflight sicurezza</a> <a class="btn s" href="?p=zones">Zone e dispositivi</a> <a class="btn s" href="?p=dnsaudit">Percorso DNS</a> <a class="btn s" href="?p=operations&amp;t=events">Eventi</a> <a class="btn s" href="?p=history">Cronologia e backup</a></div></div>';
+        echo '<div class=card><h3>Indaga un problema</h3><div class=ops><a class="btn s" href="?p=health#health-policy">Salute e Preflight sicurezza</a> <a class="btn s" href="?p=zones">Zone e dispositivi</a> <a class="btn s" href="?p=dnsaudit">Percorso DNS</a> <a class="btn s" href="?p=log">Eventi</a> <a class="btn s" href="?p=history">Cronologia e backup</a></div></div>';
         return;
     }
     echo '<div class=card><h3>Esplora policy · iptables IPv4</h3><form method=get class=row><input type=hidden name=p value=operations><input type=hidden name=t value=policies>';
@@ -1500,19 +1442,25 @@ function pg_impact() {
 }
 
 function pg_tracer() {
-    global $M;$interfaces=sys_ifaces();$options=[''=>'Non specificata'];foreach(array_keys($interfaces) as $name)$options[$name]=$name;
+    global $M;$interfaces=sys_ifaces();$interfaces['lo']=['127.0.0.1/8','::1/128'];
+    if(($_GET['family']??'4')==='6'){
+        [$rc,$addresses]=run([BIN_IP,'-o','-6','addr','show'],null,3.0,1048576);
+        if($rc===0)foreach(explode("\n",$addresses) as $line)if(preg_match('/^\d+:\s+([^@\s:]+)(?:@[^\s]+)?\s+inet6\s+(\S+)/',$line,$m)&&isset($interfaces[$m[1]])&&v6_prefixes_ok($m[2]))$interfaces[$m[1]][]=$m[2];
+    }
+    $options=[''=>'Non specificata'];foreach(array_keys($interfaces) as $name)$options[$name]=$name;
     $query=fn($key,$default='')=>is_string($_GET[$key]??null)?$_GET[$key]:$default;
-    iptm_view_start('Simula un pacchetto IPv4','Controlla il percorso nella bozza, non nella rete attiva. Non invia pacchetti e non modifica regole.');
+    iptm_view_start('Simula un pacchetto IPv4 / IPv6','Controlla il percorso nella bozza, non nella rete attiva. Non invia pacchetti e non modifica regole.');
     echo '<form method="get" class="iptm-workspace-form"><input type="hidden" name="p" value="tracer"><div class="row">';
-    foreach(['flow'=>['Percorso',['local'=>'Verso questo host (INPUT)','forward'=>'Attraverso il router (FORWARD)','out'=>'Da questo host (OUTPUT)'],'local'],'in'=>['Ingresso',$options,''],'out'=>['Uscita',$options,''],'proto'=>['Protocollo',['tcp'=>'TCP','udp'=>'UDP','icmp'=>'ICMP'],'tcp'],'state'=>['Stato',['NEW'=>'Nuova connessione','ESTABLISHED'=>'Connessione stabilita'],'NEW']] as $key=>[$label,$choices,$default])echo '<label class="fl"><span>'.iptm_view_text($label).'</span>'.sel($key,$choices,$query($key,$default)).'</label>';
-    foreach(['src'=>['IP origine','192.168.1.50'],'dst'=>['IP destinazione','192.168.1.2'],'sport'=>['Porta origine','50000'],'dport'=>['Porta destinazione','22']] as $key=>[$label,$ph])echo '<label class="fl"><span>'.iptm_view_text($label).'</span><input name="'.$key.'" value="'.h($query($key)).'" placeholder="'.h($ph).'"'.(in_array($key,['src','dst'],true)?' required':'').'></label>';
+    echo '<label class="fl"><span>Famiglia</span><select name="family"><option value="4"'.($query('family','4')==='4'?' selected':'').'>IPv4</option><option value="6"'.($query('family','4')==='6'?' selected':'').'>IPv6</option></select></label>';
+    foreach(['flow'=>['Percorso',['local'=>'Verso questo host (INPUT)','forward'=>'Attraverso il router (FORWARD)','out'=>'Da questo host (OUTPUT)'],'local'],'in'=>['Ingresso',$options,''],'out'=>['Uscita',$options,''],'proto'=>['Protocollo',['tcp'=>'TCP','udp'=>'UDP','icmp'=>'ICMP','ipv6-icmp'=>'ICMPv6'],'tcp'],'state'=>['Stato',['NEW'=>'Nuova connessione','ESTABLISHED'=>'Connessione stabilita'],'NEW'],'direction'=>['Direzione conntrack',[''=>'Automatica / sconosciuta','ORIGINAL'=>'Originale','REPLY'=>'Risposta'],'']] as $key=>[$label,$choices,$default])echo '<label class="fl"><span>'.iptm_view_text($label).'</span>'.sel($key,$choices,$query($key,$default)).'</label>';
+    foreach(['src'=>['IP origine','192.168.1.50'],'dst'=>['IP destinazione','192.168.1.2'],'sport'=>['Porta origine','50000'],'dport'=>['Porta destinazione','22'],'mac'=>['MAC di ingresso (facoltativo)','02:00:00:00:00:01'],'icmp'=>['Tipo ICMP / ICMPv6','echo-request'],'hoplimit'=>['Hop limit IPv6','255']] as $key=>[$label,$ph])echo '<label class="fl"><span>'.iptm_view_text($label).'</span><input name="'.$key.'" value="'.h($query($key)).'" placeholder="'.h($ph).'"'.(in_array($key,['src','dst'],true)?' required':'').'></label>';
     echo '</div><div class="iptm-workspace-actions"><button type="submit" class="g">Esegui simulazione</button></div></form>';iptm_view_end();
     if(!array_key_exists('src',$_GET)&&!array_key_exists('dst',$_GET))return;
     iptm_view_start('Risultato teorico');
-    try {$packet=iptm_trace_input($_GET,$interfaces);$result=trace_packet($M,$packet);}catch(Throwable $e){iptm_view_error($e->getMessage());iptm_view_end();return;}
+    try {$packet=lab46_iptm_trace_input($_GET,$interfaces);$text=$packet['family']==='6'?v6_get():ser($M);if(strlen($text)>1048576||substr_count($text,"\n")>6000)throw new RuntimeException('Bozza oltre il limite della simulazione.');$model=parse_rules($text);$result=lab46_trace_packet($model,$packet);}catch(Throwable $e){iptm_view_error($e->getMessage());iptm_view_end();return;}
     $notes=array_unique((array)($result['nt']??[]));$verdict=(string)($result['verdict']??'');
-    echo '<p><strong>'.iptm_view_text(match($verdict){'ACCEPT'=>'Accettato nella simulazione','DROP'=>'Scartato nella simulazione','REJECT'=>'Rifiutato nella simulazione',default=>'Esito non determinato'}).'</strong></p>';
-    if($notes)echo '<p class="msg warn" role="status">Esito condizionato: alcune regole non sono riproducibili nel simulatore.</p>';
+    echo '<p><strong>'.iptm_view_text($notes?'Esito condizionato (non determinato con certezza)':match($verdict){'ACCEPT'=>'Accettato nella simulazione','DROP'=>'Scartato nella simulazione','REJECT'=>'Rifiutato nella simulazione',default=>'Esito non determinato'}).'</strong></p>';
+    if($notes)echo '<p class="msg warn" role="status">Esito illustrativo: '.iptm_view_text($verdict).'. Non è una decisione accertata del kernel.</p>';
     if(!empty($result['where']))echo '<p>Decisione: '.iptm_view_text($result['where']).'</p>';
     if(!empty($result['k']['dnat']))echo '<p>DNAT: '.iptm_view_text($result['k']['d'].':'.$result['k']['dport']).'</p>';
     if(!empty($result['k']['snat']))echo '<p>SNAT: '.iptm_view_text($result['k']['snat']).'</p>';
@@ -1523,11 +1471,15 @@ function pg_tracer() {
 }
 
 function pg_lists() {
-    $S = S_get(); [, $st] = priv('lists-status');
+    global $M;
+    $S = S_get();
+    echo iptm_ipset_optimization_ui($S,ser($M)); [, $st] = priv('lists-status');
     $arow = fn($i, $a) => '<tr><td><input name="al[' . $i . '][name]" value="' . h($a['name'] ?? '') . '" placeholder="NAS"></td><td><input name="al[' . $i . '][items]" value="' . h($a['items'] ?? '') . '" placeholder="192.168.1.10 192.168.1.11 oppure 80,443"></td><td><label><input type=checkbox name="al[' . $i . '][del]" value=1> elimina</label></td></tr>';
-    $crow = fn($i, $b) => '<tr><td><input name="bc[' . $i . '][name]" value="' . h($b['name'] ?? '') . '" placeholder="Nome"></td><td><input name="bc[' . $i . '][url]" value="' . h($b['url'] ?? '') . '" placeholder="https://…/lista.txt"></td><td>' . iptm_direction_checkboxes('bc[' . $i . '][dir]', (string)($b['dir'] ?? 'in')) . '</td><td><label><input type=checkbox name="bc[' . $i . '][on]" value=1' . (!isset($b['on']) || $b['on'] ? ' checked' : '') . '> attiva</label> <label><input type=checkbox name="bc[' . $i . '][del]" value=1> elimina</label></td></tr>';
+    $crow = fn($i, $b) => '<tr><td><input type=hidden name="bc[' . $i . '][id]" value="' . h($b['id'] ?? '') . '"><input name="bc[' . $i . '][name]" value="' . h($b['name'] ?? '') . '" placeholder="Nome"></td><td><input name="bc[' . $i . '][url]" value="' . h($b['url'] ?? '') . '" placeholder="https://…/lista.txt"></td><td>' . iptm_direction_checkboxes('bc[' . $i . '][dir]', (string)($b['dir'] ?? 'in')) . '</td><td><label><input type=checkbox name="bc[' . $i . '][on]" value=1' . (!isset($b['on']) || $b['on'] ? ' checked' : '') . '> attiva</label> <label><input type=checkbox name="bc[' . $i . '][del]" value=1> elimina</label></td></tr>';
     $t = '<h3>Alias (gruppi con nome)</h3><p class=mut>Reti/IP (usabili come <code>@nome</code> in sorgente/destinazione) oppure porte (usabili come <code>@nome</code> nelle porte). Aggiornare un alias aggiorna tutte le regole che lo usano.</p><table id=altab><tr><th>Nome</th><th>Elementi</th><th></th></tr>';
     foreach ($S['aliases'] as $i => $a) $t .= $arow($i, $a); $t .= '</table><template id=altpl>' . $arow('__i__', []) . '</template><p><button type=button class=s data-tpl="#altpl" data-into="#altab">＋ Aggiungi alias</button></p>';
+    $t .= '<h3>Ottimizzazione blacklist IPv4</h3>'.dd_radio($S,'bl_aggregate','Aggrega liste per direzione','Facoltativo. Un unico match per sorgenti e uno per destinazioni; limite di logging condiviso per direzione. Nessuna modifica alle whitelist o a CrowdSec. Tutti i feed membri devono essere già popolati.');
+    $t .= dd_radio($S,'iot_ipset_mac','Compatta gruppi IoT IPv4 con IPSet MAC','Facoltativo. Solo gruppi omogenei verificati; nessuna modifica alle regole IPv6 o alla quarantena. Collaudo isolato obbligatorio.');
     $t .= '<h3>Liste di IP malevoli (aggiornate ogni giorno)</h3><p class=mut>Puoi scegliere ingresso e uscita insieme tramite due flag. Le reti private e le tue LAN sono sempre escluse dal blocco (le liste «bogon» come FireHOL Level 1 contengono 192.168.x e 10.x). Direzione predefinita: <b>solo ingresso</b>, come pfBlockerNG.</p><table><tr><th>Lista</th><th>Attiva</th><th>Direzione</th></tr>';
     $cur = []; foreach ($S['blocklists'] as $b) $cur[$b['id']] = $b;
     foreach (BL_PRESETS as $id => [$nm]) $t .= '<tr><td>' . h($nm) . '</td><td><input type=checkbox name="bp[' . $id . ']" value=1' . (!empty($cur[$id]['on']) ? ' checked' : '') . '></td><td>' . iptm_direction_checkboxes('bd[' . $id . ']', (string)($cur[$id]['dir'] ?? 'in')) . '</td></tr>';
@@ -1539,7 +1491,7 @@ function pg_lists() {
     $t .= '<h3>Regole per nome di dominio (FQDN)</h3><label class=fl><span>Una regola per riga: nome azione host…</span><textarea name=fqdn_rules rows=4 placeholder="social block facebook.com instagram.com&#10;aggiornamenti allow deb.debian.org">' . h($S['fqdn_rules'] ?? '') . '</textarea><small>Azione <b>block</b> (scarta il traffico in transito verso quegli host) o <b>allow</b> (esclude dalle liste IP destinazione, senza autorizzare il transito). I nomi vengono risolti ogni 1 ora in indirizzi IPv4: i siti dietro CDN condivisi possono coinvolgere altri servizi. Nome: lettere/numeri, max 12.</small></label>';
     $t .= '<h3>Lista bianca</h3><label class=fl><span>IP/reti esclusi dalle liste sorgente</span><textarea name=manual_allow rows=2 placeholder="192.0.2.10 198.51.100.0/24">' . h($S['manual_allow'] ?? '') . '</textarea><small>Eccezione alle liste IP sorgente; non autorizza servizi, non scavalca blocchi manuali, CrowdSec diretto o isolamento.</small></label>';
     $t .= '<h3>Blocco manuale</h3><label class=fl><span>IP/reti sempre bloccati</span><textarea name=manual_block rows=3 placeholder="203.0.113.7 198.51.100.0/24">' . h($S['manual_block']) . '</textarea><small>Si alimenta anche dai pulsanti ⛔ nelle pagine Log, Connessioni e IPS.</small></label>';
-    echo '<div class=card><h2>Alias · Liste · GeoIP</h2>' . '<form method=post class=acc>' . fh('p=lists') . '<input type=hidden name=action value=lists_apply>' . $t . '<p class=sticky><button>💾 Salva e aggiorna le liste</button> <span class=mut>Il download avviene in background.</span></p></form>
+    echo '<div class=card><h2>Alias · Liste · GeoIP</h2>' . '<form method=post class=acc>' . fh('p=lists') . '<input type=hidden name=action value=lists_apply>' . $t . '<input type=hidden name=_lists_complete value=1><p class=sticky><button>💾 Salva e aggiorna le liste</button> <span class=mut>Il download avviene in background.</span></p></form>
 <h3>Stato delle liste</h3><pre>' . h(trim($st) ?: 'nessuna lista scaricata') . '</pre><form method=post>' . fh('p=lists') . '<input type=hidden name=action value=lists_refresh><button class=s>↻ Aggiorna ora</button></form></div>';
 }
 // IPTM 4: pg_sqm moved to modules/34_qos_pages.php (loaded before POST controller).
@@ -1585,9 +1537,11 @@ function pg_v6() {
        . '<form method=post class=acc>' . fh('p=v6') . '<input type=hidden name=rev6 value=' . h($v6Rev) . '><input type=hidden name=action value=v6_save><h3>Opzioni</h3>' .
         dd('Modo', sel('mode', ['host' => 'Host (non inoltra)', 'router' => 'Router (inoltra LAN → WAN)'], $V['mode'])) . dd('Interfaccia LAN', sel('lan_if', array_merge(['' => '—'], array_combine($if, $if)), $V['lan_if'])) . dd('Interfaccia WAN', sel('wan_if', array_merge(['' => '—'], array_combine($if, $if)), $V['wan_if'])) .
         dd('Prefissi peer WireGuard IPv6', '<input name=wg_prefix value="' . h($V['wg_prefix'] ?? '') . '" data-iptm-layout="mw420">', 'Necessari per accesso IPv6 dal tunnel; separati da virgola.') . dd('Prefissi fidati', '<input name=lan_prefix value="' . h($V['lan_prefix']) . '" data-iptm-layout="mw420">', 'Separati da virgola (es. fe80::/10,2001:db8:1::/64). Da questi prefissi si accede ai servizi.') .
-        dd('Servizi', $ck('icmp', 'ICMPv6 (necessario)') . $ck('dhcp6', 'DHCPv6 client') . $ck('ssh', 'SSH') . $ck('log', 'Log scarti') . $ck('crowdsec', 'CrowdSec IPv6') . $ck('bogon', 'Scarta ULA/documentazione dal WAN') . $ck('ssh_rl', 'Limite tentativi SSH')) . dd('WireGuard IPv6 / NAT66', $ck('wg_on', 'Consenti traffico WireGuard IPv6') . '<label class=fl><span>Interfaccia VPN</span>' . sel('wg_if', $wgOpts, (string)$V['wg_if']) . '</label><label class=fl><span>Porta UDP WireGuard</span><input name=wg_port value="' . h((string)$V['wg_port']) . '" data-iptm-layout="ui-ebb13c75de"></label>' . $ck('wg_input', 'I client raggiungono il router') . $ck('wg_lan', 'I client raggiungono la LAN') . $ck('wg_internet','WireGuard → Internet IPv6 (solo router con WAN distinta)'), 'Attivala se il server DietPi-WireGuard usa IPv6/NAT66 e il firewall IPv6 IPTM è attivo. La porta deve coincidere con quella del server.') . dd('Set CrowdSec IPv6', '<input name=cs_sets value="' . h($V['cs_sets']) . '" data-iptm-layout="mw420">', 'Set del bouncer (crowdsec6-blacklists-0 … -3). Devono esistere al momento dell\'applicazione.') . dd('Porta SSH', '<input name=ssh_port value="' . h($V['ssh_port']) . '" data-iptm-layout="ui-ebb13c75de">') . dd('Altre porte TCP', '<input name=ports value="' . h($V['ports']) . '" placeholder="80,443" data-iptm-layout="mw240">') .
-        '<p><button>💾 Genera la bozza IPv6</button></p></form><h3>Regole IPv6 (bozza)</h3><form method=post>' . fh('p=v6') . '<input type=hidden name=rev6 value=' . h($v6Rev) . '><input type=hidden name=action value=v6_raw><textarea name=txt rows=18 spellcheck=false>' . h($txt) . '</textarea>' . '<div class="ops iptm-action-toolbar">' . iptm_trial_timeout_field('6') . '<button class=s>Salva testo</button>
+        dd('Servizi', $ck('icmp', 'ICMPv6 (necessario)') . $ck('dhcp6', 'DHCPv6 client') . $ck('ssh', 'SSH') . $ck('log', 'Log scarti') . $ck('crowdsec', 'CrowdSec IPv6') . $ck('bogon', 'Scarta ULA/documentazione dal WAN') . $ck('ssh_rl', 'Limite tentativi SSH')) . dd('WireGuard IPv6 / NAT66', $ck('wg_on', 'Consenti traffico WireGuard IPv6') . '<label class=fl><span>Interfaccia VPN</span>' . sel('wg_if', $wgOpts, (string)$V['wg_if']) . '</label><label class=fl><span>Porta UDP WireGuard</span><input name=wg_port value="' . h((string)$V['wg_port']) . '" data-iptm-layout="ui-ebb13c75de"></label>' . $ck('wg_input', 'I client raggiungono il router') . $ck('wg_lan', 'I client raggiungono la LAN') . $ck('wg_internet','WireGuard → Internet IPv6 (solo router con WAN distinta)') . $ck('wg_lan_to_vpn','LAN → peer IPv6 (limitato dai profili)'), 'Attivala se il server DietPi-WireGuard usa IPv6/NAT66 e il firewall IPv6 IPTM è attivo. La porta deve coincidere con quella del server.') . dd('Set CrowdSec IPv6', '<input name=cs_sets value="' . h($V['cs_sets']) . '" data-iptm-layout="mw420">', 'Set del bouncer (crowdsec6-blacklists-0 … -3). Devono esistere al momento dell\'applicazione.') . dd('Porta SSH', '<input name=ssh_port value="' . h($V['ssh_port']) . '" data-iptm-layout="ui-ebb13c75de">') . dd('Altre porte TCP', '<input name=ports value="' . h($V['ports']) . '" placeholder="80,443" data-iptm-layout="mw240">') .
+        (iptm_wg_profiles4_enabled($S)?'<p class="msg warn">Profili IPv4 attivi: selezionare la stessa interfaccia VPN IPv6: la guardia è obbligatoria; senza peer IPv6 configurati blocca le nuove connessioni. Le sessioni esistenti non vengono interrotte.</p>':'').iptm_wg_profile_editor($V,($_SESSION['role']??'viewer')==='viewer',6,iptm_wg_profiles4_enabled($S)).
+        '<p><input type=hidden name=_settings_rev value="'.h((string)($GLOBALS['_settings_read_sha']??'')).'"><input type=hidden name=_form_complete value=1><button>💾 Genera la bozza IPv6</button></p></form><h3>Regole IPv6 (bozza)</h3><form method=post>' . fh('p=v6') . '<input type=hidden name=rev6 value=' . h($v6Rev) . '><input type=hidden name=action value=v6_raw><textarea name=txt rows=18 spellcheck=false>' . h($txt) . '</textarea>' . '<div class="ops iptm-action-toolbar">' . iptm_trial_timeout_field('6') . '<button class=s>Salva testo</button>
 <button class=s name=action value=v6_test>Salva e verifica sintassi</button><button class=g name=action value=v6_apply'.(($v6KernelDisabled || pending())?' disabled title="IPv6 disabilitato o transazione in corso"':'').'>Applica in prova</button><button class=d name=action value=v6_reset>Scarta bozza</button></div></form></div>';
+    echo iptm_shadow_review6_ui($txt);
 }
 /** True if WAN and LAN share a NIC or WAN carries multiple IPv4 addresses. */
 function iptm_shared_wan_lan(array $S): bool {
@@ -1596,52 +1550,43 @@ function iptm_shared_wan_lan(array $S): bool {
     return !empty($S['single_nic']) || ($wan!=='' && $wan === (string)($S['lan_if'] ?? '')) || count($wanAddrs)>1;
 }
 /** Historical URL kept for bookmarks; the interactive workspace lives in Health. */
-function pg_safeplan(): void {
-    iptm_view_start('Piano di sicurezza','Verifica la topologia e la raggiungibilità prima di provare una nuova policy. Non applica modifiche da questa pagina.');
-    $tasks=[['setup','1. Reti e interfacce','Conferma LAN, WAN e subnet.'],['vpn','2. VPN e accesso remoto','Verifica accesso SSH, Pi-hole, Home Assistant e servizi autorizzati.'],['piholehealth','3. DNS locale','Controlla risoluzione e listener.'],['health','4. Audit DietPi','Valuta anomalie e prove di sicurezza.'],['apply','5. Differenze e rollback','Applica soltanto una bozza verificata.']];
-    foreach($tasks as [$route,$label,$desc])echo '<div class="iptm-guide-step"><h3>'.iptm_view_text($label).'</h3><p>'.iptm_view_text($desc).'</p>'.iptm_view_link($route,'Apri controllo').'</div>';
-    echo '<p><a class="btn g" href="?p=health#health-policy">Apri Preflight &amp; Commit</a></p>';iptm_view_end();
-}
 
-
-function pg_zero() {
-    if (isset($_GET['check']) && is_string($_GET['check']) && preg_match('/^[a-zA-Z0-9_.-]{1,80}$/D', $_GET['check'])) {
-        echo '<div class="card"><h3>Controllo da verificare: '.h($_GET['check']).'</h3><p>Il controllo non ha superato l’audit oppure è risultato non disponibile. Riesamina i valori nel wizard e ripeti il controllo da <a href="?p=health">Salute DietPi</a> prima di applicare modifiche.</p></div>';
-    }
-    $lg = DATA_DIR . '/last-good.json'; $src = ''; $SS = null;
-    if (is_file($lg)) { $SS = json_decode((string)file_get_contents($lg), true); $src = 'ultima configurazione confermata (' . date('d/m/Y H:i', (int)@file_get_contents(DATA_DIR . '/last-good.time')) . ')'; }
-    elseif (is_file(DATA_DIR . '/settings.json')) { $SS = S_get(); $src = 'impostazioni correnti (non ancora confermate)'; }
-    $pre = $SS ? zero_prefill(array_merge(S_def(), $SS)) : [];
-    $if = sys_ifaces(); $nets = []; foreach ($if as $n => $a) foreach ($a as $x) $nets[net_of($x)] = $n; $sv = []; foreach (ZSVC as $k => $v) $sv[$k] = $v[0];
-    echo '<div class="card"><h2>Wizard dell’intero sistema — controlli preliminari</h2><p>Prima di generare una bozza controlla il gateway, i servizi e l’accesso di recupero. Le domande successive includono LAN, WAN, NAT, DNS, DHCP, WireGuard, Docker, CrowdSec, liste IP, log, IPv6 e porte amministrative. I valori non rilevabili vanno confermati manualmente.</p><div class="ops"><a class="btn s" href="?p=piholehealth">Pi-hole web e DNS</a><a class="btn s" href="?p=health">Audit DietPi e Lynis</a><a class="btn s" href="?p=crowdsec&t=logaudit">CrowdSec e log</a><a class="btn s" href="?p=health#health-policy">Preflight &amp; Commit · Salute</a></div><p class="mut">Il wizard prepara soltanto la bozza, senza riavviare servizi, installare software, toccare sysctl o applicare regole.</p></div>';
-    echo '<div class="iptm-task-intro"><div><span class="iptm-eyebrow">CONFIGURAZIONE / SETUP</span><h2>Configurazione guidata completa</h2><p>Controlla rete, servizi, DNS, regole e protezioni prima di generare una bozza. La procedura non applica automaticamente regole al firewall.</p></div><a class="btn s" href="?p=apply">Stato applicazione</a></div><div class="iptm-safety-note" role="note"><strong>Prima di iniziare</strong><span>Verifica LAN, SSH e porte della console IPTM e di Pi-hole. Dopo la creazione della bozza controlla le differenze e usa «Applica ora» quando la bozza è pronta.</span></div><div class="card iptm-wizard-surface" id=zero><div class=steps id=zprog aria-label="Avanzamento configurazione"></div><div id=zbody aria-live=polite></div></div><script nonce="'.h(iptm_csp_nonce()).'">window.ZERO=' . json_encode(['ifaces' => array_map(fn($a) => implode(', ', $a), $if), 'nets' => $nets, 'svcs' => $sv, 'bl' => array_map(fn($b) => $b[0], BL_PRESETS), 'geo' => GEO_NAMES, 'fh' => fh('p=apply'), 'pre' => $pre, 'pre_src' => $src], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) . ';</script>';
-}
 function pg_admin() {
     $U = users_get(); $me = $U[me()] ?? ['role' => 'viewer', 'totp' => '']; $adm = ($me['role'] ?? 'viewer') === 'admin'; $N = notify_cfg(); [, $conf] = priv('conf'); [, $bk] = priv('backend'); $bk = trim($bk);
     echo '<div class=card><h2>Il mio account (' . h(me()) . ')</h2><form method=post class=row>' . fh('p=admin') . '<input type=hidden name=action value=chpw><label class=fl><span>Password attuale</span><input type=password name=old required></label><label class=fl><span>Nuova</span><input type=password name=pw required></label><label class=fl><span>Conferma</span><input type=password name=pw2 required></label><div class=fl><span>&nbsp;</span><button>Cambia password</button></div></form></div>';
     echo '<div class=card><h3>Autenticazione a due fattori (TOTP)</h3>';
-    if (!empty($me['totp'])) echo '<p>✅ Attiva. <form method=post class=ops data-iptm-layout="ui-491198ddb7">' . fh('p=admin') . '<input type=hidden name=action value=totp_off><input type=password name=old placeholder="password per disattivare" required data-iptm-layout="mw240"><button class=d>Disattiva 2FA</button></form></p>';
+    if (!empty($me['totp'])) echo '<p>✅ Attiva. <form method=post class=ops data-iptm-layout="ui-491198ddb7">' . fh('p=admin') . '<input type=hidden name=action value=totp_off><input type=password name=old placeholder="Password attuale" aria-label="Password attuale" required data-iptm-layout="mw240"><input name=code inputmode=numeric autocomplete=one-time-code pattern="[0-9]{6}" maxlength=6 placeholder="Codice 2FA nuovo" aria-label="Codice 2FA corrente non ancora usato" required><button class=d>Disattiva 2FA</button></form></p>';
     elseif (!empty($_SESSION['totp_pend'])) { $sec = $_SESSION['totp_pend']; $uri = 'otpauth://totp/iptables-manager:' . rawurlencode(me()) . '?secret=' . $sec . '&issuer=iptables-manager';
-        echo '<p>Aggiungi in un\'app (Google Authenticator, Aegis, 2FAS…) con inserimento manuale:</p><p>Chiave: <code style="display:inline;font-size:15px">' . h(trim(chunk_split($sec, 4, ' '))) . '</code></p><p class=mut>Oppure apri: <a href="' . h($uri) . '">' . h($uri) . '</a></p><form method=post class=ops data-iptm-layout="ui-491198ddb7">' . fh('p=admin') . '<input type=hidden name=action value=totp_on><input name=code placeholder="codice a 6 cifre" required data-iptm-layout="mw200" inputmode=numeric><button class=g>Conferma e attiva</button></form>'; }
+        echo '<p>Aggiungi in un\'app (Google Authenticator, Aegis, 2FAS…) con inserimento manuale:</p><p>Chiave: <code style="display:inline;font-size:15px">' . h(trim(chunk_split($sec, 4, ' '))) . '</code></p><p class=mut>Oppure apri: <a href="' . h($uri) . '">' . h($uri) . '</a></p><form method=post class=ops data-iptm-layout="ui-491198ddb7">' . fh('p=admin') . '<input type=hidden name=action value=totp_on><input type=password name=old autocomplete=current-password aria-label="Password attuale" placeholder="Password attuale" required><input name=code placeholder="codice a 6 cifre" required data-iptm-layout="mw200" inputmode=numeric><button class=g>Conferma e attiva</button></form>'; }
     else echo '<p class=mut>Non attiva.</p><form method=post>' . fh('p=admin') . '<input type=hidden name=action value=totp_start><button>Attiva 2FA</button></form>';
     echo '</div>';
     if ($adm) {
         echo '<div class=card><h3>Utenti</h3><table><tr><th>Utente</th><th>Ruolo</th><th>2FA</th><th></th></tr>';
         foreach ($U as $n => $u) echo '<tr><td>' . h($n) . '</td><td><form method=post class=ops>' . fh('p=admin') . '<input type=hidden name=action value=user_role><input type=hidden name=user value="' . h($n) . '">' . sel('role', ['admin' => 'amministratore', 'viewer' => 'sola lettura'], $u['role'] ?? 'viewer', 'data-iptm-layout="ui-75d5f75d1a"') . '<button class="s sm">Salva</button></form></td><td>' . (!empty($u['totp']) ? '✅' : '—') . '</td><td class=ops>
-<form method=post>' . fh('p=admin') . '<input type=hidden name=action value=user_reset2fa><input type=hidden name=user value="' . h($n) . '"><button class="s sm">Reset 2FA</button></form><form method=post>' . fh('p=admin') . '<input type=hidden name=action value=user_del><input type=hidden name=user value="' . h($n) . '"><button class="d sm">Elimina</button></form></td></tr>';
+<form method=post>' . fh('p=admin') . '<input type=hidden name=action value=user_reset2fa><input type=hidden name=user value="' . h($n) . '"><input type=password name=old autocomplete=current-password aria-label="Password amministratore" placeholder="Password amministratore" required><button class="s sm">Reset 2FA</button></form><form method=post>' . fh('p=admin') . '<input type=hidden name=action value=user_del><input type=hidden name=user value="' . h($n) . '"><button class="d sm">Elimina</button></form></td></tr>';
         echo '</table><form method=post class=row data-iptm-layout="mt10">' . fh('p=admin') . '<input type=hidden name=action value=user_add><label class=fl><span>Nuovo utente</span><input name=user pattern="[a-z0-9_.-]{2,20}" required></label><label class=fl><span>Ruolo</span>' . sel('role', ['viewer' => 'sola lettura', 'admin' => 'amministratore']) . '</label><label class=fl><span>Password</span><input type=password name=pw required></label><div class=fl><span>&nbsp;</span><button>Aggiungi</button></div></form></div>';
         $evs = ['apply' => 'Applicazione in prova', 'confirm' => 'Conferma / salvataggio', 'revert' => 'Annullamento manuale', 'rollback' => 'Rollback automatico', 'login' => 'Accesso riuscito', 'loginfail' => 'Tentativi di accesso falliti', 'rulehit' => 'Hit su regole monitorate', 'ct_high' => 'Conntrack elevato (≥85%)'];
-        echo '<div class=card><h3>Notifiche</h3><form method=post class=acc>' . fh('p=admin') . '<input type=hidden name=action value=notify_save>' . dd('Telegram: token del bot', '<input name=tg_token value="' . h($N['tg_token']) . '" placeholder="123456:ABC…" autocomplete=off>') . dd('Telegram: chat ID', '<input name=tg_chat value="' . h($N['tg_chat']) . '" data-iptm-layout="mw200">') .
+        $queueDir=DATA_DIR.'/notification-queue'; $queueCount=is_dir($queueDir)&&!is_link($queueDir)?count(glob($queueDir.'/*.json')?:[]):0;
+        $queueStats=[];
+        if(is_dir($queueDir)&&!is_link($queueDir))foreach(['enqueue','worker'] as $owner){
+            try{$raw=iptm_read_local_state($queueDir.'/'.$owner.'-stats.state',4096);$values=$raw===null?[]:json_decode($raw,true,8,JSON_THROW_ON_ERROR);
+                if(is_array($values))foreach($values as $key=>$value)if(is_int($value)&&$value>=0)$queueStats[$key]=$value;
+            }catch(Throwable $e){/* Telemetry must not block administration. */}
+        }
+        $queueLabels=['queued'=>'Accodati','full'=>'Rifiutati per coda piena','delivered'=>'Consegnati','invalid'=>'Non validi','cancelled'=>'Annullati','expired'=>'Scaduti','retry'=>'Nuovi tentativi'];
+        $queueSummary=[];foreach($queueLabels as $key=>$label)$queueSummary[]=h($label).': '.(isset($queueStats[$key])?h((string)$queueStats[$key]):'—');
+        [$timerRc,$timerState]=run(['/usr/bin/systemctl','is-active','iptm-notification.timer'],null,2.0,1024);
+        echo '<div class=card><h3>Notifiche</h3><p class=mut>Eventi in coda: '.h($queueCount).' · Timer: '.($timerRc===0?'attivo':'non verificato / non attivo').'</p><p class="mut">'.implode(' · ',$queueSummary).'</p><p class="mut">Contatori locali indicativi dalla prima registrazione: non certificano la consegna dopo un arresto improvviso.</p><p class="muted">Gli eventi ordinari vengono accodati. La prova verifica subito la risposta HTTP; sono consentite solo destinazioni HTTPS pubbliche sulla porta 443. Controlla il timer iptm-notification.timer se le notifiche non arrivano.</p><form method=post class=acc>' . fh('p=admin') . '<input type=hidden name=action value=notify_save>' . dd('Telegram: token del bot', '<input type=password name=tg_token value="' . h($N['tg_token']) . '" placeholder="123456:ABC…" autocomplete=off>') . dd('Telegram: chat ID', '<input name=tg_chat value="' . h($N['tg_chat']) . '" data-iptm-layout="mw200">') .
             dd('Webhook (ntfy, Gotify…)', '<input name=webhook value="' . h($N['webhook']) . '" placeholder="https://ntfy.sh/mio-topic">') .
             dd('Alert su regole firewall', '<label><input type=checkbox name=rule_on value=1' . (!empty($N['rule_on']) ? ' checked' : '') . '> Abilita monitoraggio contatori</label><br><label class=mut>Soglia pacchetti (delta tra controlli) <input name=rule_min type=number min=1 max=1000000 value="' . h((string)($N['rule_min'] ?? 20)) . '" data-iptm-layout="ui-48a49aa0a8"></label><br><label class=mut>Pattern nelle regole (virgola) <input name=rule_patterns value="' . h($N['rule_patterns'] ?? 'DROP,REJECT,IPTM-DROP') . '" data-iptm-layout="mw420" placeholder="DROP,REJECT,IPTM-DROP,CROWDSEC"></label>', 'Il timer di monitoraggio confronta i contatori iptables: se una regola che contiene uno di questi testi guadagna almeno N pacchetti, invia un alert su Telegram/webhook. Richiede il timer watch attivo (installazione standard).') . dd('Eventi', implode('', array_map(fn($k, $l) => '<label style="display:block"><input type=checkbox name="ev[]" value=' . $k . (in_array($k, $N['ev'], true) ? ' checked' : '') . '> ' . $l . '</label>', array_keys($evs), $evs))) .
-            '<p class=ops data-iptm-layout="ui-491198ddb7"><button>💾 Salva</button><button class=s name=action value=notify_test>Invia prova</button></p></form></div>';
+            '<p class=ops data-iptm-layout="ui-491198ddb7"><button>💾 Salva</button><button class=s name=action value=notify_test>Prova senza salvare</button></p></form></div>';
         echo '<div class=card><h3>Backend iptables</h3><p>Attivo: <b>' . h($bk ?: 'n/d') . '</b> <span class=mut>(iptables-legacy è il backend prioritario)</span></p><p class=mut>Per evitare interruzioni della GUI, un cambio backend richiede una console con accesso indipendente e un piano di rollback; non è disponibile dal browser.</p></div>';
         echo '<div class=card><h3>API read-only</h3><p class=mut>Endpoint JSON per Home Assistant, script e Prometheus. Solo lettura; richiede token.</p>';
         $tok = function_exists('api_token_get') ? api_token_get() : '';
         echo '<form method=post class=acc>' . fh('p=admin') . '<input type=hidden name=action value=api_token_save>'
             . dd('Token', '<input name=api_token value="' . h($tok) . '" placeholder="vuoto = API disabilitata" autocomplete=off data-iptm-layout="mw420"> '
             . '<button class=s name=action value=api_token_gen type=submit>Genera nuovo</button>')
-            . '<p class=mut>Esempi: <code>?api=status&amp;token=…</code>  · <code>?api=decisions</code> · <code>?api=metrics</code><br>Header: <code>Authorization: Bearer …</code></p>'
+            . '<p class=mut>Esempi: <code>?api=status</code>  · <code>?api=decisions</code> · <code>?api=metrics</code><br>Header: <code>Authorization: Bearer …</code></p>'
             . '<p class=ops><button>💾 Salva token</button></p></form></div>';
 
         $base = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'ROUTER') . ($_SERVER['SCRIPT_NAME'] ?? '/iptables-manager.php');
@@ -1672,10 +1617,10 @@ function pg_admin() {
         
         echo '<div class=card><h3>Servizi riavviati dopo l\'applicazione</h3><p class=mut>Configurazione di root in <code>/etc/iptables-manager.conf</code> (<code>POST_SERVICES</code>, <code>POST_SCRIPT</code>).</p><pre>' . h(trim($conf) ?: '(file vuoto o non presente)') . '</pre></div>
 <div class=card><h3>Blocchi gestiti</h3><p class=mut>Rimuove dalla bozza i blocchi generati (le impostazioni restano salvate).</p><form method=post>' . fh('p=admin') . '<input type=hidden name=action value=strip_managed><button class=d>Rimuovi blocchi gestiti</button></form></div>';
-    echo '<div class=card id=minimal><h3>Reset a profilo minimo (connessione funzionante)</h3><p class=mut>Ricostruisce impostazioni e bozza con il <b>minimo indispensabile</b> per restare online e gestire il firewall: SPI (connessioni stabilite + loopback), anti-spoof, scarto invalidi, drop finale, anti-lockout, SSH e HTTP/HTTPS dalla LAN. Conserva WAN/LAN/NAT/DNS/WireGuard se gia impostati. <b>Rimuove</b> portscan, stealth, liste, forward, opzioni personalizzate e profili aggressivi. Backup automatico in <code>data/backups/</code>.</p><form method=post class=ops data-iptm-layout="ui-19678f38f5">' . fh('p=admin') . '<input type=hidden name=action value=reset_minimal><button>Solo bozza (poi Applica)</button> <button class=g name=apply value=1>Salva e applica ora</button></form></div>';
+    echo '<div class=card id=minimal><h3>Reset a profilo minimo (connessione funzionante)</h3><p class=mut>Ricostruisce impostazioni e bozza con il <b>minimo indispensabile</b> per restare online e gestire il firewall: SPI (connessioni stabilite + loopback), anti-spoof, scarto invalidi, drop finale, anti-lockout, SSH e HTTP/HTTPS dalla LAN. Conserva WAN/LAN/NAT/DNS/WireGuard se gia impostati. <b>Rimuove</b> portscan, stealth, liste, forward, opzioni personalizzate e profili aggressivi. Backup automatico in <code>data/backups/</code>.</p><form method=post class=ops data-iptm-layout="ui-19678f38f5">' . fh('p=admin') . '<input type=hidden name=action value=reset_minimal><button>Solo bozza (poi Applica)</button> <a class="btn s" href="?p=apply">Apri Applica firewall</a></form></div>';
         echo '<div class=card><h3>Reset da zero</h3>
-<p class=mut>Azzera <b>impostazioni</b> e <b>bozza</b> (con backup timestamped). Non tocca le regole LIVE del kernel né <code>rules.v4</code> fino a un nuovo «Applica». Ideale dopo un aggiornamento software, per ripartire dal Wizard.</p>
-<form method=post>' . fh('p=admin') . '<input type=hidden name=action value=factory_reset><button class=d>Reset da zero → Wizard</button></form></div>';
+<p class=mut>Azzera <b>impostazioni</b> e <b>bozza</b> (con backup timestamped). Non tocca le regole LIVE del kernel né <code>rules.v4</code> fino a un nuovo «Applica». Usare solo se si desidera cancellare volontariamente la configurazione; non necessario dopo un aggiornamento.</p>
+<form method=post>' . fh('p=admin') . '<input type=hidden name=action value=factory_reset><button class=d>Reset da zero → Configurazione rete</button></form></div>';
     }
 }
 

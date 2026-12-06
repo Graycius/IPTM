@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import ipaddress
+import stat
 
 # Shared transport loaded only for commands; journal recovery stays standalone.
 def iptm_capture(argv, **options):
@@ -17,7 +18,7 @@ def iptm_capture(argv, **options):
     if source.parent.name == 'runtime':
         module=source.parent.parent/'extensions'/'command_transport.py'
     else:
-        module=Path('/usr/local/lib/iptables-manager/web/releases/6.0.41/extensions/command_transport.py')
+        module=Path('/usr/local/lib/iptables-manager/web/releases/6.99.23/extensions/command_transport.py')
     if not module.is_file() or module.is_symlink():
         raise OSError('Trasporto IPTM assente o non sicuro')
     cached=getattr(iptm_capture,'_module',None)
@@ -131,6 +132,14 @@ def integration_status():
             'no_remote_install':True,'no_implicit_firewall_changes':True}
 
 
+def eligible_feed_network(net, guards):
+    # Reject overly broad ranges consistently with the security-stack importer.
+    return (net.is_global and not net.is_multicast and not net.is_reserved
+            and not net.is_loopback and not net.is_link_local
+            and not net.is_unspecified and net.prefixlen >= (16 if net.version == 4 else 48)
+            and not any(net.version == g.version and net.overlaps(g) for g in guards))
+
+
 def preview_blocklist(lines, protected=()):
     """Normalize public IPv4/IPv6 candidates. Refuse any management overlap.
 
@@ -145,9 +154,9 @@ def preview_blocklist(lines, protected=()):
         try:net=ipaddress.ip_network(value,strict=False)
         except ValueError:
             discarded+=1;continue
-        if not net.is_global or net.is_multicast or net.is_unspecified or any(net.overlaps(n) for n in protected_networks):
+        if not eligible_feed_network(net, protected_networks):
             discarded+=1;continue
-        if str(net) not in keep and len(keep)>=200000:raise ValueError('too-many-entries')
+        if str(net) not in keep and len(keep)>=MAX_ITEMS:raise ValueError('too-many-entries')
         keep.add(str(net))
     return {'mode':'preview-only','entries':sorted(keep),
             'accepted':len(keep),'discarded':discarded,'applied':False}
@@ -183,7 +192,7 @@ def parse_feed(text, protected=()):
         try: network=ipaddress.ip_network(line,strict=False)
         except ValueError:
             rejected+=1;continue
-        if not network.is_global or network.is_multicast or network.is_unspecified or any(network.overlaps(g) for g in guards):
+        if not eligible_feed_network(network, guards):
             rejected+=1;continue
         accepted.add(str(network))
         if len(accepted)>MAX_ITEMS:raise IntegrationError('too-many-entries')
@@ -308,16 +317,28 @@ def main(argv=None):
 
 def eve_summary(path=Path('/var/log/suricata/eve.json'), max_bytes=524288):
     """Bounded tail reader; alert aggregation only, no stored packet payloads/IPs."""
-    if path.is_symlink() or not path.is_file():
+    if type(max_bytes) is not int or not 1 <= max_bytes <= 524288:
+        raise IntegrationError('eve-limit-invalid')
+    try:
+        fd=os.open(path, os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC)
+    except (FileNotFoundError, OSError):
         return {'available':False,'alerts':0,'reason':'eve-unavailable'}
-    st=path.stat()
-    if st.st_size<0 or st.st_size>2**42:raise IntegrationError('eve-size-invalid')
-    with path.open('rb') as stream:
+    with os.fdopen(fd,'rb') as stream:
+        st=os.fstat(stream.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            return {'available':False,'alerts':0,'reason':'eve-not-regular'}
         size=st.st_size
-        stream.seek(max(0,size-max_bytes))
-        payload=stream.read(max_bytes)
+        if size<0 or size>2**42:raise IntegrationError('eve-size-invalid')
+        start=max(0,size-max_bytes)
+        partial=False
+        if start:
+            stream.seek(start-1)
+            partial=stream.read(1)!=b'\n'
+        stream.seek(start)
+        payload=stream.read(min(size,max_bytes))
     lines=payload.split(b'\n')
-    if size>max_bytes:lines=lines[1:]
+    if partial:lines=lines[1:]
+    if not payload.endswith(b'\n'):lines=lines[:-1]
     aggregate={}; parsed=0; alerts=0
     for raw in lines[:10000]:
         if not raw or len(raw)>65536:continue
@@ -328,9 +349,9 @@ def eve_summary(path=Path('/var/log/suricata/eve.json'), max_bytes=524288):
         alert=ev.get('alert') or {}
         if not isinstance(alert,dict):continue
         try:severity=int(alert.get('severity',0))
-        except (ValueError,TypeError):severity=0
+        except (ValueError,TypeError,OverflowError):severity=0
         sid=alert.get('signature_id')
-        if not isinstance(sid,int) or sid<0 or sid>2**31:continue
+        if type(sid) is not int or sid<0 or sid>2**31:continue
         alerts+=1
         key=(sid,severity)
         aggregate[key]=aggregate.get(key,0)+1
@@ -369,7 +390,7 @@ if __name__ == '__main__':
         try:
             # Local stdin only; no arbitrary URL fetch from privileged web process.
             data=sys.stdin.read(3*1024*1024+1)
-            if len(data)>3*1024*1024:raise ValueError('input-too-large')
+            if len(data.encode("utf-8"))>MAX_BYTES:raise ValueError('input-too-large')
             print(json.dumps(preview_blocklist(data.splitlines(),args.protect),ensure_ascii=False))
         except ValueError as exc:
             print(json.dumps({'error':str(exc)}));sys.exit(2)

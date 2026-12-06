@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Bounded, unprivileged notification delivery. No proxy or redirects; DNS pinned to public IP."""
+import contextlib, hashlib, fcntl, http.client, ipaddress, json, os, pathlib, re, secrets, signal, socket, ssl, stat, sys, time, urllib.parse
+MAX_JOBS=64
+MAX_AGE=86400
+
+def public_ip(value):
+    addr=ipaddress.ip_address(value)
+    if addr.version==6 and (addr not in ipaddress.ip_network('2000::/3') or addr.ipv4_mapped or addr.sixtofour or addr.teredo): return False
+    return addr.is_global and not addr.is_multicast and not addr.is_reserved and not addr.is_link_local
+
+def target(url, resolver=socket.getaddrinfo):
+    if not isinstance(url,str) or len(url)>512 or re.search(r'[\x00-\x20\x7f\\]',url): raise ValueError('URL non valida')
+    u=urllib.parse.urlsplit(url)
+    if u.scheme!='https' or not u.hostname or u.username is not None or u.password is not None or u.fragment or u.port not in (None,443): raise ValueError('Solo HTTPS pubblico porta 443')
+    host=u.hostname.encode('idna').decode('ascii')
+    if '%' in host or not re.fullmatch(r'[A-Za-z0-9.:-]+',host): raise ValueError('Host non valido')
+    ips=list(dict.fromkeys(x[4][0] for x in resolver(host,443,type=socket.SOCK_STREAM)))
+    if not ips or not all(public_ip(ip) for ip in ips): raise ValueError('Destinazione non pubblica')
+    return host,ips[0],(u.path or '/')+('?' + u.query if u.query else '')
+
+class PinnedHTTPS(http.client.HTTPSConnection):
+    def __init__(self,host,ip):
+        super().__init__(host,443,timeout=4,context=ssl.create_default_context()); self.ip=ip
+    def connect(self):
+        raw=socket.create_connection((self.ip,443),self.timeout)
+        try: self.sock=self._context.wrap_socket(raw,server_hostname=self.host)
+        except BaseException: raw.close(); raise
+
+def send(url,fields):
+    old=signal.signal(signal.SIGALRM,lambda *_: (_ for _ in ()).throw(TimeoutError()))
+    signal.alarm(6)
+    try:
+        host,ip,path=target(url); conn=PinnedHTTPS(host,ip)
+        try:
+            body=urllib.parse.urlencode(fields).encode('ascii')
+            conn.request('POST',path,body,{'Content-Type':'application/x-www-form-urlencoded','User-Agent':'IPTM-notify'})
+            response=conn.getresponse()
+            return 200<=response.status<300
+        finally: conn.close()
+    except (OSError,ValueError,http.client.HTTPException,UnicodeError): return False
+    finally: signal.alarm(0); signal.signal(signal.SIGALRM,old)
+
+def safe_read(path,limit=16384):
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,'rb') as fp:
+        st=os.fstat(fp.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.geteuid() or st.st_nlink!=1 or st.st_mode&0o077 or st.st_size>limit: raise ValueError('File non protetto')
+        raw=fp.read(limit+1)
+        if len(raw)>limit: raise ValueError('File eccessivo')
+        return raw
+
+def config(data):
+    raw=safe_read(data/'notify.env').decode('utf-8'); result={}
+    for line in raw.splitlines():
+        m=re.fullmatch(r"(TG_TOKEN|TG_CHAT|WEBHOOK)='([^'\x00-\x1f]*)'",line)
+        if not m or m[1] in result: raise ValueError('Configurazione non valida')
+        result[m[1]]=m[2]
+    return dict(tg_token=result.get('TG_TOKEN',''),tg_chat=result.get('TG_CHAT',''),webhook=result.get('WEBHOOK',''))
+
+def deliver(c,msg,channels=None):
+    out={}; token=c.get('tg_token',''); chat=c.get('tg_chat',''); wh=c.get('webhook','')
+    if token or chat:
+        if channels is None or 'Telegram' in channels:
+            out['Telegram']=bool(isinstance(token,str) and isinstance(chat,str) and re.fullmatch(r'\d{5,12}:[A-Za-z0-9_-]{30,50}',token) and re.fullmatch(r'-?\d{3,20}',chat) and send('https://api.telegram.org/bot'+token+'/sendMessage',{'chat_id':chat,'text':msg}))
+    if wh and (channels is None or 'Webhook' in channels): out['Webhook']=send(wh,{'message':msg})
+    return out
+
+def queue_dir(data):
+    d=data/'notification-queue'; d.mkdir(mode=0o700,exist_ok=True)
+    for p in (data,d):
+        st=p.lstat()
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid!=os.geteuid() or st.st_mode&0o022 or (p==d and st.st_mode&0o077): raise ValueError('Directory coda non protetta')
+    return d
+
+def put(path,job):
+    temp=path.parent/('.tmp-'+secrets.token_hex(16))
+    try:
+        fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,'w') as f: json.dump(job,f,ensure_ascii=True); f.flush(); os.fsync(f.fileno())
+        os.replace(temp,path)
+        dfd=os.open(path.parent,os.O_DIRECTORY|os.O_NOFOLLOW)
+        try: os.fsync(dfd)
+        finally: os.close(dfd)
+    finally:
+        with contextlib.suppress(FileNotFoundError): temp.unlink()
+
+# Independent producer/consumer counters, written under their existing locks.
+# Operational telemetry only: a crash between a queue change and a counter
+# update can lose a count; never use these counters for delivery decisions.
+COUNTERS = {'enqueue': ('queued','full'),
+            'worker': ('delivered','invalid','cancelled','expired','retry')}
+
+def record(d,owner,event):
+    try:
+        allowed=COUNTERS[owner]
+        if event not in allowed: raise ValueError('Contatore non valido')
+        path=d/(owner+'-stats.state')
+        try: old=json.loads(safe_read(path,4096))
+        except FileNotFoundError: old={}
+        if not isinstance(old,dict) or any(k not in allowed or type(v) is not int or not 0<=v<=2**53-1 for k,v in old.items()):
+            raise ValueError('Statistiche non valide')
+        old[event]=min(2**53-1,old.get(event,0)+1)
+        put(path,old)
+    except (OSError,ValueError,TypeError):
+        print('IPTM notifica: statistiche non aggiornate',file=sys.stderr)
+
+def validate_job(job,now):
+    if not isinstance(job,dict) or not isinstance(job.get('message'),str) or len(job['message'])>2048:
+        raise ValueError('Job non valido')
+    if not all(type(job.get(k)) is int for k in ('created','next','attempt')) or not 0<=job['attempt']<=5 or not 0<job['created']<=now+60 or not job['created']<=job['next']<=job['created']+MAX_AGE+3600:
+        raise ValueError('Tempi job non validi')
+    if not isinstance(job.get('config_sha'),str) or not re.fullmatch(r'[0-9a-f]{64}',job['config_sha']):
+        raise ValueError('Impronta job non valida')
+    channels=job.get('channels')
+    if channels is not None and (not isinstance(channels,list) or not channels or len(channels)>2 or any(not isinstance(x,str) or x not in ('Telegram','Webhook') for x in channels) or len(set(channels))!=len(channels)):
+        raise ValueError('Canali job non validi')
+    return job
+
+def enqueue(data,msg):
+    c=config(data) if (data/'notify.env').exists() else {}
+    if not c.get('tg_token') and not c.get('webhook'): return True
+    fingerprint=hashlib.sha256(json.dumps(c,sort_keys=True).encode()).hexdigest()
+    d=queue_dir(data)
+    fd=os.open(d/'enqueue.lock',os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+    with os.fdopen(fd,'rb') as lock:
+        st=os.fstat(lock.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.geteuid() or st.st_mode&0o077 or st.st_nlink!=1: raise ValueError('Lock non protetto')
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if sum(1 for _ in d.glob('*.json'))>=MAX_JOBS:
+            record(d,'enqueue','full'); return False
+        now=int(time.time()); put(d/(f'{now:012d}-'+secrets.token_hex(16)+'.json'),{'created':now,'next':now,'attempt':0,'message':msg[:2048],'config_sha':fingerprint}); record(d,'enqueue','queued'); return True
+
+def drain(data,delivery=deliver):
+    d=queue_dir(data); now=int(time.time())
+    fd=os.open(d/'worker.lock',os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+    with os.fdopen(fd,'rb') as lock:
+        st=os.fstat(lock.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.geteuid() or st.st_mode&0o077 or st.st_nlink!=1: raise ValueError('Lock worker non protetto')
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        c=config(data) if (data/'notify.env').exists() else {}
+        fingerprint=hashlib.sha256(json.dumps(c,sort_keys=True).encode()).hexdigest()
+        processed=0
+        for path in sorted(d.glob('*.json'))[:MAX_JOBS]:
+            try:
+                job=validate_job(json.loads(safe_read(path)),now)
+            except (OSError,ValueError,TypeError,KeyError):
+                path.unlink(missing_ok=True); record(d,'worker','invalid'); print('IPTM notifica: job non valido eliminato',file=sys.stderr); continue
+            if job.get('config_sha')!=fingerprint:
+                path.unlink(); record(d,'worker','cancelled'); print('IPTM notifica: destinazione cambiata, job annullato',file=sys.stderr); continue
+            if now-job['created']>MAX_AGE or job['attempt']>=5:
+                path.unlink(); record(d,'worker','expired'); print('IPTM notifica: job scaduto',file=sys.stderr); continue
+            if job['next']>now or processed>=4: continue
+            result=delivery(c,job['message'],job.get('channels')); processed+=1
+            failed=[k for k,v in result.items() if not v]
+            if not result:
+                path.unlink(); record(d,'worker','cancelled'); continue
+            if not failed: path.unlink(); record(d,'worker','delivered'); continue
+            job.update(channels=failed,attempt=job['attempt']+1,next=now+min(3600,60*2**job['attempt'])); put(path,job); record(d,'worker','retry')
+            print('IPTM notifica: invio fallito, nuovo tentativo',file=sys.stderr)
+        return processed
+
+def main():
+    if os.geteuid()==0: raise ValueError('Worker non deve operare come root')
+    cmd=sys.argv[1]
+    if cmd=='test':
+        raw=sys.stdin.buffer.read(16385)
+        if len(raw)>16384: raise ValueError('Richiesta eccessiva')
+        obj=json.loads(raw); print(json.dumps(deliver(obj['config'],obj['message']))); return
+    data=pathlib.Path(sys.argv[2]);
+    if cmd=='enqueue':
+        if not enqueue(data,sys.stdin.buffer.read(8192).decode('utf-8','replace')): raise ValueError('Coda piena')
+    elif cmd=='drain':
+        # A rollback to a pre-worker release must not continue delivering queued events.
+        with open('/usr/local/sbin/iptm-helper','rb') as current: header=current.read(512)
+        version=pathlib.Path(__file__).parent.parent.name
+        if not re.search(rb'^# iptm-helper v'+re.escape(version.encode())+rb'\s',header,re.M): return
+        drain(data)
+    else: raise ValueError('Comando non riconosciuto')
+if __name__=='__main__':
+    try: main()
+    except (OSError,ValueError,KeyError,TypeError,IndexError): print('IPTM notifica: operazione non riuscita',file=sys.stderr); sys.exit(1)

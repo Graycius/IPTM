@@ -51,7 +51,8 @@ def _cidr(value: Any, label: str) -> str:
     try:
         if not isinstance(value,str):raise ValueError()
         i = ipaddress.ip_interface(value)
-        if i.version != 4 or i.ip.is_loopback or i.ip.is_unspecified or i.ip.is_multicast:
+        if (i.version != 4 or i.ip.is_loopback or i.ip.is_unspecified or i.ip.is_multicast
+                or (i.network.prefixlen < 31 and i.ip in (i.network.network_address, i.network.broadcast_address))):
             raise ValueError()
         return str(i)
     except (ValueError, TypeError) as exc:
@@ -88,7 +89,7 @@ def validate_fabric(value: Any, physical_names: set[str], *, reserved_networks=(
         if z in zones:
             raise FabricError('Zona duplicata: ' + z)
         default = obj.get('default', 'deny')
-        if default not in POLICIES:
+        if not isinstance(default, str) or default not in POLICIES:
             raise FabricError('Zona: policy di default non valida')
         zones[z] = {'name': z, 'default': default}
     # Canonical zones are always represented in preview and may be referenced.
@@ -102,9 +103,9 @@ def validate_fabric(value: Any, physical_names: set[str], *, reserved_networks=(
         n = _iface(obj.get('name'), 'Bond')
         ports = obj.get('ports')
         mode = obj.get('mode', 'active-backup')
-        if n in names or not isinstance(ports, list) or len(ports) < 2 or mode not in BOND_MODES:
+        if n in names or not isinstance(ports, list) or len(ports) < 2 or not isinstance(mode, str) or mode not in BOND_MODES:
             raise FabricError('Bond: interfaccia, porte o modalità non valide')
-        if len(set(ports)) != len(ports) or any(p not in physical_names or p in bond_slaves for p in ports):
+        if any(not isinstance(p, str) for p in ports) or len(set(ports)) != len(ports) or any(p not in physical_names or p in bond_slaves for p in ports):
             raise FabricError('Bond: porta fisica sconosciuta, duplicata o già assegnata')
         if mode == '802.3ad' and obj.get('lacp_confirmed') is not True:
             raise FabricError('LACP richiede conferma switch 802.3ad compatibile')
@@ -122,7 +123,7 @@ def validate_fabric(value: Any, physical_names: set[str], *, reserved_networks=(
         ports = obj.get('ports')
         if n in names or not isinstance(ports, list) or not ports:
             raise FabricError('Bridge: nome duplicato oppure nessuna porta')
-        if len(ports) != len(set(ports)) or any(p not in names or p in bridged_ports or p in bond_slaves for p in ports):
+        if any(not isinstance(p, str) for p in ports) or len(ports) != len(set(ports)) or any(p not in names or p in bridged_ports or p in bond_slaves for p in ports):
             raise FabricError('Bridge: porta sconosciuta, duplicata o già associata a bond/bridge')
         # Bridges of WAN and LAN at the same time are rejected by the caller's
         # physical role check (fabric alone has no role information).
@@ -163,6 +164,8 @@ def validate_fabric(value: Any, physical_names: set[str], *, reserved_networks=(
             raise FabricError('VLAN WAN: server DHCP vietato')
         if type(obj.get('dhcp_server', False)) is not bool:
             raise FabricError('VLAN: flag server DHCP non valido')
+        if obj.get('dhcp_server') and (not addr or ipaddress.ip_interface(addr).network.prefixlen > 29):
+            raise FabricError('VLAN DHCP: gateway IPv4 e subnet con almeno sei host richiesti')
         if addr:
             net = ipaddress.ip_interface(addr).network
             for old_name, other in networks:
@@ -179,7 +182,7 @@ def validate_fabric(value: Any, physical_names: set[str], *, reserved_networks=(
         if not isinstance(obj, dict) or set(obj) - {'source', 'destination', 'action'}:
             raise FabricError('Policy: formato non valido')
         a = _zone(obj.get('source')); b = _zone(obj.get('destination')); act = obj.get('action')
-        if a not in zones or b not in zones or act not in POLICIES or (a, b) in policy_keys:
+        if a not in zones or b not in zones or not isinstance(act, str) or act not in POLICIES or (a, b) in policy_keys:
             raise FabricError('Policy: zone/azione non valide o coppia duplicata')
         policy_keys.add((a, b)); policies.append({'source': a, 'destination': b, 'action': act})
     switches = []
@@ -202,7 +205,7 @@ def validate_fabric(value: Any, physical_names: set[str], *, reserved_networks=(
             if not isinstance(p, dict) or set(p) - {'name', 'mode', 'pvid', 'tagged'}:
                 raise FabricError('Switch: definizione porta non valida')
             pn = p.get('name'); mode = p.get('mode', 'access')
-            if not isinstance(pn, str) or not NAME.fullmatch(pn) or pn in seen_ports or mode not in SWITCH_MODES:
+            if not isinstance(pn, str) or not NAME.fullmatch(pn) or pn in seen_ports or not isinstance(mode, str) or mode not in SWITCH_MODES:
                 raise FabricError('Switch: porta duplicata o modo non valido')
             tagged = p.get('tagged', [])
             if not isinstance(tagged, list) or len(tagged) > 64:
@@ -248,7 +251,33 @@ def plan_fabric(fabric: dict, *, nic_roles: dict[str, str] | None = None) -> dic
         steps.append({'category': 'switch', 'detail': f"Switch {switch['name']}: {len(switch['ports'])} porte dichiarate, gestione manuale/vendor specifica"})
     for policy in fabric['policies']:
         steps.append({'category': 'zone', 'detail': f"{policy['source']} → {policy['destination']}: {policy['action']}"})
+    # Structured draft for review: each distinct IPv4 VLAN pair gets an
+    # explicit decision, scoped to both ingress/egress and prefixes. No
+    # commands or grants are executed, and no claim about external L2 is made.
+    zone_defaults = {z['name']: z['default'] for z in fabric['zones']}
+    overrides = {(r['source'], r['destination']): r['action'] for r in fabric['policies']}
+    addressed = [v for v in fabric['vlans'] if v['address']]
+    matrix = []
+    for src in addressed:
+        for dst in addressed:
+            if src['name'] == dst['name']:
+                continue
+            key = (src['zone'], dst['zone'])
+            action = overrides.get(key, zone_defaults[key[0]])
+            matrix.append({'in': src['name'], 'out': dst['name'], 'source': str(ipaddress.ip_interface(src['address']).network),
+                           'destination': str(ipaddress.ip_interface(dst['address']).network), 'action': action,
+                           'reason': 'explicit' if key in overrides else 'zone-default'})
+    bindings = [{'zone': v['zone'], 'interface': v['name'], 'network': str(ipaddress.ip_interface(v['address']).network),
+                 'gateway': str(ipaddress.ip_interface(v['address']).ip), 'vid': v['vid']} for v in addressed]
+    # Explain exact NEW-flow predicates, not an importable or complete firewall.
+    for row in matrix:
+        row['predicate'] = (f"-i {row['in']} -o {row['out']} -s {row['source']} -d {row['destination']} "
+                            '-m conntrack --ctstate NEW')
+        row['verdict'] = 'ACCEPT' if row['action'] == 'allow' else 'DROP'
+    if addressed:
+        warnings.append('Matrice VLAN IPv4 generata per la revisione: non configura indirizzi, routing, DHCP, policy firewall o switch. Le policy allow non limitano ancora le porte.')
     return {'steps': steps, 'warnings': warnings, 'execution_enabled': False,
+            'vlan_bindings_preview': bindings, 'vlan_policy_matrix_preview': matrix,
             'zone_default': 'deny', 'switch_auto_configuration': False,
             'layer2_isolation_enforced': False, 'routing_enforced': False}
 
@@ -259,7 +288,7 @@ def simulate_packet(fabric: dict, source: str, destination: str, *, flow: str = 
     if source not in zones or destination not in zones:
         raise FabricError('Simulazione: zona sconosciuta')
     matched = next((p for p in fabric['policies'] if p['source'] == source and p['destination'] == destination), None)
-    action = matched['action'] if matched else ('allow' if source == destination else zones[source]['default'])
+    action = matched['action'] if matched else zones[source]['default']
     fingerprint = hashlib.sha256(flow.encode()).hexdigest()[:12] if flow else ''
     return {'source': source, 'destination': destination, 'action': action,
             'reason': 'policy esplicita' if matched else 'default zona',

@@ -43,6 +43,7 @@ function stats_gather(): array {
     $out = [
         'ok' => false,
         'conn_total' => 0,
+        'conn_live' => null,
         'conn_by_proto' => [],
         'conn_by_state' => [],
         'top_src' => [],
@@ -60,9 +61,9 @@ function stats_gather(): array {
         $out['ok'] = !empty($out['impact']['ok']);
     }
 
-    [$c, $o] = priv('conns');
-    if ($c === 0 && function_exists('conn_parse')) {
-        $cn = conn_parse($o);
+    $cn = iptm_conntrack_read();
+    if ($cn !== null) {
+        $out['conn_live'] = iptm_conntrack_summary($cn, 15);
         $out['conn_total'] = count($cn);
         $byP = []; $byS = []; $src = []; $tb = [];
         foreach ($cn as $x) {
@@ -93,6 +94,7 @@ function stats_gather(): array {
                 foreach (($iface['traffic']['day'] ?? []) as $d) {
                     $days[] = [
                         'label' => sprintf('%02d/%02d', $d['date']['day'] ?? 0, $d['date']['month'] ?? 0),
+                        'date' => sprintf('%04d-%02d-%02d',$d['date']['year']??0,$d['date']['month']??0,$d['date']['day']??0),
                         'rx' => (float)($d['rx'] ?? 0),
                         'tx' => (float)($d['tx'] ?? 0),
                     ];
@@ -139,45 +141,38 @@ function pg_stats() {
     ], ['color' => $pct > 85 ? '#ef4444' : ($pct > 60 ? '#f59e0b' : '#22c55e'), 'h' => 160, 'title' => 'conntrack']);
     echo '</div>';
 
-    echo '<div class=row style="display:flex;flex-wrap:wrap;gap:16px">';
-    echo '<div class=card data-iptm-layout="ui-cdf0df1292"><h3>Connessioni per protocollo</h3>';
+    echo '<div class="iptm-stats-grid">';
+    echo '<div class="card iptm-stats-card"><h3>Connessioni per protocollo</h3>';
     echo chart_donut_svg($G['conn_by_proto'], ['center' => (string)$G['conn_total']]);
     echo '</div>';
-    echo '<div class=card data-iptm-layout="ui-cdf0df1292"><h3>Connessioni per stato</h3>';
+    echo '<div class="card iptm-stats-card"><h3>Connessioni per stato</h3>';
     echo chart_donut_svg($G['conn_by_state'], ['center' => (string)$G['conn_total']]);
     echo '</div></div>';
 
-    echo '<div class=row style="display:flex;flex-wrap:wrap;gap:16px">';
-    echo '<div class=card data-iptm-layout="ui-dcf83a3abd"><h3>Top sorgenti (n. flussi)</h3>';
+    echo '<div class="iptm-stats-grid">';
+    echo '<div class="card iptm-stats-card"><h3>Top sorgenti (n. flussi)</h3>';
     echo chart_hbar_svg($G['top_src'], ['color' => '#3b82f6', 'label_w' => 130]);
     echo '</div>';
     
-    if (function_exists('conntrack_live')) {
-        $ct = conntrack_live(15);
-        echo '<div class=card><h3>Conntrack live (' . (int)$ct['total'] . ' flussi)</h3>';
-        echo '<p class=mut><a href="?p=conns">Pagina connessioni completa →</a></p>';
-        if ($ct['by_proto']) {
-            $pb = [];
-            foreach ($ct['by_proto'] as $k => $v) $pb[] = ['label' => $k, 'value' => (float)$v];
-            echo chart_donut_svg($pb, ['size' => 120]);
-        }
-        echo '<div style="display:flex;gap:16px;flex-wrap:wrap">';
-        echo '<div><b>Top sorgenti</b><table>';
-        foreach ($ct['top_src'] as $ip => $n) echo '<tr><td>' . h($ip) . '</td><td>' . (int)$n . '</td></tr>';
-        echo '</table></div><div><b>Top destinazioni</b><table>';
-        foreach ($ct['top_dst'] as $ip => $n) echo '<tr><td>' . h($ip) . '</td><td>' . (int)$n . '</td></tr>';
-        echo '</table></div></div>';
-        echo '<table><tr><th>proto</th><th>src</th><th>dst</th><th>porte</th><th>stato</th></tr>';
-        foreach ($ct['rows'] as $r) {
-            echo '<tr><td>' . h($r['proto']) . '</td><td>' . h($r['src']) . '</td><td>' . h($r['dst']) . '</td><td>'
-                . h($r['sport'] . '→' . $r['dport']) . '</td><td>' . h($r['state']) . '</td></tr>';
-        }
-        echo '</table></div>';
-    }
-
-echo '<div class=card data-iptm-layout="ui-dcf83a3abd"><h3>Top sorgenti (byte)</h3>';
-    echo chart_hbar_svg($G['top_bytes'], ['color' => '#a855f7', 'label_w' => 130]);
+    echo '<div class="card iptm-stats-card"><h3>Top sorgenti (byte)</h3>';
+    echo chart_hbar_svg($G['top_bytes'], ['color' => '#195d83', 'label_w' => 150]);
     echo '</div></div>';
+    $ct = $G['conn_live'];
+    if (is_array($ct)) {
+        echo '<section class="card iptm-conntrack-card"><h3>Conntrack live (' . (int)$ct['total'] . ' flussi)</h3>';
+        echo '<p class=mut><a href="?p=conns">Pagina connessioni completa →</a></p>';
+        echo '<div class="iptm-stats-grid">';
+        foreach (['top_src'=>'Top sorgenti','top_dst'=>'Top destinazioni'] as $key=>$label) {
+            echo '<div class="iptm-stats-card"><h4>'.h($label).'</h4><table class="iptm-stats-ranking"><thead><tr><th scope="col">Indirizzo IP</th><th scope="col">Flussi</th></tr></thead><tbody>';
+            foreach ($ct[$key] as $ip=>$n) echo '<tr><td>'.h($ip).'</td><td>'.(int)$n.'</td></tr>';
+            if (!$ct[$key]) echo '<tr><td colspan="2">Nessun flusso</td></tr>';
+            echo '</tbody></table></div>';
+        }
+        echo '</div><h4>Campione connessioni attive (massimo 15)</h4><div class="iptm-table-scroll" tabindex="0" role="region" aria-label="Connessioni attive"><table class="iptm-stats-connections"><thead><tr><th scope="col">Protocollo</th><th scope="col">Sorgente</th><th scope="col">Destinazione</th><th scope="col">Porte</th><th scope="col">Stato</th></tr></thead><tbody>';
+        foreach ($ct['rows'] as $r) echo '<tr><td>'.h($r['proto']).'</td><td>'.h($r['src']).'</td><td>'.h($r['dst']).'</td><td>'.h($r['sport'].' → '.$r['dport']).'</td><td>'.h($r['state'] ?: '—').'</td></tr>';
+        if (!$ct['rows']) echo '<tr><td colspan="5">Nessuna connessione rilevata</td></tr>';
+        echo '</tbody></table></div></section>';
+    } else echo '<div class=card><h3>Conntrack live</h3><p class=mut>Dati non disponibili: lettura kernel non riuscita.</p></div>';
 
     if (!empty($G['impact']['ok'])) {
         $drops = [];
@@ -230,6 +225,9 @@ echo '<div class=card data-iptm-layout="ui-dcf83a3abd"><h3>Top sorgenti (byte)</
             echo '<div class=card><h3>Traffico giornaliero · ' . h($iface['name']) . ' <span class=mut>(vnStat)</span></h3>';
             echo '<p class=mut>Ricevuti (rx)</p>' . chart_trend_svg($rx, ['color' => '#06b6d4', 'h' => 175, 'title' => 'Traffico giornaliero ricevuto']);
             echo '<p class=mut>Inviati (tx)</p>' . chart_trend_svg($tx, ['color' => '#f59e0b', 'h' => 175, 'title' => 'Traffico giornaliero inviato']);
+            echo '<details><summary>Dati giornalieri (ultimi 14 giorni)</summary>';
+            $rows=[];foreach(array_reverse($iface['days']) as $d)$rows[]=[$d['date'],hb((int)$d['rx']),hb((int)$d['tx'])];
+            iptm_view_table(['Giorno','Ricevuti','Inviati'],$rows,'Traffico giornaliero');echo '</details>';
             echo '</div>';
         }
     } else {

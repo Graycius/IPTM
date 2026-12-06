@@ -75,15 +75,15 @@ function rules_normalize_line(string $r): string {
     $r = str_replace('--tcp-flags FIN,SYN,RST,PSH,ACK,URG FIN,SYN,RST,PSH,ACK,URG', '--tcp-flags ALL ALL', $r);
     $r = str_replace('--tcp-flags FIN,SYN,RST,PSH,ACK,URG FIN,PSH,URG', '--tcp-flags ALL FIN,URG,PSH', $r);
     $r = str_replace('--tcp-flags FIN,SYN FIN,SYN', '--tcp-flags SYN,FIN SYN,FIN', $r);
-    $r = str_replace('--icmp-type 8', '--icmp-type echo-request', $r);
+    $r = preg_replace('/(?<=\s)--icmp-type\s+8(?=\s|$)/', '--icmp-type echo-request', $r) ?? $r;
     $r = preg_replace('/\s-p\s+2\b/', ' -p igmp', $r) ?? $r;
     $r = preg_replace('/\s--mask\s+255\.255\.255\.255\b/', '', $r) ?? $r;
     $r = preg_replace('/\s--rsource\b/', '', $r) ?? $r;
-    $r = preg_replace('/\s--rdest\b/', '', $r) ?? $r;
     $r = preg_replace('/\s--log-level\s+4\b/', '', $r) ?? $r;
     $r = preg_replace('/\s--connlimit-saddr\b/', '', $r) ?? $r;
     $r = preg_replace('/\s-j\s+TARPIT(?:\s+--tarpit)?/', ' -j TARPIT', $r) ?? $r;
-    $r = preg_replace('/\/32\b/', '', $r) ?? $r;
+    $r = preg_replace_callback('/(\s(?:-s|--source|-d|--destination)\s+)([0-9.]+)\/32(?=\s|$)/',
+        static fn($m)=>filter_var($m[2],FILTER_VALIDATE_IP,FILTER_FLAG_IPV4)!==false?$m[1].$m[2]:$m[0],$r) ?? $r;
     $r = preg_replace('/\s+/', ' ', trim($r)) ?? $r;
     return $r;
 }
@@ -146,8 +146,14 @@ function iptm_client_navigation_gate(string $txt, array $S, ?array $inputIfaces 
     $ifaces = $inputIfaces ?? (function_exists('sys_ifaces') ? array_keys(sys_ifaces()) : []);
     $wan = trim((string)($S['wan_if'] ?? ''));
     $lanIf = trim((string)($S['lan_if'] ?? ''));
-    $outs = array_values(array_filter(array_map('trim', explode(',', (string)($S['masq_ifs'] ?? '')))));
-    if (!$outs && $wan !== '') $outs = [$wan];
+    $natOuts=array_values(array_filter(explode(',',(string)($S['masq_ifs']??''))));
+    if(!$natOuts&&$wan!=='')$natOuts=[$wan];
+    $outs=iptm_internet_egress_ifaces($S);
+    $wg=(string)($S['wg_if']??'wg0');
+    $vpnEnabled=!empty($S['wg_on'])&&iptm_wg_interface_valid($S);
+    $shared=iptm_is_shared_wan($S);
+    if(!empty($S['nat_masq'])&&in_array($wg,$natOuts,true)&&!in_array($wg,$outs,true))
+        $warnings[]='NAT su WireGuard non equivale a un’autorizzazione Internet LAN→VPN: escluso dal test di navigazione generale.';
     if (!$outs) {
         $message = 'LAN→WAN: interfaccia di uscita non determinata; verifica routing e topologia.';
         $forwardDrop = (bool)preg_match('/^:FORWARD\s+DROP\b/m', $txt) || !empty($S['final_drop']);
@@ -159,14 +165,14 @@ function iptm_client_navigation_gate(string $txt, array $S, ?array $inputIfaces 
     // An unscoped masquerade on the shared WAN changes the semantics of
     // modem-side, VPN and container flows. Require cleanup in the draft;
     // never mutate the live firewall from this preflight.
-    if (!empty($S['single_nic']) && $outs) {
+    if ($shared && $natOuts) {
         // Come in IPTM 6.11.3, ogni egress deve essere legato a una sorgente
         // LAN esplicita. Verificare tutte le uscite, anche quando diverse da WAN.
         foreach (explode("\n", $txt) as $line) {
             if (!preg_match('/^-A\s+POSTROUTING\b/', $line)
                 || !preg_match('/(?:^|\s)-j\s+MASQUERADE(?:\s|$)/', $line)
                 || preg_match('/(?:^|\s)-s\s+\S+/', $line)) continue;
-            foreach ($outs as $out) {
+            foreach ($natOuts as $out) {
                 if (preg_match('/(?:^|\s)-o\s+' . preg_quote($out, '/') . '(?:\s|$)/', $line)) {
                     return ['block'=>'LAN→WAN: masquerade globale su ' . $out .
                         ' incompatibile con Single-NIC. Elimina la regola manuale non selettiva dalla bozza; il NAT automatico resta limitato alle subnet LAN.', 'warn'=>$warnings];
@@ -187,13 +193,32 @@ function iptm_client_navigation_gate(string $txt, array $S, ?array $inputIfaces 
             $warnings[] = 'LAN→WAN: subnet non interpretabile (' . substr($cidr, 0, 70) . ').';
             continue;
         }
-        $prefix = (int)$m[2];
+        $binding=iptm_ingress_for_source($cidr,$S);
+        $bound=$binding!==''?substr($binding,3):'';
+        $probeCidr=$cidr;
+        if($bound===''&&$forwardingGuarded){$block='LAN→WAN: ingresso non verificato per '.$cidr.'. Associa la subnet alla scheda reale o rimuovila se non utilizzata. Nessuna applicazione consentita, anche con Forza.';break;}
+        if ($bound===$wg && $wg!==$wan) {
+            if (!$vpnEnabled || (empty($S['wg_lan'])&&empty($S['wg_internet']))) {
+                $warnings[]='WireGuard: '.$cidr.' non ha un profilo Internet generale; non richiesto nel preflight LAN→WAN.';continue;
+            }
+            $peers=iptm_vpn_networks((string)($S['wg_net']??''));
+            $scopes=[];foreach($peers as $peer){$peer=str_contains($peer,'/')?$peer:$peer.'/32';
+                if(iptm_scope_within_lan($peer,$cidr))$scopes[]=$peer;elseif(iptm_scope_within_lan($cidr,$peer))$scopes[]=$cidr;}
+            if(iptm_wg_profiles4_enabled($S)){
+                $scopes=[];foreach(iptm_wg_profiles4_checked($S) as $ip=>$profile)if($profile['internet']==='1'&&iptm_scope_within_lan($ip,$cidr))$scopes[]=$ip.'/32';
+            }
+            if (!$scopes) {$warnings[]='WireGuard: nessun peer autorizzato nel CIDR '.$cidr.'; nessun accesso Internet implicito.';continue;}
+            // Every authorized peer scope gets its own test below.
+        } else $scopes=[$cidr];
+        foreach($scopes as $probeCidr) {
+        [$probeIp,$probeBits]=explode('/',$probeCidr,2);
+        $prefix = (int)$probeBits;
         $mask = $prefix === 0 ? 0 : ((0xffffffff << (32-$prefix)) & 0xffffffff);
-        $base = (ip2long($m[1]) & $mask) & 0xffffffff;
+        $base = (ip2long($probeIp) & $mask) & 0xffffffff;
         $src = long2ip($base | ($prefix < 31 ? 1 : 0));
-        foreach ($outs as $out) {
+        foreach (($bound===$wg && $wg!==$wan)?array_filter([$wan]):$outs as $out) {
             $forwardAccepted = false; $returnAccepted = false;
-            foreach ($candidates as $iface) {
+            foreach ($bound!==''?[$bound]:array_values(array_filter($candidates,fn($i)=>!$vpnEnabled||$i!==$wg)) as $iface) {
                 // A candidate LAN interface may equal WAN on a single-NIC gateway.
                 $packet = ['flow'=>'forward','in'=>$iface,'out'=>$out,'src'=>$src,
                            'dst'=>'1.1.1.1','proto'=>'tcp','sport'=>'55000',
@@ -206,14 +231,15 @@ function iptm_client_navigation_gate(string $txt, array $S, ?array $inputIfaces 
                     'sport'=>'443','dport'=>'55000','state'=>'ESTABLISHED']));
                 if ($back['verdict'] === 'ACCEPT') { $returnAccepted = true; break; }
             }
-            $key = $cidr . '|' . $out;
+            $key = $probeCidr . '|' . $out;
             if ($forwardingGuarded && (!$forwardAccepted || !$returnAccepted)) {
                 $seen[$key] = 1;
-                $block = 'LAN→WAN: bozza non sicura per ' . $cidr . ' → ' . $out .
+                $block = 'LAN→WAN: bozza non sicura per ' . $probeCidr . ' → ' . $out .
                     (!$forwardAccepted ? ': traffico NEW non consentito in FORWARD.' : ': risposte ESTABLISHED non consentite in FORWARD.') .
                     ' Aggiungi regole esplicite in entrambi i versi e rigenera la bozza. Nessuna applicazione consentita, anche con Forza.';
-                break 2;
+                break 3;
             }
+        }
         }
     }
     if (empty($S['nat_masq'])) {
@@ -226,8 +252,8 @@ function iptm_client_navigation_gate(string $txt, array $S, ?array $inputIfaces 
         $warnings[] = 'LAN→WAN: net.ipv4.ip_forward=0 sul sistema che esegue il preflight; il traffico non verrà inoltrato.';
     return ['block'=>$block,'warn'=>$warnings];
 }
-function apply_preflight(string $txt): array {   // controlli prima di caricare: ti chiudi fuori? gli ipset contengono il tuo IP?
-    $M = parse_rules($txt); $w = []; $block = ''; $S = S_get(); $ifs = array_keys(sys_ifaces()); $loc = []; foreach (sys_ifaces() as $a) foreach ($a as $x) $loc[] = explode('/', $x)[0];
+function apply_preflight(string $txt, ?array $settings=null): array {   // controlli prima di caricare: ti chiudi fuori? gli ipset contengono il tuo IP?
+    $M = parse_rules($txt); $w = []; $block = ''; $S = $settings??S_get(); $ifs = array_keys(sys_ifaces()); $loc = []; foreach (sys_ifaces() as $a) foreach ($a as $x) $loc[] = explode('/', $x)[0];
     $me = preg_replace('/^::ffff:/', '', $_SERVER['REMOTE_ADDR'] ?? ''); $srv = $_SERVER['SERVER_ADDR'] ?? ($loc[0] ?? ''); $port = (string)($_SERVER['SERVER_PORT'] ?? '80');
     if (v_ok('ip', $me) && $me !== '' && v_ok('ip', $srv) && $srv !== '' && !str_starts_with($me, '127.')) {
         $ok = false; $note = [];
@@ -349,28 +375,6 @@ function harden_state(array $kv): array {   // confronta i valori in /proc/sys; 
     $diff = []; $na = 0;
     foreach ($kv as $k => $v) { $f = '/proc/sys/' . str_replace('.', '/', $k); if (!file_exists($f)) { $na++; continue; } $c = trim((string)@file_get_contents($f)); if ($c !== (string)$v) $diff[] = "$k = $c (atteso $v)"; }
     return ['on' => !$diff && $na < count($kv), 'na' => $na === count($kv), 'diff' => $diff, 'skipped' => $na];
-}
-function zero_prefill(array $S): array {   // risposte del wizard dedotte da una configurazione esistente
-    $a = []; $in = $S['svc_in'] ?? []; $fw = $S['svc_fwd'] ?? [];
-    $a['mode'] = !empty($S['single_nic']) ? 'single' : (($S['nat_masq'] || $S['masq_ifs'] !== '' || $fw) ? 'router' : 'host');
-    $a['wan_if'] = $S['wan_if']; $a['lan_nets'] = $S['lan_nets']; $a['dhcp_server'] = !empty($S['dhcp_accept']) ? '1' : '0'; $a['pihole_web'] = '1'; $a['pihole_ports'] = '8089,8489'; $a['nat'] = $S['nat_masq'] ? '1' : '0'; $a['dns_local'] = $S['dns_redirect'] ? '1' : '0'; $a['dns_ip'] = $S['dns_ip']; $a['dot'] = $S['dot_block'] ? '1' : '0';
-    $a['level'] = (!empty($S['stealth']) || !empty($S['synproxy']) || !empty($S['tarpit'])) ? 'paranoid' : (($S['ident'] || $S['multicast'] || $S['blockping'] || $S['portscan']) ? 'strict' : (($S['icmp_limit'] && $S['dos'] && $S['closeports']) ? 'standard' : 'base'));
-    $a['logging'] = ($S['log_in'] || $S['log_out']) ? 'all' : (($S['logdrop_on'] || $S['log_drop']) ? 'drops' : 'none'); $a['crowdsec'] = $S['crowdsec'] ? '1' : '0'; $a['docker'] = ($S['cs_docker'] && $S['crowdsec']) ? '1' : '0';
-    $a['v6'] = !empty($S['v6']['on']) ? '1' : '0'; $a['lists'] = array_values(array_map(fn($b) => $b['id'], array_filter($S['blocklists'] ?? [], fn($b) => !empty($b['on']) && isset(BL_PRESETS[$b['id']])))); $a['geo_codes'] = $S['geo_on'] ? $S['geo_codes'] : '';
-    $a['ssh_limit'] = ($S['ssh_acc'] || $S['ssh_limit']) ? '1' : '0'; if ($S['ssh_acc']) $a['ssh_port'] = (string)$S['ssh_acc_port'];
-    $known = []; foreach (ZSVC as $id => [$n, $pp, $ports]) foreach (explode(',', $pp) as $pr) $known[$pr . '|' . $ports] = $id;
-    $sv = []; $cp = []; $sshFrom = []; $vpn = 'none'; $web = null;
-    foreach ($in as $r) {
-        if (empty($r['on'])) continue; $pr = $r['proto'] ?? ''; $po = $r['ports'] ?? '';
-        if ($pr === 'udp' && $po === '51820') { $vpn = 'wireguard'; $a['vpn_port'] = $po; continue; } if ($pr === 'udp' && $po === '1194') { $vpn = 'openvpn'; $a['vpn_port'] = $po; continue; }
-        if (($r['iif'] ?? '') !== '' && $po === '' && $pr === '') { $a['vpn_if'] = $r['iif']; continue; } if (($r['src'] ?? '') === '172.16.0.0/12') { $a['docker'] = '1'; continue; }
-        if ($pr === 'tcp' && preg_match('/^22$|^2222$/', $po)) { $a['ssh_port'] = $po; $sshFrom[($r['src'] ?? '') === '' ? 'wan' : (($r['src'] === $S['lan_nets']) ? 'lan' : 'vpn')] = 1; continue; }
-        if ($pr === 'tcp' && in_array($po, ['80,443', '443,80', '80', '443'], true) && $web === null) { $web = $po; continue; }
-        if (isset($known[$pr . '|' . $po])) { $sv[$known[$pr . '|' . $po]] = 1; continue; } if ($po !== '' && in_array($pr, ['tcp', 'udp'], true)) $cp[$pr . ':' . $po] = 1;
-    }
-    if ($S['ssh_acc']) $sshFrom['lan'] = 1; $a['vpn'] = $vpn; if ($web !== null) $a['web_ports'] = $web; $a['ssh_from'] = array_keys($sshFrom) ?: ['lan']; $a['svcs'] = array_keys($sv); $a['custom_ports'] = implode(' ', array_keys($cp));
-    $a['fwd'] = array_map(fn($f) => ['name' => $f['name'], 'proto' => $f['proto'], 'eport' => $f['eport'], 'ip' => $f['ip'], 'tport' => $f['tport']], array_values(array_filter($S['fwd'] ?? [], fn($f) => !empty($f['on']))));
-    return array_filter($a, fn($v) => $v !== '' && $v !== null);
 }
 function row_name(array $r): string {
     static $K = ['22' => 'SSH', '53' => 'DNS', '67' => 'DHCP', '68' => 'DHCP', '67,68' => 'DHCP', '80' => 'HTTP', '443' => 'HTTPS', '123' => 'NTP', '5353' => 'mDNS', '51820' => 'WireGuard', '1194' => 'OpenVPN', '139' => 'SMB', '445' => 'SMB', '3389' => 'RDP', '1883' => 'MQTT', '8883' => 'MQTT', '8123' => 'Home Assistant', '32400' => 'Plex', '2049' => 'NFS', '161' => 'SNMP', '1900' => 'SSDP', '5683' => 'CoAP'];

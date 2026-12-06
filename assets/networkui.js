@@ -80,38 +80,4 @@
     });
     watcher.observe(root,{subtree:true,childList:true});
   }
-  // The off-canvas navigation traps keyboard focus only while open on mobile.
-  // It is a normal static sidebar on desktop, so focus remains unrestricted there.
-  const side=doc.getElementById('side'),burger=doc.getElementById('burger');
-  doc.querySelector('.skip-navigation')?.addEventListener('click',e=>{
-    if(window.matchMedia('(max-width:860px)').matches && side && !side.classList.contains('open')){
-      e.preventDefault();burger?.click();
-    }
-  });
-  function isMobile(){return window.matchMedia('(max-width:860px)').matches;}
-  doc.addEventListener('keydown',e=>{
-    if(e.key!=='Tab'||!isMobile()||!side?.classList.contains('open'))return;
-    const items=[...side.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),summary')]
-      .filter(el=>el.getClientRects().length && !el.closest('[hidden]') &&
-        !(el.closest('details')&&!el.closest('details').open && el.tagName!=='SUMMARY'));
-    if(!items.length)return;
-    const first=items[0],last=items.at(-1);
-    if(e.shiftKey && (doc.activeElement===first || !side.contains(doc.activeElement))){e.preventDefault();last.focus();}
-    else if(!e.shiftKey && (doc.activeElement===last || !side.contains(doc.activeElement))){e.preventDefault();first.focus();}
-  });
-  window.addEventListener('resize',()=>{
-    if(!isMobile()&&side?.classList.contains('open')){
-      side.classList.remove('open');doc.getElementById('app-layout')?.classList.remove('nav-open');
-      const bg=doc.getElementById('navBackdrop');if(bg)bg.hidden=true;
-      burger?.setAttribute('aria-expanded','false');
-      burger?.setAttribute('aria-label','Apri il menu di navigazione');
-    }
-  });
-  // Clear screen-reader state when the quick search dialog closes.
-  const command=doc.getElementById('iptm-command'),commandInput=doc.getElementById('iptm-command-input');
-  command?.addEventListener('close',()=>{
-    commandInput?.setAttribute('aria-expanded','false');
-    commandInput?.removeAttribute('aria-activedescendant');
-    
-  });
 })();

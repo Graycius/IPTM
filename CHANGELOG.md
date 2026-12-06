@@ -1,3 +1,352 @@
+## 6.99.23 — IPTM 7.0.0 RC23
+
+- Analisi semantica: prefissi di interfaccia con wildcard, MAC negati, alias state; motivi di esclusione, risoluzione contestuale di salti dimostrabili e barriere conservative per target opachi. Nessuna rimozione automatica.
+- Architettura: lock delle bozze IPv4/IPv6 uniformati a lock protetti con timeout; scritture e rimozioni dirette bloccate in presenza del journal, ricontrollo del journal sotto tutti i lock e timeout monotono. Apply e conferma condividono la verifica delle policy gestite; confronto revisione impostazioni per entrambi i protocolli, blocco conferma su modifiche concorrenti. Gli errori di pulizia successivi al commit non causano un rollback delle sole impostazioni.
+- Correzione lettura checkbox IPSet mancante; nessun cambiamento alla pubblicazione live dei set.
+- Aggiornamento cumulativo RC14. Nessuna applicazione automatica.
+
+## 6.99.22 — IPTM 7.0.0 RC22
+
+- OUTPUT IPv4/IPv6: eccezioni TCP e UDP indipendenti, mantenimento eccezioni comuni, filtro traffico INVALID/UNTRACKED, verifica precedenza e integrità prima della prova e della conferma anche con Forza. Nessun ACCEPT implicito.
+- Reset minimo conserva le restrizioni OUTPUT. Il form IPv6 rifiuta revisioni obsolete e testo di tipo non valido.
+- Analisi semantica: complemento stati conntrack di base, nessuna inferenza sui flag NAT.
+- Aggiornamento cumulativo RC14; rigenerare le bozze con filtri OUTPUT prima di applicare. Nessuna applicazione automatica.
+
+## 6.99.21 — IPTM 7.0.0 RC21
+
+- Profili individuali IPv6 con editor strutturato, indirizzi canonici, validazione prefissi e porte, limiti INPUT/FORWARD, guardia per nuove connessioni anche con profili IPv4 attivi sulla stessa interfaccia durante generazione/applicazione IPv6. Nessun ACCEPT implicito. Controllo integrità prima di applicare e confermare. Preflight IPv4 verifica la guardia IPv6 live se IPv6 è disponibile; confronto canonico delle regole controllate.
+- Blocchi QUIC/DoT IPv6 estesi ai prefissi peer VPN; autorizzazione LAN verso VPN IPv6 esplicita, subordinata alle restrizioni individuali.
+- Form IPv6: rifiuto invii incompleti e tipi non validi, conferma esplicita disattivazione profili.
+- Analisi semantica: RETURN come terminazione locale della catena; ulteriori protocolli esatti senza inferenze sulle relative estensioni.
+- Aggiornamento cumulativo dalla RC14. Nessuna applicazione automatica; profili IPv6 richiedono generazione e prova IPv6 separate. Collaudo offline.
+
+## 6.99.20 — IPTM 7.0.0 RC20
+
+- Anti-spoofing IPv4: controllo delle sovrapposizioni in entrambe le direzioni, anche per mappe esplicite; diagnostica dei vincoli esclusivi non generati.
+- Analisi semantica: IPSet simbolici a singola dimensione, inclusioni e intersezioni condizionate separate dai riscontri statici; nessuna prova del contenuto dei set. Rifiuto dei predicati non supportati.
+- Laboratorio pacchetti: commenti esclusi dai predicati, negazione TCP flags e ICMP, confronto tipo/codice ICMP, controllo intervalli, policy anche nelle altre tabelle, NFLOG/ULOG non terminali.
+- Cumulativo dalla RC14. Nessuna applicazione automatica; test offline. Provisioning VLAN completo, profili IPv6, analisi esaustiva e collaudo kernel non completati.
+
+## 6.99.19 — IPTM 7.0.0 RC19
+
+- Matrice VLAN IPv4: default di zona rispettato anche tra VLAN distinte della stessa zona; precedenza override espliciti; predicati NEW per coppia in/out e subnet, anteprima soltanto. Validazione gateway, DHCP e tipi non scalari.
+- Trial console L2: inventario dettagliato, controllo VID/parent duplicati, alias di proprietà nella creazione, verifica parent e VID prima di rimozione/conferma, addrgenmode none, retry di rollback incompleto su expire/boot-recover. Nessun provisioning DHCP/routing/firewall coordinato.
+- Aggiornamento cumulativo dalla RC14. Test offline e simulati, nessun collaudo kernel reale; roadmap non completata.
+
+## 6.99.18 — IPTM 7.0.0 RC18
+
+- Ottimizzazione IPv4 facoltativa dei gruppi IoT già compatti mediante hash:mac con identità legata ai membri. Pubblicazione tramite staging e rename; insiemi precedenti immutati. Integrità e precedenza verificate prima della prova e dopo integrazione runtime; verifica membri prima della conferma; recovery e cache con impronta.
+- Collaudo sintetico Ethernet in namespace isolato obbligatorio per attivazione MAC; nessuna modifica automatica al firewall, nessun bypass Forza. Regole non compatte e IPv6 invariate. Nessuna rimozione automatica dei gruppi storici.
+- Aggiornamento cumulativo diretto dalla RC14. Test offline/simulati; collaudo DietPi e altri requisiti roadmap ancora aperti.
+
+## 6.99.17 — IPTM 7.0.0 RC17
+
+- Blacklist IPv4: aggregazione facoltativa per direzione, list:set con nomi immutabili legati alla composizione, pubblicazione mediante staging/rename senza mutare insiemi già referenziati, integrità e precedenza verificate, probe di traffico in namespace isolato obbligatorio. Tutti i feed membri devono essere popolati. Logging condiviso per direzione.
+- Cache IPSet di avvio e candidata: verifica tipo/famiglia/dipendenze, persistenza atomica prima del trial, ripristino ordinato, nessun placeholder vuoto inventato. Guard rifiuta restore non verificabile; non genera una policy di emergenza.
+- Modulo Liste: controllo completezza e revisione, compilazione prima del salvataggio.
+- Aggiornamento cumulativo diretto dalla RC14 (include RC15 e RC16). Test offline e simulati; nessuna certificazione kernel DietPi. Conversione MAC e altri requisiti roadmap ancora aperti.
+
+## 6.99.16 — IPTM 7.0.0 RC16
+
+- Recovery IPSet: acquisizione live sotto lock, validazione hash:mac e aggregati list:set con dipendenze persistenti, ordine foglie prima degli aggregati; rifiuto di membri esterni, tipi e famiglie incompatibili.
+- Include integralmente RC15 e aggiornabile direttamente da RC14. Conversione live e provisioning VLAN non abilitati; test offline, nessuna applicazione automatica.
+
+## 6.99.15 — IPTM 7.0.0 RC15
+
+- Analisi statica: complemento CIDR IPv4/IPv6, flag TCP, ICMP, catene terminali dopo LOG/NFLOG; copertura e limiti distinti dalle segnalazioni. Vista IPv6 dedicata.
+- Worker notifiche: validazione esplicita anche con Python -O, contatori persistenti indicativi di coda, saturazione, consegna, retry e scadenza. Nessun segreto nelle statistiche.
+- Non completa la roadmap: IPSet operativi, VLAN, recovery globale e collaudo kernel/browser restano aperti. Nessuna modifica automatica del firewall.
+
+## 6.99.14 — IPTM 7.0.0 RC14
+
+- Journal persistente per staging configurazione/bozze, rollback verificato per hash, recupero amministrativo esplicito, conservazione esatta dell’assenza di file.
+- Staging coordinato anche per profili, import, reset, opzioni personalizzate, IPv6, IoT e zone nei percorsi modificati. Nessuna modifica alle regole live.
+- Analisi semantica estesa alla negazione di interfacce esatte e al complemento delle porte. Restano esclusi predicati dinamici e altre negazioni.
+- Test offline: non certifica recovery dopo guasto elettrico, kernel reale o coesistenza servizi.
+
+## 6.99.13 — RC13 (2026-12-06)
+
+- Correzioni mirate audit RC12: normalizzazione IPv6/recent/ICMP, profili VPN espliciti, moduli completi, tipi POST, reset con backup e compensazione, lock impostazioni limitato, analisi statica conntrack e goto.
+- Non costituisce chiusura della roadmap RC14–24. Nessuna applicazione automatica delle policy.
+
+## 7.0.0 RC12 (6.99.12) — Editor peer e verifiche policy
+- Editor WireGuard IPv4 a schede: campi separati, aggiunta/rimozione, interruttori Internet e LAN→peer, scorciatoia DNS, conferma rimozione ultimo profilo. Formato persistente invariato, validazione server invariata, fallback testuale senza JavaScript.
+- Anti-spoof IPv4 su subnet dichiarate direttamente connesse e non ambigue, anche senza mappa esplicita; IPv6 per prefissi globali/ULA verificati su LAN e VPN, con flag bogon. Nessuna autenticazione di sorgente L2, nessuna modifica sysctl.
+- Analisi statica di multiport, MAC, commenti e salti verso catene con verdetto terminale immediato. Copertura parziale esplicitata; nessuna rimozione automatica delle regole.
+- Nessuna applicazione o conferma automatica delle policy.
+
+## 7.0.0 RC11 (6.99.11) — NAT, anti-spoofing, OUTPUT e pianificazione IPSet/VLAN
+- NAT IPv4 per subnet/uscita esplicita, opzionale; reti locali escluse e nessun MASQUERADE implicito per zone non elencate. Mappa vuota conserva la configurazione precedente.
+- Anti-spoofing per associazioni verificate anche su ingressi imprevisti; non autentica la sorgente sulla stessa LAN.
+- Filtri host OUTPUT IPv6 opzionali TCP/UDP con eccezioni host, senza modificare la policy di default. Rigenerare e collaudare IPv6 separatamente.
+- Analisi strutturale delle catene per tabella, salti/goto, correzione gestione goto nel laboratorio statico, import CRLF per espansione IoT.
+- Anteprima candidati hash:mac e aggregati list:set distinti per direzione; collaudo amministrativo in namespace anonimo con swap e rollback sintetici. Nessuna conversione degli insiemi operativi: persistenza, recovery e integrazione con i feed non ancora completati.
+- Matrice IPv4 di segmentazione VLAN ricavata dalla bozza salvata; nessun provisioning automatico di indirizzi, firewall, DHCP o switch. Trial L2 esistente invariato.
+- Test offline, nessun collaudo del kernel o del sistema DietPi reale; nessuna applicazione o conferma automatica delle policy.
+
+## 7.0.0 RC10 (6.99.10) — Limiti individuali WireGuard IPv4
+- Profili facoltativi per IP peer, fino a 32: porte locali TCP/UDP, destinazioni LAN e porte inoltrate, uscita Internet, transito LAN verso peer. Nessun ACCEPT implicito; intersezione con le autorizzazioni esistenti. Peer non elencati e nuove connessioni non previste vengono bloccati.
+- Guardia INPUT/FORWARD prima di SPI e dei permessi generali; validazione delle associazioni e controllo della presenza, precedenza e integrità delle catene prima di applicare (anche con Forza, anche dopo preservazione runtime). Preflight navigazione limitato ai peer con Internet previsto. Sessioni ESTABLISHED/RELATED preservate; IPv6 non coperto dai nuovi profili. Verificare AllowedIPs sul server WireGuard.
+- Nessuna migrazione automatica dei permessi, nessuna applicazione o conferma automatica delle policy.
+
+## 7.0.0 RC9 (6.99.9) — Eccezioni selettive QUIC e DoT
+- Eccezioni distinte IPv4/IPv6 per IP host esatti, massimo 16 per protocollo e famiglia; nessuna regola ACCEPT o RETURN implicita. Il complemento di prefisso conserva il blocco per tutti gli altri indirizzi; ingressi IPv4 verificati prima di generare eccezioni. Limite di espansione con rifiuto esplicito.
+- Validazione del recupero DoT rispetto alle eccezioni configurate; nessuna rimozione automatica delle protezioni. Le policy IoT, MAC e blacklist restano indipendenti. Le eccezioni IP non autenticano un dispositivo.
+- Campi dedicati nelle pagine Base/NAT/DNS e Sicurezza; per IPv6 rigenerare separatamente la bozza. Restano i vincoli preesistenti di topologia IPv6.
+- Nessuna applicazione o conferma automatica delle policy.
+
+## 7.0.0 RC8 (6.99.8) — Isolamento IoT e anti-spoof
+- Eccezioni locali per MAC e protocollo, 12 porte aggiuntive per TCP/UDP: esclusioni dal solo DROP IoT, nessuna autorizzazione implicita. Salvataggio amministrativo in bozza IPv4, rigenerazione IPv6 separata. Validazione stretta e conservazione della quarantena.
+- Compattazione INPUT per gruppi identici, espansione verificata; gruppi non riconosciuti rimangono estesi. Nessuna dipendenza IPSet aggiunta.
+- Anti-spoof facoltativo per associazioni subnet/interfaccia esplicite e direttamente connesse, solo interfacce osservate, loopback escluso. Non impedisce spoofing sullo stesso segmento.
+- Avviso NAT WireGuard riclassificato come informazione e omesso se NAT disattivato.
+- Nessuna applicazione o conferma automatica. Restano da sviluppare profili peer completi, IPSet aggregati, VLAN, eccezioni globali QUIC/DoT e collaudo kernel/browser.
+
+## 7.0.0 RC7 (6.99.7) — Topologia e diagnostica
+- Validazione coerente della mappa ingressi Single-NIC, con verifica di subnet direttamente connesse sulla WAN condivisa; VLAN/VPN esplicite; rifiuto delle associazioni esterne, mancanti o sovrapposte.
+- Uscite Internet separate da NAT: internet_ifs opzionale, default WAN dichiarata. Il NAT non autorizza il transito; le VPN remote richiedono policy esplicite. Per più uplink, indicare le uscite Internet nel nuovo campo.
+- Preflight senza obbligo implicito LAN→wg0, con verifica dell'ingresso per reti sotto FORWARD protetto; nessuna modifica alle protezioni MAC o alle conferme.
+- Diagnostica ICMP Redirect di sola lettura (all/default/interfacce configurate); rilevamento stato non disponibile.
+- Notifiche del generatore in anomalie, rischi, protezioni e ottimizzazioni; accorpamento permessi VPN e duplicati, correzioni guidate mirate.
+- Nessuna modifica automatica del firewall o sysctl. Non certifica la rete reale, l'isolamento L2 o IPv6. Profili per singolo peer, eccezioni granulari DoT/QUIC e automazione VLAN non introdotti in questa release.
+
+## 7.0.0 RC6 (6.99.6) — Prova guidata e controllo transazioni
+- Prova guidata: rifiuti di preflight espliciti, token condiviso con watchdog, nessuna conferma automatica nemmeno quando le regole coincidono; verifica dello stato e del proprietario prima della conferma.
+- Revisione bozza: rilevamento dei conflitti, compensazione prima dell’avvio soltanto per una bozza ancora di proprietà della prova; preservazione del journal quando lo stato è incerto.
+- Preflight sulle impostazioni candidate: NAT su wg non impone un percorso LAN tramite VPN; verifica dei peer autorizzati e validazione Internet-only anche con WAN/LAN condivise.
+- Filtri OUTPUT IPv4 opzionali per porte TCP/UDP e destinazioni escluse: disattivati per default, eccezioni RETURN, nessuna modifica automatica della policy.
+- Grafo statico delle catene filter: rileva cicli potenziali e catene irraggiungibili; non simula tutti i verdetti netfilter.
+- Limiti: log PHP dell’host non disponibile, collaudo con adattatore privilegiato simulato; nessun test kernel/DietPi reale. Profili VPN individuali completi, VLAN automatiche, aggregazione feed, anti-spoof avanzato e simulazione integrale ancora incompleti.
+
+## 7.0.0 RC5 (6.99.5) — Generatore e semantica policy
+- Rilevamento WAN/LAN con stesso nome anche quando single_nic non è selezionato. Avvisi su traffico L2, redirect ICMP e isolamento MAC/IPv6.
+- ALG solo con server IPv4 espliciti e ingressi LAN verificati; IGMP vincolato all’interfaccia modem; mDNS globale ridotto a sorgenti LAN.
+- WireGuard: niente grant generico LAN-out da/verso wg; grant host generici limitati ai peer configurati; handshake su ingressi WAN/LAN espliciti; opzione Internet-only su interfaccia condivisa con esclusioni locali. Il profilo completo già attivo resta esplicito, non è un nuovo profilo individuale per peer.
+- IoT: isolamento TCP/UDP INPUT in direzione originale prima di SPI (DNS/DHCP esclusi dalla restrizione, non autorizzati automaticamente); filtri selettivi IPv6 durante rigenerazione esplicita IPv6, non applicati automaticamente.
+- Compattazione dei gruppi MAC FORWARD solo se il validatore di espansione ricostruisce esattamente il ruleset originale; fallback esteso su incertezza. Esclusioni blacklist ridondanti eliminate.
+- Profili software sensibili limitati alle reti amministrative quando impostate esplicitamente; regole di servizio personalizzate da verificare. NAT wg esplicitamente configurato preservato con avviso.
+- Analisi statica aggiornata per ALG, discovery, listener VPN e topologia condivisa. Nessuna modifica automatica alle policy, ai sysctl o ai permessi dell’host.
+- Non include separazione VLAN automatica, profili WireGuard individuali, aggregazione IPSet feed, policy OUTPUT avanzata o simulazione completa intercatena. Verifiche kernel/DietPi necessarie.
+
+## 7.0.0 RC4 (6.99.4) — Diagnostica e ammissione driver
+- Diagnostica precisa del percorso rifiutato, controllo degli antenati dall’alto verso il basso, rifiuto hard link e comando driver-check in sola lettura.
+- Controlli uniformati per updater, rollback, recovery e alcuni percorsi runtime precedentemente diretti. Nessun allentamento dei permessi e nessuna modifica automatica ai percorsi di sistema.
+- Non è nota la causa effettiva del rifiuto sull’host utente; se i permessi sono realmente insicuri è necessario ripristinarli in modo controllato.
+
+## 7.0.0 RC3 (6.99.3) — 2026-12-05
+
+- Worker notifiche non privilegiato, coda limitata e retry; verifica destinazioni HTTPS pubbliche e pin DNS/TLS.
+- Lock identità con attesa limitata, prenotazione tentativi prima della verifica password, controllo identità prima del dispatch.
+- Setup token con scadenza, audit con fsync e registrazione preventiva per azioni sensibili selezionate.
+- Collaudo offline; non certificato su DietPi, nessuna migrazione SQLite o riscrittura del firewall.
+
+## 7.0.0 RC2 — versione tecnica 6.99.2
+
+- Audit: append controllato su file regolare a singolo link, verifica identità e permessi, creazione esclusiva.
+- Notifiche: disabilitata espansione URL curl nei percorsi PHP e helper.
+
+## 7.0.0 RC1 — versione tecnica 6.99.1
+- Release candidata, non stabile; versione numerica compatibile con il Native Update precedente e inferiore a 7.0.0.
+- Diagnostica recovery: journal illeggibili, stati sconosciuti o conflittuali e marker pendenti non sono più trattati come assenza di problemi.
+- Collaudo host reale, integrazioni e regressione completa ancora necessari.
+
+## 6.0.80 — Recovery firewall
+- Verifica identità journal, lock e snapshot prima delle fasi di recovery; nessuna modifica alle policy.
+- Test offline con iniezione di errori nei comandi di ripristino.
+- Collaudo host reale ancora necessario.
+
+## 6.0.79 — Regressioni offline
+- Release di verifica: nessuna modifica funzionale alle policy.
+- Suite esterna ripetibile: sintassi, manifest, compatibilità dei parser, regressioni firewall e validazione archivi alterati.
+- Collaudo host reale ancora necessario.
+
+## 6.0.78 — Inventario e stato dipendenze
+- Corretto rilevamento dpkg: residual-config non equivale a installato (Suricata, CrowdSec, servizi, unattended-upgrades).
+- Inventario statico delle dipendenze dichiarate; Bootstrap CSS 5.3.6 MIT con avviso incorporato.
+- Pacchetti opzionali monitorati: fail2ban, python3-systemd, crowdsec, crowdsec-firewall-bouncer, crowdsec-firewall-bouncer-iptables, ipset, suricata, wireguard-tools, qrencode, vnstat, tcpdump, conntrack, xtables-addons-common, xtables-addons-dkms, psad, arpwatch, unattended-upgrades, apt-listchanges, auditd, lynis, unbound, dns-root-data, bind9-dnsutils, dnscrypt-proxy, clamav, clamav-freshclam, clamav-daemon, clamdscan, debsums, aide, needrestart.
+- Runtime richiesti o utilizzati: PHP, Python 3, Bash, systemd, iptables/ip6tables, iproute2, sudo, curl; versioni effettive da rilevare sull’host.
+- Nessuna rimozione automatica legacy: mantenuti i percorsi di migrazione e recupero; nessuna verifica CVE live.
+
+## 6.0.77 — Performance diagnostica
+- Classifica regole con un solo ordinamento stabile; estrazione limitata delle liste e delle regole senza hit.
+- Equivalenza verificata offline; nessuna modifica alle policy.
+
+## 6.0.76 — Accessibilità navigazione
+- Menu mobile con chiusura esplicita, isolamento del contenuto e ripristino focus.
+- Collegamenti di salto coerenti, Escape circoscritto alla navigazione, rimozione scorciatoia a carattere singolo.
+- Rispetto della preferenza di movimento ridotto.
+- Non costituisce certificazione WCAG.
+
+## 6.0.75 — UI/UX tabelle
+- Filtro tabelle: preserva righe inizialmente nascoste, esclude tabelle con azioni e ricerca il contenuto corrente.
+- Pulsante azzera filtro, griglia strumenti responsive e focus visibile sui contenitori.
+- Revisione visiva mirata; non costituisce collaudo di tutte le viste.
+
+## 6.0.74 — Backup e retention
+- Backup con etichetta atomici, nome univoco e compatibile con il lettore, permessi 0600.
+- Lettura backup con verifica inode, dimensione e permessi; pulizia manuale sotto lock apply, protezione delle dieci copie per famiglia.
+- Export portabile: esclusione campi superiori sconosciuti e URL con credenziali userinfo. Non costituisce anonimizzazione completa.
+- Collaudo restore reale e cifratura backup locali non inclusi.
+
+## 6.0.73 — Persistenza
+- Scrittura atomica PHP: rifiuto destinazioni speciali, link e permessi non sicuri; controllo directory temporanea e revisione del target.
+- Snapshot impostazioni tramite lettura verificata e pubblicazione atomica; aggiornamento copia precedente senza scrittura in-place.
+- Controlli stat non in cache nella rotazione; migrazione SQLite e collaudo concorrenza globale non inclusi.
+
+## 6.0.72 — Stack sicurezza
+- Anteprima e staging CrowdSec: limiti coerenti, esclusione reti troppo ampie e riservate, confronto guardie per famiglia.
+- Suricata EVE: lettura bounded su descrittore non simbolico, rifiuto file speciali, esclusione righe incomplete, gestione severità non finita.
+- IoT: controllo proprietà e permessi delle directory superiori prima della dismissione.
+- Nessuna modifica automatica delle policy; test servizi reali necessari.
+
+## 6.0.71 — QoS e recovery
+- Ripristino CAKE al boot: validazione completa del profilo e del nome IFB, rispetto del proprietario QoS esterno.
+- Inventario IFB fail-closed in anteprima; validazione porte ingress e conflitti DSCP persistenti.
+- Nessuna modifica automatica alle policy; collaudo kernel necessario.
+
+## 6.0.70 — Validazione DNS
+- Rifiuto IP multicast, riservati e bootstrap non testuali; timeout interi rigorosi.
+- Probe curl senza configurazione utente e senza espansione URL; dig senza .digrc.
+- Unbound: rifiuto controllato file vuoti/non gestiti e verifica configurazione anche senza modifiche.
+- Nessuna modifica automatica al firewall; collaudo DNS reale necessario.
+
+## 6.0.69 — Preflight rete
+- Inventario dual-stack per proteggere NIC con indirizzi IPv6 e route predefinite IPv6.
+- Rifiuto VLAN duplicate sullo stesso parent/tag, protezione parent VLAN esistenti, conflitti tra slave proposti e zone, DHCP o uplink.
+- Digest del piano include ifindex e route IPv6; masquerade rimane vincolato alla route IPv4.
+- Nessuna modifica al generatore Docker/WireGuard; collaudo kernel necessario.
+
+## 6.0.68
+- Read-only policy review: static containment, partial opposite-verdict overlaps, explicit unsupported coverage; no changes to firewall rules.
+
+## 6.0.67 — Validazione e generazione firewall IPv4/IPv6
+- Rifiuto degli indicatori servizio non booleani prima della normalizzazione (evita perdita silenziosa di restrizioni).
+- Espansione esplicita delle alternative sorgente/destinazione nei servizi IPv4, con limite di 16384 regole per compilazione della lista.
+- Validazione degli indicatori IPv6 e verifica di famiglia inet6 e tipo hash:ip/hash:net nei set CrowdSec selezionati.
+- Nessuna applicazione live automatica; rigenerazione e verifica della bozza richieste. Collaudo kernel e DietPi ancora necessario.
+
+## 6.0.66 — Confine dei driver privilegiati
+- Centralizzata ammissione per 59 entrypoint Python exec: percorso IPTM ammesso, root, file regolare e antenati non scrivibili da gruppo/altri, no symlink.
+- Interprete di sistema esplicito, isolamento dalle impostazioni Python ereditate e dal sito utente, import locali mantenuti.
+- Non modifica sudoers, ruoli OS o policy firewall; separazione dei privilegi per dominio ancora da completare.
+
+## 6.0.65 — Preflight aggiornamento
+- Budget spazio per filesystem prima dello staging, inclusi runtime, backup e archivio; riserva 16 MiB.
+- Limiti distinti e nominati: web 8 MiB, locale 18 MiB, espanso 18 MiB; formato legacy invariato.
+- Errore di pulizia post-commit riportato separatamente per gli aggiornamenti eseguiti dal nuovo motore.
+- Recovery reale e fault injection ancora da collaudare.
+
+## 6.0.64 — Audit e notifiche
+- Prova notifiche senza salvataggio o modifica contatori; esito HTTP verificato per canale.
+- Timeout ridotti, curlrc disabilitato, validazione URL e registrazione errori senza segreti.
+- Audit dei fallimenti del controller e sanitizzazione dei campi.
+- Restano aperti worker asincrono, isolamento destinazioni di rete, atomicità tra impostazioni e file runtime, audit immutabile.
+
+## 6.0.63 — Sicurezza web: identità e sessioni
+- Scadenza assoluta sessioni (8 ore predefinite, ABS_SESSION_SECS), revoca dopo modifica credenziali/ruolo/2FA, nuovo accesso richiesto dopo upgrade.
+- Setup serializzato e nuovo token a 128 bit; archivio utenti CAS conservato.
+- Password richiesta per attivazione TOTP e reset amministrativo. Limitazione per account oltre a IP, messaggio credenziali uniforme.
+- Segnalazione scrittura audit fallita; nessuna modifica alle policy firewall.
+
+- Statistiche: griglie esplicite a due colonne responsive, Conntrack a larghezza piena, tabelle con intestazioni e numeri allineati; scorrimento solo nella tabella connessioni. Un solo campione conntrack per vista con parser IPv4/IPv6 comune.
+- Sicurezza: restrizione ui_nets prima della API; TOTP con registrazione dell'intervallo tramite CAS utenti e rifiuto del riuso, password e codice per disattivare, niente reset del proprio secondo fattore mediante azione amministrativa. Il POST storico save_file non può più scrivere il file di boot senza prova.
+- Blacklist personalizzate: ID preesistenti conservati per la stessa sorgente, nuovo identificativo non posizionale per nuove sorgenti o URL cambiati. Nessuna migrazione automatica di configurazioni.
+- Interventi iniziali dell'audit 6.0.61; non equivalgono a chiusura dell'intera roadmap. Persistenza coordinata, recovery al boot, worker e collaudo kernel restano aperti.
+
+- Applica IPv4: comando esistente regen_now spostato prima del riepilogo bozza, con etichetta esplicita Rigenera tutte le regole. Conserva regole manuali e non applica il firewall; IPv6 rimane separato. Rifiuta rigenerazione se mancano impostazioni o se il firewall ha una transazione pendente.
+- Palette comune blu petrolio e ardesia chiara/scura, senza modifica dei colori semantici di errore e successo. Layout responsive del comando.
+
+- Accorpate le voci correlate in 21 aree operative principali (58 route invariate): accessi/dispositivi, eventi/attacchi, protezione/liste, minacce, servizi e simulazione. La navigazione locale mantiene i link originali.
+- Rimosso il doppio comando di installazione nelle righe Programmi; un solo accesso VPN in Programmi; recupero del file salvato solo in Applica, con stesso requisito di assenza delle regole attive. Il salvataggio dei moduli non ripete il collegamento Applica.
+- Allineamento comune di campi, etichette, aiuto, azioni, tab, riquadri e tabelle; eliminazione dei contenitori di scorrimento duplicati quando già presenti; layout responsive Bootstrap locale conservato. Nessuna modifica alle policy o ai motori.
+- Barre operative non flottanti in tutte le viste: impedita la copertura di righe e campi. Azioni Programmi raccolte nella colonna dedicata.
+
+### Notifiche inline e Anti-DPI persistente con un solo comando
+- Notifiche nella pagina, tutte leggibili senza JavaScript, nessuna posizione fissa, timer o scorrimento interno; conservate indicazioni di correzione.
+- Anti-DPI: un solo comando di abilitazione o disabilitazione; motore e profilo in dettagli tecnici. Enable verifica profilo e prerequisiti, avvia servizio e catena, verifica localmente e abilita persistenza prima di confermare la transazione. Watchdog indipendente 300 s per nuova attivazione; annulla persistenza e catena su errore o interruzione prima della conferma. Nessuna prova reale client automatica. Disabilita rimuove la persistenza e arresta il servizio. Restano necessari motore installato e profilo salvato.
+- Conservate le configurazioni e il generatore firewall. Nessuna migrazione o modifica automatica di profilo.
+
+Deduplicazione delle viste: 31 ingressi principali e 27 sottoviste native, un solo registro eventi e parser condiviso; dati vnStat centralizzati, piano sicurezza storico reindirizzato a Health, comandi CrowdSec/Suricata centralizzati. Nessun cambio a generatore, IPSet, QoS o watchdog.
+
+# IPTM 6.0.57 — Interfaccia Bootstrap, navigazione per aree
+
+- Nuova struttura orizzontale in undici aree, menu a scomparsa su smartphone. 59 rotte originali senza wizard, nessun editor aggiuntivo; rimosse scorciatoie e indice di pagina duplicati. Bootstrap 5.3.6 CSS incorporato localmente (MIT), senza CDN, HTMX, Alpine o dipendenze JavaScript aggiuntive. Gli stili specialistici precedenti sono conservati in un layer di compatibilità.
+- Interruttori condivisi Abilitato/Disabilitato, contratto POST invariato, parametri subordinati dimostrabili visibili solo quando pertinenti, valori conservati; accesso ai dettagli e campi non booleani mantenuto. Salvataggio nativo e conferma firewall separati. Nessun autosave privilegiato, nessuna migrazione delle impostazioni.
+- Motori firewall, DNS, NAT, QoS, IPSet, CrowdSec e rollback invariati salvo versione/build. Nessun collaudo operativo DietPi o riscrittura individuale esaustiva delle 59 viste.
+
+## 6.0.56 — Perimetro viste 6.0.41, senza wizard
+
+- Conserva esclusivamente le 59 rotte originali non-wizard della 6.0.41. Eliminato il laboratorio policy introdotto in 6.0.46, incluso il generatore candidato e l'azione POST dedicata. I vecchi URL del laboratorio tornano al tracer originale come funzione consultiva; la simulazione IPv4/IPv6 e le notifiche guidate restano miglioramenti di viste esistenti.
+- Conservato il validatore di compatibilità dei gruppi IoT compatti precedentemente salvati: non crea nuove regole. Nessuna cancellazione automatica delle bozze, delle policy o dei dati.
+- Conferma e recupero firewall, autenticazione, aggiornamenti, correzioni IPSet e attese CrowdSec invariate. I file storici richiesti dal formato Native Update restano presenti ma senza wizard.
+
+## 6.0.54 — Configurazione per attività
+
+- Wizard semplice riscritto: riepilogo rete, elenco di aree apribili su richiesta e conferma esplicita unica. Il percorso dettagliato usa il catalogo esistente e conserva tutti i moduli originali. Una conferma in blocco non costituisce collaudo dei servizi.
+- Guida campo per campo apribile su richiesta, revisione dopo il modulo, niente barra flottante; suggerimento esplicito della scheda condivisa. Nessuna modifica automatica di rete o firewall.
+- Navigazione e titoli per attività, home con accessi rapidi, form di rete in tre gruppi, testi di sicurezza e azioni di salvataggio più chiari; mantenute le viste tecniche e gli handler originali.
+- Controlli di conclusione e di snapshot conservati, incluso blocco con transazione pendente. Nessun cambiamento a generatore, backend firewall, IPSet, timeout CrowdSec o QoS.
+
+# IPTM 6.0.53 — CrowdSec e IPSet su hardware lento
+
+- Attesa circoscritta a 180 secondi per i nomi IPSet CrowdSec già referenziati, prima della prova e nel recupero, soltanto quando il bouncer è attivo/in avvio. Nessuna creazione fittizia, nessun riavvio implicito durante l'attesa; la presenza dei nomi non certifica l'importazione di tutte le decisioni. Timeout inventario e acquisizione aumentati, lock e limiti di dimensione conservati.
+- Per prove che coinvolgono CrowdSec, watchdog iniziale indipendente con margine di inizializzazione di 600 s oltre al tempo scelto. Dopo restore, post-apply, selftest e verifica delle dipendenze runtime, secondo timer indipendente per la conferma, senza superare il limite originario. In caso di errore rilevato viene tentato un timer di recupero anticipato. Entrambi i timer usano lo stesso identificativo e sono verificati in cancellazione; il watchdog iniziale rimane come rete di sicurezza. Se il processo si interrompe prima del timer anticipato, può essere necessario attendere il watchdog iniziale (massimo 1200 s). Nessuna conferma automatica.
+- Riavvii CrowdSec fino a 300 s per comando, preparazione dei feed locali fino a 300 s; limiti distinti nel trasporto PHP e nel recupero. Non modifica TimeoutStartSec/TimeoutStopSec del servizio esterno; un job systemd può rimanere attivo dopo la scadenza del client e richiedere verifica amministrativa. Il server HTTP/proxy può avere propri limiti.
+- Nessuna modifica al generatore, alle policy, alle configurazioni esistenti o al contenuto delle blacklist. Test offline e simulazioni, nessun collaudo con CrowdSec/kernel/systemd reale.
+
+# IPTM 6.0.52 — compatibilità IPSet Spamhaus EDROP
+
+- Corregge l'incompatibilità fra il nome storico del preset `bl_spamhaus_edrop` e la grammatica dei nomi gestiti. Lo stesso nome esatto è ammesso nella preparazione, sincronizzazione, pubblicazione dei feed, controllo delle nuove liste e recupero delle dipendenze. I nomi personalizzati non vengono ampliati. Nessun cambio del nome o del contenuto dei set già configurati.
+- Validazione dell'intero batch IPSet prima dell'esecuzione con numero della prima riga rifiutata, controllo degli errori del validatore e verifica della coppia swap. Le operazioni dirette di flush/destroy sui set attivi restano vietate. Nessun bypass, nessuna nuova policy. L'effettiva disponibilità del feed storico EDROP non è verificata; se una sorgente non è disponibile il caricamento può ancora essere rinviato.
+- Test locali del contratto PHP/Bash/Python, senza modifiche al firewall del sistema di collaudo.
+
+# IPTM 6.0.51 — aggiornamenti IPSet e rollback indipendenti
+
+- Download blacklist e risoluzioni FQDN separati dalla pubblicazione locale. Staging con nome univoco, swap/rename soltanto dopo esito positivo, lock di scrittura condiviso e verifica di assenza di una transazione firewall prima del commit. Limite di quattro download concorrenti. In caso di errore di una sorgente o di caricamento viene mantenuto il set precedente; una lista senza elementi accettabili non viene pubblicata. Il pulsante di aggiornamento avvia un job systemd separato.
+- Gli esiti di ipset-load non vengono più ignorati. Per le nuove liste dinamiche referenziate, il preflight rifiuta l'applicazione se l'inventario non è leggibile o il set non è ancora popolato. Il tempo di conferma inizia dopo acquisizione e verifiche. La persistenza delle liste non sostituisce la copia precedente se uno dei set registrati manca o non è salvabile.
+- Prima del watchdog viene salvato un archivio privato e limitato delle dipendenze persistenti gestite IPTM (hash:net/hash:ip con opzioni supportate), legato a famiglia, txid e SHA-256 dello snapshot delle regole. Quando possibile viene riutilizzato il rescue IPv4 verificato, evitando un secondo dump globale. Al rollback sono ricreati soltanto i set mancanti da una copia verificata; staging e rename dopo caricamento integrale. Nessuna regola viene eliminata, neanche i DROP CrowdSec; dipendenze esterne o non recuperabili richiedono il proprietario del set. Il journal viene rimosso soltanto dopo test e ripristino riusciti. Per journal IPv4 precedenti si può usare il rescue last-good se le regole corrispondono, senza garanzia che rappresenti l'esatto istante di salvataggio dei membri.
+- Il rollback ripristina le regole e le dipendenze gestite mancanti; non sovrascrive i membri dei set esistenti, non è una transazione globale IPSet, non ricostruisce decisioni esterne scadute e non cambia i servizi di boot. Lock cooperativi dei processi IPTM, non degli amministratori o dei bouncer esterni. Nessun cambiamento al generatore IPv4/IPv6, alle policy, a NAT, QoS, wizard o HTTP. Test offline con filesystem e lock reali, comandi kernel simulati; collaudo sul gateway necessario.
+
+## 6.0.50 — Notifiche con correzione guidata
+
+- Collega gli avvisi riconosciuti del generatore agli editor originali (rete/ingresso, SSH, servizi, VPN, DNS, policy WAN). Mostra indicazioni specifiche, evidenzia il campo o la tabella e apre le sezioni chiuse. Nessun valore modificato o invio automatico; i salvataggi e i controlli nativi rimangono invariati.
+- Limita a due i popup iniziali, dà priorità agli errori, mantiene il richiamo di tutti gli avvisi della pagina e limita l'altezza del pannello su mobile. Le note puramente informative note al catalogo sono mostrate come avvisi, senza alterare la severità nell'audit.
+- Nessuna modifica al generatore, alle policy o al preflight. Avvisi non riconosciuti conservati senza suggerimenti inventati. Test offline e browser su fixture, non gateway reale.
+
+# IPTM 6.0.49 — Native UI
+
+- Riscrittura della struttura visiva comune: palette unica, navigazione responsive, barra di stato, ricerca e componenti nativi CSS Grid/Flexbox. Eliminati i selettori obsoleti del layout comune e consolidate le variabili di tema; conservati gli stili specifici delle funzioni.
+- Controller JavaScript unico per navigazione, filtro e ricerca rapida; il wizard non gestisce più il menu e il modulo accessibilità non duplica il controllo del drawer. PHP renderizza gli asset da una sola lista, mantenendo ordine, URL e azioni native.
+- Nessuna nuova libreria, CDN, runtime Node o migrazione. Generatore firewall, autorizzazioni, impostazioni, backend privilegiato e setup conservati. La riscrittura riguarda il livello comune UI, non tutti i motori di dominio o tutte le singole viste.
+- Test di laboratorio su shell PHP con dati simulati, Chromium e regressioni applicative; installazione reale DietPi non certificata.
+
+## 6.0.48 — Configurazione iniziale rapida
+
+- Modalità semplice: cinque aree raggruppano il catalogo completo di viste, schede e catene. Scelte di mantenimento in blocco esplicite, distinte dalla revisione puntuale; collegamenti a tutte le configurazioni native e ritorno al percorso avanzato. Un gruppo non esaminato non è dichiarato collaudato.
+- Modulo breve rete/NAT/DNS con salvataggio parziale nativo, suggerimenti locali e nessun Apply automatico. I parametri non presenti restano ai valori nativi; su prima installazione è necessario salvare i dati effettivi. Le altre modifiche usano i moduli originali.
+- Conferma del riepilogo associata alle impronte delle impostazioni e delle bozze IPv4/IPv6 e al catalogo; riconferma se cambiano. Il passaggio alla modalità avanzata riapre le voci mantenute in blocco. Nessun cambiamento alle policy, alla generazione o al preflight. Stato sessione, non transazione globale; non verifica configurazioni esterne.
+
+# IPTM 6.0.47 — Configurazione guidata estesa alle viste native
+
+- Sostituisce il wizard iniziale a profilo ridotto con un percorso di revisione delle 61 viste operative, schede fisse e catene IPv4 effettivamente presenti nella bozza. Due modalità di presentazione sullo stesso modulo originale; navigatore dei campi, spiegazioni, suggerimenti locali e anteprima scalare dei validatori IPTM su richiesta. Nessun nuovo profilo, nessuna migrazione delle impostazioni, nessuna modifica automatica del firewall.
+- Progressione in sessione autenticata con scelta esplicita per passaggio, stati rinviati/non pertinenti distinti, ripresa, hash delle impostazioni e bozze, riepilogo ed export nativo. Il wizard non copia credenziali né invia dati a servizi esterni; le operazioni native mantengono le proprie validazioni e possono modificare il sistema soltanto se eseguite esplicitamente dall’amministratore. Non è una transazione unica per tutti i servizi e non è una certificazione di riuscita dei salvataggi.
+- Controlli scalari consultivi: formati, dipendenze WAN/LAN, NAT, DNS, accesso amministrativo, rete ospiti, MAC e VPN. I moduli nativi restano autoritativi anche per tabelle e profili esterni; non vengono modificati generatore, preflight Apply, DNS, NAT, QoS, watchdog o regole. Le modalità condividono tutti i campi disponibili nel contesto della vista; funzioni condizionali si sbloccano tramite i controlli nativi. Nessuna certificazione su un gateway reale.
+
+## 6.0.46 — Laboratorio conservativo delle policy
+
+- Base 6.0.45 (6.0.41 conservativa). Generatori IPv4/IPv6, configurazioni, migrazioni e preflight di continuità non modificati per impostazione predefinita. Il simulatore dual-stack è separato dalle decisioni di Apply.
+- Laboratorio in Packet tracer: confronto ordinato per catena, policy e multiset delle regole; confronto kernel/bozza, indicatori IPv4/IPv6, diagnosi SSH incompleto, DNS locale/remoto e hairpin, porte in ascolto e aperture candidate. Nessuna garanzia di raggiungibilità o equivalenza generale.
+- Opzioni tutte disattivate: compattazione dei soli gruppi MAC legacy con predicati DROP statici identici; eliminazione delle sole RETURN CIDR certamente coperte in blocchi gestiti. La compattazione è verificata con espansione strutturale e riconoscimento ristretto nel guard IoT. Contatori per regola diversi. Nessun IPSet MAC esterno.
+- Anteprime facoltative: direzione IoT IPv4 sui blocchi destinazione legacy; IPv6 con prefisso e ingresso espliciti, senza rimuovere blocchi assoluti; INPUT MAC con eccezioni RETURN per DNS/DHCP/NDP; restringimento dei profili catalogo IPv4 e del grant INPUT WireGuard riconosciuto; anti-spoof fra interfacce; delimitazione aperture generiche mDNS/WireGuard e helper ALG; blocco amministrativo indipendente dai feed. Non costituiscono una riscrittura completa delle policy, non annullano automaticamente altre aperture e non sono impostazioni persistenti del generatore. IPv6 applicazioni, profili WireGuard FORWARD completi e parità semantica integrale restano aperti.
+- Amministratore: conferma esplicita, hash della sorgente e del candidato, rigenerazione server-side, controllo revisione e test nativo prima di salvare solo la bozza. Applica/rollback restano distinti; la rigenerazione può ripristinare i blocchi gestiti. Preflight LAN→WAN storico non indebolito; il laboratorio presenta il confronto dei suoi esiti, non corregge la semantica del gate per VPN selettive. Nessun collaudo sul kernel DietPi effettivo.
+
+## 6.0.45 — Ripartenza conservativa dalla 6.0.41
+
+- Base applicativa 6.0.41, non 6.0.42–6.0.44. Nessuna modifica funzionale a generazione, ordine delle regole, policy, NAT, DNS, WireGuard, IoT, QoS, preflight, Apply o rollback. Nessuna migrazione delle impostazioni introdotte dalle release intermedie.
+- Ripristina notifiche flash temporanee con chiusura, pausa e richiamo. Gli avvisi strutturali restano persistenti.
+- Estende la revisione consultiva delle ombre per predicati statici semplici (CIDR IPv4/IPv6, porte e interfacce). Nessuna rimozione o riscrittura automatica. L'analisi non è esaustiva.
+- Le criticità di sicurezza già presenti nella 6.0.41 rimangono: l'aggiornamento non pretende di risolverle modificando le policy. Test offline e notifiche isolate in Chromium; nessun collaudo del gateway reale.
+
 ## 6.0.41 — Fix calibrazione CAKE
 
 - Corregge il comando `tc`: `unlimited` è un'opzione autonoma, non un valore di `bandwidth`.

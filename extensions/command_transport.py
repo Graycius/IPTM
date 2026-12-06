@@ -225,7 +225,7 @@ def strict_json_loads(data):
         raise ValueError('Documento JSON non valido') from exc
 
 
-def read_regular(path, *, owner=None, private=False, limit=2*1024*1024, parent_owners=None):
+def read_regular(path, *, owner=None, private=False, limit=2*1024*1024, parent_owners=None, allow_empty=False):
     """Bounded snapshot of a regular file, using no-follow path traversal."""
     if type(limit) is not int or not 1 <= limit <= MAX_STATE_BYTES:
         raise ValueError('Limite file non valido')
@@ -241,7 +241,7 @@ def read_regular(path, *, owner=None, private=False, limit=2*1024*1024, parent_o
             forbidden = 0o077 if private else 0o022
             if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or
                     before.st_mode & forbidden or (owner is not None and before.st_uid != owner) or
-                    not 1 <= before.st_size <= limit):
+                    not (0 if allow_empty else 1) <= before.st_size <= limit):
                 raise ValueError('File non regolare, non protetto o eccessivo')
             data = stream.read(limit + 1)
             after = os.fstat(stream.fileno())
@@ -439,7 +439,7 @@ MUTATION_POLICY = {
     'security_stack': frozenset({'crowdsec-stage','suricata-stage','crowdsec-apply','suricata-apply','suricata-refresh'}),
     'sqm_uplink': frozenset({'apply','apply-multi'}),
     'multinic_manager': frozenset({'save','clear','legacy-retire'}),
-    'antidpi_live': frozenset({'start','persist-enable'}),
+    'antidpi_live': frozenset({'start','persist-enable','enable'}),
     'antidpi_sources': frozenset({'start','apply'}),
     'zapret_manager': frozenset({'configure','install','install-latest'}),
     'zapret2_manager': frozenset({'configure','install-latest'}),

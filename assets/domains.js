@@ -1,4 +1,4 @@
-/* IPTM 4.3.5 · Unico wizard Anti-DPI, importazione asincrona e DOM-hostlist.
+/* IPTM 4.3.5 · Configurazione Anti-DPI, importazione asincrona e DOM-hostlist.
    Non richiama operazioni live: importazione, salvataggio e attivazione restano separati. */
 (() => {
 'use strict';

@@ -2,9 +2,23 @@
 // ===================== RENDER =====================
 function iptm_page_description(string $page): string {
     static $descriptions = [
-        'status'=>'Stato del firewall, rete e servizi.',
-        'safeplan'=>'Verifica un piano di protezione prima di applicarlo.',
-        'stats'=>'Traffico, regole e andamento della rete.',
+        'status'=>'Controlla se la rete funziona e scegli cosa fare.',
+        'rulesaudit'=>'Individua regole doppie o in conflitto prima di cambiarle.',
+        'apps'=>'Controlla quali programmi possono ricevere connessioni.',
+        'manual'=>'Rivedi le regole che non sono gestite dalle impostazioni.',
+        'attacks'=>'Consulta i tentativi di accesso sospetti.',
+        'performance'=>'Trova regole costose e controlla le prestazioni.',
+        'tracer'=>'Verifica in modo indicativo se una connessione viene permessa.',
+        'advise'=>'Esamina i suggerimenti prima di modificare la configurazione.',
+        'system'=>'Controlla e gestisci i servizi installati.',
+        'history'=>'Consulta le versioni salvate e i backup.',
+        'search'=>'Cerca indirizzi, porte e altre informazioni nelle regole.',
+        'retention'=>'Scegli per quanto tempo conservare backup e registri.',
+        'import'=>'Importa una configurazione firewall esistente.',
+        'progs'=>'Controlla quali programmi sono installati e quelli disponibili.',
+        'admin'=>'Gestisci utenti, password e notifiche.',
+        'guide'=>'Leggi le istruzioni passo passo.',
+            'stats'=>'Traffico, regole e andamento della rete.',
         'conns'=>'Connessioni attive e azioni disponibili.',
         'devices'=>'Dispositivi riconosciuti e relative policy.',
         'monitor'=>'Controlli del traffico e degli eventi.',
@@ -19,7 +33,6 @@ function iptm_page_description(string $page): string {
         'security'=>'Opzioni di protezione del firewall.',
         'rules'=>'Elenco delle regole e relativo ordine.',
         'rule'=>'Aggiungi o modifica una regola.',
-        'wizard'=>'Crea una configurazione firewall guidata.',
         'chains'=>'Gestisci le catene del firewall.',
         'access'=>'Permessi di accesso a dispositivi e servizi.',
         'raw'=>'Modifica manuale delle regole in bozza.',
@@ -47,7 +60,6 @@ function iptm_page_description(string $page): string {
         'apply'=>'Verifica e applica la bozza IPv4 con rollback.',
         'config'=>'Esporta, importa o ripristina un backup.',
         'update'=>'Installa e verifica gli aggiornamenti.',
-        'upgrade-wizard'=>'Configura le funzioni introdotte dagli aggiornamenti, senza attivazione automatica.',
     ];
     return $descriptions[$page]??'Impostazioni e informazioni disponibili.';
 }
@@ -55,35 +67,80 @@ function iptm_page_description(string $page): string {
 // Navigation follows the network: uplink -> local segments -> resolution -> policy -> operations.
 // Stable ?p= routes and POST action names stay unchanged to preserve bookmarks and forms.
 $MENU = [
-    'overview' => ['Panoramica', ['status'=>'Stato generale', 'topology'=>'Mappa della rete', 'stats'=>'Statistiche', 'conns'=>'Connessioni', 'monitor'=>'Monitoraggio']],
-    'uplink' => ['Connessione e rete', ['multinic'=>'Interfacce e VLAN', 'setup'=>'Indirizzamento e NAT', 'router'=>'Routing e servizi', 'sqm'=>'Qualità del traffico', 'performance'=>'Prestazioni firewall', 'vpn'=>'VPN e tunnel', 'forward'=>'Porte inoltrate', 'v6'=>'Firewall IPv6', 'v6convert'=>'Conversione IPv6']],
-    'clients' => ['Rete locale', ['devices'=>'Dispositivi', 'zones'=>'Zone e isolamento', 'access'=>'Permessi di accesso', 'deviceinsights'=>'Attività dispositivi', 'apps'=>'Servizi e porte']],
-    'dns' => ['DNS e privacy', ['dns'=>'Resolver DNS', 'piholelists'=>'Filtri Pi-hole', 'dnsguard'=>'DNS protetto', 'piholehealth'=>'Salute Pi-hole', 'unbound'=>'Unbound', 'dnsaudit'=>'Audit DNS']],
-    'firewall' => ['Protezione', ['security'=>'Policy firewall', 'rules'=>'Regole', 'rule'=>'Nuova regola', 'chains'=>'Catene', 'rulesaudit'=>'Analizza rules.v4', 'wizard'=>'Procedura guidata', 'crowdsec'=>'CrowdSec', 'ips'=>'Suricata', 'lists'=>'Liste e GeoIP', 'harden'=>'Hardening', 'avscan'=>'Antivirus', 'traffic'=>'Analisi HTTPS', 'attacks'=>'Attacchi', 'raw'=>'Editor regole', 'manual'=>'Conversione manuale']],
-    'system' => ['Sistema e strumenti', ['apply'=>'Applica firewall IPv4', 'operations'=>'Operazioni', 'diag'=>'Diagnostica', 'log'=>'Log', 'health'=>'Salute sistema', 'update'=>'Aggiornamenti', 'config'=>'Backup e ripristino', 'postcheck'=>'Controllo dopo applicazione', 'tracer'=>'Analisi pacchetti', 'impact'=>'Impatto regole', 'advise'=>'Consigli', 'system'=>'Servizi', 'history'=>'Versioni e backup', 'search'=>'Ricerca avanzata', 'zero'=>'Configurazione iniziale', 'safeplan'=>'Piano di sicurezza', 'retention'=>'Pulizia', 'import'=>'Importa regole', 'progs'=>'Programmi', 'admin'=>'Account e utenti', 'upgrade-wizard'=>'Nuove opzioni', 'guide'=>'Guida']]
+    'overview' => ['Stato', ['status'=>'Stato generale','topology'=>'Mappa della rete','stats'=>'Statistiche','conns'=>'Connessioni','monitor'=>'Monitoraggio','log'=>'Registro eventi','deviceinsights'=>'Attività dispositivi']],
+    'uplink' => ['Rete', ['setup'=>'Indirizzamento e NAT','multinic'=>'Interfacce e VLAN','forward'=>'Porte inoltrate']],
+    'dns' => ['DNS', ['dns'=>'Resolver DNS','piholelists'=>'Filtri Pi-hole','dnsguard'=>'DNS protetto','piholehealth'=>'Salute Pi-hole','unbound'=>'Unbound','dnsaudit'=>'Audit DNS']],
+    'firewall' => ['Firewall', ['security'=>'Protezione firewall','rules'=>'Regole','rule'=>'Nuova regola','chains'=>'Catene','rulesaudit'=>'Analizza rules.v4','raw'=>'Editor regole','manual'=>'Conversione manuale','v6convert'=>'Conversione IPv6','tracer'=>'Analisi pacchetti','impact'=>'Impatto regole','search'=>'Ricerca regole','import'=>'Importa regole']],
+    'vpn' => ['VPN', ['vpn'=>'VPN e tunnel']],
+    'qos' => ['QoS', ['sqm'=>'Qualità del traffico','performance'=>'Prestazioni firewall']],
+    'protection' => ['Sicurezza', ['crowdsec'=>'CrowdSec','ips'=>'Suricata','lists'=>'Liste e GeoIP','harden'=>'Hardening','avscan'=>'Antivirus','traffic'=>'Analisi HTTPS','attacks'=>'Attacchi','advise'=>'Consigli']],
+    'clients' => ['Dispositivi', ['devices'=>'Dispositivi','zones'=>'Zone e isolamento','access'=>'Permessi di accesso']],
+    'services' => ['Servizi', ['router'=>'Routing e servizi','apps'=>'Servizi e porte','system'=>'Servizi di sistema','progs'=>'Programmi']],
+    'system' => ['Sistema', ['update'=>'Aggiornamenti','config'=>'Backup e ripristino','history'=>'Versioni e backup','retention'=>'Pulizia','admin'=>'Account e utenti','operations'=>'Operazioni','diag'=>'Diagnostica','health'=>'Salute sistema','guide'=>'Guida']],
+    'apply' => ['Applica', ['apply'=>'Applica firewall IPv4','v6'=>'Firewall IPv6','postcheck'=>'Controllo dopo applicazione']],
 ];
 $MENU_LABELS = [
-    'multinic'=>'Interfacce, VLAN e DHCP',
-    'setup'=>'WAN, LAN e NAT',
+    'status'=>'Situazione della rete',
+    'topology'=>'Mappa dei dispositivi',
+    'stats'=>'Consumo e statistiche',
+    'conns'=>'Connessioni aperte',
+    'monitor'=>'Controlla eventi e traffico',
+    'multinic'=>'Schede di rete, VLAN e DHCP',
+    'setup'=>'Collegamento Internet e rete locale',
+    'router'=>'Servizi del gateway',
+    'sqm'=>'Velocità e priorità',
+    'performance'=>'Prestazioni del firewall',
+    'vpn'=>'Accesso da remoto (VPN)',
+    'forward'=>'Raggiungi servizi interni da Internet',
+    'v6'=>'Protezione IPv6',
+    'v6convert'=>'Converti regole in IPv6',
+    'devices'=>'Dispositivi collegati',
+    'zones'=>'Isola dispositivi e reti',
+    'access'=>'Chi può accedere e quando',
+    'deviceinsights'=>'Attività dei dispositivi',
+    'apps'=>'Porte dei programmi',
+    'dns'=>'Risoluzione dei siti (DNS)',
+    'piholelists'=>'Blocca pubblicità e domini',
+    'dnsguard'=>'DNS cifrato e Anti-DPI',
+    'piholehealth'=>'Verifica Pi-hole',
+    'unbound'=>'Resolver Unbound',
+    'dnsaudit'=>'Controlla privacy DNS',
+    'security'=>'Scegli le protezioni',
     'rules'=>'Regole firewall',
-    'dnsguard'=>'DNS, TLS e Anti-DPI',
-    'config'=>'Importa ed esporta configurazione',
+    'rule'=>'Aggiungi una regola',
+    'chains'=>'Catene firewall',
+    'rulesaudit'=>'Controlla regole esistenti',
+    'crowdsec'=>'Blocchi automatici CrowdSec',
+    'ips'=>'Rilevamento minacce Suricata',
+    'lists'=>'Indirizzi e liste di blocco',
+    'harden'=>'Protezione del sistema Linux',
+    'avscan'=>'Antivirus',
+    'traffic'=>'Analizza traffico HTTPS',
+    'attacks'=>'Tentativi di attacco',
+    'raw'=>'Editor tecnico delle regole',
+    'manual'=>'Importa regole manuali',
+    'apply'=>'Controlla e applica IPv4',
     'operations'=>'Centro operativo',
+    'diag'=>'Trova e risolvi problemi',
+    'log'=>'Registro eventi',
+    'health'=>'Controlla salute e sicurezza',
+    'update'=>'Aggiorna IPTM',
+    'config'=>'Salva o recupera configurazione',
+    'postcheck'=>'Verifica dopo applicazione',
+    'tracer'=>'Simula una connessione',
+    'impact'=>'Confronta le configurazioni',
+    'advise'=>'Consigli di configurazione',
+    'system'=>'Servizi del sistema',
+    'history'=>'Storico e backup',
+    'search'=>'Cerca nelle regole',
+    'retention'=>'Conservazione e pulizia dati',
+    'import'=>'Importa regole esistenti',
+    'progs'=>'Programmi disponibili',
+    'admin'=>'Utenti e accesso',
+    'guide'=>'Guida passo passo',
 ];
 // These are navigation-only shortcuts. They do not introduce new POST
 // actions or alternate versions of existing workflows.
-$MENU_WORKFLOWS = [
-    'status'=>['multinic','devices','dns','security'],
-    'multinic'=>['setup','zones','dns','sqm'],
-    'setup'=>['multinic','forward','vpn','apply'],
-    'devices'=>['zones','access','dns','topology'],
-    'zones'=>['devices','access','rules'],
-    'dns'=>['piholelists','dnsguard','piholehealth'],
-    'security'=>['rules','crowdsec','ips','apply'],
-    'rules'=>['rule','security','apply'],
-    'operations'=>['diag','log','health'],
-    'zero'=>['multinic','dns','security'],
-];
 // Search synonyms are for discovery only, not separate actions or routes.
 $MENU_ALIASES = [
     'multinic' => 'network fabric dual lan wan bridge bonding vlan switch rete interfacce secondo dhcp',
@@ -142,11 +199,12 @@ $IPTM_NAV_ICONS = [
     'forward'=>'arrow','v6'=>'dns','v6convert'=>'swap','devices'=>'clients','zones'=>'zones',
     'access'=>'access','deviceinsights'=>'activity','apps'=>'devices','dns'=>'dns','piholelists'=>'rule',
     'dnsguard'=>'lock','piholehealth'=>'pulse','unbound'=>'dns','dnsaudit'=>'check','security'=>'shield',
-    'rules'=>'rule','rule'=>'rule','wizard'=>'tools','chains'=>'layers','crowdsec'=>'shield',
+    'rules'=>'rule','rule'=>'rule','chains'=>'layers','crowdsec'=>'shield',
     'ips'=>'shield','apply'=>'check','operations'=>'settings','diag'=>'pulse','update'=>'download',
     'config'=>'download','log'=>'rule','health'=>'pulse','retention'=>'tools','admin'=>'access',
 ];
-$menu_link = static function (string $route, string $label, bool $active=false) use ($MENU_ALIASES, $IPTM_NAV_ICONS): string {
+foreach($MENU as $menuGroup)foreach($menuGroup[1] as $menuRoute=>$originalLabel)$MENU_ALIASES[$menuRoute]=trim(($MENU_ALIASES[$menuRoute]??'').' '.$originalLabel);
+$menu_link = static function (string $route, string $label, bool $active=false) use (&$MENU_ALIASES, $IPTM_NAV_ICONS): string {
     return '<a class="iptm-nav-link'.($active?' on':'').'" href="?p='.rawurlencode($route).'"'.
            ($active?' aria-current="page"':'').' title="'.h(iptm_page_description($route)).'"'.
            ' data-route="'.h($route).'" data-label="'.h(strtolower($label.' '.($MENU_ALIASES[$route] ?? ''))).'">'.
@@ -156,7 +214,6 @@ $menu_link = static function (string $route, string $label, bool $active=false) 
 $IPTM_PAGE_HANDLERS = [
     'manual' => 'pg_manual',
     'update' => 'iptm_page_update',
-    'upgrade-wizard' => 'pg_upgrade_wizard',
     'status' => 'pg_status', 'health' => 'pg_health',
     'dnsaudit' => 'pg_dnsaudit', 'piholehealth' => 'pg_piholehealth',
     'zones' => 'pg_zones', 'topology' => 'pg_topology',
@@ -187,8 +244,6 @@ $IPTM_PAGE_HANDLERS = [
     'lists' => 'pg_lists',
     'sqm' => 'pg_sqm', 'performance' => 'pg_performance',
     'v6' => 'pg_v6', 'v6convert' => 'pg_v6convert',
-    'zero' => 'pg_zero',
-    'safeplan' => 'pg_safeplan',
     'harden' => 'pg_harden',
     'advise' => 'pg_advise',
     'system' => 'pg_system',
@@ -200,7 +255,6 @@ $IPTM_PAGE_HANDLERS = [
     'avscan' => 'pg_avscan',
     'traffic' => 'pg_traffic',
     'rule' => 'pg_rule',
-    'wizard' => 'pg_wizard',
     'chains' => 'pg_chains',
     'raw' => 'pg_raw',
     'apply' => 'pg_apply',
@@ -209,25 +263,73 @@ $IPTM_PAGE_HANDLERS = [
     'rulesaudit' => 'pg_rulesaudit',
 ];
 
+// A single workspace per related family; old route names remain valid deep links.
+$IPTM_WORKSPACES = [
+    'devices'=>['topology'=>'Mappa','deviceinsights'=>'Attività','zones'=>'Zone e isolamento','access'=>'Permessi di accesso'],
+    'stats'=>['conns'=>'Connessioni','monitor'=>'Monitoraggio'],
+    'log'=>['attacks'=>'Tentativi di attacco'],
+    'setup'=>['multinic'=>'Interfacce e VLAN','forward'=>'Porte inoltrate'],
+    'dns'=>['piholelists'=>'Filtri Pi-hole','dnsguard'=>'DNS protetto e Anti-DPI','piholehealth'=>'Salute Pi-hole','unbound'=>'Hardening Unbound','dnsaudit'=>'Audit DNS'],
+    'security'=>['lists'=>'Liste IP e GeoIP','harden'=>'Protezione Linux'],
+    'rules'=>['rule'=>'Nuova / modifica regola','chains'=>'Catene','raw'=>'Editor tecnico','operations'=>'Regole attive','search'=>'Ricerca globale'],
+    'rulesaudit'=>['manual'=>'Conversione manuale','impact'=>'Impatto','performance'=>'Prestazioni','tracer'=>'Simula connessione'],
+    'import'=>['v6convert'=>'Conversione IPv6'],
+    'crowdsec'=>['ips'=>'Suricata','avscan'=>'Antivirus','traffic'=>'Analisi HTTPS'],
+    'router'=>['apps'=>'Porte dei programmi'],
+    'config'=>['history'=>'Versioni e registro operazioni','retention'=>'Conservazione'],
+    'health'=>['diag'=>'Diagnostica','advise'=>'Consigli','system'=>'Inventario kernel'],
+    'apply'=>['v6'=>'IPv6','postcheck'=>'Controlli dopo applicazione'],
+];
+// Workspace names differ from the current view title: one entry per family.
+$IPTM_WORKSPACE_LABELS = ['devices'=>'Dispositivi e accessi','log'=>'Eventi e attacchi','security'=>'Protezione e liste','crowdsec'=>'Rilevamento minacce','router'=>'Accessi e servizi locali','rulesaudit'=>'Analisi e simulazione','config'=>'Backup e conservazione'];
+$IPTM_WORKSPACE_ROOT_LABELS = ['devices'=>'Dispositivi','log'=>'Registro eventi','security'=>'Policy firewall','crowdsec'=>'CrowdSec','router'=>'Regole di accesso','rulesaudit'=>'Analisi regole','config'=>'Backup configurazione','apply'=>'IPv4'];
+$IPTM_WORKSPACE_PARENT=[];
+foreach($IPTM_WORKSPACES as $root=>$children) foreach($children as $child=>$label) $IPTM_WORKSPACE_PARENT[$child]=$root;
 $requestedPage = $_GET['p'] ?? 'status';
 if (!is_string($requestedPage)) $requestedPage = 'status';
+if ($requestedPage==='safeplan') go('p=health#health-policy');
+if ($requestedPage==='operations' && ($_GET['t']??null)==='events') {
+    $q=is_string($_GET['q']??null)?substr($_GET['q'],0,80):'';
+    go(http_build_query(['p'=>'log','q'=>$q],'','&',PHP_QUERY_RFC3986));
+}
+$oldRoutes=['zero'=>'setup','wizard'=>'rule','upgrade-wizard'=>'update'];
+if(isset($oldRoutes[$requestedPage])) {
+    $dest=$oldRoutes[$requestedPage];
+    $query=['p'=>$dest];
+    if($requestedPage==='wizard') foreach(['t','c'] as $k) if(is_string($_GET[$k]??null)&&preg_match('/^[A-Za-z0-9_.:-]{1,28}$/D',$_GET[$k])) $query[$k]=$_GET[$k];
+    go(http_build_query($query,'','&',PHP_QUERY_RFC3986));
+}
+// Retired laboratory URLs return to the original, read-only tracer.
+if ($requestedPage==='tracer' && array_key_exists('lab',$_GET)) go('p=tracer');
+// Previous onboarding state is session-only; do not touch stored settings.
+unset($_SESSION['iptm47_wizard'],$_SESSION['iptm_dns_wizard_plan'],$_SESSION['iptm_dns_wizard_retry'],$_SESSION['iptm_feature_migration_preview']);
 $pages = []; $pageLabel = 'Stato generale';
 foreach ($MENU as $g => [$gl, $sb]) foreach ($sb as $k => $l) {
     $pages[$k] = $g;
     if ($k === $requestedPage) $pageLabel = $MENU_LABELS[$k] ?? $l;
 }
-$p = $requestedPage; if (!isset($pages[$p], $IPTM_PAGE_HANDLERS[$p])) { $p = 'status'; $pageLabel = $MENU['overview'][1]['status']; } $grp = $pages[$p];
-if ($_SERVER['REQUEST_METHOD'] === 'GET' && !is_file(DATA_DIR . '/settings.json') && !in_array($p, ['import', 'guide', 'zero'], true)) go(trim($draftTxt) !== '' ? 'p=import' : 'p=zero');
+$p = $requestedPage; if (!isset($pages[$p], $IPTM_PAGE_HANDLERS[$p])) { $p = 'status'; $pageLabel = $MENU['overview'][1]['status']; } $workspace=$IPTM_WORKSPACE_PARENT[$p]??$p; $grp = $pages[$workspace];
+// The menu has only canonical entries; descendants are reachable via local navigation.
+$IPTM_FULL_MENU=$MENU;
+// In menu filtering, searching for a subsection also locates its parent.
+foreach($IPTM_WORKSPACES as $root=>$children) foreach($children as $child=>$label) {
+    $MENU_ALIASES[$child]=trim(($MENU_ALIASES[$child]??'').' '.$label);
+    $MENU_ALIASES[$root]=trim(($MENU_ALIASES[$root]??'').' '.($MENU_LABELS[$root]??'').' '.($MENU_LABELS[$child]??'').' '.$MENU_ALIASES[$child]);
+}
+foreach($MENU as &$menuEntry) foreach(array_keys($menuEntry[1]) as $route) if(isset($IPTM_WORKSPACE_PARENT[$route])) unset($menuEntry[1][$route]);
+unset($menuEntry);
+foreach($MENU as $key=>$entry) if(!$entry[1]) unset($MENU[$key]);
+// A missing settings file never blocks diagnostics, import or emergency recovery.
 $mod = $draftTxt !== rules_live();
 echo '<!doctype html><html lang="it" data-theme="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>'.h($pageLabel).' · IPTM</title><script nonce="'.h(iptm_csp_nonce()).'">document.documentElement.classList.add("js");</script><link rel="stylesheet" href="?iptm_asset=app.css&amp;v=' . APP_VERSION . '"></head><body class="iptm-console" data-iptm-role="'.h($_SESSION['role'] ?? 'viewer').'">';
 echo '<a class="skip-link" href="#main-content">Vai al contenuto</a><a class="skip-link skip-navigation" href="#primary-menu">Vai alla navigazione</a>';
 // One navigation tree, one page header and a persistent transaction entry point.
-$GROUP_ICONS = ['overview'=>'overview','uplink'=>'network','clients'=>'clients','dns'=>'dns','firewall'=>'shield','system'=>'settings'];
+$GROUP_ICONS = ['overview'=>'overview','uplink'=>'network','dns'=>'dns','firewall'=>'shield','vpn'=>'lock','qos'=>'activity','protection'=>'shield','clients'=>'clients','services'=>'devices','system'=>'settings','apply'=>'check'];
 $admin = ($_SESSION['role'] ?? '') === 'admin';
-echo '<header class="top iptm-masthead" role="banner"><div class="iptm-masthead-left">';
+echo '<header class="top iptm-masthead navbar" role="banner"><div class="iptm-masthead-left">';
 echo '<button id="burger" class="s sm nav-toggle iptm-icon-button" type="button" aria-controls="side" aria-expanded="false" aria-label="Apri il menu di navigazione">☰</button>';
-echo '<a href="?p=status" class="iptm-logo" aria-label="IPTM · Panoramica"><span class="iptm-logo-glyph">'.iptm_svg_icon('shield').'</span><span class="iptm-logo-word">IPTM</span></a><span class="iptm-version">'.h(APP_VERSION).'</span></div>';
-echo '<div class="iptm-masthead-center"><button class="iptm-command-open" type="button" id="iptm-open-search" aria-label="Cerca una funzione" aria-haspopup="dialog" aria-controls="iptm-command">'.iptm_svg_icon('search').'<span>Cerca una funzione</span><kbd>Ctrl K</kbd></button></div>';
+echo '<a href="?p=status" class="iptm-logo" aria-label="IPTM · Panoramica"><span class="iptm-logo-glyph">'.iptm_svg_icon('shield').'</span><span class="iptm-logo-word">IPTM</span></a><span class="iptm-version">'.h(APP_VERSION === '6.99.23' ? '7.0.0 RC6 (6.99.23)' : APP_VERSION).'</span></div>';
+echo '<div class="iptm-masthead-center"><button class="iptm-command-open" type="button" id="iptm-open-search" aria-label="Cerca una funzione" aria-haspopup="dialog" aria-controls="iptm-command">'.iptm_svg_icon('search').'<span>Cerca</span><kbd>Ctrl K</kbd></button></div>';
 $headerPending = pending();
 $v6State = iptm_ui_v6_draft_state();
 $draftLabel = $headerPending ? (($headerPending['status'] ?? '') === 'recovery_required' ? 'Ripristino necessario' : 'Bozza in prova IPv'.($headerPending['fam'] ?? '?')) : ('IPv4 '.($mod ? 'modificata' : 'allineata').' · IPv6 '.($v6State==='changed'?'modificata':($v6State==='unknown'?'non verificabile':'allineata')));
@@ -237,32 +339,42 @@ $draftRoute = ($headerPending ? (string)($headerPending['fam'] ?? '4')==='6' : (
 echo '<div class="iptm-masthead-actions"><a id="iptm-draft-state" class="iptm-draft-state '.h($draftClass).'" href="?p='.h($draftRoute).'" title="'.h($draftLabel).'" aria-label="'.h($draftLabel).'"><span aria-hidden="true" class="iptm-draft-dot"></span><span class="iptm-draft-long">'.h($draftLabel).'</span><span class="iptm-draft-short" aria-hidden="true">'.h($draftShort).'</span></a><button id="theme" class="s sm iptm-icon-button" type="button" aria-label="Cambia tema">🌗</button><div class="iptm-account">'.h(me()).($admin?' · Admin':' · Lettura').'</div>';
 echo '<form method="post" class="iptm-logout"><input type="hidden" name="csrf" value="'.h($_SESSION['csrf']).'"><input type="hidden" name="action" value="logout"><button class="s sm iptm-logout-button" aria-label="Esci" title="Esci"><span class="iptm-logout-label">Esci</span><span class="iptm-logout-icon" aria-hidden="true">'.iptm_svg_icon('logout').'</span></button></form></div></header>';
 echo '<div id="iptm-global-wait" role="status" aria-live="polite" hidden class="iptm-global-wait"><span class="iptm-wait-spinner" aria-hidden="true"></span> Elaborazione in corso…</div>';
-echo '<div class="layout" id="app-layout"><aside id="side" aria-label="Navigazione principale"><div class="iptm-nav-caption">MENU OPERATIVO</div>';
-echo '<div class="side-search"><label class="sr-only" for="ms">Filtra le funzioni</label><span class="iptm-side-search-symbol" aria-hidden="true">⌕</span><input type="search" id="ms" placeholder="Filtra menu" autocomplete="off" aria-controls="primary-menu" aria-describedby="msResults"><output id="msResults" class="iptm-nav-results" role="status"></output></div>';
-echo '<nav class="primary-nav" aria-label="Sezioni di IPTM"><div id="primary-menu" tabindex="-1">';
+echo '<div class="layout iptm57-layout" id="app-layout"><aside id="side" aria-label="Navigazione principale"><button type="button" id="iptm-drawer-close" class="s sm iptm-drawer-close">Chiudi navigazione</button><div class="iptm-nav-caption">Aree di configurazione</div>';
+echo '<div class="side-search"><label class="sr-only" for="ms">Filtra le funzioni</label><span class="iptm-side-search-symbol" aria-hidden="true">⌕</span><input type="search" id="ms" placeholder="Cerca nel menu" autocomplete="off" aria-controls="primary-menu" aria-describedby="msResults"><output id="msResults" class="iptm-nav-results" role="status"></output></div>';
+echo '<nav class="primary-nav" aria-label="Sezioni di IPTM"><div id="primary-menu" tabindex="-1" class="nav">';
 foreach ($MENU as $g=>[$gl,$sub]) {
-    echo '<details class="mg mg-'.h($g).'"'.($grp===$g?' open':'').' data-iptm-nav-group="'.h($g).'"><summary class="gt"><span class="iptm-group-icon">'.iptm_svg_icon($GROUP_ICONS[$g]).'</span><span>'.h($gl).'</span></summary>';
+    echo '<details class="mg mg-'.h($g).($grp===$g?' iptm-area-current':'').'" data-iptm-nav-group="'.h($g).'"><summary class="gt"><span class="iptm-group-icon">'.iptm_svg_icon($GROUP_ICONS[$g]).'</span><span>'.h($gl).'</span></summary><div class="iptm-area-links">';
     // All routes remain reachable even without JavaScript, including advanced tools.
-    foreach ($sub as $route=>$label) echo $menu_link($route,$MENU_LABELS[$route]??$label,$route===$p);
-    echo '</details>';
+    foreach ($sub as $route=>$label) echo $menu_link($route,$IPTM_WORKSPACE_LABELS[$route]??$MENU_LABELS[$route]??$label,$route===$workspace);
+    echo '</div></details>';
 }
-echo '</div></nav><div class="iptm-sidebar-footer"><a href="?p=guide">Guida operativa</a></div></aside>';
-echo '<button type="button" id="navBackdrop" class="nav-backdrop" aria-label="Chiudi navigazione" hidden></button>';
-echo '<main id="main-content" class="wrap2" tabindex="-1" aria-label="Contenuto principale">';
+echo '</div></nav></aside>';
+echo '<div id=iptm-secondary-index hidden>';
+foreach($IPTM_WORKSPACES as $root=>$children) foreach($children as $route=>$label) echo $menu_link($route,$MENU_LABELS[$route]??$label,false);
+echo '</div>';
+echo '<button type="button" id="navBackdrop" class="nav-backdrop" tabindex="-1" aria-hidden="true" hidden></button>';
+echo '<main id="main-content" class="wrap2 container-fluid" tabindex="-1" aria-label="Contenuto principale">';
 echo '<div class="iptm-content-topline"><div class="iptm-page-path"><a href="?p=status">IPTM</a><span aria-hidden="true">/</span><span>'.h($MENU[$grp][0]).'</span></div><span class="iptm-access-label">'.($admin?'Amministrazione':'Sola lettura').'</span></div>';
-echo '<div class="iptm-section-heading"><div class="iptm-heading-copy"><h1>'.h($pageLabel).'</h1><p class="iptm-view-description">'.h(iptm_page_description($p)).'</p></div><div class="iptm-heading-actions"><a class="iptm-help-link" href="?p=guide">Guida</a></div></div>';
-if (in_array($p,['apply','v6','security','rules','rule','chains','raw','access','setup','forward','zones','wizard','manual','apps','v6convert'],true)) {
-    echo '<nav class="iptm-changebar" aria-label="Famiglia firewall"><div><strong>Firewall</strong><small>Bozze e applicazione separate per famiglia.</small></div>';
-    if ($p!=='apply') echo '<a class="iptm-apply-shortcut" href="?p=apply">IPv4</a>';
-    if ($p!=='v6') echo '<a class="iptm-help-link" href="?p=v6">IPv6</a>';
+echo '<div class="iptm-section-heading"><div class="iptm-heading-copy"><h1>'.h($pageLabel).'</h1><p class="iptm-view-description">'.h(iptm_page_description($p)).'</p></div></div>';
+if(isset($IPTM_WORKSPACES[$workspace])) {
+    $tabs=[$workspace=>($IPTM_WORKSPACE_ROOT_LABELS[$workspace]??$MENU_LABELS[$workspace]??$workspace)]+$IPTM_WORKSPACES[$workspace];
+    echo '<nav class="iptm58-workspace" aria-label="Funzioni della sezione">';
+    foreach($tabs as $route=>$label) echo '<a class="'.($p===$route?'on':'').'" href="?p='.h($route).'"'.($p===$route?' aria-current="page"':'').'>'.h($label).'</a>';
     echo '</nav>';
 }
 echo flashes();
+if(iptm_stage_journal_pending()){
+    echo '<div class="msg warn" role="alert">Transazione di configurazione interrotta: modifiche bloccate fino al recupero. Le regole attive non vengono modificate.';
+    if($admin)echo '<form method="post">'.fh('p=status').'<input type="hidden" name="action" value="configuration_recover"><button type="submit" class="btn">Recupera configurazione</button></form>';
+    echo '</div>';
+}
+if ($admin && !is_file(DATA_DIR . '/settings.json') && $p==='status') echo '<div class="msg warn">Impostazioni non ancora salvate. <a href="?p=setup">Configura rete e NAT</a> oppure <a href="?p=import">importa le regole esistenti</a>. Il firewall attivo resta invariato.</div>';
+echo iptm_notice_target($p,$_GET['fix']??null);
 // The authenticated GET has already consumed flash messages. Release its
 // session lock before expensive rendering/privileged read-only operations.
 // Keep it for pages intentionally staging a session-backed preview.
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET'
-    && !in_array($p, ['zones','zero','wizard','apply','avscan'], true)
+    && !in_array($p, ['zones','apply','avscan'], true)
     && empty($_SESSION['settings_migrated'])
     && session_status() === PHP_SESSION_ACTIVE) session_write_close();
 $rf = DATA_DIR . '/post-update-reset.flag';
@@ -270,7 +382,7 @@ if (is_file($rf) && !reset_notice_is_dismissed()) {
     echo '<div class="msg ok" data-iptm-layout="ui-95a2fb7219"><b>Aggiornamento con reset da zero</b><br>'
         . 'Impostazioni e bozza sono state azzerate (backup in <code>data/backups/</code>). '
         . 'Le regole attualmente in kernel non sono cambiate.<br>'
-        . 'Prossimo passo: <a href="?p=zero"><b>Wizard da zero</b></a> per ricostruire la configurazione.'
+        . 'Prossimo passo: <a href="?p=setup"><b>Impostazioni di rete</b></a> per ricostruire la configurazione.'
         . '<form method=post style="display:inline;margin-left:12px">' . fh('p=status') . '<input type=hidden name=action value=dismiss_reset_flag><button class="s sm">Nascondi</button></form></div>';
 }
 if ($pd = $headerPending) {
@@ -279,6 +391,7 @@ if ($pd = $headerPending) {
     $recover = ($pd['status'] ?? '') === 'recovery_required';
     echo '<div class="banner iptm-transaction-banner" role="region" aria-label="Stato applicazione firewall">';
     if ($recover) echo '<b>⚠ Ripristino firewall necessario.</b> Il watchdog è scaduto o lo stato è incompleto. Non applicare nuove regole finché il recupero non è verificato.';
+    elseif (!empty($pd['preparing'])) echo '<b>⏳ Inizializzazione CrowdSec e IPSet.</b> Il watchdog di sicurezza è attivo. Il conto alla rovescia di conferma inizierà dopo i test.';
     else echo '<b>⏳ Regole in prova (anti-lockout).</b> Ripristino tra <b id=cd data-until=' . (int)$pd['until'] . '>…</b> s.';
     if ($admin && !$recover && (int)($pd['until'] ?? 0)>time() && ($pd['health_ok'] ?? false) === true && !$healthTrial) echo '<form method=post data-iptm-layout="ui-ab79ea2b85">' . fh($trialBack) . '<input type=hidden name=action value=confirm><button class=g>✔ Conferma e salva</button></form>';
     elseif ($admin && !$recover && (int)($pd['until'] ?? 0)>time() && ($pd['health_ok'] ?? false) === true && $healthTrial) echo '<a class="btn g" href="?p=health#health-policy">Conferma nella pagina Salute</a>';
@@ -288,33 +401,15 @@ if ($pd = $headerPending) {
     elseif ($admin) echo '<a class="btn d" href="?p=health#health-policy">Ripristina da Salute</a>';
     echo '</div>';
 }
-// Contextual workflow shortcuts keep related operations in one place without
-// duplicating the full sidebar or changing legacy deep links.
-// Every view has relevant cross-page operations. Read-only navigation
-// reuses the canonical route registry, never duplicates privileged POST logic.
-$IPTM_GROUP_RELATED = [
-    'overview'=>['multinic','devices','diag'],
-    'dns'=>['piholehealth','dnsaudit','multinic','diag'],
-    'uplink'=>['multinic','sqm','diag'],
-    'clients'=>['devices','zones','access'],
-    'firewall'=>['security','rules','apply'],
-    'system'=>['health','config','update','retention'],
-];
-$IPTM_RELATED = $MENU_WORKFLOWS[$p] ?? $IPTM_GROUP_RELATED[$grp] ?? ['status','diag'];
-$IPTM_RELATED = array_values(array_unique(array_filter($IPTM_RELATED,
-    static fn($target)=>$target!==$p && isset($pages[$target]))));
+
 echo '<section class="iptm-page-body iptm-view-' . h($p) . '" id="iptm-page-body" aria-label="Funzioni ' . h($pageLabel) . '">';
 // Explicit registry keeps legacy ?p= routes stable while consolidating dispatch.
 // Only listed handlers are callable; request parameters never become PHP callables.
 $handler = $IPTM_PAGE_HANDLERS[$p];
 $handler();
 echo '</section>';
-if ($p !== 'status' && $IPTM_RELATED) {
-    echo '<nav class="iptm-workflows" aria-label="Funzioni correlate">';
-    foreach (array_slice($IPTM_RELATED,0,3) as $target) {
-        $label = $MENU_LABELS[$target] ?? ($MENU[$pages[$target]][1][$target] ?? $target);
-        echo '<a href="?p='.rawurlencode($target).'">'.h($label).'</a>';
-    }
-    echo '</nav>';
+echo '</main></div><dialog id="iptm-command" class="iptm-command" aria-label="Ricerca rapida"><div class="iptm-command-top"><span aria-hidden="true">⌕</span><input id="iptm-command-input" type="search" autocomplete="off" placeholder="Cerca funzione o pagina…" aria-label="Cerca"><button type="button" id="iptm-command-close" class="iptm-icon-button" aria-label="Chiudi ricerca">✕</button></div><div class="iptm-command-caption">Apri una funzione</div><div id="iptm-command-results" class="iptm-command-results" role="listbox" aria-label="Risultati ricerca"></div><div class="iptm-command-bottom"><span>↑ ↓ naviga</span><span>Invio apri</span><span>Esc chiudi</span></div></dialog><script nonce="'.h(iptm_csp_nonce()).'">window.MODEL=' . (in_array($p, ['rules','rule','chains','raw','tracer','search','apply'], true) ? model_json() : '{}') . ';window.FH=' . json_encode(fh('p=rules'), JSON_HEX_TAG | JSON_HEX_AMP) . ';</script>';
+foreach (['firewall.js', 'rules.js', 'wizard.js', 'forms.js', 'interface.js', 'diagnostics.js', 'domains.js', 'topology.js', 'charts.js', 'console.js', 'networkui.js', 'preferences.js'] as $asset) {
+    echo '<script src="?iptm_asset='.rawurlencode($asset).'&amp;v='.h(APP_VERSION).'"></script>';
 }
-echo '</main></div><dialog id="iptm-command" class="iptm-command" aria-label="Ricerca rapida"><div class="iptm-command-top"><span aria-hidden="true">⌕</span><input id="iptm-command-input" type="search" autocomplete="off" placeholder="Cerca funzione o pagina…" aria-label="Cerca"><button type="button" id="iptm-command-close" class="iptm-icon-button" aria-label="Chiudi ricerca">✕</button></div><div class="iptm-command-caption">Seleziona una funzione per aprirla direttamente</div><div id="iptm-command-results" class="iptm-command-results" role="listbox" aria-label="Risultati ricerca"></div><div class="iptm-command-bottom"><span>↑ ↓ naviga</span><span>Invio apri</span><span>Esc chiudi</span></div></dialog><script nonce="'.h(iptm_csp_nonce()).'">window.MODEL=' . (in_array($p, ['rules','rule','chains','wizard','raw','tracer','search','apply'], true) ? model_json() : '{}') . ';window.FH=' . json_encode(fh('p=rules'), JSON_HEX_TAG | JSON_HEX_AMP) . ';</script><script src="?iptm_asset=firewall.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=rules.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=wizard.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=forms.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=interface.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=diagnostics.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=domains.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=topology.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=charts.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=console.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=networkui.js&amp;v=' . APP_VERSION . '"></script><script src="?iptm_asset=preferences.js&amp;v=' . APP_VERSION . '"></script></body></html>';
+echo '</body></html>';

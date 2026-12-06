@@ -114,7 +114,7 @@ def _run(profile,mode):
  if not includes_managed_directory(cfg):
   fail('File principale non include /etc/unbound/unbound.conf.d/*.conf: nessuna modifica')
  old=read_config(CONF,optional=True)
- if old is not None and old.splitlines()[0]!=MARK.encode():fail('Configurazione Unbound personalizzata: non sovrascrivo')
+ if old is not None and not old.startswith(MARK.encode()+b'\n'):fail('Configurazione Unbound personalizzata: non sovrascrivo')
  old_meta=CONF.lstat() if old is not None else None
  old_mode=stat.S_IMODE(old_meta.st_mode) if old_meta is not None else 0o644
  old_gid=old_meta.st_gid if old_meta is not None else None
@@ -124,6 +124,7 @@ def _run(profile,mode):
  if os.geteuid()!=0:fail('Richiede root')
  if shutil.which('unbound-checkconf') is None:fail('unbound-checkconf assente')
  if old==proposed:
+  command(['unbound-checkconf'],12)
   print(json.dumps({'ok':True,'changed':False,'profile':profile}));return
  command(['unbound-checkconf'],12)
  live=service_live()
@@ -151,7 +152,7 @@ def _run(profile,mode):
   if live and shutil.which('dig') is not None:
    listener=''.join([cfg,proposed.decode()])
    if re.search(r'(?m)^\s*port:\s*5335\s*$',listener):
-    answer=command(['dig','+time=2','+tries=1','@127.0.0.1','-p','5335','example.com','A','+noall','+comments','+question','+answer'],10)
+    answer=command(['dig','-r','+time=2','+tries=1','@127.0.0.1','-p','5335','example.com','A','+noall','+comments','+question','+answer'],10)
     if not validate_dns_response(answer,'example.com'):fail('Test DNS: nessuna risposta IPv4 valida')
  except BaseException as original:
   if published:

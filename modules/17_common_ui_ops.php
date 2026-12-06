@@ -58,7 +58,7 @@ function iptm_edit_text(string $name,string $label,mixed $value='',string $place
     return $multiline?'<textarea rows="3"'.$attr.'>'.h($value).'</textarea>':'<input type="text"'.$attr.' value="'.h($value).'">';
 }
 function iptm_edit_check(string $name,string $label,bool $checked=false,string $value='1'): string {
-    return '<label class="iptm-edit-check"><input type="checkbox" name="'.h($name).'" value="'.h($value).'"'.($checked?' checked':'').'> '.h($label).'</label>';
+    return '<label class="iptm-edit-check iptm57-inline-switch"><input type="checkbox" role="switch" class="form-check-input" name="'.h($name).'" value="'.h($value).'"'.($checked?' checked':'').'> '.h($label).'</label>';
 }
 // ===================== FORM UI (shared) =====================
 function dd(string $label, string $ctl, string $help = ''): string {
@@ -67,26 +67,30 @@ function dd(string $label, string $ctl, string $help = ''): string {
 function dd_radio(array $S, string $k, string $label, string $help = ''): string {
     // One accessible switch replaces mutually exclusive enable/disable radios.
     $on = !empty($S[$k]);
-    $ctl = '<label class="iptm-toggle"><input type=hidden name="' . h($k) . '" value=0>'
-         . '<input type=checkbox name="' . h($k) . '" value=1 aria-label="' . h($label) . '"' . ($on ? ' checked' : '') . '>'
-         . '<span class="iptm-toggle-track" aria-hidden="true"></span>'
-         . '<span class="iptm-toggle-on">Attivo</span><span class="iptm-toggle-off">Disattivo</span></label>';
+    $ctl = '<label class="form-check form-switch iptm57-switch"><input type="hidden" name="' . h($k) . '" value="0">'
+         . '<input class="form-check-input" type="checkbox" role="switch" name="' . h($k) . '" value="1" aria-label="' . h(trim(strip_tags($label))) . '"' . ($on ? ' checked' : '') . '>'
+         . '<span class="iptm57-on" aria-hidden="true">Abilitato</span><span class="iptm57-off" aria-hidden="true">Disabilitato</span></label>';
     return dd($label, $ctl, $help);
 }
 function dd_in(array $S, string $k, string $label, string $ph = '', string $help = '', string $w = '260px', string $extra = ''): string {
-    return dd($label, '<input name="' . h($k) . '" value="' . h($S[$k] ?? '') . '" placeholder="' . h($ph) . '" style="max-width:' . $w . '" ' . $extra . '>', $help);
+    // These controls are only consumed when the corresponding feature is enabled.
+    // Visibility is presentation only: retain their current values in the form.
+    static $dependent = ['gn_rate'=>'glob_new_limit','gn_burst'=>'glob_new_limit','lf_rate'=>'lan_flood','lf_burst'=>'lan_flood','raw_tcp'=>'raw_drop','raw_udp'=>'raw_drop','dmz_ip'=>'dmz_on','dmz_excl'=>'dmz_on'];
+    $row = dd($label, '<input name="' . h($k) . '"' . (stripos($extra,'aria-label')===false?' aria-label="'.h(trim(strip_tags($label))).'"':'') . ' value="' . h($S[$k] ?? '') . '" placeholder="' . h($ph) . '" style="max-width:' . $w . '" ' . $extra . '>', $help);
+    return isset($dependent[$k]) ? str_replace('<div class="dd">','<div class="dd" data-iptm57-dependent="'.h($dependent[$k]).'">',$row) : $row;
 }
 function s_form(string $sec, string $body, string $back, bool $partial = false): string {
+    S_get(); // ensure settings revision is available for this form
     if (($_SESSION['role']??'viewer')!=='admin') {
         return '<p class="msg warn" role="status">Consultazione: solo gli amministratori possono salvare.</p><fieldset disabled class="iptm-readonly-form">'.$body.'</fieldset>';
     }
     return '<form method="post" class="acc iptm-workspace-form">'.fh($back)
         .'<input type="hidden" name="action" value="settings_save"><input type="hidden" name="sec" value="'.h($sec).'">'
-        .'<input type="hidden" name="_form_protocol" value="1">'
+        .'<input type="hidden" name="_form_protocol" value="1"><input type="hidden" name="_settings_rev" value="'.h((string)($GLOBALS['_settings_read_sha']??'')).'">'
         .($partial?'<input type="hidden" name="_partial" value="1">':'').$body
         .'<div class="sticky iptm-simple-actions"><input type="hidden" name="_form_complete" value="1">'
-        .'<button type="submit" class="g">Salva nella bozza</button> <button type="submit" class="s" name="apply" value="1">Salva e prova con rollback</button>'
-        .'<small class="mut">Il primo pulsante non modifica le regole attive. La prova richiede conferma esplicita in Applica.</small></div></form>';
+        .'<button type="submit" class="btn btn-primary g">Salva impostazioni</button>'
+        .'<small class="mut">Il salvataggio aggiorna le impostazioni e la bozza, non il firewall attivo.</small></div></form>';
 }
 
 
@@ -140,17 +144,16 @@ function stats_history_load(int $days = 7): array {
 
 /** Backup rules.v4 con etichetta utente. */
 function backup_named(string $label): array {
-    $label = trim(preg_replace('/[^\p{L}\p{N}\-_. ]+/u', '', $label) ?? '');
-    if ($label === '') return [1, 'Etichetta vuota o non valida'];
+    $label = trim(preg_replace('/[^A-Za-z0-9_. -]+/', '', $label) ?? '', ' ._-');
+    if ($label === '') return [1, 'Etichetta vuota o non valida (usa lettere ASCII e numeri)'];
     $label = substr(str_replace(' ', '_', $label), 0, 40);
     $src = rules_live();
-    if ($src === '') return [1, 'rules.v4 vuoto o non leggibile'];
+    if (trim($src) === '' || strlen($src)>4194304) return [1, 'rules.v4 vuoto, non leggibile o oltre 4 MiB'];
     $dir = DATA_DIR . '/backups';
-    @mkdir($dir, 0700, true);
-    $name = 'rules.v4.' . date('Ymd-His') . '.' . $label;
+    if (is_link($dir) || (!is_dir($dir) && !@mkdir($dir,0700,true))) return [1,'Directory backup non sicura'];
+    $name = 'rules.v4.' . gmdate('Ymd-His') . '.' . $label . '-' . bin2hex(random_bytes(8));
     $path = $dir . '/' . $name;
-    if (@file_put_contents($path, $src) === false) return [1, 'Scrittura backup fallita'];
-    @chmod($path, 0600);
+    if (file_exists($path) || is_link($path) || !atomic_data_write($path,$src,0600)) return [1, 'Scrittura backup fallita'];
     return [0, $name];
 }
 
@@ -280,9 +283,9 @@ function pg_search() {
     $ql = strtolower($q);
     $hits = [];
     // menu
-    global $MENU;
-    if (is_array($MENU ?? null)) {
-        foreach ($MENU as $sec => $pack) {
+    global $IPTM_FULL_MENU;
+    if (is_array($IPTM_FULL_MENU ?? null)) {
+        foreach ($IPTM_FULL_MENU as $sec => $pack) {
             foreach ($pack[1] as $pid => $lab) {
                 if (str_contains(strtolower($lab), $ql) || str_contains($pid, $ql)) {
                     $hits[] = ['type' => 'pagina', 'title' => $lab, 'href' => '?p=' . urlencode($pid), 'why' => 'menu'];
@@ -521,4 +524,110 @@ function iptm_operator_insights(string $mode): void {
         echo '</table></div>';
     }
     echo '</section>';
+}
+
+/** Read-only correction catalog. A notice opens a native editor, never changes settings. */
+function iptm_notice_catalog(): array {
+    return [
+        'redirect'=>['setup','single_nic','Verifica ICMP Redirect','Controlla lo stato letto nella pagina Rete. Se il gateway inoltra sulla stessa scheda, valuta di disabilitare send_redirects su all, default e interfacce interessate tramite console. Nessuna modifica automatica.'],
+        'alg'=>['security','alg_destinations','Configura server ALG','Indica solo server IPv4 effettivi (host o /32), fino a 32. Se FTP/TFTP/SIP non richiedono helper, disattivali; non aprire destinazioni generiche.'],
+        'vpn-local'=>['vpn','wg_input','Rivedi accesso locale VPN','Se il peer non è amministrativo, disattiva accesso completo e indica le porte TCP/UDP necessarie. Verifica prima di applicare.'],
+        'quic'=>['security','quic_block','Verifica compatibilità QUIC','Se il blocco è voluto, verifica che le applicazioni supportino HTTPS/TCP; per le app incompatibili valuta una policy mirata prima di cambiare il blocco globale. Non è obbligatorio disattivarlo.'],
+        'dot'=>['setup','dns_ip','Verifica il resolver DNS','Controlla IP e disponibilità del resolver locale e configura i client che usano DNS privato esterno per utilizzare un resolver autorizzato. Mantieni il blocco 853 se voluto; DoH non è coperto automaticamente.'],
+        'ssh'=>['security','ssh_nets','Configura SSH protetto','Controlla le reti SSH, la porta e le soglie connlimit/recent. Le aperture generiche o anti-lockout non devono aggirare SSH protetto. Se una rete è omessa, verifica prima la sua interfaccia reale in Rete.'],
+        'ssh-ports'=>['router','s_intab','Rivedi porte INPUT','Se SSH protetto copre lo stesso ambito, elimina soltanto la porta SSH ridondante dalla riga INPUT; conserva le altre porte e gli eventuali divieti. Non eliminare una riga con un ambito differente.'],
+        'dhcp-ports'=>['router','s_intab','Rivedi le porte DHCP','Verifica che DHCP dedicato copra le interfacce richieste. Rimuovi solo le porte UDP 67/68 ridondanti dalle aperture generiche con lo stesso ambito, conservando le altre porte.'],
+        'dhcp'=>['security','dhcp_accept','Controlla DHCP','Verifica il ruolo DHCP del gateway e l’ingresso LAN in Rete. Se il gateway eroga DHCP, usa la sezione DHCP dedicata, non un ACCEPT generico.'],
+        'stealth'=>['security','stealth','Verifica policy WAN','Nessuna correzione obbligatoria: DROP WAN e REJECT LAN sono già gestiti. Mantieni la scelta se rispecchia la policy desiderata.'],
+        'egress-duplicate'=>['router','s_fwtab','Rivedi transito duplicato','Confronta la riga FORWARD con LAN → Internet e le relative interfacce di uscita. Elimina soltanto una concessione realmente duplicata; conserva divieti e ambiti differenti.'],
+        'vpn-duplicate'=>['router','s_fwtab','Rivedi transito VPN','Verifica i permessi nella sezione VPN prima di rimuovere una riga FORWARD duplicata. Non ampliare le autorizzazioni per eliminare l’avviso.'],
+        'vpn-lan'=>['vpn','wg_lan_to_vpn','Configura accesso LAN → VPN','Controlla le reti LAN e peer. Attiva LAN → WireGuard solo se desideri realmente permettere connessioni iniziate dalla LAN verso i peer; altrimenti mantieni il blocco.'],
+        'spi'=>['router','s_fwtab','Rivedi risposte duplicate','SPI gestisce le risposte ESTABLISHED/RELATED. Rimuovi soltanto le concessioni di risposta certamente duplicate; non eliminare regole di revoca o divieti.'],
+        'ingress'=>['setup','lan_ingress_map','Associa rete e ingresso','Controlla la tabella Anteprima vincoli d’ingresso. Per ogni subnet omessa, identifica l’interfaccia reale tramite indirizzi e route; aggiungi una associazione CIDR=interfaccia solo se verificata. Non usare un ingresso inventato. Salva nella bozza e ricontrolla i permessi.'],
+        'lan'=>['setup','lan_nets','Verifica reti LAN','Indica soltanto le subnet effettivamente amministrate, con l’ingresso reale. Non aggiungere reti pubbliche o non fidate per superare la validazione.'],
+        'wan'=>['setup','wan_if','Verifica topologia WAN/LAN','Conferma le interfacce reali e l’opzione interfaccia unica se applicabile. Una WAN condivisa o dietro NAT non va dichiarata pubblica per forzare un filtro.'],
+        'nat'=>['setup','masq_ifs','Verifica NAT e routing','Verifica le subnet sorgenti, le interfacce di uscita e il percorso di ritorno. Attiva masquerade solo se necessario; non creare NAT globale.'],
+        'forward'=>['security','lan_out_fwd','Verifica navigazione LAN','Confronta la policy LAN → uscita con le autorizzazioni VPN e le regole manuali. Mantieni le reti volutamente isolate e non aggirare il preflight.'],
+        'management'=>['security','mgmt_nets','Configura reti amministrative','Indica solo le reti di amministrazione verificate e controlla che la sessione corrente resti raggiungibile. Non concedere accesso generico.'],
+        'vpn'=>['vpn','wg_if','Verifica configurazione WireGuard','Controlla interfaccia, porta effettiva, reti peer e autorizzazioni desiderate. Se WireGuard non è configurato, completa prima il servizio; non abilitare l’accesso completo automaticamente.'],
+        'vpn-dns'=>['vpn','wg_dns_ip','Verifica DNS VPN','Controlla il resolver raggiungibile dai peer e i prefissi autorizzati. Verifica DNS TCP e UDP senza ampliare tutti i permessi VPN.'],
+        'dns'=>['setup','dns_ip','Verifica redirect DNS','Indica il resolver effettivo, verifica le subnet e l’ingresso. Se remoto, controlla il percorso di ritorno e il firewall; non cambiare DNS o NAT alla cieca.'],
+        'rebind'=>['dns','','Configura il resolver','Configura la protezione DNS rebinding nel resolver utilizzato. Un DROP verso destinazioni private non è un sostituto della validazione DNS.'],
+        'docker'=>['router','s_intab','Rivedi accesso Docker','Non esporre le API Docker 2375/2376 genericamente. Verifica i servizi realmente necessari, l’interfaccia e le sorgenti autorizzate.'],
+        'segmentation'=>['security','iso_nets','Verifica segmentazione','Verifica le eccezioni necessarie per DNS, DHCP e amministrazione prima di isolare le reti. Il traffico L2 tra dispositivi sulla stessa subnet non è necessariamente visto dal gateway.'],
+        'raw'=>['security','rpfilter','Verifica protezioni WAN','Usa filtri raw soltanto se la WAN è distinta e verificata. Controlla topologia e porte pubblicate: raw precede INPUT e DNAT.'],
+        'review'=>['rulesaudit','','Analizza la bozza','Confronta le regole e verifica la precedenza prima di applicare. Nessuna correzione automatica quando la causa non è determinabile.'],
+    ];
+}
+function iptm_notice_key(string $message): ?string {
+    $s=trim($message); if(str_starts_with($s,'⚠'))$s=trim(substr($s,strlen('⚠')));
+    // Ordered, anchored producer messages; no URL or selector comes from message text.
+    $patterns=[
+        'redirect'=>'/^(?:ICMP Redirect:|Topologia a interfaccia unica:)/', 'alg'=>'/^ALG sospesi/', 'vpn-local'=>'/^WireGuard: accesso locale completo/',
+        'quic'=>'/^QUIC: il blocco/', 'dot'=>'/^DoT: il blocco/',
+        'ssh-ports'=>'/^SSH [0-9]+ rimosso da apertura INPUT generica/',
+        'ssh'=>'/^(?:SSH [0-9]+ escluso dall.anti-lockout|SSH protetto richiesto)/u',
+        'dhcp-ports'=>'/^Porte DHCP 67\/68 rimosse/', 'dhcp'=>'/^(?:DHCP: nessuna|DNS\/DHCP:)/',
+        'stealth'=>'/^Stealth: DROP WAN/', 'vpn-duplicate'=>'/^FORWARD WireGuard duplicato/',
+        'vpn-lan'=>'/^(?:FORWARD aperto verso .+ escluso: attiva esplicitamente LAN|WireGuard: LAN → VPN omesso)/u',
+        'egress-duplicate'=>'/^FORWARD .+ escluso: (?:già coperto|sostituito) da LAN→Internet/u',
+        'spi'=>'/^Risposta RELATED,ESTABLISHED ridondante/',
+        'ingress'=>'/^Permesso [a-zA-Z0-9_-]+ omesso: ingresso non verificato per /',
+        'lan'=>'/^(?:Subnet LAN non attendibile|Rete pubblica o non attendibile|Blocco (?:DoT|QUIC) non generato|Porte software: nessuna LAN)/',
+        'management'=>'/^(?:Anti-lockout: rete amministrativa ambigua|Porte software sensibili:)/',
+        'nat'=>'/^(?:MASQUERADE verso WireGuard|NAT (?:Single-NIC )?non generato|Interfacce NAT non valide|Navigazione client: NAT\/MASQUERADE)/',
+        'forward'=>'/^(?:LAN→WAN:|Navigazione client: final_drop|Permesso LAN→Internet non generato)/u',
+        'vpn-dns'=>'/^DNS VPN:/', 'vpn'=>'/^WireGuard:/',
+        'dns'=>'/^(?:Redirect DNS:|DNS 53 generico:)/', 'rebind'=>'/^DNS rebinding:/',
+        'docker'=>'/^(?:API Docker|Docker: nessun bridge|Servizio INPUT troppo ampio)/',
+        'segmentation'=>'/^Segmentazione:/',
+        'raw'=>'/^(?:Filtro raw disattivato|rpfilter:|Filtro bogon WAN sospeso|raw-drop precede)/',
+        'wan'=>'/^(?:Interfaccia non valida|Anti-spoof RFC1918 NON attivato|WAN e LAN condividono)/',
+    ];
+    foreach($patterns as $id=>$re)if(preg_match($re,$s)===1)return $id;
+    return null;
+}
+function iptm_notice_action(string $message): string {
+    $key=iptm_notice_key($message);if($key===null)return '';
+    [$route,$field,$label,$help]=iptm_notice_catalog()[$key];
+    $url='?p='.rawurlencode($route).'&fix='.rawurlencode($key).($field!==''?'#iptm-fix-'.$field:'');
+    return '<div class="iptm-notice-action"><a class="btn s" href="'.h($url).'">'.h($label).' →</a><details><summary>Come correggere</summary><p>'.h($help).'</p></details></div>';
+}
+function iptm_notice_target(string $page,mixed $key): string {
+    if(!is_string($key))return '';
+    $item=iptm_notice_catalog()[$key]??null;if(!$item||$item[0]!==$page)return '';
+    return '<section class="card iptm-notice-target" role="region" aria-label="Correzione guidata"><h2>'.h($item[2]).'</h2><p>'.h($item[3]).'</p><p class="mut">Nessuna impostazione modificata. Usa il modulo originale e verifica la bozza prima di applicare. Se il campo non è disponibile, controlla i prerequisiti del servizio.</p></section>';
+}
+
+/** Classify only generator messages explicitly prefixed by the producers.
+ * Unknown messages and ordinary errors retain their original severity. */
+function iptm_notice_class(string $type,string $message): string {
+    if(preg_match('/^(?:⚠\s*)?NAT su WireGuard non equivale a un’autorizzazione Internet LAN→VPN: escluso dal test di navigazione generale\.$/u',$message))return 'diagnostic';
+    if(!str_starts_with($message,'⚠'))return in_array($type,['ok','err','warn'],true)?$type:'err';
+    $m=trim(substr($message,strlen('⚠')));
+    if(preg_match('/^(?:IoT: eliminate [0-9]+ regole ripetute|Risposta RELATED,ESTABLISHED ridondante|FORWARD .+ escluso: (?:già coperto|sostituito) da LAN→Internet|FORWARD WireGuard duplicato)/u',$m))return 'optimization';
+    if(preg_match('/^(?:Stealth: DROP WAN già previsto|SSH [0-9]+ (?:escluso dall.anti-lockout|rimosso da apertura INPUT generica)|mDNS globale limitato|Porta WireGuard globale rimossa|Permesso [a-zA-Z0-9_-]+ su WireGuard limitato ai peer configurati|Porte software sensibili limitate alle reti amministrative)/u',$m))return 'protection';
+    if(preg_match('/^(?:QUIC: il blocco|DoT: il blocco|Topologia a interfaccia unica:|ICMP Redirect:|IoT MAC:|Uscita LAN generica verso WireGuard rimossa|ALG sospesi|WireGuard: accesso locale completo|FORWARD aperto verso .+ escluso:|MASQUERADE verso WireGuard|Porte software sensibili:)/u',$m))return 'warn';
+    return 'err';
+}
+function iptm_notice_render(string $type,string $message,bool $admin): string {
+    $kind=iptm_notice_class($type,$message);
+    $style=in_array($kind,['optimization','protection','diagnostic'],true)?'ok':$kind;
+    if(str_starts_with($message,'⚠'))$message=trim(substr($message,strlen('⚠')));
+    $action=$admin&&!in_array($kind,['optimization','protection','diagnostic'],true)?iptm_notice_action($message):'';
+    return '<div class="msg '.$style.'" role="'.($style==='err'?'alert':'status').'"><div class="iptm-notice-message">'.h($message).'</div>'.$action.'</div>';
+}
+function iptm_notice_batch(array $items,bool $admin): string {
+    $groups=[];$ordinary=[];$peer=[];$seen=[];
+    foreach($items as $item){if(!is_array($item)||count($item)!==2)continue;[$t,$m]=$item;if(!is_string($t)||!is_string($m))continue;
+        if(!str_starts_with($m,'⚠')&&iptm_notice_class($t,$m)!=='diagnostic'){$ordinary[]=iptm_notice_render($t,$m,$admin);continue;}
+        if(isset($seen[$m]))continue;$seen[$m]=true;
+        if(preg_match('/^⚠\s*Permesso ([a-zA-Z0-9_-]+) su WireGuard limitato ai peer configurati\.$/u',$m,$x)){$peer[]=$x[1];continue;}
+        $groups[iptm_notice_class($t,$m)][]=iptm_notice_render($t,$m,$admin);
+    }
+    if($peer)$groups['protection'][]='<div class="msg ok" role="status">Permessi WireGuard limitati ai peer configurati: '.h(implode(', ',array_unique($peer))).'.</div>';
+    $out=implode('',$ordinary);
+    foreach(['err'=>'Anomalie da verificare','warn'=>'Rischi e limitazioni','protection'=>'Protezioni generate','optimization'=>'Ottimizzazioni della bozza','diagnostic'=>'Informazioni diagnostiche'] as $k=>$label)
+        if(!empty($groups[$k]))$out.='<section class="iptm-notice-group" aria-label="'.h($label).'"><h3>'.h($label).' ('.count($groups[$k]).')</h3>'.implode('',$groups[$k]).'</section>';
+    return $out;
 }

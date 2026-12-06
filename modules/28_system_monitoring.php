@@ -109,10 +109,10 @@ function tools_logs(): array {
 }
 function pg_progs() {
     $S = S_get(); $st = tools_status(); $logs = []; $ro = ($_SESSION['role'] ?? 'viewer') === 'viewer'; $if = array_keys(sys_ifaces());
-    if(!$ro) echo '<form method=post>'.fh('p=progs').'<input type=hidden name=action value=modules_repair><button type=submit class=s>Verifica/ripara moduli PHP dopo aggiornamento</button></form>';
     echo '<div class=card><h2>Programmi di sicurezza e monitoraggio</h2><p class=mut>Installazione e configurazione guidate (apt). Ogni configurazione viene verificata prima dell\'attivazione. I servizi con catene proprie (fail2ban, bouncer CrowdSec) vengono riavviati dopo ogni «Applica».</p>';
+    if(!$ro) echo '<form method=post>'.fh('p=progs').'<input type=hidden name=action value=modules_repair><button type=submit class=s>Verifica/ripara moduli PHP dopo aggiornamento</button></form>';
     if ($why = ($GLOBALS['_iptm_tools_status_error'] ?? '')) {
-        echo '<div class="msg err"><b>Rilevamento parziale o non disponibile.</b> Non significa che i programmi siano assenti. Aggiorna la diagnosi dal wizard prima di installare. ' . h($why) . '</div>';
+        echo '<div class="msg err"><b>Rilevamento parziale o non disponibile.</b> Non significa che i programmi siano assenti. Aggiorna la diagnosi di sistema prima di installare. ' . h($why) . '</div>';
         echo '<p class=mut>Verifica via SSH: sudo /usr/local/sbin/iptm-helper version; sudo /usr/local/sbin/iptm-helper tool-status. Verifica anche permessi sudo dell’utente web. Nessuna installazione viene avviata da questa pagina finché lo stato è ignoto.</p>';
     }
     // Repository discovery and systemd are independent probes.  Unknown repository
@@ -176,15 +176,11 @@ function pg_progs() {
         echo '<tr id="tool-' . h($k) . '"' . ($sug ? ' data-iptm-layout="ui-5a53d8fdf9"' : '') . '>';
         if (!$ro && !$running) echo '<td><input type=checkbox form=qform name="tools[]" value="' . h($k) . '"' . ($sug ? ' checked' : '') . (empty($t['known']) || empty($t['run_known']) || !empty($t['inst']) || (!empty($t['cand_known']) && empty($t['cand'])) ? ' disabled' : '') . '></td>';
         echo '<td>';
-        if (!$ro && !$running && !empty($t['known']) && !empty($t['run_known']) && empty($t['inst']) && (!empty($t['cand']) || empty($t['cand_known'])) && $arg==='') {
-            echo '<form method=post style="display:inline">'.fh('p=progs').'<input type=hidden name=action value=tool_install><input type=hidden name=tool value="'.h($k).'"><button class="s sm" title="Installa programma">'.h($name).'</button></form>';
-        } else echo '<a href="?p=progs#tool-' . h($k) . '"><b>' . h($name) . '</b></a>';
-        echo '<br><span class=mut>' . h($desc) . '</span></td><td>' . $state . '</td><td>';
+        echo '<b>' . h($name) . '</b>';
+        echo '<br><span class=mut>' . h($desc) . '</span></td><td>' . $state . '</td><td><div class="iptm60-tool-actions">';
         if (!$ro && !empty($t['known']) && !empty($t['run_known']) && !$t['run'] && (!empty($t['inst']) || !empty($t['cand']) || empty($t['cand_known']))) {
-            if ($k === 'wireguard' && $t['inst']) {
-                echo '<a class="btn s sm" href="?p=vpn">Apri gestione VPN</a>';
-            } else {
-                echo '<form method=post class=ops style="display:inline">' . fh('p=progs') . '<input type=hidden name=action value=tool_install><input type=hidden name=tool value="' . h($k) . '">';
+            if ($k !== 'wireguard' || !$t['inst']) {
+                echo '<form method=post class="ops iptm60-tool-form">' . fh('p=progs') . '<input type=hidden name=action value=tool_install><input type=hidden name=tool value="' . h($k) . '">';
                 if ($arg === 'iface') echo sel('arg', array_combine($if, $if), $S['wan_if'] ?? '') . ' ';
                 if ($arg === 'nets') echo '<input name=arg value="' . h($S['lan_nets'] ?? '') . '" placeholder="reti da non bannare" data-iptm-layout="mw220"> ';
                 $toolActionLabel = match ($k) {
@@ -194,11 +190,11 @@ function pg_progs() {
                 };
                 echo '<button class="' . ($t['inst'] ? 's' : 'g') . ' sm">' . h($toolActionLabel) . '</button></form>';
             }
-            if ($t['inst'] && !in_array($t['svc'],['-','n/d','unknown','?'],true) && $k !== 'wireguard') echo ' <form method=post class=ops style="display:inline">' . fh('p=progs') . '<input type=hidden name=action value=tool_svc><input type=hidden name=tool value="' . h($k) . '">' . sel('act', ['restart' => 'Riavvia', 'start' => 'Avvia', 'stop' => 'Ferma']) . ' <button class="s sm">Esegui</button></form>';
+            if ($t['inst'] && !in_array($t['svc'],['-','n/d','unknown','?'],true) && !in_array($k,['wireguard','crowdsec','suricata'],true)) echo ' <form method=post class="ops iptm60-tool-form">' . fh('p=progs') . '<input type=hidden name=action value=tool_svc><input type=hidden name=tool value="' . h($k) . '">' . sel('act', in_array($k,['unbound','dnscrypt','pihole'],true)?['start'=>'Avvia','stop'=>'Ferma']:['restart'=>'Riavvia','start'=>'Avvia','stop'=>'Ferma']) . ' <button class="s sm">Esegui</button></form>';
         }
-        $toolLinks=['unbound'=>['dns','DNS e profili'],'dnscrypt'=>['dns','DNS e profili'],'wireguard'=>['vpn','Gestione VPN'],'crowdsec'=>['crowdsec','Gestione CrowdSec']];
+        $toolLinks=['wireguard'=>['vpn','Gestione VPN'],'unbound'=>['dns','DNS e profili'],'dnscrypt'=>['dns','DNS e profili'],'crowdsec'=>['crowdsec','Gestione CrowdSec'],'suricata'=>['ips','Gestione Suricata']];
         if(isset($toolLinks[$k])){[$route,$label]=$toolLinks[$k];echo ' <a class="btn s sm" href="?p='.h($route).'">'.h($label).'</a>';}
-        echo '</td></tr>';
+        echo '</div></td></tr>';
         $lg = $logs[$k] ?? ''; if (trim($lg) !== '') echo '<tr><td colspan=' . (!$ro && !$running ? 4 : 3) . '><details' . ($t['run'] ? ' open' : '') . '><summary>Registro di ' . h($name) . '</summary><pre data-iptm-layout="ui-e9391a53f7">' . h($lg) . '</pre></details></td></tr>';
     }
     echo '</table></div>';
@@ -220,20 +216,11 @@ function pg_monitor() {
     [, $wo] = priv('watch-status'); echo '<div class=card><h2>Controlli di salute</h2><p class=mut>Eseguiti anche ogni 5 minuti dal timer iptm-watch: la notifica parte solo quando un controllo peggiora o rientra.</p><table>';
     foreach (array_filter(explode("\n", trim($wo))) as $l) { $x = explode(' ', $l, 3); echo '<tr><td>' . ($x[0] === 'OK' ? '✔' : ($x[0] === 'WARN' ? '⚠' : '✘')) . '</td><td>' . h($x[2] ?? '') . '</td></tr>'; }
     echo '</table></div>';
-    if (!empty($st['vnstat']['inst'])) { [, $vj] = priv('vnstat-json'); $j = json_decode($vj, true);
-        echo '<div class=card><h3>Traffico (vnStat, ultimi 14 giorni)</h3>';
-        foreach ($j['interfaces'] ?? [] as $if) { echo '<h4>' . h($if['name'] ?? '') . '</h4><table><tr><th>Giorno</th><th>Ricevuti</th><th>Inviati</th></tr>';
-            foreach (array_reverse($if['traffic']['day'] ?? []) as $d) echo '<tr><td>' . sprintf('%04d-%02d-%02d', $d['date']['year'] ?? 0, $d['date']['month'] ?? 0, $d['date']['day'] ?? 0) . '</td><td>' . hb((int)($d['rx'] ?? 0)) . '</td><td>' . hb((int)($d['tx'] ?? 0)) . '</td></tr>'; echo '</table>'; }
-        echo '</div>'; }
     if (!empty($st['fail2ban']['inst'])) { [, $fo] = priv('f2b-status'); echo '<div class=card><h3>fail2ban</h3>';
         $any = false; foreach (array_filter(explode("\n", trim($fo))) as $l) { $x = preg_split('/\s+/', trim($l)); if (($x[0] ?? '') !== 'jail') continue; $any = true; $ips = array_slice($x, 3);
             echo '<p><b>' . h($x[1]) . '</b> · bannati ora: ' . h($x[2] ?? '0') . '</p>'; if ($ips) { echo '<table>'; foreach ($ips as $ip) echo '<tr><td>' . iptm_ip_html((string)$ip) . '</td><td>' . ($ro ? '' : '<form method=post class=ops>' . fh('p=monitor') . '<input type=hidden name=action value=f2b_unban><input type=hidden name=jail value="' . h($x[1]) . '"><input type=hidden name=ip value="' . h($ip) . '"><button class="s sm">Sbanna</button></form>') . '</td></tr>'; echo '</table>'; } }
         echo $any ? '' : '<p class=mut>Nessuna jail attiva.</p>'; echo '</div>'; }
-    if (!empty($st['crowdsec']['inst'])) { $dec = cs_decisions(); echo '<div class=card><h3>CrowdSec — decisioni attive</h3>';
-        if (!$ro) echo '<form method=post class=ops>' . fh('p=monitor') . '<input type=hidden name=action value=cs_ban><input name=ip placeholder="IP o CIDR da bannare" required data-iptm-layout="mw200"> <input name=dur value="4h" data-iptm-layout="mw80" pattern="[0-9]{1,5}[smhd]"> <button class=d>Banna con CrowdSec</button></form>';
-        echo '<table><tr><th>IP</th><th>Origine</th><th>Motivo</th><th>Azione</th><th>Scade</th><th></th></tr>';
-        foreach (array_slice($dec, 0, 100) as $d) echo '<tr><td>' . iptm_ip_html((string)$d['ip']) . '</td><td>' . h($d['src']) . '</td><td>' . h($d['reason']) . '</td><td>' . h($d['action']) . '</td><td>' . h($d['exp']) . '</td><td>' . ($ro ? '' : '<form method=post class=ops>' . fh('p=monitor') . '<input type=hidden name=action value=cs_unban><input type=hidden name=ip value="' . h($d['ip']) . '"><button class="s sm">Rimuovi</button></form>') . '</td></tr>';
-        echo '</table>' . ($dec ? '' : '<p class=mut>Nessuna decisione attiva.</p>') . '</div>'; }
+    if (!empty($st['crowdsec']['inst'])) echo '<section class=card><h3>CrowdSec</h3><a href="?p=crowdsec">Consulta e gestisci decisioni</a></section>';
     if (!empty($st['tcpdump']['inst']) && !$ro) { $if = array_keys(sys_ifaces()); $g = fn($k, $d = '') => trim((string)($_GET[$k] ?? $d));
         echo '<div class=card><h3>Cattura pacchetti (tcpdump)</h3><form method=get class=row><input type=hidden name=p value=monitor><input type=hidden name=cap value=1>
 <label class=fl><span>Interfaccia</span>' . sel('if', array_combine($if, $if), $g('if', $S['wan_if'] ?? '')) . '</label><label class=fl><span>Protocollo</span>' . sel('pr', ['any' => 'qualsiasi', 'tcp' => 'tcp', 'udp' => 'udp', 'icmp' => 'icmp', 'arp' => 'arp'], $g('pr', 'any')) . '</label>
@@ -309,7 +296,7 @@ function iptm_vpn_autofill(array $w, array $S): array {
 }
 function pg_vpn() {
     $S = S_get(); $w = wg_info(); $ro = ($_SESSION['role'] ?? 'viewer') === 'viewer'; $show = (string)($_GET['show'] ?? '');
-    echo '<div class=card><h2>VPN WireGuard</h2>';
+    echo '<div class=card><h2>Accedi alla rete da remoto con WireGuard</h2><p>Usa una VPN per collegare telefono o computer da fuori casa. Mantieni i peer e le chiavi esistenti se la VPN funziona.</p>';
     if (!$w['inst']) {
         echo '<p>WireGuard non risulta installato (nessun <code>wg</code>, conf in <code>/etc/wireguard</code>, interfaccia o pacchetto rilevato).</p>';
         echo '<p class=mut>Su DietPi: <code>dietpi-software</code> → installa <b>WireGuard</b> (o <code>dietpi-vpn</code>). Poi ricarica questa pagina. In alternativa: <a href="?p=progs">Programmi</a>.</p></div>';
@@ -346,11 +333,12 @@ function pg_vpn() {
     $dnsProfileReady=$dnsEffective!=='' && ($S['wg_if']??'')==='wg0' && (bool)iptm_wg_dns_rules($S);
     $dnsConfigured=trim((string)($S['wg_dns_ip']??'')) ?: (string)($S['dns_ip']??'');
     echo '<section class=card><h3>DNS dei client VPN</h3><p>Resolver IPv4: <strong>'.h($dnsConfigured?:'non configurato').'</strong> · '.($dnsTarget?($dnsTarget['local']?'sul router':'nella LAN verificata'):'destinazione non verificata').'</p><p class=mut>WireGuard non distribuisce automaticamente il DNS. Imposta DNS = indirizzo del resolver nel profilo client e includi tale indirizzo negli AllowedIPs del client se usi un tunnel selettivo. Per Pi-hole verifica anche che accetti richieste dalla rete peer. IPTM non modifica i profili gestiti da DietPi.</p>'.($dnsEffective!==''?'<p>Nel profilo del client, sezione <code>[Interface]</code>:</p><pre>DNS = '.h($dnsEffective).'</pre><p class=mut>Per split tunnel, aggiungi <code>'.h($dnsEffective).'/32</code> agli AllowedIPs già presenti nella sezione [Peer], senza sostituirli.</p>':'').'</section>';
-    echo '<form method=post id=iptm-vpn-firewall class=acc data-iptm-layout="mt12" data-vpn-suggestions="'.h(json_encode($suggestions,JSON_THROW_ON_ERROR)).'">' . fh('p=vpn') . '<input type=hidden name=action value=settings_save><input type=hidden name=sec value=vpn><h3>Regole firewall della VPN</h3><p class=mut>1. Seleziona interfaccia e subnet peer. 2. Scegli servizi locali e destinazioni inoltrate. 3. Salva la bozza, verifica e applica con rollback. La lista di servizi non annulla altre regole.</p>'
+    echo '<form method=post id=iptm-vpn-firewall class=acc data-iptm-layout="mt12" data-vpn-suggestions="'.h(json_encode($suggestions,JSON_THROW_ON_ERROR)).'">' . fh('p=vpn') . '<input type=hidden name=action value=settings_save><input type=hidden name=sec value=vpn><input type=hidden name=_form_protocol value=1><input type=hidden name=_settings_rev value="'.h((string)($GLOBALS['_settings_read_sha']??'')).'"><h3>Regole firewall della VPN</h3><p class=mut>1. Seleziona interfaccia e subnet peer. 2. Scegli servizi locali e destinazioni inoltrate. 3. Salva la bozza, verifica e applica con rollback. La lista di servizi non annulla altre regole.</p>'
         . (!$ro ? '<div class="msg"><div class="ops"><button type="button" class="s" data-vpn-fill>Completa campi mancanti</button> <button type="button" class="s" data-vpn-port>Usa porta rilevata</button></div><p class="mut" data-vpn-detected aria-live="polite"></p><p class="mut" data-vpn-result role="status">Vengono compilate solo le reti verificabili; le autorizzazioni e le porte dei servizi restano a tua scelta. Salva la bozza per rendere persistenti i valori.</p></div>' : '')
         . (empty($S['lan_nets']) ? '<p class="mut">Reti LAN non configurate: <a href="?p=setup">configura le reti LAN</a> per consentire l’inoltro generale verso la LAN.</p>' : '')
         . dd('Interfaccia WireGuard', sel('wg_if', $wgOpts, $wgSelected), 'Scegli wg0, wg1 o l’interfaccia rilevata da DietPi. Le regole generate useranno questa interfaccia.')
-        . opt_rows($S, [['wg_on', 'r', 'Apri la porta UDP WireGuard', 'Genera le regole nella bozza (poi applica).'], ['wg_port', 't', 'Porta UDP', 'Deve coincidere con quella del server.', '110px'], ['wg_lan', 'r', 'Inoltro generale LAN e Internet', 'Disattiva per usare le autorizzazioni selettive. Altre regole e policy possono comunque consentire o bloccare traffico.'], ['wg_internet', 'r', 'Inoltro tramite WAN dedicata', 'Richiede LAN/WAN distinte; disattiva inoltro generale. Non limita altre regole né destinazioni raggiungibili via WAN.'], ['wg_fwd_nets', 't', 'Destinazioni IPv4 inoltrate', 'IP o subnet separati da virgola, es. 192.168.1.20/32. Richiede subnet peer VPN.', '260px'], ['wg_fwd_tcp', 't', 'Porte TCP inoltrate', 'Esempio 22,8123. Non apre servizi sul router.', '260px'], ['wg_fwd_udp', 't', 'Porte UDP inoltrate', 'Esempio 53. Non modifica routing, NAT, IPv6 o isolamento.', '260px'], ['wg_input', 'r', 'I client raggiungono anche il router (SSH, interfaccia web)'], ['wg_net', 't', 'Subnet IPv4 dei peer VPN', 'Necessaria per limitare i servizi locali ai peer autorizzati.', '260px'], ['wg_local_tcp', 't', 'Porte TCP locali (accesso selettivo)', 'Esempio 22,8123,8089. Disattiva accesso completo al router per usare questa lista.', '260px'], ['wg_local_udp', 't', 'Porte UDP locali (accesso selettivo)', 'Non modifica isolamento o FORWARD.', '260px'], ['wg_dns', 'r', 'Consenti DNS locale ai peer VPN', 'Solo TCP/UDP 53 verso il resolver IPv4 verificato; richiede reti peer e apertura WireGuard. I profili IPTM sono gestiti su wg0.'], ['wg_dns_ip', 't', 'Resolver IPv4 VPN', 'Vuoto = DNS configurato in Base · NAT · DNS. Valore attuale: '.($dnsConfigured?:'non impostato'), '220px'], ['wg_lan_to_vpn', 'r', 'Consenti LAN → peer WireGuard', 'Disattivo in sicurezza: senza questo consenso, nuove connessioni verso wg0 non sono aperte. Se attivo le sorgenti restano limitate alle subnet LAN.']]) . '<p class=sticky><button>Salva nella bozza</button></p></form>';
+        . iptm_wg_profile_editor($S,$ro)
+        . opt_rows($S, [['wg_on', 'r', 'Apri la porta UDP WireGuard', 'Genera le regole nella bozza (poi applica).'], ['wg_port', 't', 'Porta UDP', 'Deve coincidere con quella del server.', '110px'], ['wg_lan', 'r', 'Inoltro generale LAN e Internet', 'Disattiva per usare le autorizzazioni selettive. Altre regole e policy possono comunque consentire o bloccare traffico.'], ['wg_internet', 'r', 'Inoltro Internet tramite WAN', 'Disattiva inoltro generale. Su interfaccia condivisa richiede reti LAN esplicite ed esclude le destinazioni locali da questa autorizzazione. Non limita altre regole.'], ['wg_fwd_nets', 't', 'Destinazioni IPv4 inoltrate', 'IP o subnet separati da virgola, es. 192.168.1.20/32. Richiede subnet peer VPN.', '260px'], ['wg_fwd_tcp', 't', 'Porte TCP inoltrate', 'Esempio 22,8123. Non apre servizi sul router.', '260px'], ['wg_fwd_udp', 't', 'Porte UDP inoltrate', 'Esempio 53. Non modifica routing, NAT, IPv6 o isolamento.', '260px'], ['wg_input', 'r', 'I client raggiungono anche il router (SSH, interfaccia web)'], ['wg_net', 't', 'Subnet IPv4 dei peer VPN', 'Necessaria per limitare i servizi locali ai peer autorizzati.', '260px'], ['wg_local_tcp', 't', 'Porte TCP locali (accesso selettivo)', 'Esempio 22,8123,8089. Disattiva accesso completo al router per usare questa lista.', '260px'], ['wg_local_udp', 't', 'Porte UDP locali (accesso selettivo)', 'Non modifica isolamento o FORWARD.', '260px'], ['wg_dns', 'r', 'Consenti DNS locale ai peer VPN', 'Solo TCP/UDP 53 verso il resolver IPv4 verificato; richiede reti peer e apertura WireGuard. I profili IPTM sono gestiti su wg0.'], ['wg_dns_ip', 't', 'Resolver IPv4 VPN', 'Vuoto = DNS configurato in Base · NAT · DNS. Valore attuale: '.($dnsConfigured?:'non impostato'), '220px'], ['wg_lan_to_vpn', 'r', 'Consenti LAN → peer WireGuard', 'Disattivo in sicurezza: senza questo consenso, nuove connessioni verso wg0 non sono aperte. Se attivo le sorgenti restano limitate alle subnet LAN.']]) . '<p class=sticky><input type=hidden name=_form_complete value=1><button type="submit">Salva nella bozza</button></p></form>';
     echo '<h3>Client</h3><div data-iptm-layout="scroll"><table><tr><th>Nome</th><th>IP VPN</th><th>Ultimo contatto</th><th>Traffico</th><th></th></tr>';
     foreach ($w['peers'] as $p) { $lv = $w['live'][$p['pub']] ?? null; $hs = $lv && $lv['hs'] > 0 ? date('Y-m-d H:i:s', $lv['hs']) : '—';
         echo '<tr><td><b>' . h($p['name']) . '</b></td><td>' . h($p['ip']) . '</td><td>' . h($hs) . '</td><td>' . ($lv ? '↓ ' . hb($lv['rx']) . ' ↑ ' . hb($lv['tx']) : '—') . '</td><td class=ops>';
@@ -361,6 +349,28 @@ function pg_vpn() {
     if ($show !== '' && !$ro && ($w['source'] ?? 'iptm') === 'iptm' && preg_match('/^[a-z0-9_-]{1,20}$/D', $show)) { $useDns=($_GET['local_dns']??'')==='1' && $dnsProfileReady; $args=$useDns?[$show,$dnsEffective]:[$show]; [$c, $cf] = priv('wg-peer-conf', null, $args); [$c2, $qr] = priv('wg-peer-qr', null, $args);
         if ($c === 0) { echo '<div class=card><h3>Configurazione di ' . h($show) . '</h3><p class=mut>Contiene la chiave privata del client: mostrala solo al diretto interessato.</p>' . ($dnsProfileReady ? '<div class=ops><a class=btn href="?p=vpn&amp;show='.h($show).'&amp;local_dns=1">Profilo con DNS locale</a><a class=btn href="?p=vpn&amp;show='.h($show).'">Profilo originale</a></div>' : '') . ($useDns ? '<p class=msg>Profilo e QR con DNS '.h($dnsEffective).'. Importalo nuovamente sul client; il file originale resta invariato.</p>' : '') . ($c2 === 0 && trim($qr) !== '' ? '<img alt="QR" data-iptm-layout="ui-d3daf13173" src="data:image/svg+xml;base64,' . base64_encode($qr) . '">' : '<p class=mut>QR non disponibile (qrencode).</p>') . '<pre>' . h($cf) . '</pre></div>'; } else echo '<p class=msg>Profilo client non disponibile o non valido. Verifica la configurazione WireGuard.</p>'; }
     echo '</div>';
+}
+/** Progressive enhancement: the original scalar remains the only submitted value. */
+function iptm_wg_profile_editor(array $S,bool $ro,int $family=4,bool $forced=false):string {
+    $v6=$family===6;$raw=(string)($S[$v6?'wg_profiles6':'wg_profiles4']??'');$disabled=$ro?' disabled':'';
+    $forced=$v6&&$forced;$enabled=$v6?($forced||!empty($S['wg_profiles6_enabled'])||$raw!==''):iptm_wg_profiles4_enabled($S);
+    $familyLabel=$v6?'IPv6':'IPv4';$enabledName=$v6?'wg_profiles6_enabled':'wg_profiles_enabled';$confirmName=$v6?'wg_profiles6_disable_confirm':'wg_profiles_disable_confirm';$valueName=$v6?'wg_profiles6':'wg_profiles4';
+    $html='<section class="iptm-wg-editor" data-wg-editor'.($v6?' data-family="6"':'').($ro?' data-readonly="1"':'').'><h4>Profili individuali '.$familyLabel.'</h4>'
+        .'<p class="mut">Limiti individuali per nuove connessioni. Le autorizzazioni generali devono consentire i servizi. Con almeno un profilo, i peer non elencati sono bloccati. Verificare AllowedIPs e conservare un accesso amministrativo.</p>'
+        .'<label><input type="checkbox" name="'.$enabledName.'" value="1" data-wg-enabled'.($enabled?' checked':'').($forced?' disabled':$disabled).'> Attiva restrizioni individuali '.$familyLabel.'</label>'.($forced&&!$ro?'<input type="hidden" name="'.$enabledName.'" value="1">':'').'<p class="mut">Attivo senza profili: blocca tutte le nuove connessioni VPN e verso i peer. Conservare un accesso amministrativo alternativo.</p>'
+        .($forced?'':('<label><input type="checkbox" name="'.$confirmName.'" value="1"'.$disabled.'> Confermo il ritorno alle policy VPN generali se disattivo le restrizioni e rimuovo tutti i profili.</label>'))
+        .'<div data-wg-fallback><label>Formato avanzato (disponibile senza JavaScript)<textarea name="'.$valueName.'" maxlength="8192" rows="3" data-wg-value'.$disabled.'>'.h($raw).'</textarea></label><p class="mut">IP|TCP locali|UDP locali|reti inoltrate|TCP inoltrate|UDP inoltrate|Internet 0/1|LAN verso peer 0/1; separare i profili con ;. Vuoto con restrizioni attive blocca le nuove connessioni.</p></div>'
+        .'<div data-wg-controls hidden><p data-wg-status role="status" aria-live="polite"></p><div data-wg-rows></div><div class="ops"><button type="button" class="s" data-wg-add'.$disabled.'>+ Aggiungi profilo</button></div></div>'
+        .'<template data-wg-template><fieldset class="iptm-wg-profile"><legend data-wg-title>Peer '.$familyLabel.'</legend><div class="iptm-wg-grid">'
+        .'<label>Indirizzo '.$familyLabel.'<input type="text" inputmode="'.($v6?'text':'decimal').'" maxlength="'.($v6?'45':'15').'" data-wg-field="0" placeholder="'.($v6?'fd00::2':'10.19.165.2').'" required'.$disabled.'></label>'
+        .'<label>TCP locali<input data-wg-field="1" placeholder="22,8089" maxlength="255"'.$disabled.'></label>'
+        .'<label>UDP locali<input data-wg-field="2" placeholder="53" maxlength="255"'.$disabled.'></label>'
+        .'<label>Reti inoltrate<input data-wg-field="3" placeholder="'.($v6?'fd01::20/128':'192.168.1.20/32').'" maxlength="'.($v6?'384':'255').'"'.$disabled.'></label>'
+        .'<label>TCP inoltrate<input data-wg-field="4" placeholder="8123" maxlength="255"'.$disabled.'></label>'
+        .'<label>UDP inoltrate<input data-wg-field="5" placeholder="53" maxlength="255"'.$disabled.'></label></div>'
+        .'<div class="iptm-wg-flags"><label><input type="checkbox" role="switch" data-wg-field="6"'.$disabled.'> Accesso Internet</label><label><input type="checkbox" role="switch" data-wg-field="7"'.$disabled.'> LAN → peer</label></div>'
+        .'<div class="ops"><button type="button" class="s" data-wg-dns'.$disabled.'>Aggiungi DNS locale (53)</button><button type="button" class="d" data-wg-remove'.$disabled.'>Rimuovi profilo</button></div></fieldset></template></section>';
+    return $html;
 }
 /** Decode the DNS wire protocol. A legacy helper may send configured and actual listener under the same key. */
 function iptm_parse_dns_status(int $code,string $out,string $err=''): array {
@@ -530,9 +540,9 @@ function pg_dns() {
         return ['ok' => $act === 'active' && $ready, 'label' => $a];
     };
     $st = ['pi' => $stOf($d['pihole_installed']??'unknown', (string)($d['pihole_active'] ?? ''), true), 'ub' => $stOf($d['unbound_installed']??'unknown', (string)($d['unbound_active'] ?? ''), $ubReady), 'dc' => $stOf($d['dnscrypt_installed']??'unknown', (string)($d['dnscrypt_state'] ?? ''), $dcReady)];
-    echo '<div class="hero ' . (($pi && ($d['pihole_active'] ?? '') === 'active') ? 'ok' : 'warn') . '"><div class=hico>🌐</div><div><h2>DNS &amp; Privacy</h2><p>Un solo centro di controllo per Pi-hole, Unbound e DNSCrypt-Proxy. Le configurazioni sono validate e salvate con backup prima dei riavvii.</p></div></div>';
+    echo '<div class="hero ' . (($pi && ($d['pihole_active'] ?? '') === 'active') ? 'ok' : 'warn') . '"><div class=hico>🌐</div><div><h2>Come i dispositivi trovano i siti</h2><p>Pi-hole filtra domini, Unbound risolve i nomi e DNSCrypt può cifrare le richieste verso un server esterno. Cambia soltanto il percorso che intendi usare; prima dei riavvii sono previsti controlli e backup.</p></div></div>';
     if (isset($d['error'])) echo '<div class="msg err">' . h($d['error']) . '</div>';
-    echo '<nav class="iptm-dns-shortcuts" aria-label="Funzioni DNS"><a href="?p=piholehealth"><strong>Diagnostica Pi-hole</strong><span>Web e listener</span></a><a href="?p=piholelists"><strong>Liste e whitelist</strong><span>Adlist e regex</span></a><a href="?p=unbound"><strong>Hardening Unbound</strong><span>Profili e rollback</span></a><a href="?p=dnsaudit"><strong>Privacy DNS</strong><span>Verifica perdite DNS</span></a><a href="?p=dnsguard"><strong>DNSCrypt, TLS e Anti-DPI</strong><span>Wizard e protezioni avanzate</span></a></nav>';
+    echo '<nav class="iptm-dns-shortcuts" aria-label="Funzioni DNS"><a href="?p=piholehealth"><strong>Diagnostica Pi-hole</strong><span>Web e listener</span></a><a href="?p=piholelists"><strong>Liste e whitelist</strong><span>Adlist e regex</span></a><a href="?p=unbound"><strong>Hardening Unbound</strong><span>Profili e rollback</span></a><a href="?p=dnsaudit"><strong>Privacy DNS</strong><span>Verifica perdite DNS</span></a><a href="?p=dnsguard"><strong>DNSCrypt, TLS e Anti-DPI</strong><span>DNS cifrato e protezioni avanzate</span></a></nav>';
     echo '<div class=tiles iptm-dns-metrics>'
         . tile('Pi-hole / FTL', $pi ? h($d['pihole_active'] ?? 'installato') : (($d['pihole_installed']??'unknown')==='no'?'non installato':'non verificato'), h(($d['pihole_version'] ?? '') ?: 'Filtro DNS locale'))
         . tile('Unbound', $ub ? h($d['unbound_active'] ?? 'installato') : (($d['unbound_installed']??'unknown')==='no'?'non installato':'non verificato'), h(($d['unbound_version'] ?? '') ?: 'Resolver ricorsivo'))
@@ -543,7 +553,7 @@ function pg_dns() {
         . '</div>';
     echo '<div class="card iptm-dns-health"><h2>Pi-hole non raggiungibile?</h2><p>Se il DNS funziona ma la dashboard Pi-hole non si apre, controlla i listener 8089/8489 e il reindirizzamento HTTP senza modificare FTL.</p><p><a class="btn s" href="?p=piholehealth">Apri diagnosi accessibilità Pi-hole</a></p></div>';
     echo '<div class=card><h2>Pi-hole · Gestione liste</h2><p>Importa whitelist TXT/CSV/JSON, regex allow/deny e scegli anche tutte le 50 adlist (oltre 10 vengono aggiunte disabilitate, senza aggiornare Gravity) dal catalogo. Il modulo è separato dai test DNS per essere più rapido.</p><p><a class="btn g" href="?p=piholelists">Apri gestione whitelist e adlist</a></p></div>';
-    echo '<div class=card id=dns-architecture><h2>Architettura DNS</h2><p class=mut>Seleziona uno dei tre percorsi. Il servizio DNS per i client rimane Pi-hole sulla porta 53; gli upstream restano confinati al loopback.</p>';
+    echo '<div class=card id=dns-architecture><h2>Scegli il percorso DNS</h2><p class=mut>Seleziona uno dei tre percorsi. Il servizio DNS per i client rimane Pi-hole sulla porta 53; gli upstream restano confinati al loopback.</p>';
     $flowNames = ['unbound' => 'Pi-hole → Unbound', 'dnscrypt' => 'Pi-hole → DNSCrypt-Proxy', 'layered' => 'Pi-hole → Unbound → DNSCrypt-Proxy', 'external' => 'Pi-hole → upstream esterno (nessuna delle tre architetture è applicata)', 'none' => 'Pi-hole non rilevato', 'unknown'=>'Stato non verificato'];
     echo '<div id=dns-flow-wrap data-actual="' . h($actual) . '" data-flow-labels="' . h(json_encode($flowNames, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)) . '"><p class=mut id=dns-flow-cap>Configurazione effettiva rilevata: <b>' . h($flowNames[$actual]) . '</b>' . (($d['pihole_env_override'] ?? '') === 'yes' ? ' (upstream governato da FTLCONF_*: il valore reale potrebbe differire dal file)' : '') . '</p>';
     foreach (['unbound', 'dnscrypt', 'layered', 'external', 'none', 'unknown'] as $fm) { if (in_array($fm, ['external', 'none', 'unknown'], true) && $fm !== $actual) continue; echo dns_flow_html($fm, $d, $st, $fm !== $actual); }
@@ -560,7 +570,7 @@ function pg_dns() {
             'layered' => ['3 · Doppio livello', 'Pi-hole → Unbound → DNSCrypt-Proxy. Trasporto cifrato upstream e validazione DNSSEC Unbound.', $ubReady && $dcReady, 'Richiede Unbound e DNSCrypt entrambi configurati, attivi e verificati.'],
         ];
         if (!isset($profiles[$currentMode])) $currentMode = $ubReady ? 'unbound' : 'dnscrypt';
-        // The wizard can preselect a choice, never apply it via GET.
+        // A link can preselect a choice, never apply it via GET.
         $requested = (string)($_GET['dns_target'] ?? '');
         if (array_key_exists($requested, $profiles)) $currentMode = $requested;
         echo '<form method=post class="card dns-stack-form">' . fh('p=dns') . '<input type=hidden name=action value=dns_stack><h3>Scegli la configurazione DNS</h3><fieldset class=dns-profile-fieldset><legend class=mut>Seleziona una sola architettura</legend><div class=dns-profile-grid>';
@@ -612,12 +622,8 @@ function pg_dns() {
         echo '<p>'.(($d['dnscrypt_installed']??'unknown')==='no'?'DNSCrypt-Proxy non installato.':'Stato DNSCrypt non verificato.').' IPTM lo configura solo su loopback, sulla porta 5053; non apre porte DNS sulla WAN.</p><a class=btn href="?p=progs">Apri Programmi per installare DNSCrypt-Proxy</a>';
     }
     echo '</div>';
-    echo '<div class=card><h3>Altre impostazioni DNS</h3><p><a class="btn s" href="?p=unbound">Hardening Unbound</a> <a class="btn s" href="?p=dnsguard#dns-resolver-advanced">DNSCrypt avanzato e fallback</a> <a class="btn s" href="?p=dnsguard">Wizard DNS e TLS/SNI</a></p></div>';
-    $dnsBody = dd_radio($S, 'dns_redirect', 'Forza i client LAN al DNS locale', 'Reindirizza le query DNS porta 53 al server indicato.')
-        . dd_in($S, 'dns_ip', 'IP del DNS locale', '192.168.1.165', 'Indica l’indirizzo LAN di Pi-hole o altro resolver.', '220px')
-        . dd_radio($S, 'dot_block', 'Blocca DNS-over-TLS (porta 853)', 'Riduce l’elusione del resolver locale via DoT; non blocca DoH su HTTPS né VPN.')
-        . '<p class=mut>Queste impostazioni generano le regole DNS nel firewall; salva la bozza e poi applica con rollback.</p>';
-    echo '<div class=card><h2>Forzatura DNS e protezione client</h2>' . s_form('setup', $dnsBody, 'p=dns', true) . '</div>';
+    echo '<div class=card><h3>Altre impostazioni DNS</h3><p><a class="btn s" href="?p=unbound">Hardening Unbound</a> <a class="btn s" href="?p=dnsguard#dns-resolver-advanced">DNSCrypt avanzato e fallback</a> <a class="btn s" href="?p=dnsguard">Protezione DNS e TLS/SNI</a></p></div>';
+    echo '<div class=card><h3>Forzatura DNS e protezione client</h3><p>Le regole DNS del firewall si configurano in <a href="?p=setup">Rete e NAT</a>.</p></div>';
     if (!$ro) echo '<div class=card><h2>Test e diagnosi</h2><p>Verifica la risoluzione locale su Pi-hole, Unbound e DNSCrypt, la configurazione e il flag DNSSEC ove supportato.</p><form method=post class=ops>' . fh('p=dns') . '<input type=hidden name=action value=dns_test><button class=g>Esegui test DNS completo</button></form>' . (!empty($d['dns_tests']) ? '<pre>' . h($d['dns_tests']) . '</pre>' : '') . '</div>';
     echo '<h2 class=dh>Backup, esportazione e ripristino</h2>';
     echo '<div class=card><h2>Backup unico delle configurazioni DNS</h2>';
@@ -647,7 +653,7 @@ function pg_system() {
     echo iptm_view_link('advise','Analisi e suggerimenti');iptm_view_end();
     iptm_view_start('CrowdSec','Rilevamento dei set e della catena, senza riavviare il servizio.');
     iptm_view_table(['Indicatore','Valore'],[['Servizio',$state['svc']??null],['Set IPv4',implode(', ',(array)($det['sets']??[]))],['Set IPv6',implode(', ',(array)($det['sets6']??[]))],['Catena',$det['chain']??null]],'CrowdSec');
-    if((!empty($det['sets'])||!empty($det['chain']))&&($_SESSION['role']??'')==='admin'){iptm_view_form('system','cs_autodetect');iptm_view_submit('Collega CrowdSec');}iptm_view_end();
+    echo iptm_view_link('crowdsec','Gestisci CrowdSec',['t'=>'firewall']);iptm_view_end();
     iptm_view_start('Set IP');$rows=[];$used=!empty($inventory['ok'])?draft_sets($text):[];
     foreach($sets as $name=>$set)if(is_array($set)){$owner=own_set($name)?'IPTM':(stripos($name,'crowdsec')!==false?'CrowdSec':(stripos($name,'f2b')!==false?'fail2ban':'Non identificato'));$rows[]=[$name,$set['type']??null,$set['n']??null,$set['refs']??null,in_array($name,$used,true)?'Sì':'No',$owner];}
     if(empty($inventory['ok']))iptm_view_error('Lettura set non riuscita.');else iptm_view_table(['Nome','Tipo','Voci','Riferimenti','Bozza','Gestore'],$rows,'Set rilevati');iptm_view_end();

@@ -149,22 +149,13 @@ case 'warden_retire': {
             $M2=parse_rules(get_draft());$warnings=regen($M2,$S);$proposed=ser($M2);
             [$tc,$to,$te]=priv('test',$proposed);
             if ($tc!==0) { flash('iptables-restore --test fallito: bozza non modificata. '.herr($to.$te),'err'); break; }
-            settings_snapshot('zone-stage');
             $stageOk=false;
             try {
-                S_put($S);
-                if (!put_draft($proposed)) throw new RuntimeException('scrittura della bozza IPv4 fallita');
-                if (!v6_put($newV6)) throw new RuntimeException('scrittura della bozza IPv6 fallita');
-                $stageOk=true;
+                iptm_stage_settings($S,$proposed,$newV6);$stageOk=true;
             } catch (Throwable $e) {
-                // Best-effort restoration of all three files; never apply partial drafts.
-                $restored4=put_draft($previousDraft); $restored6=v6_put($previousV6);
-                $GLOBALS['_Sc']=null;
-                try { S_put($before); $restoredS=true; } catch (Throwable $re) { $restoredS=false; audit('zone-stage settings rollback failed '.$re->getMessage()); }
                 audit('zone-stage interrupted '.$e->getMessage());
-                flash('Zona non salvata: '.$e->getMessage().'. Ripristino IPv4='.(int)$restored4.' IPv6='.(int)$restored6.' settings='.(int)$restoredS.'. Nessuna regola live modificata.','err');
-            }
-            flock($zoneLock,LOCK_UN); fclose($zoneLock);
+                flash('Zona non salvata: '.$e->getMessage().'. Nessuna regola live modificata.','err');
+            } finally {flock($zoneLock,LOCK_UN);fclose($zoneLock);}
             if (!$stageOk) break;
             unset($_SESSION['zone_plan']); audit('zona IoT staged only');
             flash('Zone IPv4 e IPv6 salvate nelle rispettive bozze. NON attive: applica IPv4 e IPv6 dalla pagina Applica. '.implode('; ',array_slice($warnings,0,3)));
@@ -359,10 +350,7 @@ case 'warden_retire': {
                 if($iotSyntax)throw new RuntimeException('Bozza IoT non valida: '.implode('; ',$iotSyntax));
                 [$tc,$to,$te]=priv('test',$proposed);
                 if ($tc!==0) throw new RuntimeException('IPv4 test: '.herr($to.$te));
-                settings_snapshot('mac-stage');
-                S_put($S);
-                if (!put_draft($proposed)) throw new RuntimeException('Salvataggio bozza IPv4 non riuscito');
-                if (!$ipv6Skipped && !v6_put($newV6)) throw new RuntimeException('Salvataggio bozza IPv6 non riuscito');
+                iptm_stage_settings($S,$proposed,$ipv6Skipped?null:$newV6);
                 unset($_SESSION['mac_plan']);
                 @unlink(iptm_mac_pending_file());
                 if ($ipv6Skipped)
@@ -371,14 +359,7 @@ case 'warden_retire': {
                     flash('Policy MAC salvata nelle bozze IPv4/IPv6. LIVE INVARIATO: verifica e applica da Applica (IPv4/IPv6).');
                 $back='p=apply';
             } catch(Throwable $ex) {
-                $r4=false;$r6=$ipv6Skipped;
-                try {$r4=put_draft($previousDraft);}catch(Throwable $rollbackEx){audit('MAC rollback IPv4 failed '.$rollbackEx->getMessage());}
-                if (!$ipv6Skipped) {
-                    try {$r6=v6_put($previousV6);}catch(Throwable $rollbackEx){audit('MAC rollback IPv6 failed '.$rollbackEx->getMessage());}
-                }
-                $GLOBALS['_Sc']=null;
-                try {S_put($before);$rs=true;}catch(Throwable $inner){$rs=false;audit('MAC stage restore failed '.$inner->getMessage());}
-                flash('Policy MAC non salvata: '.$ex->getMessage().' (ripristino bozze IPv4='.(int)$r4.', IPv6='.(int)$r6.', settings='.(int)$rs.').','err');
+                flash('Policy MAC non salvata: '.$ex->getMessage().'. Controllare eventuale journal di recupero.','err');
             } finally {flock($fp,LOCK_UN);fclose($fp);}
             break;
         }
@@ -437,6 +418,7 @@ case 'warden_retire': {
                     if(isset($newPolicies[$mac]))$S['iot_policies'][$mac]=$newPolicies[$mac];
                     else unset($S['iot_policies'][$mac]);
                 }
+                $S['iot_local_ports']=iptm_iot_local_ports_normalize((array)($S['iot_local_ports']??[]),$S['iot_policies']);
                 if(count($S['iot_policies'])>128)throw new RuntimeException('Massimo 128 policy IoT');
                 $S['iot_selected_macs']=array_keys($selected);
                 $model=parse_rules($beforeDraft);$warnings=regen($model,$S);$proposal=ser($model);
@@ -444,20 +426,29 @@ case 'warden_retire': {
                 if($iotSyntax)throw new RuntimeException('Bozza IoT non valida: '.implode('; ',$iotSyntax));
                 [$rc,$out,$err]=priv('test',$proposal);
                 if($rc!==0)throw new RuntimeException('Bozza non valida: '.herr($out.$err));
-                settings_snapshot('iot-bulk');
-                S_put($S);
-                if(!put_draft($proposal))throw new RuntimeException('Scrittura della bozza fallita');
+                iptm_stage_configuration($S,$proposal);
                 $M=$model;$rev=hash('sha256',$proposal);
                 flash('Salvate in un unico passaggio '.count($rows).' righe IoT, '.count($newPolicies).' filtri e '.count($selected).' MAC selezionati. LIVE INVARIATO.');
                 foreach($warnings as $warning)flash($warning,'err');
             } catch(Throwable $ex) {
-                try {
-                    // Restoration is deliberately best-effort: concurrent writes must not be overwritten silently.
-                    if(isset($beforeS)) S_put($beforeS);
-                    if(isset($beforeDraft))put_draft($beforeDraft);
-                } catch(Throwable $restore) {audit('iot_bulk_restore_failed '.get_class($restore));}
                 flash('Salvataggio IoT annullato: '.$ex->getMessage(),'err');
             } finally {@flock($lock,LOCK_UN);@fclose($lock);}
+            break;
+        }
+        case 'iot_local_ports_save': {
+            $back='p=zones';
+            try {
+                $mac=$_POST['mac']??'';$tcp=$_POST['tcp']??'';$udp=$_POST['udp']??'';
+                if(!is_string($mac)||!is_string($tcp)||!is_string($udp)||!preg_match('/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/D',$mac))throw new InvalidArgumentException('Dispositivo o porte non validi.');
+                $S=S_get();if(!in_array('lan',(array)($S['iot_policies'][$mac]??[]),true))throw new RuntimeException('Il dispositivo non ha una policy LAN attiva.');
+                $S['iot_local_ports'][$mac]=['tcp'=>iptm_iot_port_list($tcp),'udp'=>iptm_iot_port_list($udp)];
+                $S['iot_local_ports']=iptm_iot_local_ports_normalize($S['iot_local_ports'],$S['iot_policies']);
+                $model=parse_rules(get_draft());$warnings=regen($model,$S);$proposal=ser($model);
+                if($issues=iptm_iot_rules_diagnose($proposal))throw new RuntimeException(implode('; ',$issues));
+                iptm_stage_settings($S,$proposal);$M=$model;$rev=hash('sha256',$proposal);
+                flash('Eccezioni locali salvate nella bozza IPv4. Nessuna apertura automatica: verifica i servizi INPUT. Se IPv6 è attivo rigenera anche la bozza IPv6.');
+                foreach($warnings as $warning)flash('⚠ '.$warning,'err');
+            }catch(Throwable $ex){flash('Eccezioni IoT non salvate: '.$ex->getMessage(),'err');}
             break;
         }
         case 'iot_policy_save': {
@@ -477,21 +468,19 @@ case 'warden_retire': {
             $beforeS=S_get();$beforeDraft=ser($M);$S=$beforeS;
             if(!isset($S['iot_policies']) || !is_array($S['iot_policies'])) $S['iot_policies']=[];
             if(!$flags)unset($S['iot_policies'][$mac]);else $S['iot_policies'][$mac]=array_values($flags);
-            if(count($S['iot_policies'])>128) {flash('Massimo 128 policy IoT.','err');break;}
+            $S['iot_local_ports']=iptm_iot_local_ports_normalize((array)($S['iot_local_ports']??[]),$S['iot_policies']);
+                if(count($S['iot_policies'])>128) {flash('Massimo 128 policy IoT.','err');break;}
             try {
                 $model=parse_rules($beforeDraft);$warnings=regen($model,$S);$proposal=ser($model);
                 $iotSyntax=iptm_iot_rules_diagnose($proposal);
                 if($iotSyntax)throw new RuntimeException('Bozza IoT non valida: '.implode('; ',$iotSyntax));
                 [$rc,$o,$e]=priv('test',$proposal);
                 if($rc!==0)throw new RuntimeException('Verifica rules.v4 non superata: '.herr($o.$e));
-                settings_snapshot('iot-policy');
-                S_put($S);
-                if(!put_draft($proposal))throw new RuntimeException('Salvataggio bozza fallito');
+                iptm_stage_settings($S,$proposal);
                 $M=$model;
                 flash('Filtri IoT salvati in bozza; il kernel non è stato modificato. Apri Applica e usa il rollback.');
                 foreach($warnings as $w)flash($w,'err');
             }catch(Throwable $ex){
-                try{S_put($beforeS);put_draft($beforeDraft);}catch(Throwable $restore){audit('iot policy restore failed '.$restore->getMessage());}
                 flash('Policy IoT non applicata: '.$ex->getMessage(),'err');
             }
             break;

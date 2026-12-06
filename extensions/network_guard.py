@@ -24,7 +24,7 @@ import resource
 from network_audit import (MAX_FILE_BYTES, MAX_FILES, audit, validate_dhcp,
                            trusted_directory, read_root_file, allowed_config_path, scan_files)
 
-VERSION = '6.0.41'
+VERSION = '6.99.23'
 ROOT = Path('/')
 SNAPSHOTS = Path('/var/lib/iptm-network-guard/snapshots')
 ID_RE = re.compile(r'^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}$')
@@ -299,7 +299,7 @@ def _rescue_capture_file(argv, dest: Path, *, max_bytes: int, runner=None) -> tu
             os.fchmod(output.fileno(),0o600)
             if runner is not None:
                 # Test injection uses the original CompletedProcess interface.
-                result=runner(argv,input=None,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=45,check=False)
+                result=runner(argv,input=None,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=240 if argv[0]=='ipset' else 45,check=False)
                 if result.returncode:
                     raise GuardError('Ripristino: comando fallito: '+argv[0])
                 value=result.stdout
@@ -311,7 +311,7 @@ def _rescue_capture_file(argv, dest: Path, *, max_bytes: int, runner=None) -> tu
                     resource.setrlimit(resource.RLIMIT_FSIZE,(max_bytes,max_bytes))
                 try:
                     subprocess.run(argv,stdout=output,stderr=subprocess.DEVNULL,
-                                   check=True,timeout=45,preexec_fn=limit_file_size)
+                                   check=True,timeout=240 if argv[0]=='ipset' else 45,preexec_fn=limit_file_size)
                 except (OSError,subprocess.TimeoutExpired,subprocess.CalledProcessError) as exc:
                     raise GuardError('Ripristino: acquisizione non riuscita: '+argv[0]) from exc
             output.flush();os.fsync(output.fileno())

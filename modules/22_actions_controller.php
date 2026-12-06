@@ -4,16 +4,14 @@ function iptm_action_registry(): array {
     return array (
   'rule_op' => 'firewall',
   'rule_save' => 'firewall',
-  'wizard_add' => 'firewall',
   'chain_op' => 'firewall',
   'sec_preset' => 'system',
   'settings_save' => 'system',
   'dns_guard_restore_disk' => 'system',
-  'feature_migration_preview' => 'system',
-  'feature_migration_save' => 'system',
   'import_apply' => 'firewall',
   'import_skip' => 'firewall',
   'settings_reset' => 'system',
+  'configuration_recover' => 'system',
   'backend_set' => 'system',
   'custom_rules_scan' => 'firewall',
   'custom_rules_integrate' => 'firewall',
@@ -26,6 +24,7 @@ function iptm_action_registry(): array {
   'forward_sysctl' => 'system',
   'lists_apply' => 'system',
   'lists_refresh' => 'system',
+  'ipset_opt_test' => 'system',
   'block_ip' => 'system',
   'conn_kill' => 'system',
   'wol' => 'system',
@@ -67,7 +66,6 @@ function iptm_action_registry(): array {
   'v6_apply' => 'firewall',
   'v6_write' => 'firewall',
   'v6_reset' => 'firewall',
-  'zero_apply' => 'system',
   'regen_now' => 'system',
   'post_scan' => 'system',
   'cs_autodetect' => 'security',
@@ -121,7 +119,6 @@ function iptm_action_registry(): array {
   'sysctl_consolidate_rollback' => 'system',
   'rules_compact_safe' => 'firewall',
   'rules_audit_import' => 'firewall',
-  'dns_wizard_plan' => 'dns',
   'antidpi_live' => 'dns',
   'antidpi_sources' => 'dns',
   'dns_sni_activate' => 'dns',
@@ -215,6 +212,7 @@ function iptm_action_registry(): array {
   'mac_stage' => 'iot',
   'iot_bulk_save' => 'iot',
   'iot_policy_save' => 'iot',
+  'iot_local_ports_save' => 'iot',
   'ipv4_convert_preview' => 'iot',
   'iot_classify_many' => 'iot',
   'iot_classify' => 'iot',
@@ -286,7 +284,7 @@ function iptm_action_authorized(string $action, string $role): bool {
  * Never hold it across requests or take it from recovery watchdogs.
  */
 function iptm_request_gate_required(string $action): bool {
-    return !in_array($action,['confirm','revert','qos_commit','qos_revert','nm_trial_confirm','nm_trial_revert','ipv6_kernel_confirm','ipv6_kernel_rollback','dns_guard_confirm','dns_guard_revert','health_policy_confirm','health_policy_revert','health_recovery_retry','ssh_continuity_recover','fw_restore_saved','sysctl_consolidate_rollback','release_rollback','dns_guard_restore_disk'],true);
+    return !in_array($action,['confirm','revert','qos_commit','qos_revert','nm_trial_confirm','nm_trial_revert','ipv6_kernel_confirm','ipv6_kernel_rollback','dns_guard_confirm','dns_guard_revert','health_policy_confirm','health_policy_revert','health_recovery_retry','ssh_continuity_recover','fw_restore_saved','sysctl_consolidate_rollback','release_rollback'],true);
 }
 function iptm_request_gate(string $directory) {
     clearstatcache(true,$directory);
@@ -321,7 +319,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         flash('Account in sola lettura.', 'err'); go($back);
     }
-    $MUT = ['rule_save', 'rule_op', 'wizard_add', 'chain_op', 'raw_save', 'settings_save', 'strip_managed', 'import_apply', 'rules_cleanup_apply', 'custom_rules_integrate', 'custom_rules_delete', 'apply', 'save_file', 'iot_bulk_save', 'sec_preset', 'regen_now', 'rules_compact_safe', 'rules_audit_import', 'dns_guard_restore_disk', 'restore_backup', 'settings_rollback', 'config_bundle_import', 'advise_apply'];
+    $MUT = ['rule_save', 'rule_op', 'chain_op', 'raw_save', 'settings_save', 'settings_reset', 'lists_apply', 'strip_managed', 'import_apply', 'rules_cleanup_apply', 'custom_rules_integrate', 'custom_rules_delete', 'apply', 'save_file', 'iot_bulk_save', 'iot_local_ports_save', 'sec_preset', 'regen_now', 'rules_compact_safe', 'rules_audit_import', 'dns_guard_restore_disk', 'restore_backup', 'settings_rollback', 'config_bundle_import', 'advise_apply'];
     if (in_array($a, $MUT, true) && ($_POST['rev'] ?? '') !== $rev) { flash('La bozza è cambiata in un\'altra scheda: operazione annullata, ricarica e riprova.', 'err'); go($back); }
     try {
     $iptm_handlers=iptm_action_registry();
@@ -345,6 +343,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         // Keep the descriptor alive through handler exits and post_hooks.
         register_shutdown_function(static function() use ($iptmRequestLock) {if (is_resource($iptmRequestLock)) fclose($iptmRequestLock);});
+    }
+    $currentIdentity = users_get()[me()] ?? null;
+    if (!is_array($currentIdentity) || !is_string($_SESSION['identity_stamp'] ?? null) || !hash_equals(iptm_identity_stamp($currentIdentity),$_SESSION['identity_stamp'])) {
+        $_SESSION=[]; session_regenerate_id(true); go('p=status');
+    }
+    if (iptm_stage_journal_pending() && iptm_request_gate_required($a) && $a!=='configuration_recover') {
+        flash('Configurazione interrotta: recuperare la transazione prima di modificare lo stato.', 'err');go('p=status');
+    }
+    if (in_array($a,['user_add','user_del','user_role','user_reset2fa','chpw','totp_on','totp_off','api_token_save','api_token_gen','factory_reset','configuration_recover','restore_backup','config_bundle_import','notify_save','iot_local_ports_save','update_apply','update_url_apply'],true) && !audit('intento '.$a)) {
+        flash('Operazione sensibile rifiutata: registro audit non disponibile.', 'err'); go($back);
     }
     if ($a==='modules_repair') {
         // Safe remediation of a partially-installed bridge. Does not mutate
@@ -404,6 +412,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         error_log('IPTM POST '.$incident.' action='.preg_replace('/[^a-z0-9_]/','',(string)$a).
             ($macStage!=='' ? ' stage='.$macStage : '').
             ' stage='.$postStage.' exception='.get_class($exc).' at='.basename($exc->getFile()).':'.$exc->getLine());
+        audit('azione ' . preg_replace('/[^a-z0-9_]/', '', (string)$a) . ' interrotta; rif=' . $incident);
         unset($GLOBALS['_iptm_mac_stage']);
         if ($a==='antidpi_sources' && ($_POST['source_async']??'')==='1') {
             http_response_code(500);

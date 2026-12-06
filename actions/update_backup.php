@@ -268,22 +268,38 @@ case 'policy_export': {
         case 'backup_prune': {
             $back='p=history';
             if (($_SESSION['role']??'')!=='admin') { flash('Solo amministratori.', 'err'); break; }
-            $dir=DATA_DIR.'/backups';
-            $all=array_filter(glob($dir.'/rules.v*.*') ?: [], static function($f) {
-                return is_file($f) && !is_link($f) && preg_match('/^rules\.v[46]\.\d{8}-\d{6}$/D',basename($f));
-            });
-            usort($all,static fn($x,$y)=>strcmp(basename($y),basename($x)));
-            $protected=array_fill_keys(array_slice($all,0,10),true);
-            $requested=array_unique(array_map('strval',(array)($_POST['backup_files']??[])));
+            $lock=@fopen(DATA_DIR.'/apply.lock','c');
+            if(!$lock || !@flock($lock,LOCK_EX|LOCK_NB)){if(is_resource($lock))fclose($lock);flash('Altra transazione in corso.','err');break;}
             $deleted=0;$skipped=0;
-            foreach($requested as $name) {
-                if (!preg_match('/^rules\.v[46]\.\d{8}-\d{6}$/D',$name)) { $skipped++;continue; }
-                $file=$dir.'/'.$name;
-                if (!in_array($file,$all,true) || isset($protected[$file]) || filemtime($file)>time()-7*86400) {$skipped++;continue;}
-                if (@unlink($file)) $deleted++; else $skipped++;
-            }
+            try {
+                if(pending()!==null) throw new RuntimeException('Prova o recupero firewall pendente.');
+                $dir=DATA_DIR.'/backups';
+                if(!is_dir($dir)||is_link($dir))throw new RuntimeException('Directory backup non sicura.');
+                $all=[];
+                foreach(glob($dir.'/rules.v*.*') ?: [] as $f){
+                    if(!preg_match('/^rules\.v[46]\.\d{8}-\d{6}$/D',basename($f)))continue;
+                    clearstatcache(true,$f);$st=@lstat($f);
+                    if(is_array($st)&&($st['mode']&0170000)===0100000&&$st['nlink']===1)$all[$f]=$st;
+                }
+                $protected=[];
+                foreach(['4','6'] as $family){
+                    $paths=array_values(array_filter(array_keys($all),static fn($f)=>str_starts_with(basename($f),'rules.v'.$family.'.')));
+                    rsort($paths,SORT_STRING);
+                    foreach(array_slice($paths,0,10) as $f)$protected[$f]=true;
+                }
+                $requested=$_POST['backup_files']??[];
+                if(!is_array($requested)||count($requested)>100)throw new RuntimeException('Selezione backup non valida.');
+                foreach($requested as $name){
+                    if(!is_string($name)||!preg_match('/^rules\.v[46]\.\d{8}-\d{6}$/D',$name)){$skipped++;continue;}
+                    $file=$dir.'/'.$name;
+                    if(!isset($all[$file])||isset($protected[$file])||$all[$file]['mtime']>=time()-7*86400){$skipped++;continue;}
+                    clearstatcache(true,$file);$st=@lstat($file);
+                    if($st!==$all[$file]||is_link($dir)){$skipped++;continue;}
+                    if(@unlink($file)){$deleted++;unset($all[$file]);}else $skipped++;
+                }
+            }catch(Throwable $e){flash($e->getMessage(),'err');break;}finally{iptm_release_apply_lock($lock);}
             audit('backup cleanup selected='.$deleted.' skipped='.$skipped);
-            flash('Backup automatici eliminati: '.$deleted.'; conservati/non idonei: '.$skipped.'. Gli snapshot di emergenza, i backup etichettati e i 10 più recenti non sono stati toccati.');
+            flash('Backup automatici eliminati: '.$deleted.'; conservati/non idonei: '.$skipped.'. Gli snapshot di emergenza, i backup etichettati e i 10 più recenti per famiglia non sono stati toccati.');
             break;
         }
         case 'restore_backup': {

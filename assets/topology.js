@@ -15,7 +15,6 @@ function init(){
  const source=document.getElementById('iptm-topology-data');if(!source)return;
  let data;try{data=JSON.parse(source.textContent);}catch{return;}
  if(!data||typeof data!=='object'||Array.isArray(data))return;
- data.can_edit=data.can_edit===true&&document.body.dataset.iptmRole==='admin';
  root.dataset.ready='1';
  const panel=document.getElementById('iptm-topology-panel'),issueEl=document.getElementById('iptm-topology-issues');
  const table=document.querySelector('#iptm-topology-table tbody'),search=document.getElementById('iptm-topo-search'),filter=document.getElementById('iptm-topo-filter');
@@ -192,26 +191,14 @@ function init(){
    }
  }
  function renderPanel(){panel.replaceChildren();const n=byMac.get(state.active);
-   if(!n){panel.append(txt(html('h3'),'Seleziona un dispositivo'),txt(html('p'),'Scegli un nodo o una riga: i cambiamenti rimangono in bozza.'));return;}
+   if(!n){panel.append(txt(html('h3'),'Seleziona un dispositivo'),txt(html('p'),'Scegli un nodo o una riga per consultare i dati.'));return;}
    panel.append(txt(html('h3'),(icons[n.device_type]||icons.generic)+' '+(n.vendor||'Dispositivo sconosciuto')));
    panel.append(txt(html('p',{className:'mut'}),n.mac+' · '+(n.ips.join(', ')||'IP non rilevato')));
    panel.append(txt(html('p',{className:'mut'}),n.evidence||'Inventario locale'));
-   const group=html('label');group.textContent='Zona del dispositivo';const sel=html('select',{id:'iptm-topo-zone'});
-   for(const [key,label] of Object.entries(labels)){const op=html('option',{value:key});op.textContent=label;sel.append(op);}
-   sel.value=n.kind;sel.disabled=!data.can_edit;sel.addEventListener('change',()=>{n.kind=sel.value;state.positions.delete(n.mac);draw();document.getElementById('iptm-topo-zone')?.focus();});group.append(sel);panel.append(group);
-   panel.append(txt(html('p'),'Filtri IoT (bozza)'));
-   for(const [name,label]of Object.entries(policyNames)){
-     const line=html('label',{className:'iptm-topology-flag'}),checkbox=html('input',{type:'checkbox',value:name});
-     checkbox.checked=n.flags.includes(name);checkbox.disabled=!data.can_edit;
-     checkbox.addEventListener('change',()=>{
-       if(checkbox.checked){n.flags=name==='forward'?['forward']:[...n.flags.filter(x=>x!=='forward'),name];}
-       else n.flags=n.flags.filter(x=>x!==name);
-       n.flags=[...new Set(n.flags)];draw();panel.querySelector(`input[value="${name}"]`)?.focus();
-     });line.append(checkbox,document.createTextNode(label));panel.append(line);
-   }
-   const selectedLine=html('label',{className:'iptm-topology-flag'}),selected=html('input',{type:'checkbox',id:'iptm-topology-selected'});
-   selected.checked=n.selected;selected.disabled=!data.can_edit;selected.addEventListener('change',()=>{n.selected=selected.checked;draw();panel.querySelector('#iptm-topology-selected')?.focus();});
-   selectedLine.append(selected,document.createTextNode('Includi nella prossima anteprima MAC'));panel.append(selectedLine);
+   panel.append(txt(html('p'),'Zona: '+(labels[n.kind]||n.kind)));
+   panel.append(txt(html('p'),'Filtri IoT: '+(n.flags.map(x=>policyNames[x]||x).join(', ')||'Nessuno')));
+   panel.append(txt(html('p'),n.selected?'Selezionato per anteprima MAC':'Non selezionato per anteprima MAC'));
+   const link=html('a',{className:'btn s',href:'?p=zones'});link.textContent='Configura in Zone e isolamento';panel.append(link);
    const warnings=state.issues.get(n.mac)||[];
    panel.append(txt(html('p',{className:warnings.length?'msg warn':'mut'}),warnings.join(' · ')||'Nessun avviso rilevato per questo nodo.'));
  }
@@ -241,16 +228,7 @@ function init(){
  window.addEventListener('pagehide',()=>{if(frame){cancelAnimationFrame(frame);frame=0;}});
  document.getElementById('iptm-topo-reset')?.addEventListener('click',()=>{state.positions.clear();state.zoom=1;draw();});
  for(const [id,action]of [['iptm-topo-zoom-in',1.2],['iptm-topo-zoom-out',1/1.2]])document.getElementById(id)?.addEventListener('click',()=>{state.zoom=Math.max(.75,Math.min(1.8,state.zoom*action));draw();});
- const form=document.getElementById('iptm-topology-save');
- form?.addEventListener('submit',event=>{
-   if([...calculateWarnings().values()].some(warnings=>warnings.some(w=>w.includes('incompatibile')))){
-     event.preventDefault();window.alert('Correggi prima i filtri incompatibili. Nessuna bozza salvata.');return;
-   }
-   if(records.filter(n=>n.selected).length>32){event.preventDefault();window.alert('Massimo 32 MAC selezionati per bozza.');return;}
-   const target=document.getElementById('iptm-topology-post-data');target.replaceChildren();
-   const add=(key,value)=>target.append(Object.assign(html('input',{type:'hidden',name:key}),{value:String(value)}));
-   for(const n of records){add('included[]',n.mac);add(`kinds[${n.mac}]`,n.kind);for(const policy of n.flags)add(`policies[${n.mac}][]`,policy);if(n.selected)add('selected_macs[]',n.mac);}
- });
+
  draw();
 }
 function bootTopology(){
