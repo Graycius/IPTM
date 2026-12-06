@@ -20,8 +20,8 @@ android {
   applicationId 'it.iptm.mobile'
   minSdk 26
   targetSdk 35
-  versionCode 1
-  versionName '1.0.0'
+  versionCode 2
+  versionName '1.0.1'
  }
  compileOptions {
   sourceCompatibility JavaVersion.VERSION_17
@@ -102,6 +102,51 @@ public class ServerAddressTest {
  }
 }
 EOF
+cat > app/src/main/java/it/iptm/mobile/CredentialVault.java <<'EOF'
+package it.iptm.mobile;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+import org.json.JSONObject;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+final class CredentialVault {
+ private static final String ALIAS="iptm.mobile.login.v1";
+ private final SharedPreferences prefs;
+ CredentialVault(Context context){prefs=context.getSharedPreferences("iptm_login_vault",Context.MODE_PRIVATE);}
+ private KeyStore store() throws Exception {KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);return ks;}
+ private SecretKey key(boolean create) throws Exception {
+  KeyStore ks=store();if(ks.containsAlias(ALIAS))return (SecretKey)ks.getKey(ALIAS,null);
+  if(!create)throw new IllegalStateException("Missing key");
+  KeyGenerator kg=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
+  kg.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setRandomizedEncryptionRequired(true).build());
+  return kg.generateKey();
+ }
+ boolean has(){return prefs.contains("ciphertext");}
+ void save(String gateway,String user,String password) throws Exception {
+  if(user.isEmpty()||password.isEmpty()||user.length()>256||password.length()>4096)throw new IllegalArgumentException("Invalid credentials");
+  Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key(true));cipher.updateAAD(gateway.getBytes(StandardCharsets.UTF_8));
+  JSONObject payload=new JSONObject();payload.put("user",user);payload.put("password",password);
+  byte[] encrypted=cipher.doFinal(payload.toString().getBytes(StandardCharsets.UTF_8));
+  if(!prefs.edit().putString("iv",Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP)).putString("ciphertext",Base64.encodeToString(encrypted,Base64.NO_WRAP)).commit())throw new IllegalStateException("Write failed");
+ }
+ JSONObject load(String gateway) throws Exception {
+  if(!has())throw new IllegalStateException("Missing login");
+  Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,key(false),new GCMParameterSpec(128,Base64.decode(prefs.getString("iv",""),Base64.NO_WRAP)));cipher.updateAAD(gateway.getBytes(StandardCharsets.UTF_8));
+  return new JSONObject(new String(cipher.doFinal(Base64.decode(prefs.getString("ciphertext",""),Base64.NO_WRAP)),StandardCharsets.UTF_8));
+ }
+ void clear() throws Exception {
+  KeyStore ks=store();if(ks.containsAlias(ALIAS))ks.deleteEntry(ALIAS);
+  if(!prefs.edit().clear().commit())throw new IllegalStateException("Clear failed");
+ }
+}
+EOF
 cat > app/src/main/java/it/iptm/mobile/MainActivity.java <<'EOF'
 package it.iptm.mobile;
 
@@ -140,8 +185,10 @@ public final class MainActivity extends Activity {
  private String pendingDownload;
  private final ExecutorService io=Executors.newSingleThreadExecutor();
  private boolean destroyed;
+ private CredentialVault vault;
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
+  vault=new CredentialVault(this);
   root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Color.WHITE);
   root.setOnApplyWindowInsetsListener((v,insets)->{
    if(android.os.Build.VERSION.SDK_INT>=30){
@@ -184,6 +231,9 @@ public final class MainActivity extends Activity {
  }
  private void connect(URI next){
   boolean changed=server!=null&&!ServerAddress.sameOrigin(server,next.toString());
+  if(server!=null&&!server.toString().equals(next.toString())&&vault.has()){
+   try{vault.clear();}catch(Exception e){toast("Impossibile rimuovere le credenziali precedenti. Cambio server annullato.");return;}
+  }
   disposeWeb();server=next;getPreferences(MODE_PRIVATE).edit().putString("server",next.toString()).apply();
   if(changed)clearSession(this::openConsole);else openConsole();
  }
@@ -235,13 +285,47 @@ public final class MainActivity extends Activity {
  }
  private boolean block(String url,URI allowed){if(ServerAddress.sameOrigin(allowed,url))return false;toast("Navigazione esterna bloccata.");return true;}
  private void menu(){
-  String[] items={"Indietro nella console","Modifica server","Cancella sessione locale","Informazioni"};
+  String[] items={"Indietro nella console","Modifica server","Cancella sessione locale","Memorizza credenziali","Compila accesso","Elimina credenziali","Informazioni"};
   new AlertDialog.Builder(this).setTitle("IPTM").setItems(items,(d,w)->{
    if(w==0){if(web!=null&&web.canGoBack())web.goBack();}
    else if(w==1)new AlertDialog.Builder(this).setMessage("Chiudere la console? Eventuali operazioni in corso sul server non vengono annullate.").setNegativeButton("Annulla",null).setPositiveButton("Continua",(x,y)->{disposeWeb();setup();}).show();
    else if(w==2)new AlertDialog.Builder(this).setMessage("Eliminare cookie e dati locali? Questa operazione non termina necessariamente le sessioni sul server.").setNegativeButton("Annulla",null).setPositiveButton("Cancella",(x,y)->{if(web!=null){web.clearCache(true);web.clearHistory();}disposeWeb();clearSession(()->{if(server!=null)openConsole();else setup();});}).show();
-   else new AlertDialog.Builder(this).setTitle("IPTM Mobile 1.0.0").setMessage("Client della console IPTM. Firewall, QoS e configurazioni rimangono sul gateway. Nessuna modifica automatica alle policy. HTTP richiede una rete fidata o una VPN.").setPositiveButton("OK",null).show();
+   else if(w==3)saveLogin();
+   else if(w==4)fillLogin();
+   else if(w==5)new AlertDialog.Builder(this).setMessage("Eliminare le credenziali memorizzate su questo dispositivo?").setNegativeButton("Annulla",null).setPositiveButton("Elimina",(x,y)->{try{vault.clear();toast("Credenziali eliminate.");}catch(Exception e){toast("Impossibile eliminare le credenziali. Cancella i dati dell'app dalle impostazioni Android.");}}).show();
+   else new AlertDialog.Builder(this).setTitle("IPTM Mobile 1.0.1").setMessage("Client della console IPTM. Firewall, QoS e configurazioni rimangono sul gateway. Nessuna modifica automatica alle policy. HTTP richiede una rete fidata o una VPN.").setPositiveButton("OK",null).show();
   }).show();
+ }
+ private void saveLogin(){
+  if(server==null||web==null){toast("Collega prima il gateway.");return;}
+  final URI gateway=server;
+  LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);fields.setPadding(dp(24),dp(8),dp(24),dp(8));
+  EditText user=new EditText(this);user.setSingleLine(true);user.setHint("Utente");user.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_NORMAL);fields.addView(user);
+  EditText password=new EditText(this);password.setSingleLine(true);password.setHint("Password");password.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);fields.addView(password);
+  user.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Memorizza credenziali").setMessage("Salvataggio cifrato nel dispositivo, associato a "+gateway.getHost()+":"+ServerAddress.port(gateway)+". Il codice 2FA non viene memorizzato. "+(ServerAddress.cleartext(gateway)?"HTTP non cifra il traffico: usa una rete di amministrazione fidata o WireGuard.":"")).setView(fields).setNegativeButton("Annulla",null).setPositiveButton("Salva",null).create();
+  if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+  dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   if(user.length()==0||password.length()==0){toast("Inserisci utente e password.");return;}
+   if(!gateway.equals(server)){dialog.dismiss();return;}
+   try{vault.save(gateway.toString(),user.getText().toString(),password.getText().toString());password.getText().clear();dialog.dismiss();toast("Credenziali memorizzate. Usa Menu > Compila accesso.");}catch(Exception e){toast("Salvataggio non riuscito.");}
+  }));
+  dialog.setOnDismissListener(d->password.getText().clear());dialog.show();
+ }
+ private void fillLogin(){
+  final WebView view=web;final URI gateway=server;
+  if(view==null||gateway==null||!vault.has()){toast("Nessuna credenziale memorizzata. Usa Menu > Memorizza credenziali.");return;}
+  if(!ServerAddress.sameOrigin(gateway,view.getUrl())){toast("Apri la pagina di accesso IPTM.");return;}
+  try{
+   URI current=URI.create(view.getUrl());if(!gateway.getRawPath().equals(current.getRawPath())){toast("Apri la pagina di accesso IPTM.");return;}
+   org.json.JSONObject credentials=vault.load(gateway.toString());
+   String origin=gateway.getScheme()+"://"+gateway.getRawAuthority();
+   String js="(function(){try{const expected=new URL("+org.json.JSONObject.quote(origin)+");if(location.origin!==expected.origin||location.pathname!=="+org.json.JSONObject.quote(gateway.getRawPath())+")return false;"
+    +"const forms=Array.from(document.forms).filter(f=>{const a=f.querySelector('input[type=hidden][name=action][value=login]');const u=f.querySelector('input[name=user][autocomplete=username]');const p=f.querySelector('input[type=password][name=pw][autocomplete=current-password]');const csrf=f.querySelector('input[type=hidden][name=csrf]');const target=new URL(f.action,location.href);return a&&u&&p&&csrf&&f.method.toLowerCase()==='post'&&target.origin===expected.origin&&target.pathname===location.pathname;});if(forms.length!==1)return false;"
+    +"const f=forms[0];const u=f.querySelector('input[name=user]');const p=f.querySelector('input[name=pw]');if(u.disabled||p.disabled||u.readOnly||p.readOnly||!u.getClientRects().length||!p.getClientRects().length)return false;"
+    +"u.value="+org.json.JSONObject.quote(credentials.getString("user"))+";p.value="+org.json.JSONObject.quote(credentials.getString("password"))+";return true;}catch(e){return false;}})()";
+   view.evaluateJavascript(js,result->{if(view==web&&gateway.equals(server))toast("true".equals(result)?"Credenziali compilate. Premi Entra e inserisci il codice 2FA, se richiesto.":"Modulo di accesso IPTM non riconosciuto.");});
+  }catch(Exception e){toast("Credenziali non utilizzabili. Memorizzale nuovamente.");}
  }
  private void requestDownload(String url,String disposition,String mime){
   if(pendingDownload!=null||!ServerAddress.sameOrigin(server,url)){toast("Download non supportato o esterno.");return;}
