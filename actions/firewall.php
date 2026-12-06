@@ -235,6 +235,7 @@ case 'rule_op': {
                 flash('Usa una sessione amministrativa IPv4 per cambiare IPv6, altrimenti potresti perdere la connessione.', 'err'); break;
             }
             if (is_file(DATA_DIR . '/pending.json')) { flash('Conferma o annulla prima il rollback firewall in sospeso.', 'err'); break; }
+            if($mode==='enable'&&($guardError=iptm_vpn_guard_ipv6_live(S_get()))!==''){flash($guardError,'err');break;}
             [$rc,$out,$err] = priv('ipv6-control', null, ['apply', $mode, $remote]);
             audit('ipv6 kernel apply ' . $mode . ' rc=' . $rc);
             flash($rc === 0 ? 'Modifica IPv6 avviata. Verifica la connettività da IPv4 e conferma entro 120 secondi o verrà ripristinato lo stato precedente.' : 'Modifica IPv6 non eseguita: ' . herr($out . $err), $rc === 0 ? 'ok' : 'err');

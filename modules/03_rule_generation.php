@@ -4,7 +4,7 @@
 //   # >>> IPTM:<id> ...   /   # <<< IPTM:<id>
 // dentro rules.v4. Il resto del file (le tue regole) non viene toccato.
 function S_def(): array {
-    return ['iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'wg_profiles4' => '', 'wg_profiles_enabled' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
+    return ['iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'wg_egress4'=>'', 'wg_egress6'=>'', 'wg_profiles4' => '', 'wg_profiles_enabled' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
         'spi' => 0, 'antispoof' => 0, 'antispoof_mc' => 0, 'spoof_on' => 0, 'spoof_if' => '', 'spoof_nets' => '', 'invalid' => 0, 'blockping' => 0, 'ident' => 0, 'multicast' => 0,
         'icmp_limit' => 0, 'icmp_echo_rate' => '2/sec', 'icmp_echo_burst' => 5, 'icmp_other_rate' => '5/sec', 'icmp_other_burst' => 10, 'igmp_accept' => 0,
         'lan_tcp_accept' => 0, 'docker_accept' => 0, 'docker_nets' => '172.16.0.0/12', 'bcast_accept' => 0, 'dhcp_accept' => 1, 'coap_accept' => 0, 'lan_out_fwd' => 0, 'cs_set_match' => 0,
@@ -906,6 +906,7 @@ function v_ok(string $t, string $v): bool {
         case 'macs': return $v === '' || (bool)preg_match('/^([0-9a-f]{2}(:[0-9a-f]{2}){5})(,[0-9a-f]{2}(:[0-9a-f]{2}){5})*$/D', $v);
         case 'ifs': return $v === '' || (bool)preg_match('/^[A-Za-z0-9_.+-]{1,15}(,[A-Za-z0-9_.+-]{1,15})*$/D', $v);
         case 'lanmap': return iptm_lan_ingress_map_valid($v);
+        case 'vpn_guard4': case 'vpn_guard6': try {iptm_vpn_guard_scopes($v,$t==='vpn_guard4'?4:6);return true;}catch(InvalidArgumentException $e){return false;}
         case 'wgprofiles4': try {iptm_wg_profiles4_parse($v);return true;}catch(InvalidArgumentException $e){return false;}
         case 'hosts4': case 'hosts6': try {iptm_protocol_exception_hosts($v,$t==='hosts4'?4:6);return true;}catch(InvalidArgumentException $e){return false;}
         case 'chain': return $v === '' || (preg_match('/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,27}$/D', $v) && !in_array($v, CHAIN_RESERVED, true));   // niente "-" iniziale né nomi di target/catene built-in
@@ -1065,6 +1066,47 @@ function iptm_wg_internet_rules(array $S): array {
     $rules=[];foreach($sources as $source)array_push($rules,...iptm_vpn_pair($wg,$wan,$source,''));
     return $rules;
 }
+
+/** Strict, source-scoped egress ceiling. Does not grant forwarding or set routes. */
+function iptm_vpn_guard_scopes(mixed $raw,int $family,bool $strict=true): array {
+    if(!in_array($family,[4,6],true)||!is_string($raw)||strlen($raw)>4096)throw new InvalidArgumentException('VPN: elenco sorgenti non valido.');
+    if($raw==='')return [];
+    $items=explode(',',$raw);if(count($items)>64)throw new InvalidArgumentException('VPN: troppe sorgenti.');
+    $width=$family===4?32:128;$out=[];
+    foreach($items as $item){
+        $item=trim($item);
+        if(!preg_match('~^([^/]+)(?:/([1-9][0-9]{0,2}))?$~D',$item,$m)||!filter_var($m[1],FILTER_VALIDATE_IP,$family===4?FILTER_FLAG_IPV4:FILTER_FLAG_IPV6))throw new InvalidArgumentException('VPN: IP/prefisso non valido.');
+        $bits=isset($m[2])?(int)$m[2]:$width;
+        if($bits<1||$bits>$width)throw new InvalidArgumentException('VPN: prefisso non valido.');
+        $original=inet_pton($m[1]);$bin=$original;
+        for($i=$bits;$i<$width;$i++){$byte=intdiv($i,8);$bin[$byte]=chr(ord($bin[$byte])&~(1<<(7-$i%8)));}
+        if($strict&&$original!==$bin)throw new InvalidArgumentException('VPN: indicare un indirizzo di rete canonico, non un host con maschera più ampia.');
+        $net=inet_ntop($bin).'/'.$bits;$out[$net]=$net;
+    }
+    return array_values($out);
+}
+function iptm_vpn_guard_plan(array $S,int $family,?array $V=null): array {
+    $key=$family===4?'wg_egress4':'wg_egress6';
+    $scopes=iptm_vpn_guard_scopes($S[$key]??'',$family);if(!$scopes)return [];
+    $wg=$S['wg_if']??'';
+    if(!is_string($wg)||!iptm_wg_interface_valid($S))throw new InvalidArgumentException('VPN: interfaccia tunnel non distinta.');
+    if($family===4){
+        $lan=iptm_trusted_lan_nets((string)($S['lan_nets']??''));
+        foreach($scopes as $scope)if(!iptm_scope_within_lan($scope,$lan))throw new InvalidArgumentException('VPN: sorgente IPv4 fuori dalle reti LAN configurate.');
+    }else{
+        $V=$V??(is_array($S['v6']??null)?$S['v6']:[]);
+        if(($V['mode']??'')!=='router'||empty($V['on'])||($V['wg_if']??$wg)!==$wg||!iptm_policy_interface((string)($V['lan_if']??''))||in_array($wg,[$V['lan_if']??'',$V['wan_if']??''],true))throw new InvalidArgumentException('VPN: configurare prima IPv6 router con lo stesso tunnel e LAN distinta.');
+        $lan=iptm_vpn_guard_scopes($V['lan_prefix']??'',6,false);
+        foreach($scopes as $scope){
+            [$ip,$bits]=explode('/',$scope,2);$bits=(int)$bits;
+            if(!(($bits>=3&&iptm_prefix_contains_host('2000::/3',$ip))||($bits>=7&&iptm_prefix_contains_host('fc00::/7',$ip))))throw new InvalidArgumentException('VPN: sorgente IPv6 non unicast globale/ULA.');
+            $inside=false;foreach($lan as $net){$prefix=(int)explode('/',$net,2)[1];if($bits>=$prefix&&iptm_prefix_contains_host($net,$ip)){$inside=true;break;}}
+            if(!$inside)throw new InvalidArgumentException('VPN: sorgente IPv6 fuori dai prefissi LAN configurati.');
+        }
+    }
+    return array_map(static fn($net)=>"-A FORWARD -s $net ! -o $wg -j DROP",$scopes);
+}
+
 function iptm_wg_forward_rules(array $S): array {
     $iface=(string)($S['wg_if']??'');
     if(empty($S['wg_on'])||!iptm_wg_interface_valid($S))return [];
@@ -1441,6 +1483,7 @@ function iptm_settings_cross_validate(array $S): array {
     $dnsIp = trim((string)($S['dns_ip'] ?? ''));
     $err=array_merge($err,iptm_ingress_map_errors($S));
     try{iptm_nat_zone_map($S);}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
+    foreach([4,6] as $family)try{iptm_vpn_guard_plan($S,$family);}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
     try{if(isset($S['wg_profiles4'])&&!is_string($S['wg_profiles4']))throw new InvalidArgumentException('Profili VPN: valore non valido.');iptm_wg_profiles4_checked(settings_with_defaults($S));}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
     foreach([4,6] as $family)try{iptm_host_egress_plan($S,$family);}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
     foreach(['host_egress_tcp6'=>'ports','host_egress_udp6'=>'ports','host_egress_allow6'=>'hosts6'] as $key=>$kind)if(isset($S[$key])&&(!is_string($S[$key])||!v_ok($kind,$S[$key])))$err[]=$key.' (valore non valido)';
@@ -1714,6 +1757,7 @@ function iptm_host_egress_integrity(string $text,array $S,int $family): string {
     }catch(Throwable $e){return 'Restrizioni OUTPUT IPv'.$family.': '.$e->getMessage().'. Rigenera la bozza; nessuna applicazione.';}
 }
 function gen_sections(array $S): array {
+    foreach([4,6] as $family)iptm_vpn_guard_plan($S,$family);
     // Reject malformed active service rows before default normalization can drop them.
     foreach (['svc_in','svc_fwd'] as $key) if (array_key_exists($key,$S)) {
         if (!is_array($S[$key])||count($S[$key])>2048) throw new RuntimeException('Elenco servizi non valido o troppo grande: '.$key);
@@ -1781,6 +1825,8 @@ function gen_sections(array $S): array {
     };
     try{$wgPlan=iptm_wg_profiles4_plan($S);}catch(InvalidArgumentException $e){throw new RuntimeException($e->getMessage(),0,$e);}
     foreach($wgPlan as [$id,$chain,$rules])$add($id,'VPN IPv4: limite individuale peer','filter',$chain,'top',99,$rules);
+    $guard4=iptm_vpn_guard_plan($S,4);
+    if($guard4){$add('wg-egress-guard','VPN: limite uscita per sorgente','filter','FORWARD','top',0,$guard4);$warn[]='Limite uscita tunnel: blocca anche i flussi già stabiliti fuori dal tunnel. Non crea route o permessi. Verificare IPv6, DNS locale e indirizzi dei client.';}
     if(iptm_wg_profiles4_enabled($S))$warn[]='WireGuard: profili IPv4 individuali attivi per nuove connessioni; occorrono anche le autorizzazioni VPN/servizi. Se IPv6 è disponibile, configurare e applicare prima i profili IPv6; le sessioni già stabilite non sono limitate dai profili.';
     // $W: regole "solo dal/verso il lato WAN" (segnaposto {W}). Interfacce separate -> -i/-o WAN; interfaccia unica -> catena IPTM-WAN-* con RETURN per le LAN.
     $W = function (string $id, string $title, string $t, string $c, string $an, int $pr, array $bodies, string $d = 'i') use (&$wanc, $S, $single, $add) {
@@ -2566,6 +2612,7 @@ function iptm_filter_phase(string $id): int {
         'manual-fw' => IptmFilterPhase::THREAT_BLOCK,
         'manual-out' => IptmFilterPhase::THREAT_BLOCK,
         'host-egress-jump' => IptmFilterPhase::RESTRICTION,
+        'wg-egress-guard' => IptmFilterPhase::RESTRICTION,
         'bl-jump-in' => IptmFilterPhase::THREAT_BLOCK,
         'bl-jump-fw' => IptmFilterPhase::THREAT_BLOCK,
         'bl-jump-fw-d' => IptmFilterPhase::THREAT_BLOCK,

@@ -165,8 +165,49 @@ function iptm_trial_timeout_field(string $family): string {
 }
 /** Shared, read-only policy consistency checks: apply and commit must enforce
  * identical constraints. Runtime set contents are verified separately. */
+
+/** Match the exact deny shape in either common iptables-save argument order. */
+function iptm_vpn_guard_rule_key(string $rule,int $family): ?string {
+    if(preg_match('/^-A FORWARD -s (\S+) ! -o ([A-Za-z0-9_.-]+) -j DROP$/D',$rule,$m)){$scope=$m[1];$iface=$m[2];}
+    elseif(preg_match('/^-A FORWARD ! -o ([A-Za-z0-9_.-]+) -s (\S+) -j DROP$/D',$rule,$m)){$scope=$m[2];$iface=$m[1];}
+    else return null;
+    try{$nets=iptm_vpn_guard_scopes($scope,$family,false);if(count($nets)!==1||!iptm_policy_interface($iface))return null;return $nets[0].'|'.$iface;}catch(Throwable $e){return null;}
+}
+function iptm_vpn_guard_integrity(string $text,array $S,int $family): string {
+    try{
+        $expected=iptm_vpn_guard_plan($S,$family);
+        if(!$expected)return '';
+        $filter=iptm46_index($text)['filter'];$actual=$filter['FORWARD']['rules']??[];
+        $pending=[];$counts=[];
+        foreach($expected as $r){$k=iptm_vpn_guard_rule_key($r,$family);if($k===null)throw new RuntimeException('piano non riconoscibile');$pending[$k]=true;$counts[$k]=0;}
+        foreach($actual as $r){
+            $k=iptm_vpn_guard_rule_key($r,$family);
+            if($k!==null&&isset($counts[$k])){$counts[$k]++;unset($pending[$k]);continue;}
+            if(!$pending)continue;
+            // No preceding ACCEPT, builtin RETURN, goto or unknown side effects.
+            if(!preg_match('/^-A FORWARD (.+)$/D',$r,$m)||!iptm_antispoof_is_jump($m[1]))throw new RuntimeException('precedenza FORWARD non verificabile');
+            $target=iptm_shadow_target($m[1]);
+            if(in_array($target,['DROP','REJECT','LOG','NFLOG','ULOG'],true))continue;
+            if($target!==null&&iptm_antispoof_deny_chain($target,$filter))continue;
+            throw new RuntimeException('possibile bypass prima del limite uscita');
+        }
+        if($pending||array_filter($counts,static fn($n)=>$n!==1))throw new RuntimeException('restrizione mancante o duplicata');
+        return '';
+    }catch(Throwable $e){return 'Limite uscita VPN IPv'.$family.': '.$e->getMessage().'. Rigenera e verifica la bozza; nessuna applicazione.';}
+}
+function iptm_vpn_guard_ipv6_live(array $S): string {
+    if(empty($S['wg_egress4']))return '';
+    try{
+        if(!iptm_vpn_guard_plan($S,6))return 'Limite uscita VPN: IPv6 richiede sorgenti esplicite corrispondenti; nessuna applicazione IPv4/abilitazione IPv6.';
+        [$rc,$live]=priv('save6');
+        if($rc!==0||!is_string($live)||iptm_vpn_guard_integrity($live,$S,6)!=='')return 'Limite uscita VPN: guardia IPv6 attiva non verificata. Applicare prima IPv6; nessuna applicazione IPv4/abilitazione IPv6.';
+        return '';
+    }catch(Throwable $e){return 'Limite uscita VPN: configurazione IPv6 non verificabile.';}
+}
+
 function iptm_managed_policy_integrity(string $text,array $S,string $family): string {
     if(!in_array($family,['4','6'],true))return 'Famiglia firewall non valida.';
+    if(($bad=iptm_vpn_guard_integrity($text,$S,(int)$family))!=='')return $bad;
     if(($bad=iptm_host_egress_integrity($text,$S,(int)$family))!=='')return $bad;
     if(($bad=iptm_antispoof_integrity($text,$S,(int)$family))!=='')return $bad;
     if($family==='6')return iptm_wg6_integrity($text,$S);
@@ -996,7 +1037,9 @@ function iptm_wg6_integrity(string $text,array $S,bool $runtime=false): string {
 /** Cross-family preflight. Existing IPv4 restrictions cannot be promoted while
  * IPv6 is available but its equivalent ceiling is not verified in the kernel. */
 function iptm_wg6_live_guard(array $S): string {
-    if(!iptm_wg_profiles4_enabled($S)||iptm_gateway_ipv6_disabled())return '';
+    if(iptm_gateway_ipv6_disabled())return '';
+    if(($bad=iptm_vpn_guard_ipv6_live($S))!=='')return $bad;
+    if(!iptm_wg_profiles4_enabled($S))return '';
     [$rc,$live]=priv('save6');
     if($rc!==0||!is_string($live)||trim($live)==='')return 'Profili VPN: stato IPv6 del kernel non verificabile. Nessuna applicazione IPv4.';
     if(iptm_wg6_integrity($live,$S,true)!=='')return 'Profili VPN: applicare prima la bozza IPv6 con i profili corrispondenti. La guardia IPv6 attiva non coincide con la configurazione; nessuna applicazione IPv4.';
@@ -1028,6 +1071,7 @@ function v6_gen(array $V,array $iotPolicies=[],array $iotExceptions=[],array $pr
     $core=[];foreach (['INPUT','FORWARD'] as $c) $core[$c]=iptm_filter_core($c,6);
     foreach (['loop','invalid','antispoof-core'] as $phase) foreach ($core as $rules) array_push($L,...$rules[$phase]);
     foreach($wg6 as $rules)array_push($L,...$rules);
+    array_push($L,...iptm_vpn_guard_plan($protocolExceptions,6,$V));
     if (!empty($V['bogon']) && iptm_antispoof_public6($V)) foreach (['INPUT','FORWARD'] as $c) foreach (['::1/128','fc00::/7','2001:db8::/32'] as $n) $L[] = "-A $c -i $wan -s $n -j DROP";
     if(!empty($V['bogon']))foreach(iptm_antispoof_bindings6_live($V) as $net=>$iface)foreach(['INPUT','FORWARD'] as $c)$L[]="-A $c ! -i $iface -s $net -j DROP";
     if (!empty($V['crowdsec'])) {

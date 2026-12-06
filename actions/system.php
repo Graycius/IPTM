@@ -56,6 +56,10 @@ case 'sec_preset': {
                 if (!v_ok($t, $v) || ($t === 'port' && $v === '')) $err[] = $k; else $S[$k] = $v;
             }
             if ($sec === 'vpn') {
+                $oldGuard=S_get();
+                if((!empty($oldGuard['wg_egress4'])||!empty($oldGuard['wg_egress6']))&&
+                    (($oldGuard['wg_egress4']??'')!==($S['wg_egress4']??'')||($oldGuard['wg_egress6']??'')!==($S['wg_egress6']??'')||($oldGuard['wg_if']??'')!==($S['wg_if']??''))&&($_POST['wg_egress_change_confirm']??null)!=='1')
+                    $err[]='Confermare esplicitamente la modifica della restrizione uscita VPN.';
                 if (!array_key_exists('wg_profiles4',$_POST)) $err[]='Campo profili VPN mancante: ricaricare il modulo.';
                 $was=iptm_wg_profiles4_enabled(S_get());
                 if (empty($S['wg_profiles_enabled']) && !empty($S['wg_profiles4'])) $err[]='Attivare i profili individuali oppure rimuoverli prima di disattivare.';

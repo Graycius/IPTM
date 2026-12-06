@@ -172,7 +172,7 @@ const SEC_FIELDS = [
         'stealth' => 'b', 'synproxy' => 'b', 'sp_ports' => 'ports', 'tarpit' => 'b', 'dns_rebind' => 'b', 'raw_invalid' => 'b', 'arp_protect' => 'b', 'tcp_fastopen_off' => 'b', 'glob_new_limit' => 'b', 'gn_rate' => 'n:1:100000', 'gn_burst' => 'n:1:100000'],
     'forward' => ['loopback' => 'b', 'dmz_on' => 'b', 'dmz_ip' => 'ip', 'dmz_excl' => 'ports'],
     'access' => [], 'fwdtable' => [], 'router' => [],
-    'vpn' => ['wg_profiles4'=>'wgprofiles4', 'wg_profiles_enabled'=>'b', 'wg_dns' => 'b', 'wg_dns_ip' => 'ip', 'wg_on' => 'b', 'wg_port' => 'port', 'wg_if' => 'if', 'wg_input' => 'b', 'wg_lan' => 'b', 'wg_internet' => 'b', 'wg_lan_to_vpn' => 'b', 'wg_local_tcp' => 'ports', 'wg_local_udp' => 'ports', 'wg_net' => 'nets', 'wg_fwd_nets' => 'nets', 'wg_fwd_tcp' => 'ports', 'wg_fwd_udp' => 'ports'],
+    'vpn' => ['wg_egress4'=>'vpn_guard4','wg_egress6'=>'vpn_guard6','wg_profiles4'=>'wgprofiles4', 'wg_profiles_enabled'=>'b', 'wg_dns' => 'b', 'wg_dns_ip' => 'ip', 'wg_on' => 'b', 'wg_port' => 'port', 'wg_if' => 'if', 'wg_input' => 'b', 'wg_lan' => 'b', 'wg_internet' => 'b', 'wg_lan_to_vpn' => 'b', 'wg_local_tcp' => 'ports', 'wg_local_udp' => 'ports', 'wg_net' => 'nets', 'wg_fwd_nets' => 'nets', 'wg_fwd_tcp' => 'ports', 'wg_fwd_udp' => 'ports'],
 ];
 const BUILTIN = ['filter' => ['INPUT', 'FORWARD', 'OUTPUT'], 'nat' => ['PREROUTING', 'INPUT', 'OUTPUT', 'POSTROUTING'],
     'mangle' => ['PREROUTING', 'INPUT', 'FORWARD', 'OUTPUT', 'POSTROUTING'], 'raw' => ['PREROUTING', 'OUTPUT'],
