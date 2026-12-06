@@ -2,7 +2,6 @@
 // Run from a checkout: php installer/setup/test_security_lab.php
 require_once __DIR__.'/../../modules/02_rule_model.php';
 require_once __DIR__.'/../../modules/09_packet_tracer.php';
-require_once __DIR__.'/../../modules/security_lab.php';
 function check_lab(bool $ok,string $label):void {if(!$ok){fwrite(STDERR,"FAIL $label\n");exit(1);}echo "PASS $label\n";}
 $p=['family'=>'4','flow'=>'local','in'=>'wan0','out'=>'','src'=>'198.51.100.10','dst'=>'192.0.2.1','sport'=>'49152','dport'=>'22','proto'=>'tcp','state'=>'NEW','direction'=>'ORIGINAL','local_ips'=>['192.0.2.1'],'local_ip'=>'192.0.2.1'];
 $base="*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n";
