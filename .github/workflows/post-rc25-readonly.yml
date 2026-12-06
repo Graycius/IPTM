@@ -27,6 +27,7 @@ jobs:
           php tests/acl_identity_test.php
           php tests/vpn_egress_guard_test.php
           php tests/device_history_test.php
+          php tests/conntrack_pressure_test.php
       - name: Aggregate observer tests
         run: python3 tests/aggregate_observer_test.py
       - name: WAN runtime tests
