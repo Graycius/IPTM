@@ -16,4 +16,12 @@ n11check(iptm_nat11_integrity(str_replace('-j SNAT --to-source 192.0.2.10','-j S
 foreach([['single_nic'=>1],['nat11'=>'192.0.2.1|192.168.1.10'],['nat11'=>'192.0.2.10|192.168.1.1'],['nat11'=>$s['nat11']."\n192.0.2.11|192.168.1.10"],['fwd'=>[['on'=>1,'ip'=>'192.168.1.10']]],['dmz_on'=>1,'dmz_ip'=>'192.168.1.10']] as $bad){
     try{iptm_nat11_plan(array_replace($s,$bad),$known);n11check(false,'reject conflicting setup');}catch(RuntimeException $e){}
 }
+$all=iptm_nat11_address_inventory('[{"ifname":"lo","addr_info":[{"family":"inet","local":"127.0.0.1","prefixlen":8}]},{"ifname":"docker0","addr_info":[{"family":"inet","local":"192.168.1.10","prefixlen":24}]}]');
+n11check(isset($all['docker0'],$all['lo']),'all interfaces');
+try{iptm_nat11_plan($s,$known+$all);n11check(false,'container local address');}catch(RuntimeException $e){}
+foreach(['192.168.1.0','192.168.1.255'] as $bad){
+    try{iptm_nat11_plan(array_replace($s,['nat11'=>'192.0.2.10|'.$bad]),$known);n11check(false,'network or broadcast');}catch(RuntimeException $e){}
+}
+try{iptm_nat11_address_inventory('[{"ifname":"eth0"}]');n11check(false,'incomplete inventory');}catch(RuntimeException $e){}
+n11check(!iptm_nat11_nonhost('192.0.2.10','192.0.2.10/31'),'point to point');
 echo "OK: routed IPv4 1:1 NAT plan".PHP_EOL;

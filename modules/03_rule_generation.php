@@ -106,13 +106,50 @@ function iptm_lan_ingress(array $S): string {
 
 /** Routed-address IPv4 1:1 NAT, without an address assignment or FILTER grant.
  * Restrict to a dedicated WAN and nonlocal, distinct addresses. */
+
+/** Full IPv4 inventory: unlike the UI inventory this includes loopback,
+ * containers, bridge devices and aliases. Refuse an incomplete source. */
+function iptm_nat11_address_inventory(string $json): array {
+    if(strlen($json)>1048576)throw new RuntimeException('NAT 1:1: inventario indirizzi troppo grande.');
+    $rows=json_decode($json,true,32,JSON_THROW_ON_ERROR);
+    if(!is_array($rows)||!array_is_list($rows)||!$rows||count($rows)>4096)throw new RuntimeException('NAT 1:1: inventario indirizzi non valido.');
+    $out=[];
+    foreach($rows as $r){
+        $name=$r['ifname']??null;$addresses=$r['addr_info']??null;
+        if(!is_string($name)||$name===''||strlen($name)>15||isset($out[$name])||!is_array($addresses)||!array_is_list($addresses)||count($addresses)>2048)throw new RuntimeException('NAT 1:1: interfaccia non interpretabile.');
+        $out[$name]=[];
+        foreach($addresses as $a){
+            if(($a['family']??null)!=='inet'||!is_string($a['local']??null)||!filter_var($a['local'],FILTER_VALIDATE_IP,FILTER_FLAG_IPV4)||!is_int($a['prefixlen']??null)||$a['prefixlen']<0||$a['prefixlen']>32)throw new RuntimeException('NAT 1:1: indirizzo non interpretabile.');
+            $out[$name][]=$a['local'].'/'.$a['prefixlen'];
+        }
+    }
+    return $out;
+}
+function iptm_nat11_live_addresses(): array {
+    [$rc,$out]=run([BIN_IP,'-j','-4','addr','show'],null,4.0,1048576);
+    if($rc!==0||!is_string($out))throw new RuntimeException('NAT 1:1: inventario completo non disponibile.');
+    return iptm_nat11_address_inventory($out);
+}
+function iptm_nat11_nonhost(string $ip,string $nets): bool {
+    $value=ip2long($ip);
+    foreach(explode(',',$nets) as $net){
+        [$addr,$prefix]=array_pad(explode('/',$net,2),2,'32');$bits=(int)$prefix;
+        // /31 and /32 have no conventional network/broadcast host exclusion.
+        if($bits<1||$bits>30||!filter_var($addr,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4))continue;
+        $mask=(0xffffffff<<(32-$bits))&0xffffffff;
+        $start=ip2long($addr)&$mask;$end=$start|(~$mask&0xffffffff);
+        if($value===$start||$value===$end)return true;
+    }
+    return false;
+}
+
 function iptm_nat11_plan(array $S,?array $known=null): array {
     $raw=$S['nat11']??'';
     if(!is_string($raw)||strlen($raw)>4096)throw new RuntimeException('NAT 1:1: elenco non valido.');
     if(trim($raw)==='')return [];
     $wan=$S['wan_if']??'';$lan=$S['lan_if']??'';
     if(!is_string($wan)||!is_string($lan)||!iptm_policy_interface($wan)||!iptm_policy_interface($lan)||$wan===$lan||!empty($S['single_nic'])||!in_array($wan,iptm_internet_egress_ifaces($S),true))throw new RuntimeException('NAT 1:1: WAN e LAN distinte obbligatorie.');
-    $known=$known??(function_exists('sys_ifaces')?sys_ifaces():[]);
+    $known=$known??iptm_nat11_live_addresses();
     if(!isset($known[$wan],$known[$lan])||!$known[$wan])throw new RuntimeException('NAT 1:1: interfacce non verificate.');
     $nets=iptm_trusted_lan_nets((string)($S['lan_nets']??''));
     if($nets==='')throw new RuntimeException('NAT 1:1: reti LAN assenti.');
@@ -131,6 +168,7 @@ function iptm_nat11_plan(array $S,?array $known=null): array {
             $oct=explode('.',$ip);
             if((int)$oct[0]===0||(int)$oct[0]===127||(int)$oct[0]>=224||($oct[0]==='169'&&$oct[1]==='254')||isset($local[$ip]))throw new RuntimeException('NAT 1:1: indirizzo locale, riservato o non unicast.');
         }
+        if(iptm_nat11_nonhost($int,$nets)||iptm_nat11_nonhost($ext,implode(',',(array)$known[$wan])))throw new RuntimeException('NAT 1:1: indirizzo di rete o broadcast non ammesso.');
         if($ext===$int||isset($external[$ext])||isset($internal[$int])||iptm_scope_within_lan($ext,$nets)||!iptm_scope_within_lan($int,$nets))throw new RuntimeException('NAT 1:1: associazione duplicata o fuori perimetro.');
         // A static mapping must never share a host with an auto-generated
         // DNAT forwarding grant that lacks the original destination match.
