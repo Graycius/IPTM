@@ -13,4 +13,5 @@ $bad=$v;$bad['vip']='192.168.10.255/24';invalid(fn()=>iptm_plan_vrrp($bad));$bad
 $v6=['family'=>6,'interface'=>'eth1','node_a'=>'2001:db8::2','node_b'=>'2001:db8::3','vip'=>'2001:db8::1/64','vrid'=>10];ck(count(iptm_plan_vrrp($v6)['rows'])===2);
 $pbr=['source'=>'2001:db8:1200:a::/64','lan'=>'eth1','wan'=>'eth0','gateway'=>'fe80::1','table'=>300,'priority'=>13000];
 ck(count(iptm_plan_pbr6($pbr)['rows'])===5);$pbr['wan']='eth1';invalid(fn()=>iptm_plan_pbr6($pbr));
+$proxy=['address'=>'192.0.2.99','wan'=>'eth0','downstream'=>'eth1','upstream_peer'=>'192.0.2.2'];ck(count(iptm_plan_proxyarp($proxy)['rows'])===3);$proxy['downstream']='eth0';invalid(fn()=>iptm_plan_proxyarp($proxy));
 echo "OK: advanced network candidate validation\n";

@@ -287,9 +287,65 @@ def pbr6_undo_absent(command,*,runner=None):
     return False
 
 
+
+def validate_proxyarp(raw,live,*,assigned=()):
+    """Explicit routed proxy neighbours only; no global proxy_arp or route changes."""
+    if not isinstance(raw,list) or len(raw)>32:raise NetworkError('Proxy ARP: massimo 32 associazioni')
+    if not raw:return []
+    names=physical(live);local,connected=exists_ipv4(live)
+    default_wans={x.get('dev') for x in live['default']}
+    used=set();result=[]
+    for row in raw:
+        typed(row,{'address','wan','downstream','upstream_peer'},('address','wan','downstream','upstream_peer'))
+        wan=nic(row['wan']);down=nic(row['downstream'])
+        if wan==down or wan not in default_wans or down in protected(live) or any(dev not in names or dev in assigned or names[dev].get('master') for dev in (wan,down)):
+            raise NetworkError('Proxy ARP: WAN di default e downstream esistenti, distinti, non slave')
+        for k in ('address','upstream_peer'):
+            if not isinstance(row[k],str):raise NetworkError('Proxy ARP: indirizzo non valido')
+        address=ipaddress.IPv4Address(pure_ip(row['address']));peer=ipaddress.IPv4Address(pure_ip(row['upstream_peer']))
+        if address==peer or any(a.is_link_local or a.is_reserved or str(a) in local for a in (address,peer)):
+            raise NetworkError('Proxy ARP: indirizzo locale, riservato o peer coincidente')
+        nets=[net for iface,net in connected if iface==wan and net.prefixlen<31]
+        if not any(address in net and peer in net and all(a not in (net.network_address,net.broadcast_address) for a in (address,peer)) for net in nets):
+            raise NetworkError('Proxy ARP: peer e indirizzo richiesto devono essere host della stessa subnet WAN')
+        key=(wan,str(address))
+        if key in used:raise NetworkError('Proxy ARP: associazione duplicata')
+        used.add(key)
+        result.append({'kind':'proxyarp','address':str(address),'wan':wan,'downstream':down,'upstream_peer':str(peer)})
+    return result
+
+def proxyarp_entries(wan,*,runner=None):
+    rows=cmd_json(['ip','-j','-4','neigh','show','proxy','dev',wan],runner)
+    if not isinstance(rows,list) or any(not isinstance(x,dict) or not isinstance(x.get('dst'),str) for x in rows):
+        raise NetworkError('Proxy ARP: inventario non interpretabile')
+    return {str(ipaddress.IPv4Address(x['dst'])) for x in rows}
+
+def check_proxyarp_reservations(steps,*,runner=None):
+    if not steps:return
+    if run(['sysctl','-n','net.ipv4.ip_forward'],runner=runner).stdout.strip()!='1':
+        raise NetworkError('Proxy ARP: forwarding IPv4 non attivo')
+    for step in steps:
+        wan=step['wan'];address=step['address']
+        if run(['sysctl','-n',f'net/ipv4/conf/{wan}/forwarding'],runner=runner).stdout.strip()!='1':
+            raise NetworkError('Proxy ARP: forwarding WAN non attivo')
+        if address in proxyarp_entries(wan,runner=runner):
+            raise NetworkError('Proxy ARP: entry esistente, nessuna sovrascrittura')
+        routes=cmd_json(['ip','-j','-4','route','get',address,'from',step['upstream_peer'],'iif',wan],runner)
+        if not isinstance(routes,list) or len(routes)!=1 or not isinstance(routes[0],dict) or routes[0].get('dev')!=step['downstream'] or routes[0].get('type','unicast')!='unicast':
+            raise NetworkError('Proxy ARP: il kernel non instrada il target verso il downstream dichiarato; NAT on-link senza route non supportato')
+
+def proxyarp_commands(step):
+    suffix=['proxy',step['address'],'dev',step['wan']]
+    return [(['ip','-4','neigh','add']+suffix,['ip','-4','neigh','del']+suffix)]
+
+def proxyarp_undo_absent(command,*,runner=None):
+    try:return command[5] not in proxyarp_entries(command[7],runner=runner)
+    except (ValueError,TypeError,IndexError,OSError,NetworkError):return False
+
+
 def validate_config(raw, live):
     """Reject missing hardware, subnet collisions and destructive physical operations."""
-    typed(raw,{'schema','vlans','aliases','bridges','bonds','firewall','dhcp','wan','pbr6'},('schema',))
+    typed(raw,{'schema','vlans','aliases','bridges','bonds','firewall','dhcp','wan','pbr6','proxyarp'},('schema',))
     if raw['schema']!=1:raise NetworkError('Schema rete non supportato')
     names=physical(live); management=protected(live)
     already_ip,connected=exists_ipv4(live)
@@ -446,6 +502,7 @@ def validate_config(raw, live):
                               local_addresses=set(already_ip)|{str(ipaddress.IPv4Interface(x['address']).ip) for x in steps if x.get('address')})
         steps.append({'kind':'wan','source':source,'mode':mode,'uplinks':uplinks,'preferences':prefs})
     steps.extend(validate_pbr6(raw.get('pbr6',[]),live,assigned=assigned))
+    steps.extend(validate_proxyarp(raw.get('proxyarp',[]),live,assigned=assigned))
     dhcp=raw.get('dhcp',{})
     if dhcp:
         from network_audit import validate_dhcp
@@ -482,7 +539,7 @@ def validate_config(raw, live):
     # stable MAC addresses and to the current management default gateway.
     physical_ref=set()
     for step in steps:
-        for key in ('parent','interface','source','lan','wan'):
+        for key in ('parent','interface','source','lan','wan','downstream'):
             if step.get(key) in names:physical_ref.add(step[key])
         physical_ref.update(n for n in step.get('ports',[]) if n in names)
         for x in step.get('uplinks',[]):
@@ -760,6 +817,7 @@ def network_command_list(step):
     if kind=='wan':
         return route_commands(step)
     if kind=='pbr6':return pbr6_commands(step)
+    if kind=='proxyarp':return proxyarp_commands(step)
     return []
 
 
@@ -1197,6 +1255,7 @@ def apply_plan(expected,*,runner=None,live=None):
     for step in validated['steps']:
         if step['kind']=='wan':check_wan_reservations(step,runner=runner)
     check_pbr6_reservations([step for step in validated['steps'] if step['kind']=='pbr6'],runner=runner)
+    check_proxyarp_reservations([step for step in validated['steps'] if step['kind']=='proxyarp'],runner=runner)
     if validated['hash']!=expected:raise NetworkError('Piano o hardware modificato')
     now=int(time.time())
     state={'schema':1,'version':VERSION,'status':'pending','token':secrets.token_hex(12),
@@ -1320,7 +1379,9 @@ def rollback_state(state,*,runner=None):
             if check.returncode==0:errors.append('Link non riconosciuto, intervento manuale: '+command[-1])
             continue
         p=run(command,runner=runner,check=False)
-        if p.returncode and command[:2]==['ip','-6'] and command[2] in ('route','rule'):
+        if p.returncode and command[:5]==['ip','-4','neigh','del','proxy']:
+            if not proxyarp_undo_absent(command,runner=runner):errors.append('rollback Proxy ARP non verificato')
+        elif p.returncode and command[:2]==['ip','-6'] and command[2] in ('route','rule'):
             if not pbr6_undo_absent(command,runner=runner):errors.append('rollback PBR IPv6 non verificato')
         elif p.returncode and not (command[0]=='ip' and 'del' in command):
             errors.append('rollback command failed: '+command[0])
@@ -1379,6 +1440,7 @@ def boot_recover(*,runner=None,live=None):
     for step in compiled['steps']:
         if step['kind']=='wan':check_wan_reservations(step,runner=runner)
     check_pbr6_reservations([step for step in compiled['steps'] if step['kind']=='pbr6'],runner=runner)
+    check_proxyarp_reservations([step for step in compiled['steps'] if step['kind']=='proxyarp'],runner=runner)
     state['status']='reconciling';state['boot_id']=boot_id();state['undo']=[]
     state['ports']=_snapshot_port_owners(compiled['steps'],live or get_live(runner))
     write_doc(STATE,state)

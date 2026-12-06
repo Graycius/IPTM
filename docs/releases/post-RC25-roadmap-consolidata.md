@@ -20,7 +20,7 @@
 
 | Area | Stato reale / criterio di chiusura |
 |---|---|
-| NAT 1:1 hairpin e proxy ARP | Hairpin sulla LAN primaria implementato e provato con ICMP in namespace; proxy ARP, ulteriori topologie e prove su host aperti |
+| NAT 1:1 hairpin e proxy ARP | Hairpin LAN primaria e Proxy ARP routed selettivo implementati; NAT 1:1 on-link senza route downstream, ulteriori topologie e prove host aperti |
 | NetFlow/IPFIX | Ricevitore UDP continuo locale + exporter DESTROY IPv4/IPv6 opt-in, aggregati 24h separati per chiusure. Template generici, NetFlow v9, interoperabilità esterna e test eventi reali sul gateway aperti |
 | Quarantena automatica | Implementata come limite preventivo FORWARD su VLAN dedicata, allowlist MAC esplicita, nessun ACCEPT, verifica IPv6; identità forte, accesso locale e isolamento L2 richiedono ulteriori controlli e test host |
 | Identificativi regole | UUID persistenti delle regole manuali IPv4 nella bozza e import/export delle regole attive; ID gruppi ACL e fingerprint per le generate, non UUID stabili delle espansioni o recupero dal kernel |
@@ -96,3 +96,7 @@ La prima prova HA aveva fallito per un PID file BFD condiviso tra i due processi
 ## PBR IPv6 statico transazionale
 
 Il piano web PBR6 produce JSON per il runtime console già protetto: `schema:1`, array `pbr6` di massimo otto profili. Sorgente globale/ULA /48–/128 entro prefisso LAN live, gateway WAN on-link, NIC distinte esistenti, tabelle 300–399, tre priorità 13000–13999 non sovrapposte. Prima di apply e recovery verifica che nessuna policy precedente possa aggirare la selezione. Route e regole hanno tag protocollo locale 242. La prima regola usa main con suppress_prefixlength 0 per mantenere rotte specifiche; la seconda usa la tabella dedicata e la terza prohibit evita il fallback alla default main se il lookup fallisce. Inversi esatti nel journal e watchdog esistente; fallimento delete IPv6 verificato e segnalato. Non è un rilevatore di guasti WAN, non applica NAT66 e non garantisce connettività del prefisso sorgente su altro ISP. La GUI è solo generatore, l'attivazione resta console. La prova in namespace usa route lookup reali e verifica rollback; non è traffico reale o test riavvio DietPi.
+
+## Proxy ARP selettivo routed
+
+Il piano web `proxyarp` genera il JSON per il runtime root console (massimo 32 entry). Il target e il peer devono essere host della stessa subnet WAN di default; downstream distinto e preesistente. Prima di apply/boot il kernel deve mostrare forwarding attivo, nessuna entry già esistente e route unicast verso il downstream per il target con ingresso WAN dal peer dichiarato. Il runtime aggiunge esclusivamente `ip neigh add proxy` per l'host e registra l'inverso esatto nel journal. Nessun sysctl globale, alias, route o permesso firewall viene aggiunto. Se la route è on-link sulla WAN, l'operazione è rifiutata: non tutte le topologie NAT 1:1 possono usare proxy neighbour Linux. Test reale con ARP e ICMP in namespace e rimozione dell'entry. Il runtime non può coordinare agenti esterni che modifichino contemporaneamente gli stessi oggetti kernel; serve proprietà esclusiva della configurazione durante trial e recovery.

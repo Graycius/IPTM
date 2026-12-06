@@ -405,6 +405,16 @@ function iptm_plan_pbr6(array $config): array {
     $plan=['schema'=>1,'pbr6'=>[['source'=>$source,'lan'=>$lan,'wan'=>$wan,'gateway'=>$gateway,'table'=>$table,'priority'=>$priority]]];
     return ['rows'=>[['RPDB interna','from '.$source.' iif '.$lan.' lookup main suppress_prefixlength 0 priority '.$priority],['RPDB WAN','lookup '.$table.' priority '.($priority+1)],['Fallback','prohibit priority '.($priority+2)],['Route candidata','default via '.$gateway.' dev '.$wan.' table '.$table],['Piano console JSON',json_encode($plan,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)]],'headers'=>['Elemento','Proposta'],'notice'=>'Candidato per il runtime root stage/apply/confirm con watchdog. La GUI non modifica route. Il kernel conserva le route più specifiche della main; lookup dedicato e prohibit evitano il fallback alla default main in assenza della route dedicata. Non rileva guasti del gateway e non effettua failover automatico, NAT66 o rinumerazione.'];
 }
+
+function iptm_plan_proxyarp(array $config): array {
+    iptm_plan_fields($config,['address','wan','downstream','upstream_peer']);
+    $a=iptm_plan_ip($config['address'],4);$peer=iptm_plan_ip($config['upstream_peer'],4);
+    $wan=iptm_plan_iface($config['wan']);$down=iptm_plan_iface($config['downstream']);
+    if($wan===$down||$a===$peer||!iptm_plan_unicast($a,4)||!iptm_plan_unicast($peer,4))throw new InvalidArgumentException('Proxy ARP: host distinti e due NIC richiesti.');
+    $plan=['schema'=>1,'proxyarp'=>[['address'=>$a,'wan'=>$wan,'downstream'=>$down,'upstream_peer'=>$peer]]];
+    return ['rows'=>[['Entry candidata',$a.' proxy su '.$wan],['Verifica routing',$peer.' → '.$a.' ingresso '.$wan.' uscita '.$down],['Piano console JSON',json_encode($plan,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)]],'headers'=>['Elemento','Proposta'],'notice'=>'Proxy ARP selettivo esclusivamente su route già esistente verso downstream. Il runtime rifiuta entry preesistenti, forwarding inattivo o route on-link sulla WAN. Nessun sysctl globale, nessuna route o regola ACCEPT creata. Un NAT 1:1 non implica da solo il routing richiesto. Attivazione solo in trial console.'];
+}
+
 function iptm_network_candidate(string $raw): array {
     if($raw===''||strlen($raw)>16384)throw new InvalidArgumentException('Piano vuoto o troppo grande.');
     $config=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
@@ -415,6 +425,7 @@ function iptm_network_candidate(string $raw): array {
         'pd'=>iptm_plan_pd($config['config']),
         'vrrp'=>iptm_plan_vrrp($config['config']),
         'pbr6'=>iptm_plan_pbr6($config['config']),
+        'proxyarp'=>iptm_plan_proxyarp($config['config']),
         default=>throw new InvalidArgumentException('Tipo piano non supportato.')
     };
 }
@@ -424,7 +435,8 @@ function iptm_network_candidate_panel(): void {
     $examples=[
         'pd'=>['prefix'=>'2001:db8:1200::/56','wan'=>'eth0','segments'=>[['interface'=>'eth1.10','id'=>'10'],['interface'=>'eth1.20','id'=>'20']]],
         'vrrp'=>['family'=>4,'interface'=>'eth1','node_a'=>'192.168.10.2','node_b'=>'192.168.10.3','vip'=>'192.168.10.1/24','vrid'=>10],
-        'pbr6'=>['source'=>'2001:db8:1200:10::/64','lan'=>'eth1.10','wan'=>'eth0','gateway'=>'fe80::1','table'=>300,'priority'=>13000]
+        'pbr6'=>['source'=>'2001:db8:1200:10::/64','lan'=>'eth1.10','wan'=>'eth0','gateway'=>'fe80::1','table'=>300,'priority'=>13000],
+        'proxyarp'=>['address'=>'192.0.2.99','wan'=>'eth0','downstream'=>'eth1','upstream_peer'=>'192.0.2.2']
     ];
     $kind=$_GET['candidate_kind']??'pd';if(!is_string($kind)||!isset($examples[$kind]))$kind='pd';
     foreach(array_keys($examples) as $k)echo iptm_view_link('multinic',strtoupper($k),['candidate_kind'=>$k]);
