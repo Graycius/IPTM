@@ -205,6 +205,29 @@ function iptm_vpn_guard_ipv6_live(array $S): string {
     }catch(Throwable $e){return 'Limite uscita VPN: configurazione IPv6 non verificabile.';}
 }
 
+
+function iptm_time_gate4_integrity(string $text,array $S): string {
+    try{
+        $plan=iptm_time_gate4_plan($S);if(!$plan)return '';
+        $filter=iptm46_index($text)['filter'];
+        $expected=$plan['FORWARD'];unset($plan['FORWARD']);
+        foreach($plan as $chain=>$rules)
+            if(($filter[$chain]['policy']??null)!=='-'||($filter[$chain]['rules']??null)!==$rules)throw new RuntimeException('contenuto catena temporale non conforme');
+        $pending=array_fill_keys($expected,true);$counts=array_fill_keys($expected,0);
+        foreach($filter['FORWARD']['rules']??[] as $r){
+            if(isset($counts[$r])){$counts[$r]++;unset($pending[$r]);continue;}
+            if(!$pending)continue;
+            if(!preg_match('/^-A FORWARD (.+)$/D',$r,$m)||!iptm_antispoof_is_jump($m[1]))throw new RuntimeException('precedenza non verificabile');
+            $target=iptm_shadow_target($m[1]);
+            if(in_array($target,['DROP','REJECT','LOG','NFLOG','ULOG'],true))continue;
+            if($target!==null&&iptm_antispoof_deny_chain($target,$filter))continue;
+            throw new RuntimeException('possibile bypass prima del limite temporale');
+        }
+        if($pending||array_filter($counts,static fn($n)=>$n!==1))throw new RuntimeException('regola mancante o duplicata');
+        return '';
+    }catch(Throwable $e){return 'Limiti temporali IPv4: '.$e->getMessage().'. Rigenera e verifica la bozza.';}
+}
+
 function iptm_managed_policy_integrity(string $text,array $S,string $family): string {
     if(!in_array($family,['4','6'],true))return 'Famiglia firewall non valida.';
     if(($bad=iptm_vpn_guard_integrity($text,$S,(int)$family))!=='')return $bad;
@@ -214,7 +237,7 @@ function iptm_managed_policy_integrity(string $text,array $S,string $family): st
         if(($bad=iptm_acl6_integrity($text,$S))!=='')return $bad;
         return iptm_wg6_integrity($text,$S);
     }
-    foreach(['iptm_wg_profiles4_integrity','iptm_aggregate_integrity','iptm_mac_opt_integrity'] as $verify)
+    foreach(['iptm_time_gate4_integrity','iptm_wg_profiles4_integrity','iptm_aggregate_integrity','iptm_mac_opt_integrity'] as $verify)
         if(($bad=$verify($text,$S))!=='')return $bad;
     return '';
 }

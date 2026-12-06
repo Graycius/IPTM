@@ -82,6 +82,14 @@ case 'sec_preset': {
                 if ($sec === 'forward') $S['fwd'] = $rows;
             }
             if ($sec === 'router') {
+                $timeRaw=$_POST['time_gate4']??null;
+                if(!is_string($timeRaw)||strlen($timeRaw)>8192)$err[]='Modulo limiti temporali incompleto o non valido.';
+                else{
+                    $timeRaw=trim($timeRaw);
+                    if(!empty($S['time_gate4'])&&$S['time_gate4']!==$timeRaw&&($_POST['time_gate4_confirm']??null)!=='1')$err[]='Confermare modifica dei limiti temporali esistenti.';
+                    $S['time_gate4']=$timeRaw;
+                    try{iptm_time_gate4_plan($S);}catch(Throwable $e){$err[]=$e->getMessage();}
+                }
                 foreach ([['svc_in', 's_in', false], ['svc_fwd', 's_fw', true]] as [$key, $pk, $fwd]) {
                     $rows = [];
                     foreach ((array)($_POST[$pk] ?? []) as $r) {

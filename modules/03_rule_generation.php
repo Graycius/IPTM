@@ -4,7 +4,7 @@
 //   # >>> IPTM:<id> ...   /   # <<< IPTM:<id>
 // dentro rules.v4. Il resto del file (le tue regole) non viene toccato.
 function S_def(): array {
-    return ['iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'wg_egress4'=>'', 'wg_egress6'=>'', 'wg_profiles4' => '', 'wg_profiles_enabled' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
+    return ['iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'time_gate4'=>'', 'wg_egress4'=>'', 'wg_egress6'=>'', 'wg_profiles4' => '', 'wg_profiles_enabled' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
         'spi' => 0, 'antispoof' => 0, 'antispoof_mc' => 0, 'spoof_on' => 0, 'spoof_if' => '', 'spoof_nets' => '', 'invalid' => 0, 'blockping' => 0, 'ident' => 0, 'multicast' => 0,
         'icmp_limit' => 0, 'icmp_echo_rate' => '2/sec', 'icmp_echo_burst' => 5, 'icmp_other_rate' => '5/sec', 'icmp_other_burst' => 10, 'igmp_accept' => 0,
         'lan_tcp_accept' => 0, 'docker_accept' => 0, 'docker_nets' => '172.16.0.0/12', 'bcast_accept' => 0, 'dhcp_accept' => 1, 'coap_accept' => 0, 'lan_out_fwd' => 0, 'cs_set_match' => 0,
@@ -1756,7 +1756,47 @@ function iptm_host_egress_integrity(string $text,array $S,int $family): string {
         return '';
     }catch(Throwable $e){return 'Restrizioni OUTPUT IPv'.$family.': '.$e->getMessage().'. Rigenera la bozza; nessuna applicazione.';}
 }
+
+/** A temporal ceiling for an existing IPv4 forwarding permission.
+ * Matches the original conntrack tuple in both packet directions. It never grants.
+ * Each line: LAN source|original destination|tcp/udp|single port|start UTC|end UTC.
+ */
+function iptm_time_gate4_plan(array $S): array {
+    $raw=$S['time_gate4']??'';
+    if(!is_string($raw)||strlen($raw)>8192)throw new RuntimeException('Limite temporale: elenco non valido.');
+    if(trim($raw)==='')return [];
+    $lan=iptm_trusted_lan_nets((string)($S['lan_nets']??''));
+    $lines=preg_split('/\r?\n/',trim($raw));if(count($lines)>32)throw new RuntimeException('Limite temporale: massimo 32 righe.');
+    $plan=['FORWARD'=>[]];$tuples=[];
+    foreach($lines as $line){
+        if(trim($line)==='')continue;
+        $fields=array_map('trim',explode('|',$line));
+        if(count($fields)!==6)throw new RuntimeException('Limite temporale: sei campi per riga.');
+        [$source,$dest,$proto,$port,$start,$end]=$fields;
+        $src=iptm_vpn_guard_scopes($source,4);$dst=iptm_vpn_guard_scopes($dest,4);
+        if(count($src)!==1||count($dst)!==1||!iptm_scope_within_lan($src[0],$lan)||!in_array($proto,['tcp','udp'],true)||$port===''||!v_ok('port',$port)||$start===''||$end==='')throw new RuntimeException('Limite temporale: sorgente LAN, destinazione, protocollo, porta e date espliciti obbligatori.');
+        // Exact hosts avoid ambiguity with overlapping independently timed subnet grants.
+        if(!str_ends_with($src[0],'/32')||!str_ends_with($dst[0],'/32')||$src===$dst)throw new RuntimeException('Limite temporale: usare due host IPv4 distinti.');
+        $src=explode('/',$src[0],2)[0];$dst=explode('/',$dst[0],2)[0];
+        $oct=(int)explode('.',$dst)[0];
+        if($oct===0||$oct===127||$oct>=224)throw new RuntimeException('Limite temporale: destinazione non unicast.');
+        $cal=iptm_acl_calendar(['time_basis'=>'utc','active_from'=>$start,'active_until'=>$end]);
+        $tuple=implode('|',[$src,$dst,$proto,$port]);
+        if(isset($tuples[$tuple]))throw new RuntimeException('Limite temporale: tuple duplicate.');
+        $tuples[$tuple]=true;$chain='IPTM-TG-'.substr(hash('sha256',$tuple),0,16);
+        if(isset($plan[$chain]))throw new RuntimeException('Limite temporale: collisione identificativi.');
+        $plan['FORWARD'][]="-A FORWARD -p $proto -m conntrack --ctproto $proto --ctorigsrc $src --ctorigdst $dst --ctorigdstport $port -j $chain";
+        // Untracked traffic has no original tuple. Deny these exact packet
+        // endpoints in both directions rather than treating them as authorized.
+        $plan['FORWARD'][]="-A FORWARD -s $src -d $dst -p $proto --dport $port -m conntrack --ctstate UNTRACKED -j DROP";
+        $plan['FORWARD'][]="-A FORWARD -s $dst -d $src -p $proto --sport $port -m conntrack --ctstate UNTRACKED -j DROP";
+        $plan[$chain]=["-A $chain -m time".$cal['args'].' -j RETURN',"-A $chain -j DROP"];
+    }
+    return $plan['FORWARD']?$plan:[];
+}
+
 function gen_sections(array $S): array {
+    $timeGate4=iptm_time_gate4_plan($S);
     foreach([4,6] as $family)iptm_vpn_guard_plan($S,$family);
     // Reject malformed active service rows before default normalization can drop them.
     foreach (['svc_in','svc_fwd'] as $key) if (array_key_exists($key,$S)) {
@@ -1825,6 +1865,8 @@ function gen_sections(array $S): array {
     };
     try{$wgPlan=iptm_wg_profiles4_plan($S);}catch(InvalidArgumentException $e){throw new RuntimeException($e->getMessage(),0,$e);}
     foreach($wgPlan as [$id,$chain,$rules])$add($id,'VPN IPv4: limite individuale peer','filter',$chain,'top',99,$rules);
+    foreach($timeGate4 as $chain=>$rules)$add($chain==='FORWARD'?'time-gate4':'time-gate4-'.substr($chain,8),'Limite temporale transito IPv4','filter',$chain,'top',0,$rules);
+    if($timeGate4)$warn[]='Limiti temporali IPv4: nessun ACCEPT aggiunto; fuori finestra vengono bloccate le tuple originali anche nei flussi stabiliti. Verificare IPv6, orologio, NAT e percorsi alternativi.';
     $guard4=iptm_vpn_guard_plan($S,4);
     if($guard4){$add('wg-egress-guard','VPN: limite uscita per sorgente','filter','FORWARD','top',0,$guard4);$warn[]='Limite uscita tunnel: blocca anche i flussi già stabiliti fuori dal tunnel. Non crea route o permessi. Verificare IPv6, DNS locale e indirizzi dei client.';}
     if(iptm_wg_profiles4_enabled($S))$warn[]='WireGuard: profili IPv4 individuali attivi per nuove connessioni; occorrono anche le autorizzazioni VPN/servizi. Se IPv6 è disponibile, configurare e applicare prima i profili IPv6; le sessioni già stabilite non sono limitate dai profili.';
@@ -2613,6 +2655,7 @@ function iptm_filter_phase(string $id): int {
         'manual-out' => IptmFilterPhase::THREAT_BLOCK,
         'host-egress-jump' => IptmFilterPhase::RESTRICTION,
         'wg-egress-guard' => IptmFilterPhase::RESTRICTION,
+        'time-gate4' => IptmFilterPhase::SERVICE_REVOKE,
         'bl-jump-in' => IptmFilterPhase::THREAT_BLOCK,
         'bl-jump-fw' => IptmFilterPhase::THREAT_BLOCK,
         'bl-jump-fw-d' => IptmFilterPhase::THREAT_BLOCK,
@@ -3026,6 +3069,16 @@ function iptm_compile_model(array &$M, array $S, bool $allowDnsGuardRemoval = fa
             foreach($regenerated as $section) if($section['id']===$id) {$secs[]=$section;$restored=true;}
             if (!$restored) throw new RuntimeException('Protezione '.$id.' non rigenerabile: bozza precedente conservata.');
             $warn[]='Preservate le regole '.$id.' della bozza: impostazioni DNS non allineate. Riallinea dal file rules.v4 nella pagina Setup.';
+        }
+    }
+    // Do not share a generated time-gate chain with unrelated manual rules.
+    $tg=iptm_time_gate4_plan($S);
+    $ti=tb($M,'filter');
+    if($tg&&$ti>=0)foreach($M[$ti]['items'] as $item){
+        if($item['t']==='chain'&&$item['n']!=='FORWARD'&&isset($tg[$item['n']]))throw new RuntimeException('Limite temporale: catena riservata già presente.');
+        if($item['t']==='rule'){
+            $target=rule_parse($item['r'])['target'];
+            if($target!=='FORWARD'&&isset($tg[$target]))throw new RuntimeException('Limite temporale: riferimento esterno alla catena riservata.');
         }
     }
     iptm_emit_sections($M, $secs);
