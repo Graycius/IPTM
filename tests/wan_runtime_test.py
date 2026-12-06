@@ -57,6 +57,16 @@ class WanTest(unittest.TestCase):
         with self.assertRaises(m.NetworkError):m.wan_preferences(pref+pref,uplinks)
         with self.assertRaises(m.NetworkError):m.wan_preferences(pref,uplinks,source_networks=[ipaddress.IPv4Network('192.168.20.0/24')])
         with self.assertRaises(m.NetworkError):m.wan_preferences(pref,uplinks,local_addresses={'192.168.10.2'})
+    def test_reservations(self):
+        def probe(argv,**kw):
+            return types.SimpleNamespace(returncode=0,stdout='[]',stderr='')
+        with patch.object(m,'run',probe),patch.object(m,'cmd_json',return_value=[]):
+            m.check_wan_reservations({})
+        for rules in ([{'priority':12012}],[{'table':221}],[{'fwmark':'0x1000000','fwmask':'0xff000000'}]):
+            with patch.object(m,'run',probe),patch.object(m,'cmd_json',return_value=rules):
+                with self.assertRaises(m.NetworkError):m.check_wan_reservations({})
+        with patch.object(m,'run',probe),patch.object(m,'cmd_json',return_value=[{'priority':101,'fwmark':'0x20','fwmask':'0xff'}]):
+            m.check_wan_reservations({})
     def test_commands(self):
         step={'source':'lan0','mode':'balanced','uplinks':[{'interface':'eth0','gateway':'192.0.2.1','weight':1},{'interface':'eth1','gateway':'198.51.100.1','weight':1}]}
         cmds=m.route_commands(step)

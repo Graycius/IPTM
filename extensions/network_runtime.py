@@ -1032,6 +1032,39 @@ def mark(state,status):
     state['status']=status;write_doc(STATE,state)
 
 
+
+def check_wan_reservations(step,*,runner=None):
+    """Check all three reserved tables/priorities before applying or reapplying.
+    Also reject explicit foreign RPDB fwmarks touching the reserved high byte.
+    This does not certify external nftables or tc classifiers.
+    """
+    for index in range(3):
+        table=str(220+index)
+        # iproute2 returns an error for an absent FIB table on some kernels.
+        p=run(['ip','-j','-4','route','show','table',table],runner=runner,check=False)
+        if p.returncode:
+            if 'FIB table does not exist' not in p.stderr:
+                raise NetworkError('Tabella policy routing non verificabile: '+table)
+            continue
+        try:rows=json.loads(p.stdout)
+        except (ValueError,TypeError) as exc:raise NetworkError('Tabella policy routing non interpretabile') from exc
+        if not isinstance(rows,list) or rows:raise NetworkError('Tabella policy routing già occupata: '+table)
+    rules=cmd_json(['ip','-j','-4','rule','show'],runner)
+    for row in rules:
+        if not isinstance(row,dict):raise NetworkError('RPDB non interpretabile')
+        try:priority=int(row.get('priority',-1))
+        except (TypeError,ValueError) as exc:raise NetworkError('Priorità RPDB non interpretabile') from exc
+        if 12010<=priority<=12012 or str(row.get('table','')) in ('220','221','222'):
+            raise NetworkError('Priorità o tabella policy routing già occupata')
+        if 'fwmark' not in row:continue
+        try:
+            mask=int(str(row.get('fwmask','0xffffffff')),0)
+            if '/' in str(row['fwmark']):mask=int(str(row['fwmark']).split('/',1)[1],0)
+            if not 0<=mask<=0xffffffff:raise ValueError()
+        except (TypeError,ValueError) as exc:raise NetworkError('Maschera RPDB non interpretabile') from exc
+        if mask&0xff000000:raise NetworkError('RPDB esterna usa byte mark riservato WAN')
+
+
 def apply_plan(expected,*,runner=None,live=None):
     require_root()
     if not HEX64.fullmatch(expected):raise NetworkError('Digest piano non valido')
@@ -1045,14 +1078,9 @@ def apply_plan(expected,*,runner=None,live=None):
     for table,chain in [('filter',CHAIN_FWD),('nat',CHAIN_NAT),('mangle','IPTM5_MARK'),('mangle','IPTM5_SELECT'),('mangle',PICK_A),('mangle',PICK_B)]:
         p=run(['iptables','-w','-t',table,'-S',chain],runner=runner,check=False)
         if p.returncode==0:raise NetworkError('Catena IPTM già esistente: rifiuto sovrascrittura')
-    if raw.get('wan'):
-        for i in range(len(raw['wan']['uplinks'])):
-            if cmd_json(['ip','-j','-4','route','show','table',str(220+i)],runner):
-                raise NetworkError('Tabella policy routing già occupata')
-        rules=cmd_json(['ip','-j','-4','rule','show'],runner)
-        if any(12010<=int(r.get('priority',0))<=12012 for r in rules):
-            raise NetworkError('Priorità policy routing già occupata')
     validated=validate_config(raw,live or get_live(runner))
+    for step in validated['steps']:
+        if step['kind']=='wan':check_wan_reservations(step,runner=runner)
     if validated['hash']!=expected:raise NetworkError('Piano o hardware modificato')
     now=int(time.time())
     state={'schema':1,'version':VERSION,'status':'pending','token':secrets.token_hex(12),
@@ -1230,6 +1258,8 @@ def boot_recover(*,runner=None,live=None):
     for table,chain in [('filter',CHAIN_FWD),('nat',CHAIN_NAT),('mangle','IPTM5_MARK'),('mangle','IPTM5_SELECT'),('mangle',PICK_A),('mangle',PICK_B)]:
         if run(['iptables','-w','-t',table,'-S',chain],runner=runner,check=False).returncode==0:
             raise NetworkError('Catena persistita da altro gestore: intervento manuale necessario')
+    for step in compiled['steps']:
+        if step['kind']=='wan':check_wan_reservations(step,runner=runner)
     state['status']='reconciling';state['boot_id']=boot_id();state['undo']=[]
     state['ports']=_snapshot_port_owners(compiled['steps'],live or get_live(runner))
     write_doc(STATE,state)

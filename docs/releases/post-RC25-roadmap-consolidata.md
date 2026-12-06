@@ -26,11 +26,11 @@
 | Identificativi regole | UUID persistenti delle regole manuali IPv4 nella bozza e import/export delle regole attive; ID gruppi ACL e fingerprint per le generate, non UUID stabili delle espansioni o recupero dal kernel |
 | Contatori automatici per regola | Raccolta IPv4/IPv6 nel timer dedicato, 6 campioni/famiglia, massimo 24 ore e 2 MiB; verifica boot/layout/reset; collaudo del timer reale aperto |
 | Correlazione temporale | Implementato confronto aggregato tra alert EVE e CrowdSec JSON con intervallo esplicito; verifica ban effettivo e collaudo con log reali restano aperti |
-| PBR | Preferenze host IPv4 nel runtime console; test kernel, UI, IPv6 e interazione NAT/QoS ancora aperti |
+| PBR | Preferenze host IPv4 console, verifica riserve RPDB anche al boot, pianificazione statica IPv6 da web; apply IPv6, interazione NAT/QoS e prove kernel multi-WAN aperte |
 | Automazioni | Parziale: eventi/monitor read-only; azioni tipizzate, autorizzazioni, cooldown, rollback e journal |
 | Backup remoto cifrato | Timer giornaliero opt-in su mount remoto NFS/CIFS/SSHFS verificato, bundle portabile age con chiave pubblica; montaggio/autenticazione del server e ripristino su host reale da collaudare |
-| IPv6 PD | Aperto: client DHCPv6, RA, rinnovo prefix, firewall aggiornato atomico e rollback |
-| HA VRRP | Aperto: due nodi reali, fencing/split brain, sync config e conntrack, test failover |
+| IPv6 PD | Pianificatore web /64 con ID stabili, collisioni e capacità; acquisizione lease DHCPv6, RA, rinnovo e transazione firewall ancora aperti |
+| HA VRRP | Generazione validata di due frammenti Keepalived v3 IPv4/IPv6; attivazione, fencing, sync config/conntrack e collaudo due nodi aperti |
 | UI/UX | Aperto: test browser mobile/accessibilità, form, tabelle, navigazione, guide |
 | Architettura | Aperto: integrazione moduli, audit privilegi, ownership, manifest e migrazioni |
 | DietPi | Aperto: install/update/rollback/power loss e traffico IPv4/IPv6 reali |
@@ -78,3 +78,7 @@ Servizio `iptm-ipfix.service`, installato ma disabilitato. Avvio esplicito: `sud
 ### Export automatico degli eventi di chiusura
 
 `iptm-ipfix-export.service` (opt-in) avvia due listener conntrack `-E -f ipv4/ipv6 -e DESTROY -o extended`; non abilita accounting né modifica sysctl. Invia solo a loopback, template 260–263, contatori originali totali se disponibili, senza contatori altrimenti. Limite 100 eventi/s, template rinnovati ogni 30 secondi; perdite kernel, buffer UDP e riavvio restano possibili. Il ricevitore conserva il numero di chiusure separato dai campioni. Avvio: `sudo systemctl enable --now iptm-ipfix-export.service` (richiede il ricevitore); per persistenza indipendente abilitare anche `iptm-ipfix.service`. Nessun invio remoto. Fonte del formato CLI: https://netfilter.org/projects/conntrack-tools/conntrack-manpage.html. Test parser/contatori/compatibilità con il ricevitore; il listener ctnetlink sul gateway non è collaudato. Non è contabilità fiscale o certificata.
+
+## Pianificatore di rete e protezione RPDB (RC27)
+
+In Rete / Multi-NIC: calcolo /64 da prefisso delegato globale /32–/64, ID sottorete esadecimali univoci e gateway candidato; due frammenti VRRP Keepalived v3 unicast (BACKUP/nopreempt, priorità 150/100, nessuno script) con verifica IP distinti e subnet; piano statico PBR IPv6 con tabella e priorità riservate. Questi sono candidati di sola lettura, NON funzioni di attivazione. Il runtime WAN IPv4 verifica tutte le tabelle 220–222, priorità 12010–12012 e RPDB che usano il byte alto dei mark, sia in apply sia in recovery al boot. Non certifica nftables/tc esterni. Test di validazione, senza installare Keepalived o un client PD.
