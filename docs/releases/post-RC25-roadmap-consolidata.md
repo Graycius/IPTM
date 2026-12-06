@@ -82,3 +82,7 @@ Servizio `iptm-ipfix.service`, installato ma disabilitato. Avvio esplicito: `sud
 ## Pianificatore di rete e protezione RPDB (RC27)
 
 In Rete / Multi-NIC: calcolo /64 da prefisso delegato globale /32–/64, ID sottorete esadecimali univoci e gateway candidato; due frammenti VRRP Keepalived v3 unicast (BACKUP/nopreempt, priorità 150/100, nessuno script) con verifica IP distinti e subnet; piano statico PBR IPv6 con tabella e priorità riservate. Questi sono candidati di sola lettura, NON funzioni di attivazione. Il runtime WAN IPv4 verifica tutte le tabelle 220–222, priorità 12010–12012 e RPDB che usano il byte alto dei mark, sia in apply sia in recovery al boot. Non certifica nftables/tc esterni. Test di validazione, senza installare Keepalived o un client PD.
+
+## Prove kernel estese
+
+La CI prova eventi conntrack DESTROY reali IPv4/IPv6 generati in un namespace isolato e li passa al parser/exporter e ricevitore. Una seconda prova avvia due processi Keepalived con i frammenti prodotti dal pianificatore web, su due namespace e bridge virtuale: elezione, perdita link primaria, acquisizione VIP IPv4 e ritorno senza preemption. Nessuna prova di conntrack sync, fencing, VIP WAN o failover IPv6. Riferimento sintassi: https://keepalived.org/documentation/keepalived-conf/ .

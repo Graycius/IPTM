@@ -391,7 +391,7 @@ function iptm_plan_vrrp(array $config): array {
     $id=$config['vrid'];if(!is_int($id)||$id<1||$id>255)throw new InvalidArgumentException('VRRP: VRID da 1 a 255.');
     // Both nodes BACKUP, no preemption, no scripts, no inline secrets.
     $render=static function($local,$peer,$priority)use($iface,$family,$vip,$bits,$id){
-        return "vrrp_instance IPTM_".$family."_".$id." {\n    state BACKUP\n    interface ".$iface."\n    version 3\n    virtual_router_id ".$id."\n    priority ".$priority."\n    advert_int 1\n    nopreempt\n    unicast_src_ip ".$local."\n    unicast_peer {\n        ".$peer."\n    }\n    virtual_ipaddress {\n        ".$vip."/".$bits." dev ".$iface."\n    }\n}\n";
+        return "vrrp_instance IPTM_".$family."_".$id." {\n    state BACKUP\n    interface ".$iface."\n    version 3\n    virtual_router_id ".$id."\n    priority ".$priority."\n    advert_int 1\n    nopreempt\n    unicast_src_ip ".$local."\n    check_unicast_src\n    unicast_peer {\n        ".$peer."\n    }\n    virtual_ipaddress {\n        ".$vip."/".$bits." dev ".$iface."\n    }\n}\n";
     };
     return ['rows'=>[['Nodo A',$render($a,$b,150)],['Nodo B',$render($b,$a,100)]],'headers'=>['Nodo','Frammento Keepalived candidato'],'notice'=>'Non installato né avviato. VRRP non replica conntrack, non garantisce fencing o assenza split-brain. Richiede NIC realmente distinte, peer autenticati a livello rete, verifica VRID e test su due nodi.'];
 }
