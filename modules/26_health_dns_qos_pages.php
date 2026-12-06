@@ -1044,7 +1044,18 @@ function pg_ips() {
 
     if ($tab === 'avvisi') {
         [$c, $o] = priv('su-alerts', null, ['120']);
-        $a = ips_parse($o);
+        $a = $c===0?ips_parse($o):[];
+        if(($_SESSION['role']??'viewer')==='admin'){
+            iptm_view_start('Riscontri CrowdSec / Suricata','Corrispondenze esatte dell’IPv4 sorgente negli ultimi avvisi letti e nelle decisioni CrowdSec restituite. Non dimostrano causalità, contemporaneità o applicazione effettiva del ban.');
+            [$csRc,$csRaw]=priv('cs-decisions');
+            if($c!==0||$csRc!==0)iptm_view_error('Almeno una fonte non disponibile: confronto non eseguito.');
+            else{
+                $overlap=iptm_security_overlap($a,iptm_cs_decision_rows($csRaw));
+                echo '<p>'.(int)$overlap['total'].' indirizzi in comune nel campione. Sono esclusi CIDR e IPv6; nessuna decisione viene creata.</p>';
+                if($overlap['rows'])iptm_view_table(['IPv4 sorgente','Avvisi Suricata','Decisioni CrowdSec'],$overlap['rows'],'Riscontri osservati (massimo 50)');
+            }
+            iptm_view_end();
+        }
         if ($a) {
             $sg = []; $sr = [];
             foreach ($a as $x) { $sg[$x['sig']] = ($sg[$x['sig']] ?? 0) + 1; $sr[$x['src']] = ($sr[$x['src']] ?? 0) + 1; }

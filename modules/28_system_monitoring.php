@@ -203,7 +203,10 @@ function pg_progs() {
     echo '</div>';
 }
 function cs_decisions(): array {
-    [$c, $o] = priv('cs-decisions'); if ($c !== 0 || trim($o) === '') return []; $rows = []; $hd = null;
+    [$c, $o] = priv('cs-decisions'); return $c===0?iptm_cs_decision_rows($o):[];
+}
+function iptm_cs_decision_rows(string $o): array {
+    if(trim($o)==='')return []; $rows = []; $hd = null;
     foreach (explode("\n", trim($o)) as $l) { $f = str_getcsv($l, ',', '"', ''); if ($hd === null) { $hd = array_flip($f); continue; } $g = fn($k) => $f[$hd[$k] ?? -1] ?? ''; $rows[] = ['ip' => $g('ip'), 'reason' => $g('reason'), 'action' => $g('action'), 'exp' => $g('expiration'), 'src' => $g('source')]; }
     return $rows;
 }

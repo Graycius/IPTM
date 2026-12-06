@@ -75,3 +75,23 @@ function iptm_conn_filtered(array $rows,array $f,int $limit=100): array {
     $total=count($matches);$pages=max(1,(int)ceil($total/$limit));$p=min($pages,$f['page']);
     return ['total'=>$total,'page'=>$p,'pages'=>$pages,'rows'=>array_slice($matches,($p-1)*$limit,$limit)];
 }
+
+/** Exact IPv4 source overlap between two independent observations.
+ * No timestamp matching, no inferred threat identity and no firewall action.
+ */
+function iptm_security_overlap(array $alerts,array $decisions): array {
+    $ips=[];$results=[];
+    foreach($decisions as $d){
+        $ip=$d['ip']??null;
+        if(!is_string($ip)||!filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4))continue;
+        $ips[$ip]=($ips[$ip]??0)+1;
+    }
+    foreach($alerts as $a){
+        $ip=$a['src']??null;if(!is_string($ip)||!isset($ips[$ip]))continue;
+        if(!isset($results[$ip]))$results[$ip]=['alerts'=>0,'decisions'=>$ips[$ip]];
+        $results[$ip]['alerts']++;
+    }
+    uasort($results,static fn($a,$b)=>($b['alerts']<=>$a['alerts'])?:($b['decisions']<=>$a['decisions']));
+    $rows=[];foreach(array_slice($results,0,50,true) as $ip=>$v)$rows[]=[$ip,$v['alerts'],$v['decisions']];
+    return ['total'=>count($results),'rows'=>$rows];
+}

@@ -23,3 +23,4 @@ jobs:
           php tests/network_inventory_test.php
           php tests/acl_calendar_test.php
           php tests/counter_observations_test.php
+          php tests/security_overlap_test.php
