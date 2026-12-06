@@ -506,6 +506,14 @@ function iptm_operator_insights(string $mode): void {
         }
     } elseif ($mode === 'suricata') {
         echo '<p>Eventi EVE analizzati: <b>'.(int)($data['events']??0).'</b> · righe non valide: '.(int)($data['invalid_lines']??0).'</p>';
+        $corr=$data['correlation']??null;
+        echo '<h4>Riscontri temporali con CrowdSec</h4>';
+        if(!is_array($corr)||empty($corr['available']))echo '<p class="mut">Correlazione temporale non disponibile: fonte JSON CrowdSec non verificata.</p>';
+        else{
+            echo '<p>'.(int)($corr['suricata_matched']??0).' avvisi Suricata corrispondenti su '.(int)($corr['suricata_observations']??0).' osservazioni valide; '.(int)($corr['crowdsec_matched']??0).' intervalli CrowdSec corrispondenti su '.(int)($corr['crowdsec_intervals']??0).'.</p><p class="mut">Campioni ultime 24 ore, sorgente IP/CIDR e intervallo esplicito CrowdSec con tolleranza ±5 minuti. Riscontro statistico, non causalità o verifica del ban. Nessun indirizzo o payload esportato.</p>';
+            $rows=[];foreach(array_slice((array)($corr['hour_buckets']??[]),0,24) as $pair)if(is_array($pair)&&count($pair)===2)$rows[]=[(string)$pair[0],(int)$pair[1]];
+            if($rows)iptm_view_table(['Ora UTC','Avvisi corrispondenti'],$rows,'Correlazione temporale');
+        }
         foreach (['top_sids'=>'SID più frequenti','categories'=>'Categorie degli avvisi','hour_buckets'=>'Andamento orario (UTC)'] as $key=>$heading) {
             echo '<h4>'.h($heading).'</h4><table><tr><th>Gruppo</th><th>Alert</th></tr>';
             foreach (array_slice((array)($data[$key]??[]),0,12) as $pair) {

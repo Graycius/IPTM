@@ -47,6 +47,8 @@ jobs:
         run: python3 tests/monitor_health_test.py
       - name: Portable vault tests (simulated age)
         run: python3 tests/bundle_vault_test.py
+      - name: Security temporal correlation tests
+        run: python3 tests/security_correlation_test.py
       - name: Python syntax
         run: python3 -m compileall -q extensions tools tests
       - name: Build source snapshot (not installable)

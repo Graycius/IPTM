@@ -8,6 +8,8 @@
 
 - Quarantena preventiva VLAN: whitelist esplicita MAC su VLAN esistente distinta da gestione/WAN/VPN, DROP per transito in ingresso dei MAC non approvati anche prima dello SPI. Configurazione web, controllo doppio stack e integrità in Apply/confirm; non è NAC 802.1X, non blocca INPUT o traffico L2. Nessun dispositivo classificato automaticamente dalla cache. Collaudo VLAN reale necessario.
 
+- Correlazione temporale: Suricata EVE e CrowdSec alert JSON, sorgente esatta o CIDR esplicito (non il range ASN), intervallo dichiarato con tolleranza ±300 s, ultimi 24 h. Report aggregato senza indirizzi/payload, campioni limitati, nessuna deduzione di causalità o ban effettivo. Riferimento schema: https://docs.crowdsec.net/docs/local_api/notification_plugins/intro/ .
+
 ## Matrice residua e criteri di chiusura
 
 | Area | Stato reale / criterio di chiusura |
@@ -17,7 +19,7 @@
 | Quarantena automatica | Implementata come limite preventivo FORWARD su VLAN dedicata, allowlist MAC esplicita, nessun ACCEPT, verifica IPv6; identità forte, accesso locale e isolamento L2 richiedono ulteriori controlli e test host |
 | Identificativi regole | Parziale: ID gruppi ACL e fingerprint; migrazione UUID singole regole e import/export |
 | Contatori automatici per regola | Parziale: storico manuale; helper read-only limitato, raccolta e reset/boot/ordine |
-| Correlazione temporale | Parziale: confronto CIDR dual-stack senza timestamp decisione affidabile; correlare eventi strutturati con finestre esplicite |
+| Correlazione temporale | Implementato confronto aggregato tra alert EVE e CrowdSec JSON con intervallo esplicito; verifica ban effettivo e collaudo con log reali restano aperti |
 | PBR | Preferenze host IPv4 nel runtime console; test kernel, UI, IPv6 e interazione NAT/QoS ancora aperti |
 | Automazioni | Parziale: eventi/monitor read-only; azioni tipizzate, autorizzazioni, cooldown, rollback e journal |
 | Backup remoto cifrato | Vault portabile manuale; scheduler, trasporto remoto autenticato e restore reale aperti |
