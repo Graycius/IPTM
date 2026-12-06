@@ -15,6 +15,7 @@ def namespace():
 
 def tcp(family, addr, port, source=None):
     with socket.socket(family, socket.SOCK_STREAM) as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.settimeout(0.7)
         listener.bind((addr, port))
         listener.listen(1)

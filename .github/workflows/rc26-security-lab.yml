@@ -1,0 +1,23 @@
+name: RC26 security lab regression
+on:
+  push:
+    branches: [rc26-security-lab]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: php -l modules/security_lab.php && php -l modules/26_health_dns_qos_pages.php && php -l installer/setup/test_security_lab.php
+      - run: php installer/setup/test_security_lab.php
+      - run: python3 -m py_compile installer/setup/test_security_namespace.py
+  kernel-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y iptables ipset iproute2
+      - run: sudo python3 installer/setup/test_security_namespace.py
