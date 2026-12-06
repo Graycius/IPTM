@@ -3,6 +3,7 @@
 No remote credential storage, no plaintext on disk, no remote deletion.
 """
 from __future__ import annotations
+import fcntl
 import hashlib
 import json
 import os
@@ -84,9 +85,41 @@ def safe_path(v):
         raise ValueError('invalid data path')
     return Path(v)
 
+def protected_read(path,owner,limit,parents,private=False):
+    # read_regular's parent_owners option requires a private (0700) parent.
+    # /etc is legitimately 0755. Check every ancestor for ownership and lack
+    # of group/other writes; the actual read still rejects symlinks.
+    for p in (path.parent,*path.parent.parents):
+        fd=open_directory(p)
+        try:
+            st=os.fstat(fd)
+            if st.st_uid not in parents or st.st_mode&0o022:
+                raise ValueError('unprotected backup source directory')
+        finally:os.close(fd)
+    return read_regular(path,owner=owner,private=private,limit=limit,allow_empty=False)
+
 def optional_read(path,owner,limit,parents):
-    try:return read_regular(path,owner=owner,limit=limit,parent_owners=parents,allow_empty=False)
+    try:return protected_read(path,owner,limit,parents)
     except FileNotFoundError:return None
+
+def existing_request_gate(data,uid):
+    # Do NOT create or chown a web-owned sidecar as root.
+    dfd=open_directory(data)
+    fd=None
+    try:
+        st=os.fstat(dfd)
+        if st.st_uid!=uid or st.st_mode&0o077:raise ValueError('unprotected web directory')
+        fd=os.open('request-transaction.lock',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,dir_fd=dfd)
+        def check():
+            st=os.fstat(fd);current=os.stat('request-transaction.lock',dir_fd=dfd,follow_symlinks=False)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid!=uid or st.st_nlink!=1 or st.st_mode&0o077 or (st.st_dev,st.st_ino)!=(current.st_dev,current.st_ino):
+                raise ValueError('unprotected request lock')
+        check();fcntl.flock(fd,fcntl.LOCK_SH|fcntl.LOCK_NB);check()
+        result,fd=fd,None
+        return result
+    finally:
+        if fd is not None:os.close(fd)
+        os.close(dfd)
 
 def snapshot(version):
     import pwd
@@ -97,22 +130,25 @@ def snapshot(version):
     data=safe_path(wc.get('DATA_DIR',DATA_DEFAULT));rules=safe_path(wc.get('RULES_FILE',RULES_DEFAULT))
     # Do not silently export a half-written configuration transaction.
     def pending():
-        for path in (data/'pending.json',data/'config-stage.pending.json',Path('/var/lib/iptm-update-recovery/pending.json')):
+        for path in (data/'pending.json',data/'configuration-stage.journal',Path('/var/lib/iptm-update-recovery/pending.json')):
             if os.path.lexists(path):raise ValueError('transaction pending')
     def read_all():
         pending()
         settings=optional_read(data/'settings.json',uid,2*1024*1024,{0,uid})
         if settings is None:raise ValueError('settings not saved')
         v4=optional_read(data/'draft.rules',uid,3*1024*1024,{0,uid})
-        if v4 is None:v4=read_regular(rules,owner=0,limit=3*1024*1024,parent_owners={0})
+        if v4 is None:v4=protected_read(rules,0,3*1024*1024,{0})
         v6=optional_read(data/'draft6.rules',uid,2*1024*1024,{0,uid})
         if v6 is None:v6=optional_read(Path('/etc/iptables/rules.v6'),0,2*1024*1024,{0})
         if v6 is None:v6=b''
         pending()
         return settings,v4,v6
-    first=read_all()
-    if first!=read_all():raise ValueError('configuration changed during snapshot')
-    if optional_read(WEB,0,65536,{0})!=cfg:raise ValueError('web config changed')
+    gate=existing_request_gate(data,uid)
+    try:
+        first=read_all()
+        if first!=read_all():raise ValueError('configuration changed during snapshot')
+        if optional_read(WEB,0,65536,{0})!=cfg:raise ValueError('web config changed')
+    finally:os.close(gate)
     settings=strict_json_loads(first[0])
     if not isinstance(settings,dict):raise ValueError('invalid settings')
     if not first[1].strip() or b'COMMIT' not in first[1]:raise ValueError('invalid IPv4 snapshot')
@@ -166,7 +202,7 @@ def main():
     with open('/usr/local/sbin/iptm-helper','rb') as f:header=f.read(512)
     if not re.search(rb'^# iptm-helper v'+re.escape(version.encode())+rb'\s',header,re.M):return 0
     try:
-        c=config(read_regular(CONFIG,owner=0,private=True,limit=4096,parent_owners={0}))
+        c=config(protected_read(CONFIG,0,4096,{0},private=True))
         mid=mount_id(c['mount_source'])
         fd=open_directory(MOUNT)
         try:

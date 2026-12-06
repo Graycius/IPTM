@@ -59,7 +59,7 @@ jobs:
       - name: Install age for actual encrypted recovery test
         run: command -v age >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y age)
       - name: Portable backup mount validation and real age round-trip
-        run: python3 tests/portable_backup_test.py
+        run: sudo -n python3 -B tests/portable_backup_test.py
       - name: Python syntax
         run: python3 -m compileall -q extensions tools tests
       - name: Kernel syntax in isolated namespace
