@@ -174,9 +174,122 @@ def exists_ipv4(live):
     return out,nets
 
 
+
+PBR6_PROTO='242' # local, dedicated tag; reserve the tables/priorities before use
+PBR6_GUA=ipaddress.IPv6Network('2000::/3')
+PBR6_ULA=ipaddress.IPv6Network('fc00::/7')
+
+def pbr6_unicast(addr,*,link_local=False):
+    return addr in PBR6_GUA or addr in PBR6_ULA or (link_local and addr.is_link_local)
+
+def pbr6_live_addresses(live):
+    out={}
+    for row in live['addresses']:
+        name=row.get('ifname')
+        addresses=[]
+        for item in row.get('addr_info',[]):
+            if item.get('family')!='inet6':continue
+            if set(item.get('flags',[]))&{'tentative','dadfailed'} or item.get('tentative') or item.get('dadfailed') or item.get('valid_life_time')==0:
+                continue
+            try:addr=ipaddress.IPv6Interface(f"{item['local']}/{item['prefixlen']}")
+            except (ValueError,TypeError,KeyError) as exc:raise NetworkError('Inventario indirizzi IPv6 non interpretabile') from exc
+            addresses.append(addr)
+        if name in out:raise NetworkError('Interfaccia IPv6 duplicata')
+        out[name]=addresses
+    return out
+
+def validate_pbr6(raw,live,*,assigned=()):
+    if not isinstance(raw,list) or len(raw)>8:raise NetworkError('PBR IPv6: massimo otto profili')
+    if not raw:return []
+    names=physical(live);protected_ifaces=protected(live);addresses=pbr6_live_addresses(live)
+    seen=[];tables=set();priorities=set();result=[]
+    for row in raw:
+        typed(row,{'source','lan','wan','gateway','table','priority'},('source','lan','wan','gateway','table','priority'))
+        lan=nic(row['lan']);wan=nic(row['wan'])
+        if lan==wan or lan in protected_ifaces or any(dev not in names or dev in assigned or names[dev].get('master') for dev in (lan,wan)):
+            raise NetworkError('PBR IPv6: servono interfacce esistenti, distinte e non slave; LAN non di default')
+        try:
+            if not isinstance(row['source'],str) or '/' not in row['source'] or '%' in row['source'] or not isinstance(row['gateway'],str) or '%' in row['gateway']:raise ValueError()
+            source=ipaddress.IPv6Network(row['source'],strict=True);gateway=ipaddress.IPv6Address(row['gateway'])
+        except (ValueError,TypeError) as exc:raise NetworkError('PBR IPv6: CIDR o gateway non valido') from exc
+        if not 48<=source.prefixlen<=128 or not (source.subnet_of(PBR6_GUA) or source.subnet_of(PBR6_ULA)):
+            raise NetworkError('PBR IPv6: sorgente globale/ULA /48–/128')
+        if not pbr6_unicast(gateway,link_local=True) or gateway in source:
+            raise NetworkError('PBR IPv6: gateway WAN non valido')
+        local=[x.ip for items in addresses.values() for x in items]
+        if gateway in local or (source.prefixlen==128 and source.network_address in local):
+            raise NetworkError('PBR IPv6: gateway o sorgente host è un indirizzo locale')
+        if not any(source.subnet_of(a.network) and pbr6_unicast(a.ip) for a in addresses.get(lan,[])):
+            raise NetworkError('PBR IPv6: sorgente fuori dai prefissi LAN direttamente connessi')
+        if not any(gateway in a.network and pbr6_unicast(a.ip,link_local=True) for a in addresses.get(wan,[])):
+            raise NetworkError('PBR IPv6: gateway fuori dai prefissi WAN direttamente connessi')
+        table=bounded(row['table'],300,399);priority=bounded(row['priority'],13000,13997)
+        span=set(range(priority,priority+3))
+        if table in tables or span&priorities or any(lan==old_lan and source.overlaps(old_src) for old_lan,old_src in seen):
+            raise NetworkError('PBR IPv6: tabella, priorità o sorgenti sovrapposte')
+        tables.add(table);priorities.update(span);seen.append((lan,source))
+        result.append({'kind':'pbr6','source':str(source),'lan':lan,'wan':wan,'gateway':str(gateway),'table':table,'priority':priority})
+    return result
+
+def pbr6_commands(step):
+    """Preserve more-specific main routes; fail closed if dedicated lookup fails."""
+    table=str(step['table']);priority=step['priority'];gw=step['gateway'];wan=step['wan']
+    route=['ip','-6','route','add']
+    rule=['ip','-6','rule','add']
+    selector=['from',step['source'],'iif',step['lan']]
+    commands=[
+        route+[gw+'/128','dev',wan,'table',table,'proto',PBR6_PROTO],
+        route+['default','via',gw,'dev',wan,'table',table,'proto',PBR6_PROTO],
+        rule+['priority',str(priority)]+selector+['lookup','main','suppress_prefixlength','0','protocol',PBR6_PROTO],
+        rule+['priority',str(priority+2)]+selector+['prohibit','protocol',PBR6_PROTO],
+        rule+['priority',str(priority+1)]+selector+['lookup',table,'protocol',PBR6_PROTO]
+    ]
+    return [(cmd,cmd[:3]+['del']+cmd[4:]) for cmd in commands]
+
+def pbr6_table_rows(table,*,runner=None):
+    p=run(['ip','-j','-6','route','show','table',str(table)],runner=runner,check=False)
+    if p.returncode:
+        if 'FIB table does not exist' in p.stderr:return []
+        raise NetworkError('Tabella IPv6 non verificabile: '+str(table))
+    try:rows=json.loads(p.stdout)
+    except (ValueError,TypeError) as exc:raise NetworkError('Tabella IPv6 non interpretabile') from exc
+    if not isinstance(rows,list):raise NetworkError('Tabella IPv6 non interpretabile')
+    return rows
+
+def check_pbr6_reservations(steps,*,runner=None):
+    if not steps:return
+    rules=cmd_json(['ip','-j','-6','rule','show'],runner)
+    if not isinstance(rules,list):raise NetworkError('RPDB IPv6 non interpretabile')
+    tables={str(x['table']) for x in steps}
+    last=max(x['priority']+2 for x in steps)
+    for row in rules:
+        if not isinstance(row,dict):raise NetworkError('RPDB IPv6 non interpretabile')
+        try:priority=int(row.get('priority',-1))
+        except (ValueError,TypeError) as exc:raise NetworkError('Priorità RPDB IPv6 non interpretabile') from exc
+        # A foreign earlier policy could bypass both source selection and
+        # prohibit. Do not silently override or claim a kill switch.
+        if (priority<=last and not (priority==0 and row.get('table')=='local' and set(row)<= {'priority','src','table','protocol','flags'} and row.get('src','all')=='all')) or str(row.get('table','')) in tables:
+            raise NetworkError('PBR IPv6: regola RPDB precedente o tabella occupata')
+    for step in steps:
+        if pbr6_table_rows(step['table'],runner=runner):raise NetworkError('PBR IPv6: tabella occupata')
+
+def pbr6_undo_absent(command,*,runner=None):
+    """After a failed exact tagged delete, only proven absence counts as recovery."""
+    try:
+        if command[:4]==['ip','-6','rule','del']:
+            priority=int(command[command.index('priority')+1])
+            rows=cmd_json(['ip','-j','-6','rule','show'],runner)
+            return isinstance(rows,list) and all(isinstance(row,dict) and int(row.get('priority',-1))!=priority for row in rows)
+        if command[:4]==['ip','-6','route','del']:
+            table=command[command.index('table')+1]
+            return not pbr6_table_rows(table,runner=runner)
+    except (ValueError,TypeError,KeyError,NetworkError,OSError):pass
+    return False
+
+
 def validate_config(raw, live):
     """Reject missing hardware, subnet collisions and destructive physical operations."""
-    typed(raw,{'schema','vlans','aliases','bridges','bonds','firewall','dhcp','wan'},('schema',))
+    typed(raw,{'schema','vlans','aliases','bridges','bonds','firewall','dhcp','wan','pbr6'},('schema',))
     if raw['schema']!=1:raise NetworkError('Schema rete non supportato')
     names=physical(live); management=protected(live)
     already_ip,connected=exists_ipv4(live)
@@ -332,6 +445,7 @@ def validate_config(raw, live):
                               source_networks=[net for iface,net in used_networks if iface==source],
                               local_addresses=set(already_ip)|{str(ipaddress.IPv4Interface(x['address']).ip) for x in steps if x.get('address')})
         steps.append({'kind':'wan','source':source,'mode':mode,'uplinks':uplinks,'preferences':prefs})
+    steps.extend(validate_pbr6(raw.get('pbr6',[]),live,assigned=assigned))
     dhcp=raw.get('dhcp',{})
     if dhcp:
         from network_audit import validate_dhcp
@@ -368,7 +482,7 @@ def validate_config(raw, live):
     # stable MAC addresses and to the current management default gateway.
     physical_ref=set()
     for step in steps:
-        for key in ('parent','interface','source'):
+        for key in ('parent','interface','source','lan','wan'):
             if step.get(key) in names:physical_ref.add(step[key])
         physical_ref.update(n for n in step.get('ports',[]) if n in names)
         for x in step.get('uplinks',[]):
@@ -645,6 +759,7 @@ def network_command_list(step):
         return cmds
     if kind=='wan':
         return route_commands(step)
+    if kind=='pbr6':return pbr6_commands(step)
     return []
 
 
@@ -1081,6 +1196,7 @@ def apply_plan(expected,*,runner=None,live=None):
     validated=validate_config(raw,live or get_live(runner))
     for step in validated['steps']:
         if step['kind']=='wan':check_wan_reservations(step,runner=runner)
+    check_pbr6_reservations([step for step in validated['steps'] if step['kind']=='pbr6'],runner=runner)
     if validated['hash']!=expected:raise NetworkError('Piano o hardware modificato')
     now=int(time.time())
     state={'schema':1,'version':VERSION,'status':'pending','token':secrets.token_hex(12),
@@ -1204,7 +1320,9 @@ def rollback_state(state,*,runner=None):
             if check.returncode==0:errors.append('Link non riconosciuto, intervento manuale: '+command[-1])
             continue
         p=run(command,runner=runner,check=False)
-        if p.returncode and not (command[0]=='ip' and 'del' in command):
+        if p.returncode and command[:2]==['ip','-6'] and command[2] in ('route','rule'):
+            if not pbr6_undo_absent(command,runner=runner):errors.append('rollback PBR IPv6 non verificato')
+        elif p.returncode and not (command[0]=='ip' and 'del' in command):
             errors.append('rollback command failed: '+command[0])
     # Chain deletion after removing jump hooks; otherwise retain chain on error.
     for table,chain in [('filter',CHAIN_FWD),('nat',CHAIN_NAT),('mangle','IPTM5_MARK'),('mangle','IPTM5_SELECT'),('mangle',PICK_A),('mangle',PICK_B)]:
@@ -1260,6 +1378,7 @@ def boot_recover(*,runner=None,live=None):
             raise NetworkError('Catena persistita da altro gestore: intervento manuale necessario')
     for step in compiled['steps']:
         if step['kind']=='wan':check_wan_reservations(step,runner=runner)
+    check_pbr6_reservations([step for step in compiled['steps'] if step['kind']=='pbr6'],runner=runner)
     state['status']='reconciling';state['boot_id']=boot_id();state['undo']=[]
     state['ports']=_snapshot_port_owners(compiled['steps'],live or get_live(runner))
     write_doc(STATE,state)

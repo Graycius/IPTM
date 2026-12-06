@@ -43,7 +43,9 @@ jobs:
       - name: Aggregate observer tests
         run: python3 tests/aggregate_observer_test.py
       - name: WAN runtime tests
-        run: python3 tests/wan_runtime_test.py
+        run: |
+          python3 tests/wan_runtime_test.py
+          python3 tests/pbr6_runtime_test.py
       - name: Device observation tests
         run: python3 tests/automatic_device_test.py
       - name: Incident notification tests
@@ -76,6 +78,8 @@ jobs:
         run: bash tests/kernel_traffic.sh
       - name: Real isolated conntrack DESTROY and IPFIX conversion
         run: bash tests/ipfix_kernel_event.sh
+      - name: Real isolated PBR IPv6 kernel path and rollback
+        run: bash tests/pbr6_kernel_lab.sh
       - name: Real isolated VRRP IPv4 failover
         run: bash tests/vrrp_kernel_lab.sh
       - name: Build source snapshot (not installable)

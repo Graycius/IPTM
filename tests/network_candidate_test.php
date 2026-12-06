@@ -12,5 +12,5 @@ $r=iptm_plan_vrrp($v);ck(str_contains($r['rows'][0][1],'unicast_src_ip 192.168.1
 $bad=$v;$bad['vip']='192.168.10.255/24';invalid(fn()=>iptm_plan_vrrp($bad));$bad=$v;$bad['node_b']='192.168.11.3';invalid(fn()=>iptm_plan_vrrp($bad));
 $v6=['family'=>6,'interface'=>'eth1','node_a'=>'2001:db8::2','node_b'=>'2001:db8::3','vip'=>'2001:db8::1/64','vrid'=>10];ck(count(iptm_plan_vrrp($v6)['rows'])===2);
 $pbr=['source'=>'2001:db8:1200:a::/64','lan'=>'eth1','wan'=>'eth0','gateway'=>'fe80::1','table'=>300,'priority'=>13000];
-ck(count(iptm_plan_pbr6($pbr)['rows'])===3);$pbr['wan']='eth1';invalid(fn()=>iptm_plan_pbr6($pbr));
+ck(count(iptm_plan_pbr6($pbr)['rows'])===5);$pbr['wan']='eth1';invalid(fn()=>iptm_plan_pbr6($pbr));
 echo "OK: advanced network candidate validation\n";
