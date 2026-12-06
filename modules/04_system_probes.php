@@ -162,3 +162,64 @@ function iptm_qos_dscp_recommendations(): array {
         'rsync' => ['label'=>'Backup · rsync · CS1','reason'=>'TCP 873: sincronizzazione dati non interattiva','protocol'=>'tcp','port'=>873,'priority'=>'background','direction'=>'both','group'=>'background','essential'=>false],
     ];
 }
+
+/** Fingerprints refer to exact rule content; duplicates have occurrence numbers.
+ * No promise of persistent UUID after editing or reordering identical rules.
+ */
+function iptm_counter_sample(array $rules,int $at,string $boot,?int $flows): array {
+    if($at<1||!preg_match('/^[a-f0-9-]{36}$/D',$boot)||!$rules||count($rules)>2000||($flows!==null&&$flows<0))throw new RuntimeException('Campione non valido o oltre 2000 regole.');
+    $ids=[];$seen=[];$order=[];
+    foreach($rules as $r){
+        $table=$r['t']??'';$raw=$r['r']??'';$p=$r['p']??null;$b=$r['b']??null;
+        if(!is_string($table)||!in_array($table,['filter','nat','raw','mangle','security'],true)||!is_string($raw)||strlen($raw)>8192||!preg_match('/^-A\s+[A-Za-z0-9_.:-]+\s+/',$raw)||!is_int($p)||$p<0||!is_int($b)||$b<0)throw new RuntimeException('Contatore non valido.');
+        $key=hash('sha256',$table."\0".$raw);
+        $seen[$key]=($seen[$key]??0)+1;$id=$key.':'.$seen[$key];
+        $order[]=$id;$ids[$id]=[$p,$b];
+    }
+    return ['at'=>$at,'boot'=>$boot,'layout'=>hash('sha256',implode("\n",$order)),'flows'=>$flows,'rules'=>$ids];
+}
+function iptm_counter_history_decode(string $raw): array {
+    $data=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
+    if(!is_array($data)||!array_is_list($data)||count($data)>6)throw new RuntimeException('Storico contatori non valido.');
+    $last=0;
+    foreach($data as $s){
+        if(!is_array($s)||!is_int($s['at']??null)||$s['at']<=$last||!is_string($s['boot']??null)||!preg_match('/^[a-f0-9-]{36}$/D',$s['boot'])||!is_string($s['layout']??null)||!preg_match('/^[a-f0-9]{64}$/D',$s['layout'])||!array_key_exists('flows',$s)||($s['flows']!==null&&(!is_int($s['flows'])||$s['flows']<0))||!is_array($s['rules']??null)||!$s['rules']||count($s['rules'])>2000)throw new RuntimeException('Campione storico non valido.');
+        foreach($s['rules'] as $id=>$v)if(!preg_match('/^[a-f0-9]{64}:[1-9][0-9]{0,3}$/D',(string)$id)||!is_array($v)||!array_is_list($v)||count($v)!==2||!is_int($v[0])||!is_int($v[1])||min($v)<0)throw new RuntimeException('Valori storici non validi.');
+        if(!hash_equals($s['layout'],hash('sha256',implode("\n",array_keys($s['rules'])))))throw new RuntimeException('Ordine storico non valido.');
+        $last=$s['at'];
+    }
+    return $data;
+}
+/** Deltas are observed lower bounds, never a proof of uninterrupted counters. */
+function iptm_counter_deltas(array $a,array $b): array {
+    if($a['at']>=$b['at']||$a['boot']!==$b['boot']||$a['layout']!==$b['layout'])return ['status'=>'discontinuity','rows'=>[],'reset'=>0];
+    $rows=[];$reset=0;
+    foreach($b['rules'] as $id=>$now){
+        $old=$a['rules'][$id]??null;
+        if(!$old||$now[0]<$old[0]||$now[1]<$old[1]){$reset++;continue;}
+        $rows[]=[$id,$now[0]-$old[0],$now[1]-$old[1]];
+    }
+    usort($rows,static fn($x,$y)=>($y[1]<=>$x[1])?:strcmp($x[0],$y[0]));
+    return ['status'=>'observed','rows'=>$rows,'reset'=>$reset];
+}
+function iptm_counter_history_read(): array {
+    $raw=iptm_read_local_state(DATA_DIR.'/counter-observations.json',4194304,true);
+    return iptm_counter_history_decode($raw??'[]');
+}
+function iptm_counter_capture(): void {
+    // All writes are additionally behind the authenticated POST request gate.
+    $lock=iptm_identity_lock(DATA_DIR.'/counter-observations.lock');
+    try{
+        $history=iptm_counter_history_read();$now=time();$last=$history?end($history):null;
+        if($last&&$now-$last['at']<60)throw new RuntimeException('Intervallo minimo 60 secondi; verificare anche l’orologio.');
+        $boot=trim((string)@file_get_contents('/proc/sys/kernel/random/boot_id',false,null,0,80));
+        $state=live_state(8.0);
+        if(empty($state['ok'])||!isset($state['pol']['INPUT'],$state['pol']['FORWARD'],$state['pol']['OUTPUT']))throw new RuntimeException('Contatori IPv4 non disponibili.');
+        // Conntrack occupancy is a gauge, not a count of historical flows.
+        $ct=trim((string)@file_get_contents('/proc/sys/net/netfilter/nf_conntrack_count',false,null,0,32));
+        $history[]=iptm_counter_sample($state['rules'],$now,$boot,ctype_digit($ct)?(int)$ct:null);
+        $history=array_slice($history,-6);
+        $encoded=json_encode($history,JSON_THROW_ON_ERROR);
+        if(strlen($encoded)>4194304||!atomic_data_write(DATA_DIR.'/counter-observations.json',$encoded,0600))throw new RuntimeException('Archivio campioni non aggiornato.');
+    }finally{flock($lock,LOCK_UN);fclose($lock);}
+}

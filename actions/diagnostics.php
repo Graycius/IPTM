@@ -16,3 +16,20 @@ if ($a==='diag_manage') {
         }
     }
 }
+
+if(in_array($a,['counter_capture','counter_clear'],true)){
+    $back='p=operations&t=history';
+    if(($_SESSION['role']??'viewer')!=='admin'){flash('Operazione riservata agli amministratori.','err');}
+    elseif(!audit('intento '.$a)){flash('Registro audit non disponibile.','err');}
+    else{
+        try{
+            if($a==='counter_capture')iptm_counter_capture();
+            else{
+                $lock=iptm_identity_lock(DATA_DIR.'/counter-observations.lock');
+                try{if(!atomic_data_write(DATA_DIR.'/counter-observations.json','[]',0600))throw new RuntimeException('Archivio non cancellato.');}
+                finally{flock($lock,LOCK_UN);fclose($lock);}
+            }
+            flash($a==='counter_capture'?'Campione salvato.':'Storico campioni azzerato.');
+        }catch(Throwable $e){flash('Operazione sui campioni non riuscita. Verifica spazio, permessi, orologio e disponibilità dei contatori.','err');}
+    }
+}

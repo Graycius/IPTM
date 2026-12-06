@@ -1350,12 +1350,14 @@ function iptm_ops_events(string $journal, string $q = '', int $limit = 100): arr
 /** Read-only firewall security operations; not the security commit or QoS console. */
 function pg_security_operations(): void {
     $tab = (string)($_GET['t'] ?? 'summary');
-    if (!in_array($tab, ['summary','policies'], true)) $tab = 'summary';
+    if (!in_array($tab, ['summary','policies','history'], true)) $tab = 'summary';
     echo '<div class="card"><h2>Centro operativo · Sicurezza</h2>';
     echo '<p class=mut>Analisi in sola lettura di regole iptables IPv4 e contatori. Nessuna applicazione, cattura o modifica della rete. I contatori possono azzerarsi dopo riavvii o ricaricamenti.</p>';
     echo '<div class=ops><a class="btn '.($tab==='summary'?'g':'s').'" href="?p=operations&amp;t=summary">Panoramica</a> '
         .'<a class="btn '.($tab==='policies'?'g':'s').'" href="?p=operations&amp;t=policies">Esplora policy</a> '
+        .(($_SESSION['role']??'viewer')==='admin'?'<a class="btn s" href="?p=operations&amp;t=history">Campioni e contatori</a> ':'')
         .'<a class="btn s" href="?p=log">Registro eventi</a></div></div>';
+    if($tab==='history'){iptm_counter_history_panel();return;}
     $L=live_state();
     if (empty($L['ok'])) {
         echo '<div class="card msg warn">Stato delle policy non disponibile: lettura iptables-save/helper fallita. Non significa che il firewall sia disabilitato. <a href="?p=postcheck">Apri diagnosi</a>.</div>';
@@ -1718,4 +1720,26 @@ function iptm_revision_render(string $before,string $after,string $from,string $
     echo '<h3>'.h($from.' → '.$to).'</h3><p>'.(int)$d['changed'].' catene differenti. Il confronto esclude contatori e commenti autonomi; non prova equivalenza semantica.</p>';
     if($d['rows'])iptm_view_table(['Tabella','Catena','Policy prima','Policy dopo','Regole prima','Regole dopo','Prima posizione diversa','Prima','Dopo'],$d['rows'],'Differenze strutturali');
     if($d['truncated'])echo '<p class=mut>Mostrate le prime 200 catene differenti.</p>';
+}
+
+function iptm_counter_history_panel(): void {
+    if(($_SESSION['role']??'viewer')!=='admin'){iptm_view_error('Sezione riservata agli amministratori.');return;}
+    iptm_view_start('Campioni manuali IPv4','Massimo sei campioni locali di contatori e occupazione conntrack; nessun indirizzo di flusso o payload archiviato. Intervallo minimo 60 secondi.');
+    iptm_view_form('operations&t=history','counter_capture');iptm_view_submit('Registra campione');
+    iptm_view_form('operations&t=history','counter_clear');iptm_view_submit('Azzera solo lo storico','d');
+    try{
+        $history=iptm_counter_history_read();$rows=[];
+        foreach($history as $s)$rows[]=[date('Y-m-d H:i:s',$s['at']),count($s['rules']),$s['flows']??'Non disponibile',substr($s['layout'],0,12)];
+        iptm_view_table(['Ora locale','Regole','Occupazione conntrack','Impronta ordine'],$rows,'Campioni registrati');
+        if(count($history)>=2){
+            $d=iptm_counter_deltas($history[count($history)-2],$history[count($history)-1]);
+            if($d['status']!=='observed')echo '<p class=mut>Riavvio, ordine o tempo cambiato: confronto non valido.</p>';
+            else{
+                echo '<p>'.(int)$d['reset'].' contatori diminuiti, esclusi. Le differenze non attestano continuità: un reset tra campioni può non essere rilevabile.</p>';
+                iptm_view_table(['Impronta regola / occorrenza','Delta pacchetti','Delta byte'],array_slice($d['rows'],0,80),'Ultimi due campioni · prime 80 regole');
+            }
+        }
+        echo '<p class=mut>Impronta SHA-256 del testo e tabella + occorrenza duplicato: non è un UUID persistente dopo una modifica. Occupazione conntrack non equivale a flussi storici.</p>';
+    }catch(Throwable $e){iptm_view_error('Storico non leggibile o non valido. L’archivio non viene sostituito automaticamente.');}
+    iptm_view_end();
 }

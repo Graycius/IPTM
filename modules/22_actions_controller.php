@@ -139,6 +139,8 @@ function iptm_action_registry(): array {
   'pihole_credentials' => 'dns',
   'zapret_manage' => 'dns',
   'diag_manage' => 'diagnostics',
+  'counter_capture' => 'diagnostics',
+  'counter_clear' => 'diagnostics',
   'dns_pihole_export' => 'dns',
   'dns_pihole_import' => 'dns',
   'harden_apply' => 'system',
