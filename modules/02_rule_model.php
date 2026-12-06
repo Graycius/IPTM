@@ -7,8 +7,56 @@ function parse_rules(string $txt): array {
     if (count($memo)>=4) array_shift($memo);
     return $memo[$mk] = parse_rules_raw($txt);
 }
+
+/** Draft metadata only; never inject matches/comments into kernel rule syntax. */
+function iptm_rule_uuid_valid(mixed $v): bool {
+    return is_string($v)&&preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D',$v)===1;
+}
+function iptm_rule_uuid_new(): string {
+    $b=random_bytes(16);$b[6]=chr((ord($b[6])&15)|64);$b[8]=chr((ord($b[8])&63)|128);
+    $h=bin2hex($b);return substr($h,0,8).'-'.substr($h,8,4).'-'.substr($h,12,4).'-'.substr($h,16,4).'-'.substr($h,20);
+}
+function iptm_assign_manual_rule_ids(array &$model): void {
+    $used=[];
+    foreach($model as &$table){
+        if(($table['k']??'')!=='table')continue;
+        $region=false;
+        foreach($table['items'] as &$item){
+            if($item['t']==='c'){
+                if(str_starts_with($item['x'],'# >>> IPTM:'))$region=true;
+                elseif(str_starts_with($item['x'],'# <<< IPTM:'))$region=false;
+                continue;
+            }
+            if($item['t']!=='rule')continue;
+            if($region){unset($item['uuid']);continue;}
+            $id=$item['uuid']??null;
+            if(!iptm_rule_uuid_valid($id)||isset($used[$id])){
+                do{$id=iptm_rule_uuid_new();}while(isset($used[$id]));
+                $item['uuid']=$id;
+            }
+            $used[$id]=true;
+        }unset($item);
+    }unset($table);
+}
+/** Keep valid UUID metadata only when directly adjacent to a surviving active
+ * rule. Disabled legacy rules and orphan markers are removed as before. */
+function iptm_import_without_legacy_comments(string $draft): array {
+    $removed=0;$clean=[];$seen=[];
+    $lines=preg_split('/(?<=\n)|(?<=\r)(?!\n)/',$draft);
+    if(!is_array($lines))throw new RuntimeException('Pulizia commenti importati non riuscita');
+    foreach($lines as $i=>$line){
+        if(!preg_match('/^[ \t]*#/',$line)){$clean[]=$line;continue;}
+        if(preg_match('/^[ \t]*#[ \t]*(?:>>>|<<<)[ \t]+IPTM:/',$line)){$clean[]=$line;continue;}
+        if(preg_match('/^# IPTM-RULE-ID: ([0-9a-f-]{36})[\r\n]*$/D',$line,$m)&&iptm_rule_uuid_valid($m[1])&&!isset($seen[$m[1]])&&preg_match('/^[ \t]*(?:\[\d+:\d+\][ \t]+)?-A[ \t]+/',$lines[$i+1]??'')){
+            $seen[$m[1]]=true;$clean[]=$line;continue;
+        }
+        $removed++;
+    }
+    return ['draft'=>implode('',$clean),'removed'=>$removed];
+}
+
 function parse_rules_raw(string $txt): array {
-    $out = []; $text = []; $cur = null;
+    $out = []; $text = []; $cur = null; $pendingId=null; $used=[];
     foreach (preg_split('/\r?\n/', $txt) as $ln) {
         $t = trim($ln);
         if ($cur === null) {
@@ -16,10 +64,19 @@ function parse_rules_raw(string $txt): array {
             else $text[] = $ln;
             continue;
         }
-        if ($t === 'COMMIT') { $cur['closed'] = true; $out[] = $cur; $cur = null; continue; }
+        if ($t === 'COMMIT') { $pendingId=null; $cur['closed'] = true; $out[] = $cur; $cur = null; continue; }
+        if(str_starts_with($t,'# IPTM-RULE-ID:')){
+            $candidate=trim(substr($t,strlen('# IPTM-RULE-ID:')));
+            $pendingId=iptm_rule_uuid_valid($candidate)&&!isset($used[$candidate])?$candidate:null;
+            continue;
+        }
+        $id=$pendingId;$pendingId=null;
         if (preg_match('/^:(\S+)\s+(\S+)\s+\[\d+:\d+\]$/D', $t, $m)) $cur['items'][] = ['t' => 'chain', 'n' => $m[1], 'p' => $m[2]];
-        elseif (preg_match('/^(?:\[\d+:\d+\]\s*)?(-A\s.+)$/', $t, $m)) $cur['items'][] = ['t' => 'rule', 'r' => $m[1], 'on' => true];
-        elseif (preg_match('/^#\s?(-A\s.+)$/', $t, $m)) $cur['items'][] = ['t' => 'rule', 'r' => $m[1], 'on' => false];
+        elseif (preg_match('/^(?:\[\d+:\d+\]\s*)?(-A\s.+)$/', $t, $m)||preg_match('/^#\s?(-A\s.+)$/', $t, $m)){
+            $item=['t'=>'rule','r'=>$m[1],'on'=>!str_starts_with($t,'#')];
+            if($id!==null){$item['uuid']=$id;$used[$id]=true;}
+            $cur['items'][]=$item;
+        }
         else $cur['items'][] = ['t' => 'c', 'x' => $ln];
     }
     if ($cur !== null) $out[] = $cur;
@@ -27,13 +84,17 @@ function parse_rules_raw(string $txt): array {
     return $out;
 }
 function ser(array $m): string {
-    $L = [];
+    $L = []; $seen=[];
     foreach ($m as $b) {
         if ($b['k'] === 'text') { foreach ($b['lines'] as $l) $L[] = $l; continue; }
         $L[] = '*' . $b['name'];
         foreach ($b['items'] as $it) {
             if ($it['t'] === 'chain') $L[] = ':' . $it['n'] . ' ' . $it['p'] . ' [0:0]';
-            elseif ($it['t'] === 'rule') $L[] = ($it['on'] ? '' : '# ') . $it['r'];
+            elseif ($it['t'] === 'rule') {
+                $id=$it['uuid']??null;
+                if(iptm_rule_uuid_valid($id)&&!isset($seen[$id])){$L[]='# IPTM-RULE-ID: '.$id;$seen[$id]=true;}
+                $L[] = ($it['on'] ? '' : '# ') . $it['r'];
+            }
             else $L[] = $it['x'];
         }
         $L[] = 'COMMIT';

@@ -38,6 +38,7 @@ jobs:
           php tests/nat11_test.php
           php tests/quarantine_vlan_test.php
           php tests/ipfix_snapshot_test.php
+          php tests/manual_rule_uuid_test.php
       - name: Aggregate observer tests
         run: python3 tests/aggregate_observer_test.py
       - name: WAN runtime tests

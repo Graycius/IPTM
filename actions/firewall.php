@@ -8,9 +8,10 @@ case 'rule_op': {
             if ($it['t'] === 'rule' && $op !== 'dup' && in_region($items, $ix)) { unset($items); flash('Questa regola è generata dalle impostazioni e verrebbe rigenerata al prossimo salvataggio: modificala da Setup/Sicurezza (o disattiva l\'opzione).', 'err'); break; }
             if ($op === 'toggle' && $it['t'] === 'rule') $items[$ix]['on'] = !$it['on'];
             elseif ($op === 'del' && $it['t'] !== 'chain') array_splice($items, $ix, 1);
-            elseif ($op === 'dup' && $it['t'] === 'rule') array_splice($items, $ix + 1, 0, [['t' => 'rule', 'r' => $it['r'], 'on' => true]]);
+            elseif ($op === 'dup' && $it['t'] === 'rule') array_splice($items, out_of_region($items,$ix+1), 0, [['t'=>'rule','r'=>$it['r'],'on'=>true,'uuid'=>iptm_rule_uuid_new()]]);
             elseif (($op === 'up' || $op === 'down') && $it['t'] === 'rule') {
                 $l = chain_rules($items, rchain($it['r'])); $p = array_search($ix, $l, true); $q = $op === 'up' ? $p - 1 : $p + 1;
+                if(isset($l[$q])&&in_region($items,$l[$q])){unset($items);flash('Non è possibile attraversare un blocco generato: modificare le impostazioni.','err');break;}
                 if (isset($l[$q])) { $tmp = $items[$ix]; $items[$ix] = $items[$l[$q]]; $items[$l[$q]] = $tmp; }
             }
             unset($items); save_model(); break;
@@ -29,12 +30,15 @@ case 'rule_op': {
             $raw = rule_build($f); $on = !isset($_POST['off']); $pos = preg_match('/^(keep|start|last|smart|\d+)$/D', (string)($_POST['pos'] ?? '')) ? $_POST['pos'] : 'smart';
             $ot = (string)($_POST['ot'] ?? ''); $ix = ($_POST['idx'] ?? '') === '' ? -1 : (int)$_POST['idx']; $oti = tb($M, $ot);
             if ($ix >= 0 && $oti >= 0 && isset($M[$oti]['items'][$ix]) && in_region($M[$oti]['items'], $ix)) { flash('Questa regola è generata dalle impostazioni: modificala da Setup/Sicurezza.', 'err'); break; }
+            if($ix>=0&&($oti<0||($M[$oti]['items'][$ix]['t']??null)!=='rule')){flash('Regola originale non trovata.','err');break;}
+            $uuid=$ix>=0?($M[$oti]['items'][$ix]['uuid']??null):null;
+            if(!iptm_rule_uuid_valid($uuid))$uuid=iptm_rule_uuid_new();
             $same = $ix >= 0 && $oti === $ti && isset($M[$ti]['items'][$ix]) && rchain($M[$ti]['items'][$ix]['r'] ?? '') === $f['chain'];
-            if ($same && $pos === 'keep') { $M[$ti]['items'][$ix] = ['t' => 'rule', 'r' => $raw, 'on' => $on]; }
+            if ($same && $pos === 'keep') { $M[$ti]['items'][$ix] = ['t' => 'rule', 'r' => $raw, 'on' => $on, 'uuid'=>$uuid]; }
             else {
                 if ($ix >= 0 && $oti >= 0 && isset($M[$oti]['items'][$ix]) && $M[$oti]['items'][$ix]['t'] === 'rule') array_splice($M[$oti]['items'], $ix, 1);
                 $new = []; $c = trim((string)($_POST['cmt'] ?? '')); if ($c !== '' && !preg_match('/[\x00-\x1f]/', $c)) $new[] = ['t' => 'c', 'x' => '# ' . $c];
-                $new[] = ['t' => 'rule', 'r' => $raw, 'on' => $on];
+                $new[] = ['t' => 'rule', 'r' => $raw, 'on' => $on, 'uuid'=>$uuid];
                 array_splice($M[$ti]['items'], ins_index($M[$ti]['items'], $f['chain'], $pos === 'keep' ? 'smart' : $pos), 0, $new);
             }
             save_model(); flash('Regola salvata nella bozza.'); $back = 'p=rules&t=' . $tn . '&c=' . $f['chain']; break;
