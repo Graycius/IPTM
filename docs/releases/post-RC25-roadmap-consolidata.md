@@ -10,12 +10,14 @@
 
 - Correlazione temporale: Suricata EVE e CrowdSec alert JSON, sorgente esatta o CIDR esplicito (non il range ASN), intervallo dichiarato con tolleranza ±300 s, ultimi 24 h. Report aggregato senza indirizzi/payload, campioni limitati, nessuna deduzione di causalità o ban effettivo. Riferimento schema: https://docs.crowdsec.net/docs/local_api/notification_plugins/intro/ .
 
+- Esportazione manuale IPFIX v10 da Connessioni: template IPv4/IPv6 e contatori unsigned64 esatti, accounting mancante distinto con template separato, sequenze e messaggi limitati. Solo tuple originali TCP/UDP attive, senza record di chiusura o delta, nessun invio remoto. File contiene IP e porte, accesso admin auditato. Riferimenti: https://www.rfc-editor.org/rfc/rfc7011.html e https://www.iana.org/assignments/ipfix .
+
 ## Matrice residua e criteri di chiusura
 
 | Area | Stato reale / criterio di chiusura |
 |---|---|
 | NAT 1:1 hairpin e proxy ARP | Aperto: design per zona, ownership ARP, collisioni con indirizzi gateway, rollback e test namespace/host |
-| NetFlow/IPFIX | Aperto: collector limitato, export template e sequenze, timeout flussi, IPv6, perdita dati e retention |
+| NetFlow/IPFIX | Esportazione manuale snapshot IPFIX v10 dual-stack implementata; collector continuo, record scaduti, timeout, perdita dati, retention e interoperabilità con collector esterno aperti |
 | Quarantena automatica | Implementata come limite preventivo FORWARD su VLAN dedicata, allowlist MAC esplicita, nessun ACCEPT, verifica IPv6; identità forte, accesso locale e isolamento L2 richiedono ulteriori controlli e test host |
 | Identificativi regole | Parziale: ID gruppi ACL e fingerprint; migrazione UUID singole regole e import/export |
 | Contatori automatici per regola | Parziale: storico manuale; helper read-only limitato, raccolta e reset/boot/ordine |

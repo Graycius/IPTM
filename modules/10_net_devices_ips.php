@@ -290,3 +290,78 @@ function iptm_auto_device_history(string $raw): array {
     }
     return $h;
 }
+
+/** Exact unsigned 64-bit decimal -> network byte order, without float casts. */
+function iptm_ipfix_u64(string $s): ?string {
+    if(!preg_match('/^[0-9]{1,20}$/D',$s))return null;
+    $b=array_fill(0,8,0);
+    foreach(str_split($s) as $digit){
+        $carry=(int)$digit;
+        for($i=7;$i>=0;$i--){$v=$b[$i]*10+$carry;$b[$i]=$v&255;$carry=intdiv($v,256);}
+        if($carry)return null;
+    }
+    return pack('C*',...$b);
+}
+function iptm_ipfix_set(int $id,string $payload): string {
+    $payload.=str_repeat("\0",(4-strlen($payload)%4)%4);
+    if(strlen($payload)>65531)throw new RuntimeException('IPFIX: set troppo grande.');
+    return pack('nn',$id,4+strlen($payload)).$payload;
+}
+function iptm_ipfix_message(string $set,int $at,int $seq,int $domain): string {
+    return pack('nnNNN',10,16+strlen($set),$at,$seq,$domain).$set;
+}
+/** RFC 7011 snapshot of original TCP/UDP conntrack tuples.
+ * Not delta counters, completed flows, or a continuous exporter/collector.
+ * Separate templates omit accounting fields when the kernel omits them. */
+function iptm_ipfix_snapshot(string $raw,int $at,int $domain=1): array {
+    if(strlen($raw)>4194304||substr_count($raw,"\n")>20000||$at<1||$at>4294967295||$domain<1||$domain>4294967295)throw new RuntimeException('IPFIX: input fuori limite.');
+    if($raw!==''&&!str_ends_with($raw,"\n"))throw new RuntimeException('IPFIX: campione incompleto.');
+    $templates=[
+        256=>[[8,4],[12,4],[7,2],[11,2],[4,1],[322,4],[85,8],[86,8]],
+        257=>[[27,16],[28,16],[7,2],[11,2],[4,1],[322,4],[85,8],[86,8]],
+        258=>[[8,4],[12,4],[7,2],[11,2],[4,1],[322,4]],
+        259=>[[27,16],[28,16],[7,2],[11,2],[4,1],[322,4]]
+    ];
+    $groups=array_fill_keys(array_keys($templates),[]);$count=0;$missing=0;$excluded=0;
+    foreach(explode("\n",$raw) as $line){
+        if(!preg_match('/^(?:(?:ipv4|ipv6)\s+\d+\s+)?(tcp|udp)\s+(\d+)\s+\d+\s+(.*)$/D',trim($line),$m))continue;
+        $proto=$m[1]==='tcp'?6:17;
+        if((int)$m[2]!==$proto){$excluded++;continue;}
+        preg_match_all('/(?:^|\s)(src|dst|sport|dport|bytes|packets)=(\S+)/',$m[3],$kv,PREG_SET_ORDER);
+        $t=[];$seenSrc=0;$bad=false;
+        foreach($kv as $pair){
+            if($pair[1]==='src'&&++$seenSrc===2)break;
+            if($seenSrc!==1||isset($t[$pair[1]])){$bad=true;break;}
+            $t[$pair[1]]=$pair[2];
+        }
+        if($bad||$seenSrc!==2||!filter_var($t['src']??'',FILTER_VALIDATE_IP)||!filter_var($t['dst']??'',FILTER_VALIDATE_IP)){$excluded++;continue;}
+        $src=inet_pton($t['src']);$dst=inet_pton($t['dst']);
+        if(strlen($src)!==strlen($dst)){$excluded++;continue;}
+        foreach(['sport','dport'] as $k)if(!preg_match('/^[0-9]{1,5}$/D',$t[$k]??'')||(int)$t[$k]>65535)$bad=true;
+        if($bad){$excluded++;continue;}
+        $oct=isset($t['bytes'])?iptm_ipfix_u64($t['bytes']):null;
+        $packets=isset($t['packets'])?iptm_ipfix_u64($t['packets']):null;
+        // Invalid counters are not treated as missing or zero.
+        if((isset($t['bytes'])&&$oct===null)||(isset($t['packets'])&&$packets===null)){$excluded++;continue;}
+        $id=strlen($src)===4?256:257;
+        $record=$src.$dst.pack('nnCN',(int)$t['sport'],(int)$t['dport'],$proto,$at);
+        if($oct!==null&&$packets!==null)$record.=$oct.$packets;
+        else{$id+=2;$missing++;}
+        $groups[$id][]=$record;$count++;
+    }
+    $templateBytes='';
+    foreach($templates as $id=>$fields){
+        $templateBytes.=pack('nn',$id,count($fields));
+        foreach($fields as [$ie,$len])$templateBytes.=pack('nn',$ie,$len);
+    }
+    $out=iptm_ipfix_message(iptm_ipfix_set(2,$templateBytes),$at,0,$domain);$seq=0;
+    foreach($groups as $id=>$records){
+        if(!$records)continue;
+        $limit=intdiv(1350,strlen($records[0]));
+        foreach(array_chunk($records,$limit) as $chunk){
+            $out.=iptm_ipfix_message(iptm_ipfix_set($id,implode('',$chunk)),$at,$seq,$domain);
+            $seq+=count($chunk);
+        }
+    }
+    return ['data'=>$out,'records'=>$count,'missing_accounting'=>$missing,'excluded'=>$excluded];
+}

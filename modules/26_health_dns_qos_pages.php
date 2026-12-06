@@ -756,6 +756,7 @@ function pg_conns() {
     [$c, $o, $e] = priv('conns'); echo '<div class=card><h2>Connessioni attive</h2>';
     if ($c) { echo '<p class=mut>Non leggibili (serve il modulo nf_conntrack): ' . h($e) . '</p></div>'; return; }
     if(($_SESSION['role']??'viewer')==='admin'){
+        echo '<p><a class="btn s" href="?dl=ipfix-snapshot">Esporta campione IPFIX v10</a> <span class="mut">Contiene IP e porte delle tuple originali TCP/UDP. Trasferire solo su rete di gestione fidata. Non è uno storico continuo e non sommare contatori di campioni successivi.</span></p>';
         echo '<details'.(($_GET['tuple_audit']??null)==='1'?' open':'').'><summary>Analisi tuple originali e risposte (NAT)</summary><form method="get" class="ops"><input type="hidden" name="p" value="conns"><input type="hidden" name="tuple_audit" value="1"><label>Filtra IP in entrambe le tuple <input name="tuple_ip" maxlength="80" value="'.h(is_string($_GET['tuple_ip']??'')?substr($_GET['tuple_ip']??'',0,80):'').'"></label><button>Analizza campione</button></form>';
         if(($_GET['tuple_audit']??null)==='1'){
             try{

@@ -35,6 +35,7 @@ jobs:
           php tests/route_flow_test.php
           php tests/nat11_test.php
           php tests/quarantine_vlan_test.php
+          php tests/ipfix_snapshot_test.php
       - name: Aggregate observer tests
         run: python3 tests/aggregate_observer_test.py
       - name: WAN runtime tests
