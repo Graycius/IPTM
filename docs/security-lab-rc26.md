@@ -12,3 +12,6 @@ On a disposable Linux VM with iproute2, iptables, ipset and Python 3, run `sudo 
 The web batch also supports FORWARD with explicit ingress, egress, source and destination; choose the expected allowed services for each directed path. It can compare IoT, LAN, WAN and VPN paths without assuming their topology. Same-interface paths are uncertain (no L2 guarantee). For source-spoof checks use a configured allowed service as a positive control; without one a drop is not proof of source filtering. No network traffic is emitted. The module is now listed in the loader's missing-file preflight. The installed release manifest and ZIP still require regeneration before deployment.
 
 The synthetic namespace also checks a source-filter positive control on a reachable service and real kernel hash:mac staging, swap and rollback membership. MAC membership checks do not test Ethernet frame forwarding or L2 isolation.
+
+## Destination port coverage
+Optional interval analysis partitions ports 1–65535 for each of TCP and UDP under a fixed synthetic NEW tuple and source port 49152. It only claims modeled coverage for a strict filter-only subset. Unsupported rules, NAT, dynamic modules, ambiguous paths or exceeded budgets yield no complete coverage. This is not a port scan or kernel proof.

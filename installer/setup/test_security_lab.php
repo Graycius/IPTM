@@ -39,3 +39,14 @@ $r=iptm_security_lab(parse_rules($base."COMMIT\n"),$p,[],true);
 check_lab($get($r,'Sorgente non ammessa 10.0.0.1')['status']==='INDETERMINATO','no control service cannot prove source guard');
 $r=iptm_security_lab(parse_rules($base."COMMIT\n"),array_replace($transit,['out'=>'iot0']),[],false);
 check_lab($get($r,'TCP 22')['status']==='INDETERMINATO','same interface not proof of isolation');
+
+$coverage=iptm_security_lab_intervals(parse_rules($base."-A INPUT -p tcp -m multiport --dports 10000:10003,55555 -j ACCEPT\nCOMMIT\n"),$p,[]);
+check_lab($coverage['covered']===131070,'full fixed tuple destination port partition');
+check_lab(count(array_filter($coverage['rows'],static fn($r)=>$r[5]==='SCOSTAMENTO (STATICO)'))===2,'unlisted port intervals visible');
+$coverage=iptm_security_lab_intervals(parse_rules($base."-A INPUT -p tcp ! --dport 443 -j ACCEPT\nCOMMIT\n"),$p,['tcp/443']);
+check_lab($coverage['covered']===131070,'negated port boundary');
+check_lab(count(array_filter($coverage['rows'],static fn($r)=>$r[5]==='SCOSTAMENTO (STATICO)'))===3,'negated port mismatches');
+$coverage=iptm_security_lab_intervals(parse_rules($base."-A INPUT -m set --match-set blocked src -j DROP\nCOMMIT\n"),$p,[]);
+check_lab($coverage['covered']===0&&$coverage['status']==='INDETERMINATO','dynamic match cannot prove complete port range');
+$coverage=iptm_security_lab_intervals(parse_rules($base."COMMIT\n*nat\n:PREROUTING ACCEPT [0:0]\n-A PREROUTING -p tcp --dport 80 -j REDIRECT --to-ports 8080\nCOMMIT\n"),$p,[]);
+check_lab($coverage['covered']===0,'NAT invalidates port partition proof');
