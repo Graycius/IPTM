@@ -68,6 +68,40 @@ def run_fixture(parent_inode):
             check(suffix + " UDP blocked", udp(family, address, 18444), False)
         except (OSError, subprocess.SubprocessError) as exc:
             results.append({"test": suffix, "status": "ERROR", "reason": str(exc)[:240]})
+    if shutil.which("iptables"):
+        try:
+            cmd("iptables", "-w", "2", "-I", "INPUT", "1",
+                "-s", "127.0.0.4", "-j", "DROP")
+            check("source guard positive control", tcp(socket.AF_INET, "127.0.0.1", 18443, "127.0.0.5"), True)
+            check("source guard blocks denied source on allowed service", tcp(socket.AF_INET, "127.0.0.1", 18443, "127.0.0.4"), False)
+        except (OSError, subprocess.SubprocessError) as exc:
+            results.append({"test": "source guard", "status": "ERROR", "reason": str(exc)[:240]})
+    if shutil.which("ipset"):
+        try:
+            old, stage = "iptm_lab_mac", "iptm_lab_stage"
+            mac_a, mac_b = "02:00:00:00:00:01", "02:00:00:00:00:02"
+            def member(name, mac):
+                proc = subprocess.run(["ipset", "test", name, mac],
+                    capture_output=True, text=True, timeout=8,
+                    env=dict(os.environ, LC_ALL="C"))
+                if proc.returncode == 0:
+                    return True
+                if proc.returncode == 1 and "is NOT in set" in proc.stderr:
+                    return False
+                raise RuntimeError("IPSet membership query failed: " + proc.stderr[:160])
+            for name, mac in ((old, mac_a), (stage, mac_b)):
+                cmd("ipset", "create", name, "hash:mac")
+                cmd("ipset", "add", name, mac)
+            check("MAC staging preserves active membership", member(old, mac_a) and not member(old, mac_b), True)
+            cmd("ipset", "swap", old, stage)
+            check("MAC swap publishes replacement", member(old, mac_b) and not member(old, mac_a), True)
+            check("MAC swap retains previous membership", member(stage, mac_a), True)
+            cmd("ipset", "swap", old, stage)
+            check("MAC rollback restores membership", member(old, mac_a) and not member(old, mac_b), True)
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            results.append({"test": "MAC IPSet", "status": "ERROR", "reason": str(exc)[:240]})
+    else:
+        results.append({"test": "MAC IPSet", "status": "SKIP", "reason": "missing tool"})
     if shutil.which("ipset") and shutil.which("iptables"):
         try:
             cmd("ipset", "create", "iptm_lab_test", "hash:ip", "family", "inet")
