@@ -1,0 +1,29 @@
+# IPTM — intervento cumulativo di consolidamento
+
+## Interventi effettivi
+
+- PBR IPv4: campo opzionale `wan.preferences` nel piano console esistente, massimo 64 host LAN esatti, con WAN preferita e fallback alla strategia di base quando indisponibile. Il selettore conserva i mark conntrack esistenti. Non modifica automaticamente i permessi firewall. Esempio: `"preferences": [{"host":"192.168.10.2","interface":"eth1"}]` all'interno di `wan`. Applicare solo attraverso il ciclo stage/trial/confirm già previsto. Non è PBR IPv6, non attesta l'identità MAC e non è una configurazione UI.
+- Vault portabile: `tools/iptm_bundle_vault.py`, da usare con age installato sul client, per cifrare il bundle JSON già esportabile dalla UI, conservare il file cifrato su supporto o filesystem remoto montato, decifrare su client di recupero. Chiave privata separata, niente passphrase HTTP, nessun overwrite, file 0600, scrittura atomica su FS che supporta hardlink. Non è un backup remoto schedulato, non contiene necessariamente tutti i segreti o lo stato host. Il JSON decifrato deve passare il validatore di importazione IPTM. Esempi: `age-keygen -o identity.txt`; `python3 tools/iptm_bundle_vault.py encrypt config.json /percorso/backup.age --recipient age1...`; `python3 tools/iptm_bundle_vault.py decrypt backup.age restored.json --identity identity.txt`. Conservare identity.txt separatamente, mai sul gateway remoto. Verificare il ripristino su istanza indipendente.
+- CI: test unitari aggiuntivi, compilazione Python, snapshot sorgenti ZIP con SHA256. Snapshot NON installabile: non sostituisce manifest, release versionata e installer. Test age simulato; nessun recapito o filesystem remoto verificato.
+
+## Matrice residua e criteri di chiusura
+
+| Area | Stato reale / criterio di chiusura |
+|---|---|
+| NAT 1:1 hairpin e proxy ARP | Aperto: design per zona, ownership ARP, collisioni con indirizzi gateway, rollback e test namespace/host |
+| NetFlow/IPFIX | Aperto: collector limitato, export template e sequenze, timeout flussi, IPv6, perdita dati e retention |
+| Quarantena automatica | Aperto: policy opt-in per VLAN, identità non basata solo su cache, eccezioni amministrative, rollback |
+| Identificativi regole | Parziale: ID gruppi ACL e fingerprint; migrazione UUID singole regole e import/export |
+| Contatori automatici per regola | Parziale: storico manuale; helper read-only limitato, raccolta e reset/boot/ordine |
+| Correlazione temporale | Parziale: confronto CIDR dual-stack senza timestamp decisione affidabile; correlare eventi strutturati con finestre esplicite |
+| PBR | Preferenze host IPv4 nel runtime console; test kernel, UI, IPv6 e interazione NAT/QoS ancora aperti |
+| Automazioni | Parziale: eventi/monitor read-only; azioni tipizzate, autorizzazioni, cooldown, rollback e journal |
+| Backup remoto cifrato | Vault portabile manuale; scheduler, trasporto remoto autenticato e restore reale aperti |
+| IPv6 PD | Aperto: client DHCPv6, RA, rinnovo prefix, firewall aggiornato atomico e rollback |
+| HA VRRP | Aperto: due nodi reali, fencing/split brain, sync config e conntrack, test failover |
+| UI/UX | Aperto: test browser mobile/accessibilità, form, tabelle, navigazione, guide |
+| Architettura | Aperto: integrazione moduli, audit privilegi, ownership, manifest e migrazioni |
+| DietPi | Aperto: install/update/rollback/power loss e traffico IPv4/IPv6 reali |
+| Distribuzione | Snapshot sorgenti soltanto, nessun pacchetto installabile o merge |
+
+Non dichiarare 7.0.0 stabile fino alla chiusura dei criteri e a collaudi riproducibili su host indipendente. I test unitari non sono una certificazione del kernel. Nessun aggiornamento del gateway eseguito.

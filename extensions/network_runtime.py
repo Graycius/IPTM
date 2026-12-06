@@ -303,7 +303,7 @@ def validate_config(raw, live):
         steps.append({'kind':'firewall','zones':zones,'allow':allow,'masquerade':masq})
     wan=raw.get('wan',{})
     if wan:
-        typed(wan,{'uplinks','source','mode'},('uplinks','source','mode'))
+        typed(wan,{'uplinks','source','mode','preferences'},('uplinks','source','mode'))
         uplinks=wan['uplinks'];mode=wan['mode'];source=nic(wan['source'])
         if not isinstance(uplinks,list) or not 2<=len(uplinks)<=3 or mode not in ('balanced','failover'):
             raise NetworkError('WAN: servono due/tre uplink e una strategia nota')
@@ -328,7 +328,10 @@ def validate_config(raw, live):
             if not any(ipaddress.IPv4Address(gw) in x.network for x in available):
                 raise NetworkError('WAN: gateway non raggiungibile su subnet diretta')
             uplink_names.add(dev)
-        steps.append({'kind':'wan','source':source,'mode':mode,'uplinks':uplinks})
+        prefs=wan_preferences(wan.get('preferences',[]),uplinks,
+                              source_networks=[net for iface,net in used_networks if iface==source],
+                              local_addresses=set(already_ip)|{str(ipaddress.IPv4Interface(x['address']).ip) for x in steps if x.get('address')})
+        steps.append({'kind':'wan','source':source,'mode':mode,'uplinks':uplinks,'preferences':prefs})
     dhcp=raw.get('dhcp',{})
     if dhcp:
         from network_audit import validate_dhcp
@@ -416,15 +419,43 @@ def mutex():
 
 
 
-def new_flow_selection(source,uplinks,mode,available=None,*,chain='IPTM5_SELECT'):
+
+def wan_preferences(raw, uplinks, *, source_networks=None, local_addresses=None):
+    """Exact IPv4 source preference; unavailable preferred WAN falls back.
+    This is routing selection, not device authentication or a firewall grant."""
+    if not isinstance(raw,list) or len(raw)>64:
+        raise NetworkError('WAN: massimo 64 preferenze per host')
+    names={x['interface'] for x in uplinks}; seen=set(); result=[]
+    for row in raw:
+        typed(row,{'host','interface'},('host','interface'))
+        ip=pure_ip(row['host']); dev=nic(row['interface'])
+        addr=ipaddress.IPv4Address(ip)
+        if dev not in names or ip in seen or addr.is_multicast or addr.is_loopback or addr.is_unspecified or addr.is_link_local:
+            raise NetworkError('WAN: preferenza duplicata o non valida')
+        if local_addresses is not None and ip in local_addresses:
+            raise NetworkError('WAN: preferenza su indirizzo locale del router')
+        if source_networks is not None and not any(addr in n and (n.prefixlen>=31 or addr not in (n.network_address,n.broadcast_address)) for n in source_networks):
+            raise NetworkError('WAN: host preferito fuori dalla rete sorgente')
+        seen.add(ip);result.append({'host':ip,'interface':dev})
+    return result
+
+def new_flow_selection(source,uplinks,mode,available=None,*,chain='IPTM5_SELECT',preferences=None):
     """Only marks NEW forwarded connections; established conntrack marks stay."""
     if mode not in ('balanced','failover'):raise NetworkError('Strategia WAN sconosciuta')
     if chain not in ('IPTM5_SELECT', PICK_A, PICK_B):raise NetworkError('Catena di selezione WAN non consentita')
     selected=[(i,w) for i,w in enumerate(uplinks) if available is None or w['interface'] in available]
     if not selected:raise NetworkError('Nessuna WAN verificata per nuove connessioni')
+    prefs=wan_preferences(preferences if preferences is not None else [],uplinks)
+    available_marks={w['interface']:'0x%08x' % ((i+1)<<24) for i,w in selected}
+    out=[]
+    for row in prefs:
+        mark=available_marks.get(row['interface'])
+        if mark is not None:
+            out.append(['iptables','-w','-t','mangle','-A',chain,
+                        '-s',row['host']+'/32','-m','mark','--mark','0x00000000/0xff000000',
+                        '-j','MARK','--set-xmark',mark+'/0xff000000'])
     if mode=='failover':selected=selected[:1]
     remaining=sum(w['weight'] for i,w in selected)
-    out=[]
     for index,wan in selected:
         mark='0x%08x' % ((index+1)<<24)
         if len(selected)>1 and (index,wan)!=selected[-1]:
@@ -457,7 +488,7 @@ def route_commands(step):
                   '-j','CONNMARK','--restore-mark','--nfmask','0xff000000','--ctmask','0xff000000'],None))
     cmds.append((['iptables','-w','-t','mangle','-A',name,'-i',source,'-m','conntrack','--ctstate','NEW',
                   '-m','connmark','--mark','0x00000000/0xff000000','-j',picker],None))
-    cmds.extend((x,None) for x in new_flow_selection(source,uplinks,step['mode'],chain=PICK_A))
+    cmds.extend((x,None) for x in new_flow_selection(source,uplinks,step['mode'],chain=PICK_A,preferences=step.get('preferences',[])))
     cmds.append((['iptables','-w','-t','mangle','-A',name,'-i',source,'-m','conntrack','--ctstate','NEW',
                   '-j','CONNMARK','--save-mark','--nfmask','0xff000000','--ctmask','0xff000000'],None))
     for i,w in enumerate(uplinks):
@@ -509,7 +540,7 @@ def health_check(*,runner=None):
     raw=read_doc(PLAN) or {}
     wan=raw.get('wan')
     if not wan:return {'ok':True,'status':'no-multiwan'}
-    typed(wan,{'uplinks','source','mode'},('uplinks','source','mode'))
+    typed(wan,{'uplinks','source','mode','preferences'},('uplinks','source','mode'))
     uplinks=wan['uplinks'];nic(wan['source'])
     if not isinstance(uplinks,list) or not 2<=len(uplinks)<=3 or wan['mode'] not in ('balanced','failover'):
         raise NetworkError('Piano WAN non valido')
@@ -519,6 +550,7 @@ def health_check(*,runner=None):
         name=nic(item['interface']);pure_ip(item['gateway']);bounded(item['weight'],1,100)
         if name in names or name==wan['source']:raise NetworkError('Interfacce WAN duplicate')
         names.append(name)
+    prefs=wan_preferences(wan.get('preferences',[]),uplinks)
     identity=hashlib.sha256(json.dumps([state.get('token'),boot,wan],sort_keys=True,separators=(',',':')).encode()).hexdigest()
     hist_path=ROOT/'wan-health.json'
     old=read_doc(hist_path) or {}
@@ -544,12 +576,12 @@ def health_check(*,runner=None):
     # In initial probing or total outage preserve the actual selector in place.
     # Do not recreate it from stale disk data or call a fallback WAN healthy.
     if status in ('healthy','degraded') and eligible:
-        wanted=eligible if wan['mode']=='balanced' else eligible[:1]
+        wanted=eligible if wan['mode']=='balanced' or prefs else eligible[:1]
         if retained!=wanted:
             inactive=PICK_B if active==PICK_A else PICK_A
             run(['iptables','-w','-t','mangle','-F',inactive],runner=runner)
             try:
-                for cmd in new_flow_selection(wan['source'],uplinks,wan['mode'],wanted,chain=inactive):
+                for cmd in new_flow_selection(wan['source'],uplinks,wan['mode'],wanted,chain=inactive,preferences=prefs):
                     run(cmd,runner=runner)
             except Exception:
                 run(['iptables','-w','-t','mangle','-F',inactive],runner=runner,check=False)

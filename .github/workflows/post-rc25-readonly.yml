@@ -44,3 +44,16 @@ jobs:
         run: python3 tests/incident_notification_test.py
       - name: Monitor availability tests
         run: python3 tests/monitor_health_test.py
+      - name: Portable vault tests (simulated age)
+        run: python3 tests/bundle_vault_test.py
+      - name: Python syntax
+        run: python3 -m compileall -q extensions tools tests
+      - name: Build source snapshot (not installable)
+        run: |
+          mkdir -p /tmp/iptm-source
+          git archive --format=zip --output=/tmp/iptm-source/IPTM-post-RC25-sources.zip HEAD
+          cd /tmp/iptm-source && sha256sum IPTM-post-RC25-sources.zip > SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPTM-post-RC25-source-snapshot
+          path: /tmp/iptm-source/
