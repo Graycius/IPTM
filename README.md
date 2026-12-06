@@ -4,7 +4,7 @@
 
 IPTM riunisce in un'unica interfaccia gli strumenti di amministrazione di un gateway basato su DietPi o Debian. Permette di preparare, analizzare e applicare configurazioni firewall IPv4 e IPv6, gestire le reti locali e configurare lo shaping del traffico tramite CAKE.
 
-[Scarica RC25 — setup completo](releases/IPTM_7.0.0_RC25_SETUP_COMPLETO.zip) · [Aggiornamento RC23/RC24 → RC25](releases/IPTM_7.0.0_RC25_UPDATE_DA_RC23_RC24.zip) · [Cronologia delle versioni](CHANGELOG.md) · [Segnala un problema](https://github.com/Graycius/IPTM/issues)
+[Scarica RC25 — setup completo](releases/IPTM_7.0.0_RC25_SETUP_COMPLETO.zip) · [Aggiornamento RC23/RC24 → RC25](releases/IPTM_7.0.0_RC25_UPDATE_DA_RC23_RC24.zip) · [Sorgenti RC25 (ZIP GitHub)](https://github.com/Graycius/IPTM/archive/924f74d35d7206a130b0c60d104ceb4429690061.zip) · [Cronologia delle versioni](CHANGELOG.md) · [Segnala un problema](https://github.com/Graycius/IPTM/issues)
 
 ![Schema dell'architettura IPTM: console web, backend, helper, kernel e integrazioni](docs/images/architecture.svg)
 
@@ -93,7 +93,7 @@ La distribuzione distingue tre archivi:
 | Pacchetto | Utilizzo |
 | --- | --- |
 | `UPDATE_DA_*.zip` | Aggiornamento nativo tramite la console di un'installazione esistente compatibile. |
-| `COMPLETO.zip` | Sorgenti e materiale di verifica. |
+| [Sorgenti RC25 (ZIP GitHub)](https://github.com/Graycius/IPTM/archive/924f74d35d7206a130b0c60d104ceb4429690061.zip) | Snapshot dei sorgenti e dei file tracciati del repository, fissato al commit RC25 con README aggiornato; comprende anche i pacchetti presenti nel repository. |
 | `SETUP_COMPLETO.zip` | Prima installazione su un sistema pulito. |
 
 Per la RC25 è disponibile il [Native Update cumulativo da 6.99.23/6.99.24](releases/IPTM_7.0.0_RC25_UPDATE_DA_RC23_RC24.zip). Non utilizzare il pacchetto di prima installazione come aggiornamento web.
