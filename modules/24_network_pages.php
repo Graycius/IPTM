@@ -840,6 +840,17 @@ function iptm_nat_inventory_panel(): void {
 function pg_forward(): void {
     iptm_nat_inventory_panel();
     $S=S_get();wan_warn($S);
+    iptm_view_start('Analisi sovrapposizioni degli inoltri','Confronto delle righe attive salvate: protocollo, porta esterna e sorgente. Il primo DNAT corrispondente prevale nell’ordine generato; regole esterne e condizioni live non sono analizzate.');
+    try{
+        $a=iptm_forward_overlap($S['fwd']??[]);
+        echo '<p>'.(int)$a['total'].' coppie sovrapposte, '.(int)$a['conflicts'].' con destinazioni differenti. Nessuna regola viene modificata.</p>';
+        if($a['rows'])iptm_view_table(['Prima riga','Seconda riga','Protocollo comune','Porte comuni','Traduzione','Copertura'],$a['rows'],'Sovrapposizioni NAT');
+        if($a['truncated'])echo '<p class="mut">Elenco limitato alle prime 100 coppie.</p>';
+        if(!empty($S['dmz_on']))echo '<p class="msg warn">DMZ attiva: può intercettare il traffico non tradotto dagli inoltri precedenti; questo confronto non ne attesta la copertura o la sicurezza.</p>';
+        if(!empty($S['loopback']))echo '<p class="mut">Hairpin attivo: controllare separatamente le sorgenti LAN e l’ingresso verificato.</p>';
+        if(!empty($S['dns_redirect']))echo '<p class="mut">Redirezione DNS attiva: la porta 53 sulla LAN può essere intercettata prima degli inoltri.</p>';
+    }catch(Throwable $e){iptm_view_error('Analisi inoltri non disponibile: configurazione non valida o oltre il limite.');}
+    iptm_view_end();
     iptm_view_start('NAT e inoltro porte','Configura i servizi raggiungibili dalla WAN. Le modifiche vengono salvate nella bozza; verifica prima di applicare.');
     $body='<h3>Inoltri configurati</h3><div class="iptm-table-scroll" role="region" aria-label="Inoltri" tabindex="0"><table id="ftab"><thead><tr>';
     foreach(['Stato','Applicazione','Protocollo','Sorgente','Porta esterna','IP interno','Porta interna','Rimozione'] as $head)$body.='<th scope="col">'.h($head).'</th>';

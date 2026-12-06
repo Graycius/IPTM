@@ -1761,6 +1761,45 @@ function iptm_host_egress_integrity(string $text,array $S,int $family): string {
  * Matches the original conntrack tuple in both packet directions. It never grants.
  * Each line: LAN source|original destination|tcp/udp|single port|start UTC|end UTC.
  */
+
+/** Compare only managed IPv4 DNAT rows, in generator order.
+ * An overlap is not an assertion of live reachability or external rule order.
+ */
+function iptm_forward_overlap(array $rows,int $limit=100): array {
+    if(count($rows)>512)throw new RuntimeException('Analisi inoltri: massimo 512 righe.');
+    $valid=[];$position=0;$limit=max(1,min(200,$limit));
+    foreach($rows as $r){
+        $position++;
+        if(!is_array($r))throw new RuntimeException('Analisi inoltri: riga non valida.');
+        if(empty($r['on']))continue;
+        foreach(['eport','tport','ip','src','proto','name'] as $k)if(!is_string($r[$k]??null))throw new RuntimeException('Analisi inoltri: campo non valido.');
+        if(!in_array($r['proto'],['tcp','udp','both'],true)||$r['eport']===''||!v_ok('ports',$r['eport'])||str_contains($r['eport'],',')||!v_ok('port',$r['tport'])||!filter_var($r['ip'],FILTER_VALIDATE_IP,FILTER_FLAG_IPV4)||!v_ok('nets',$r['src'])||str_contains($r['src'],','))throw new RuntimeException('Analisi inoltri: riga non valida.');
+        [$lo,$hi]=array_pad(explode(':',$r['eport'],2),2,null);
+        $source=$r['src']===''?'0.0.0.0/0':$r['src'];
+        [$addr,$bits]=array_pad(explode('/',$source,2),2,'32');
+        $bits=(int)$bits;
+        $mask=$bits===0?0:((0xffffffff<<(32-$bits))&0xffffffff);
+        $start=ip2long($addr)&$mask;$end=$start|(~$mask&0xffffffff);
+        $valid[]=['position'=>$position,'name'=>$r['name'],'lo'=>(int)$lo,'hi'=>(int)($hi??$lo),'start'=>$start,'end'=>$end,'proto'=>$r['proto']==='both'?['tcp','udp']:[$r['proto']],'ip'=>$r['ip'],'port'=>$r['tport']===''?null:(int)$r['tport']];
+    }
+    $count=0;$conflicts=0;$result=[];
+    foreach($valid as $i=>$a)for($j=$i+1,$n=count($valid);$j<$n;$j++){
+        $b=$valid[$j];$proto=array_intersect($a['proto'],$b['proto']);
+        $lo=max($a['lo'],$b['lo']);$hi=min($a['hi'],$b['hi']);
+        if(!$proto||$lo>$hi||max($a['start'],$b['start'])>min($a['end'],$b['end']))continue;
+        $same=$a['ip']===$b['ip']&&($a['port']===$b['port']||($lo===$hi&&($a['port']??$lo)===($b['port']??$lo)));
+        $covers=$a['lo']<=$b['lo']&&$a['hi']>=$b['hi']&&$a['start']<=$b['start']&&$a['end']>=$b['end']&&!array_diff($b['proto'],$a['proto']);
+        $count++;if(!$same)$conflicts++;
+        if(count($result)<$limit)$result[]=[
+            $a['position'].($a['name']!==''?' · '.$a['name']:''),$b['position'].($b['name']!==''?' · '.$b['name']:''),
+            implode(', ',$proto),$lo===$hi?(string)$lo:"$lo–$hi",
+            $same?'Stessa destinazione nell’intersezione':'Destinazioni diverse nell’intersezione',
+            $covers?'Prima riga copre la seconda':'Sovrapposizione parziale'
+        ];
+    }
+    return ['total'=>$count,'conflicts'=>$conflicts,'rows'=>$result,'truncated'=>$count>count($result)];
+}
+
 function iptm_time_gate4_plan(array $S): array {
     $raw=$S['time_gate4']??'';
     if(!is_string($raw)||strlen($raw)>8192)throw new RuntimeException('Limite temporale: elenco non valido.');
@@ -2517,6 +2556,12 @@ function gen_sections(array $S): array {
         else { $r = []; foreach ($lan as $n) foreach (['udp', 'tcp'] as $p) $r[] = $J('-A PREROUTING', '-s ' . $n, '! -d ' . $S['dns_ip'], "-p $p --dport 53", '-j DNAT --to-destination ' . $S['dns_ip'] . ':53'); $add('dns-redir', 'Forza i client LAN a usare il DNS locale', 'nat', 'PREROUTING', 'top', 10, $r); }
     }
     // ---------- port forwarding / DMZ
+    // Keep existing first-match order. Report overlaps instead of silently
+    // rewriting intentional overrides or refusing legacy configurations.
+    if(count($S['fwd'])<=512){
+        $fwdAudit=iptm_forward_overlap($S['fwd']);
+        if($fwdAudit['total'])$warn[]='Inoltri NAT: '.$fwdAudit['total'].' coppie sovrapposte, '.$fwdAudit['conflicts'].' con destinazioni differenti. Controllare ordine nella pagina Inoltro porte.';
+    }else $warn[]='Analisi sovrapposizioni NAT non eseguita: oltre 512 righe.';
     $fn = $fa = $lb = $lm = [];
     foreach ($S['fwd'] as $r) {
         if (empty($r['on'])) continue;

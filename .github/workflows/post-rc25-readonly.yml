@@ -31,6 +31,7 @@ jobs:
           php tests/acl6_schedule_test.php
           php tests/time_gate4_test.php
           php tests/time_gate_extended_test.php
+          php tests/forward_overlap_test.php
       - name: Aggregate observer tests
         run: python3 tests/aggregate_observer_test.py
       - name: WAN runtime tests
