@@ -1,3 +1,5 @@
 # Diciannovesima tranche post-RC25
 
 Storico automatico opt-in della cache vicini sulla sola LAN dedicata selezionata: worker non root, ip neigh in sola lettura, IPv4/IPv6, esclusi link-local, multicast e stati non utilizzabili. Campionamento circa orario, massimo 24 campioni, 24 ore al nuovo salvataggio, 2 MiB; archivio separato dallo storico manuale. Attivazione/disattivazione tramite POST admin auditato e lock condiviso; disattivazione prima della cancellazione. Non prova presenza o autenticità, non effettua scansioni o quarantena. Il timer esistente richiede AF_NETLINK per la lettura; memoria limitata. Se la LAN cambia l'amministratore deve disattivare e riattivare la raccolta. Test offline; integrazione systemd e pacchetti ancora da collaudare.
+
+Il worker ricontrolla la topologia salvata prima e dopo l'acquisizione; WAN condivisa, LAN cambiata o configurazione non leggibile sospendono i nuovi campioni. Non è un lock globale sulle mutazioni di topologia o una verifica dell'identità fisica dell'interfaccia.

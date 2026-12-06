@@ -1,4 +1,4 @@
-import pathlib,importlib.util,json,unittest,tempfile
+import pathlib,importlib.util,json,unittest,tempfile,os
 p=pathlib.Path(__file__).resolve().parents[1]/'extensions'/'aggregate_observer.py'
 spec=importlib.util.spec_from_file_location('observer',p)
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
@@ -15,6 +15,18 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual(m.device_update(h,{'at':h[-1]['at']+300,'items':{}}),h)
         self.assertEqual(len(m.device_update(h,{'at':100+24*3600,'items':{}})),24)
         with self.assertRaises(ValueError):m.device_update(h+h,{'at':100+48*3600,'items':{}})
+    def test_topology(self):
+        with tempfile.TemporaryDirectory() as d:
+            fd=os.open(d,os.O_RDONLY|os.O_DIRECTORY)
+            try:
+                self.assertFalse(m.device_topology_matches(fd,'eth1'))
+                p=pathlib.Path(d)/'settings.json'
+                p.write_text(json.dumps({'lan_if':'eth1','wan_if':'eth0','single_nic':0}))
+                self.assertTrue(m.device_topology_matches(fd,'eth1'))
+                self.assertFalse(m.device_topology_matches(fd,'eth0'))
+                p.write_text(json.dumps({'lan_if':'eth1','wan_if':'eth1','single_nic':1}))
+                self.assertFalse(m.device_topology_matches(fd,'eth1'))
+            finally:os.close(fd)
     def test_disabled(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertFalse(m.persist(d,None,name=m.DEVICE_NAME,updater=m.device_update,enabled=m.collect_enabled_devices))

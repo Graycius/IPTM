@@ -1809,7 +1809,7 @@ function iptm_auto_device_panel(): void {
             echo '<input type="hidden" name="iface" value=""><label><input type="checkbox" name="confirm_auto" value="1" required> Confermo disattivazione e cancellazione dello storico automatico</label>';
             iptm_view_submit('Disattiva e cancella','d');
         }
-        if($iface!==''&&$iface!==$lan)echo '<p class="msg warn">La LAN configurata è cambiata. Disattivare lo storico e riattivarlo sulla nuova LAN.</p>';
+        if($iface!==''&&$iface!==$lan)echo '<p class="msg warn">La LAN configurata è cambiata: il worker sospende i nuovi campioni. Disattivare e riattivare sulla nuova LAN.</p>';
         $h=iptm_auto_device_history(iptm_read_local_state(DATA_DIR.'/auto-device-observations.json',2097152)??'[]');
         $h=array_values(array_filter($h,static fn($s)=>$s['at']>time()-86400&&$s['at']<=time()+60));
         $rows=[];foreach($h as $s)$rows[]=[date('Y-m-d H:i:s',$s['at']),count($s['items'])];

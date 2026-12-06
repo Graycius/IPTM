@@ -193,11 +193,13 @@ def neighbor_sample(raw, iface, at):
         mac = row.get('lladdr', '')
         if not isinstance(mac, str) or not MAC.fullmatch(mac) or mac == '00:00:00:00:00:00' or int(mac[:2], 16)&1:
             continue
+        if not isinstance(row.get('dst'),str):
+            continue
         try:
-            ip = ipaddress.ip_address(row.get('dst', ''))
+            ip = ipaddress.ip_address(row['dst'])
         except ValueError:
             continue
-        if ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_loopback:
+        if ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_loopback or getattr(ip,'ipv4_mapped',None) is not None:
             continue
         items.setdefault(mac, set()).add(ip.compressed)
     if len(items)>1000 or any(len(v)>64 for v in items.values()):
@@ -230,6 +232,28 @@ def device_update(history, sample):
         new.pop(0)
     return new
 
+
+def device_topology_matches(dfd, iface):
+    try:
+        fd=os.open('settings.json',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,dir_fd=dfd)
+    except FileNotFoundError:
+        return False
+    with os.fdopen(fd,'rb') as f:
+        st=os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.geteuid() or st.st_nlink!=1 or st.st_mode&0o022:
+            raise ValueError('unprotected topology')
+        raw=f.read(LIMIT+1)
+        after=os.fstat(f.fileno())
+        if len(raw)>LIMIT or len(raw)!=st.st_size or after.st_ctime_ns!=st.st_ctime_ns or after.st_mtime_ns!=st.st_mtime_ns:
+            raise ValueError('invalid topology snapshot')
+        current=os.stat('settings.json',dir_fd=dfd,follow_symlinks=False)
+        if (st.st_dev,st.st_ino,st.st_ctime_ns)!=(current.st_dev,current.st_ino,current.st_ctime_ns):
+            return False
+        cfg=json.loads(raw)
+    return (isinstance(cfg,dict) and cfg.get('lan_if')==iface and
+            isinstance(cfg.get('wan_if'),str) and cfg['wan_if'] not in ('',iface) and
+            cfg.get('single_nic',0) in (0,'0',False))
+
 def collect_enabled_devices(dfd):
     # This callback is executed under the same lock as the web opt-out.
     try:
@@ -243,10 +267,14 @@ def collect_enabled_devices(dfd):
         return None
     if not IFACE.fullmatch(iface) or iface=='lo':
         raise ValueError('invalid configured interface')
+    if not device_topology_matches(dfd,iface):
+        return None
     # No probes, only a passive read of the existing neighbor cache.
     cmd=['/usr/sbin/ip','-j','neigh','show','dev',iface]
     # The service has a memory limit as well as a command timeout.
     p=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=4,check=True)
+    if not device_topology_matches(dfd,iface):
+        return None
     return neighbor_sample(p.stdout,iface,int(time.time()))
 
 
