@@ -72,7 +72,7 @@ jobs:
           find modules actions loader tests -name '*.php' -print0 | xargs -0 -n1 php -l >/dev/null
           python3 -m compileall -q extensions tools tests
           bash -n runtime/iptm-helper
-          python3 -B tests/rc37_qos_companions_test.py
+          sudo -n python3 -B tests/rc37_qos_companions_test.py
       - name: Verify installer and recovery without deploying
         run: |
           mkdir -p /tmp/iptm-rc37-setup
@@ -88,7 +88,7 @@ jobs:
           test "$(git rev-parse FETCH_HEAD)" = "$EVENT_SHA"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git diff --cached --check
+          git diff --cached --check -- . ':!installer/setup/TEST_RC37.log'
           git commit -m 'release: IPTM 7.0.0 RC37 - cumulative native migration and verified packages'
           git push origin HEAD:refs/heads/release/rc37
           git rev-parse HEAD
