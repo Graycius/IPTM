@@ -5,6 +5,7 @@
  const doc=document;
  const $=s=>doc.querySelector(s);
  const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('it');
+ const matches=(text,query)=>query.split(/\s+/).filter(Boolean).every(word=>text.includes(word));
  // One controller for the drawer, menu filter and command palette.
  const side=$('#side'),burger=$('#burger'),layout=$('#app-layout'),backdrop=$('#navBackdrop');
  const menuInput=$('#ms'),menuOutput=$('#msResults');
@@ -30,7 +31,7 @@
    let count=0;
    groups.forEach((g,i)=>{
      let matches=0;
-     g.links.forEach(({link,text})=>{link.hidden=!!query&&!g.title.includes(query)&&!text.includes(query);if(!link.hidden)matches++;});
+     g.links.forEach(({link,text})=>{link.hidden=!!query&&!matches(g.title+' '+text,query);if(!link.hidden)matches++;});
      count+=matches;g.element.hidden=!!query&&!matches;
      if(query)g.element.open=matches>0;
      else if(savedGroups)g.element.open=savedGroups[i];
@@ -50,7 +51,7 @@
    if(open){side.setAttribute('role','dialog');side.setAttribute('aria-modal','true');}else{side.removeAttribute('role');side.removeAttribute('aria-modal');}
    const header=$('.iptm-masthead');if(header)header.inert=open;
    doc.querySelectorAll('.skip-link').forEach(link=>{link.inert=open;});
-   if(open)(menuInput||$('#iptm-drawer-close'))?.focus();else if(restoreFocus&&mobile.matches)burger.focus();
+   if(open){if(!menuInput?.value.trim()&&!groups.some(g=>g.element.open))groups.find(g=>g.element.classList.contains('iptm-area-current'))?.element.setAttribute('open','');(menuInput||$('#iptm-drawer-close'))?.focus();}else if(restoreFocus&&mobile.matches)burger.focus();
  }
  burger?.addEventListener('click',()=>setDrawer(!drawerOpen()));
  backdrop?.addEventListener('click',()=>setDrawer(false));
@@ -87,7 +88,9 @@
  function render(){
    if(!results)return;
    const q=norm(search?.value?.trim());
-   matched=targets.filter(x=>!q||x.searchText.includes(q)).slice(0,40);
+   const all=targets.filter(x=>!q||matches(x.searchText,q));
+   matched=all.slice(0,40);
+   const count=$('#iptm-command-count');if(count)count.textContent=all.length>40?'40 di '+all.length:all.length+' risultati';
    selected=0;results.replaceChildren();
    if(!matched.length){search?.removeAttribute('aria-activedescendant');const empty=doc.createElement('div');empty.className='iptm-command-empty';empty.textContent='Nessuna funzione corrisponde alla ricerca';results.append(empty);return;}
    matched.forEach((item,i)=>{
@@ -123,6 +126,7 @@
  doc.querySelectorAll('[data-open-command]').forEach(button=>button.addEventListener('click',open));
  search?.addEventListener('input',render);
  search?.addEventListener('keydown',e=>{
+   if(e.isComposing)return;
    if(e.key==='Escape'){e.preventDefault();close();return;}
    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();select(selected+(e.key==='ArrowDown'?1:-1));}
    if(e.isComposing)return;

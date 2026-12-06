@@ -62,7 +62,9 @@ function iptm_edit_check(string $name,string $label,bool $checked=false,string $
 }
 // ===================== FORM UI (shared) =====================
 function dd(string $label, string $ctl, string $help = ''): string {
-    return '<div class="dd"><label>' . $label . '</label><div>' . $ctl . ($help ? '<small>' . $help . '</small>' : '') . '</div></div>';
+    static $seq=0;
+    $id='iptm-field-label-'.(++$seq);
+    return '<div class="dd" data-iptm-field-row><label id="'.$id.'">' . $label . '</label><div>' . $ctl . ($help ? '<small id="'.$id.'-help" data-iptm-field-help>' . $help . '</small>' : '') . '</div></div>';
 }
 function dd_radio(array $S, string $k, string $label, string $help = ''): string {
     // One accessible switch replaces mutually exclusive enable/disable radios.
@@ -77,7 +79,7 @@ function dd_in(array $S, string $k, string $label, string $ph = '', string $help
     // Visibility is presentation only: retain their current values in the form.
     static $dependent = ['gn_rate'=>'glob_new_limit','gn_burst'=>'glob_new_limit','lf_rate'=>'lan_flood','lf_burst'=>'lan_flood','raw_tcp'=>'raw_drop','raw_udp'=>'raw_drop','dmz_ip'=>'dmz_on','dmz_excl'=>'dmz_on'];
     $row = dd($label, '<input name="' . h($k) . '"' . (stripos($extra,'aria-label')===false?' aria-label="'.h(trim(strip_tags($label))).'"':'') . ' value="' . h($S[$k] ?? '') . '" placeholder="' . h($ph) . '" style="max-width:' . $w . '" ' . $extra . '>', $help);
-    return isset($dependent[$k]) ? str_replace('<div class="dd">','<div class="dd" data-iptm57-dependent="'.h($dependent[$k]).'">',$row) : $row;
+    return isset($dependent[$k]) ? str_replace('<div class="dd" data-iptm-field-row>','<div class="dd" data-iptm-field-row data-iptm57-dependent="'.h($dependent[$k]).'">',$row) : $row;
 }
 function s_form(string $sec, string $body, string $back, bool $partial = false): string {
     S_get(); // ensure settings revision is available for this form
@@ -623,7 +625,8 @@ function iptm_notice_render(string $type,string $message,bool $admin): string {
     $style=in_array($kind,['optimization','protection','diagnostic'],true)?'ok':$kind;
     if(str_starts_with($message,'⚠'))$message=trim(substr($message,strlen('⚠')));
     $action=$admin&&!in_array($kind,['optimization','protection','diagnostic'],true)?iptm_notice_action($message):'';
-    return '<div class="msg '.$style.'" role="'.($style==='err'?'alert':'status').'"><div class="iptm-notice-message">'.h($message).'</div>'.$action.'</div>';
+    $labels=['err'=>'Errore','warn'=>'Attenzione','ok'=>'Esito','optimization'=>'Ottimizzazione','protection'=>'Protezione','diagnostic'=>'Diagnostica'];
+    return '<div class="msg '.$style.'" role="'.($style==='err'?'alert':'status').'"><div class="iptm-notice-message"><strong class="iptm-notice-kind">'.h($labels[$kind]??'Informazione').'</strong> '.h($message).'</div>'.$action.'</div>';
 }
 function iptm_notice_batch(array $items,bool $admin): string {
     $groups=[];$ordinary=[];$peer=[];$seen=[];
@@ -638,4 +641,32 @@ function iptm_notice_batch(array $items,bool $admin): string {
     foreach(['err'=>'Anomalie da verificare','warn'=>'Rischi e limitazioni','protection'=>'Protezioni generate','optimization'=>'Ottimizzazioni della bozza','diagnostic'=>'Informazioni diagnostiche'] as $k=>$label)
         if(!empty($groups[$k]))$out.='<section class="iptm-notice-group" aria-label="'.h($label).'"><h3>'.h($label).' ('.count($groups[$k]).')</h3>'.implode('',$groups[$k]).'</section>';
     return $out;
+}
+
+/** Shared, read-only rendering. Current services are never candidates. */
+function iptm_cleanup_plan_view(array $plan): int {
+    $current=[]; $rows=[];
+    foreach(iptm_view_rows($plan['entries']??[]) as $e){
+        $unit=(string)($e['unit']??'');$why=(string)($e['reason']??'');
+        if(($e['action']??'')==='current'){$current[]=[$unit,'Supportata',$why,(string)($e['role']??'')];continue;}
+        $rows[]=[$unit,($e['action']??'')==='retire'?'Ritirabile':'Conservata',$why];
+    }
+    foreach(iptm_view_rows($plan['old_software_backups']??[]) as $e)$rows[]=[$e['file']??'','Archiviazione',((int)($e['size']??0)).' byte'];
+    foreach(iptm_view_rows($plan['configuration_conversions']??[]) as $e)$rows[]=[$e['path']??'','Conversione','POST_SCRIPT già disabilitato dal motore'];
+    $count=count((array)($plan['removable']??[]))+count((array)($plan['old_software_backups']??[]))+count((array)($plan['configuration_conversions']??[]));
+    echo '<p class="iptm-cleanup-summary"><strong>'.$count.' interventi candidati</strong> · '.count($current).' unità supportate, sempre conservate.</p>';
+    if(!empty($plan['blocked']))echo '<p class="msg warn" role="status">Bonifica sospesa: '.h((string)$plan['blocked']).'</p>';
+    if($rows){echo '<div class="iptm-cleanup-candidates">';iptm_view_table(['Componente','Esito','Motivo'],$rows,'Componenti esaminati per la bonifica');echo '</div>';}
+    else echo '<p role="status">Nessun componente obsoleto o sconosciuto rilevato.</p>';
+    if($current){
+        echo '<details class="iptm-cleanup-supported"><summary>Unità IPTM supportate ('.count($current).')</summary><p class="mut">Conservate anche se disabilitate; il nome non certifica lo stato del servizio.</p><ul class="iptm-cleanup-unit-list">';
+        foreach($current as $row){echo '<li><code>'.h($row[0]).'</code>';if($row[3]!=='')echo '<span class="mut">'.h($row[3]).'</span>';if($row[2]!=='Unità IPTM supportata: esclusa dalla bonifica')echo '<span class="mut">'.h($row[2]).'</span>';echo '</li>';}
+        echo '</ul></details>';
+    }
+    return $count;
+}
+function iptm_cleanup_preview_valid(mixed $preview,mixed $digest,int $now): bool {
+    return is_array($preview)&&is_string($digest)&&preg_match('/^[a-f0-9]{64}$/D',$digest)===1
+        &&is_string($preview['sha256']??null)&&is_int($preview['created']??null)
+        &&$preview['created']<=$now&&$now-$preview['created']<=600&&hash_equals($preview['sha256'],$digest);
 }

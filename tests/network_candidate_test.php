@@ -14,4 +14,12 @@ $v6=['family'=>6,'interface'=>'eth1','node_a'=>'2001:db8::2','node_b'=>'2001:db8
 $pbr=['source'=>'2001:db8:1200:a::/64','lan'=>'eth1','wan'=>'eth0','gateway'=>'fe80::1','table'=>300,'priority'=>13000];
 ck(count(iptm_plan_pbr6($pbr)['rows'])===5);$pbr['wan']='eth1';invalid(fn()=>iptm_plan_pbr6($pbr));
 $proxy=['address'=>'192.0.2.99','wan'=>'eth0','downstream'=>'eth1','upstream_peer'=>'192.0.2.2'];ck(count(iptm_plan_proxyarp($proxy)['rows'])===3);$proxy['downstream']='eth0';invalid(fn()=>iptm_plan_proxyarp($proxy));
+$tr=['old_prefix'=>'2001:db8:1200::/56','new_prefix'=>'2001:db8:1300::/56','wan'=>'eth0','segments'=>[['interface'=>'eth1.10','id'=>'10']],'old_valid_seconds'=>600,'new_preferred_seconds'=>3600,'new_valid_seconds'=>7200,'grace_seconds'=>1800];
+$r=iptm_plan_pd_transition($tr);ck(count($r['rows'])===2);ck($r['rows'][1][3]===0&&$r['rows'][1][4]===600);
+$x=$tr;$x['old_valid_seconds']=0;ck(iptm_plan_pd_transition($x)['rows'][1][2]==='Scaduto');
+$x=$tr;$x['new_prefix']=$x['old_prefix'];ck(count(iptm_plan_pd_transition($x)['rows'])===1);
+$x=$tr;$x['new_preferred_seconds']=7201;invalid(fn()=>iptm_plan_pd_transition($x));
+$x=$tr;$x['old_prefix']='2001:db8:1200::/56';$x['new_prefix']='2001:db8:1200:10::/60';$x['segments']=[['interface'=>'eth1.1','id'=>'0'],['interface'=>'eth1.2','id'=>'1']];
+// IDs outside the new allocation are rejected by the normal PD compiler.
+$x['segments'][1]['id']='10';invalid(fn()=>iptm_plan_pd_transition($x));
 echo "OK: advanced network candidate validation\n";

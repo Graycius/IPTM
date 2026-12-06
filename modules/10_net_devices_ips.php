@@ -365,3 +365,25 @@ function iptm_ipfix_snapshot(string $raw,int $at,int $domain=1): array {
     }
     return ['data'=>$out,'records'=>$count,'missing_accounting'=>$missing,'excluded'=>$excluded];
 }
+
+/** Read-only evidence for one IP. A set hit is not proof of a blocked packet. */
+function iptm_cs_kernel_evidence(string $ip,array $sets,string $dump,callable $probe): array {
+    if(!filter_var($ip,FILTER_VALIDATE_IP)||count($sets)>512)throw new InvalidArgumentException('Indirizzo o inventario non valido.');
+    $ip=inet_ntop(inet_pton($ip));$v6=str_contains($ip,':');$prefix=$v6?'crowdsec6-blacklists':'crowdsec-blacklists';
+    $index=iptm46_index($dump);$filter=$index['filter'];$rows=[];$eligible=[];
+    foreach($sets as $name=>$set){
+        if(!is_string($name)||strlen($name)>31||!preg_match('/^'.preg_quote($prefix,'/').'(?:-[A-Za-z0-9_.]+)?$/D',$name)||!is_array($set))continue;
+        if(($set['family']??'')!==($v6?'inet6':'inet')||!in_array($set['type']??'',['hash:ip','hash:net'],true))continue;
+        $eligible[$name]=true;
+    }
+    if(count($eligible)>8)throw new RuntimeException('Troppi set per una verifica sincrona.');
+    foreach($eligible as $name=>$_){
+        $chains=[];
+        foreach($filter as $chain=>$data)foreach($data['rules'] as $rule){
+            if(preg_match('/^-A '.preg_quote($chain,'/').' -m set --match-set '.preg_quote($name,'/').' src -j (?:DROP|REJECT)$/D',$rule))$chains[$chain]=true;
+        }
+        $membership=$probe($name,$ip);
+        $rows[]=[$name,$membership===true?'Presente':'Non confermata',$chains?implode(', ',array_keys($chains)):'Nessuna regola diretta esatta rilevata'];
+    }
+    return $rows;
+}

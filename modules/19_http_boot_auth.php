@@ -28,7 +28,7 @@ if (isset($_GET['api']) && function_exists('api_dispatch')) {
 $authF = DATA_DIR . '/auth.json'; $tokF = DATA_DIR . '/setup-token.txt';
 
 function shell_page(string $title, string $body): string {
-    return '<!doctype html><html lang="it"><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>' . h($title) . '</title><link rel="stylesheet" href="?iptm_asset=app.css&amp;v=' . APP_VERSION . '"></head><body><main class="wrap narrow">' . $body . '</main><script src="?iptm_asset=wizard.js&amp;v=' . APP_VERSION . '"></script></body></html>';
+    return '<!doctype html><html lang="it"><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>' . h($title) . '</title><link rel="stylesheet" href="?iptm_asset=app.css&amp;v=' . APP_VERSION . '"></head><body class="iptm-auth-shell"><main class="wrap narrow" id="main-content"><header class="iptm-auth-brand"><strong>IPTM</strong><span>Gestione firewall e rete</span></header>' . $body . '</main><script src="?iptm_asset=wizard.js&amp;v=' . APP_VERSION . '"></script></body></html>';
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {

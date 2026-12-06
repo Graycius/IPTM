@@ -231,22 +231,18 @@ systemctl cat iptm-qos-auto-calibration.service iptm-sqm-calibrate.service qos.s
     }
     [$lr,$lo,$le]=priv('upgrade-cleanup',null,['scan']);
     $legacy=$lr===0?json_decode($lo,true):null;
-    echo '<div class="card iptm-qos-panel"><h3>Pulizia unità QoS/SQM obsolete</h3>';
-    echo '<p class="mut">Inventario in sola lettura. Rimozione limitata a unità verificate, inattive e disabilitate. Backup recuperabile prima della modifica; nessuna qdisc, regola firewall o interfaccia viene rimossa.</p>';
-    if(is_array($legacy)&&!empty($legacy['ok'])){
-        echo '<table><tr><th>Unità</th><th>Esito</th><th>Motivo</th></tr>';
-        foreach((array)($legacy['entries']??[]) as $entry){
-            echo '<tr><td>'.h((string)($entry['unit']??'')).'</td><td>'.h((string)($entry['action']??'')).'</td><td>'.h((string)($entry['reason']??'')).'</td></tr>';
-        }
-        echo '</table>';
-        if($admin){
-            echo '<form method="post">'.fh('p=sqm').'<button class="s" name="action" value="upgrade_cleanup_scan">Registra anteprima verificata</button></form>';
+    echo '<div class="card iptm-qos-panel"><h3>Bonifica software e unità obsolete</h3>';
+    echo '<p class="mut">Inventario in sola lettura. Le unità IPTM supportate non vengono ritirate. Le copie software obsolete e le conversioni ammesse sono elencate prima della conferma. Backup preventivo; nessuna qdisc, regola firewall o interfaccia viene rimossa.</p>';
+    if(is_array($legacy)&&($legacy['ok']??false)===true){
+        $count=iptm_cleanup_plan_view($legacy);
+        $digest=$legacy['sha256']??null;
+        if($admin&&$count>0&&empty($legacy['blocked'])&&is_string($digest)&&preg_match('/^[a-f0-9]{64}$/D',$digest)){
             $pending=$_SESSION['iptm_cleanup_scan']??null;
-            if(!empty($legacy['removable'])&&is_array($pending)&&time()-(int)($pending['created']??0)<=600&&
-               hash_equals((string)$pending['sha256'],(string)$legacy['sha256'])){
-                echo '<form method="post">'.fh('p=sqm').'<input type="hidden" name="legacy_sha256" value="'.h((string)$legacy['sha256']).'"><button class="d" name="action" value="upgrade_cleanup_retire">Archivia e ritira unità verificate</button></form>';
-            }
-        }
+            if(iptm_cleanup_preview_valid($pending,$digest,time())){
+                echo '<p class="msg ok" role="status">Anteprima registrata, valida per 10 minuti. Verifica tutti gli interventi elencati.</p>';
+                echo '<form method="post" class="iptm-cleanup-actions">'.fh('p=sqm').' <input type="hidden" name="legacy_sha256" value="'.h($digest).'"><label><input type="checkbox" name="cleanup_confirm" value="1" required> Confermo tutti gli interventi e il backup preventivo.</label><button type="submit" class="d" name="action" value="upgrade_cleanup_retire">Archivia e ritira componenti verificati</button></form>';
+            }else echo '<form method="post" class="iptm-cleanup-actions">'.fh('p=sqm').'<button type="submit" class="s" name="action" value="upgrade_cleanup_scan">Registra anteprima verificata</button></form>';
+        }elseif($count===0)echo '<p role="status">Nessuna bonifica da confermare.</p>';
     }else echo '<p class="msg warn">Inventario pulizia non disponibile: '.h((string)($le??'')).'</p>';
     echo '</div>';
     echo '</div></section>';

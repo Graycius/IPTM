@@ -91,7 +91,7 @@ class Recovery(unittest.TestCase):
 class RC25(unittest.TestCase):
     def test_notification_unprivileged(self):
         unit=I.notification_service().decode()
-        for item in ('User=www-data','Group=www-data','NoNewPrivileges=true','ProtectSystem=strict','CapabilityBoundingSet=', '6.99.25/extensions/notification_worker.py','ReadWritePaths=/var/lib/iptables-manager'):
+        for item in ('User=www-data','Group=www-data','NoNewPrivileges=true','ProtectSystem=strict','CapabilityBoundingSet=', '6.99.37/extensions/notification_worker.py','ReadWritePaths=/var/lib/iptables-manager'):
             self.assertIn(item,unit)
         self.assertIn('Unit=iptm-notification.service',I.notification_timer().decode())
     def test_manifest_exact_sources(self):
@@ -99,7 +99,7 @@ class RC25(unittest.TestCase):
         with zipfile.ZipFile(BASE/'native.zip') as z:
             self.assertEqual(z.testzip(),None)
             manifest=json.loads(z.read('native-manifest.json'))
-            self.assertEqual(manifest['version'],'6.99.25')
+            self.assertEqual(manifest['version'],'6.99.37')
             for k,h in manifest['sha256'].items():
                 self.assertEqual(hashlib.sha256((BASE.parent/'sorgenti'/k).read_bytes()).hexdigest(),h)
                 self.assertEqual(z.read(k),(BASE.parent/'sorgenti'/k).read_bytes())

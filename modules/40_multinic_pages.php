@@ -386,6 +386,31 @@ function iptm_plan_pd(array $config): array {
     }
     return ['rows'=>$out,'headers'=>['Interfaccia','ID stabile','Prefisso /64','Gateway proposto','Frammento networkd candidato'],'notice'=>'Frammenti per systemd-networkd da integrare nelle configurazioni esistenti, non file da installare alla cieca. Non avvia DHCPv6-PD, non pubblica RA e non modifica il firewall. DHCP=ipv6 non preserva automaticamente un profilo DHCPv4: adeguare al gestore reale. Rinnovo e lifetime richiedono transazione firewall coordinata.'];
 }
+/** Offline renumbering candidate. No lease acquisition, no RA or firewall writes. */
+function iptm_plan_pd_transition(array $config): array {
+    iptm_plan_fields($config,['old_prefix','new_prefix','wan','segments','old_valid_seconds','new_preferred_seconds','new_valid_seconds','grace_seconds']);
+    foreach(['old_valid_seconds','new_preferred_seconds','new_valid_seconds','grace_seconds'] as $k){
+        if(!is_int($config[$k])||$config[$k]<0||$config[$k]>2592000)throw new InvalidArgumentException('PD: durata da 0 a 2592000 secondi.');
+    }
+    if($config['new_valid_seconds']===0||$config['new_preferred_seconds']===0||$config['new_preferred_seconds']>$config['new_valid_seconds'])throw new InvalidArgumentException('PD: lifetime nuovo non valido.');
+    $base=['wan'=>$config['wan'],'segments'=>$config['segments']];
+    $old=iptm_plan_pd($base+['prefix'=>$config['old_prefix']]);
+    $new=iptm_plan_pd($base+['prefix'=>$config['new_prefix']]);
+    $oldBy=[];$newBy=[];
+    foreach(array_slice($old['rows'],1) as $r)$oldBy[$r[2]]=$r[0];
+    foreach(array_slice($new['rows'],1) as $r)$newBy[$r[2]]=$r[0];
+    foreach($oldBy as $prefix=>$iface){if(isset($newBy[$prefix])&&$newBy[$prefix]!==$iface)throw new InvalidArgumentException('PD: sovrapposizione fra segmenti vecchi e nuovi.');}
+    $grace=min($config['old_valid_seconds'],$config['grace_seconds'],$config['new_valid_seconds']);
+    $rows=[];
+    foreach(array_slice($new['rows'],1) as $r){
+        $rows[]=[$r[0],$r[2],'Nuovo / rinnovato',$config['new_preferred_seconds'],$config['new_valid_seconds'],'Candidato: includere nel set della zona'];
+    }
+    foreach(array_slice($old['rows'],1) as $r){
+        if(isset($newBy[$r[2]]))continue;
+        $rows[]=[$r[0],$r[2],$grace?'Deprecato':'Scaduto',0,$grace,$grace?'Candidato: mantenere solo durante transizione':'Candidato: rimuovere dalla zona'];
+    }
+    return ['rows'=>$rows,'headers'=>['Interfaccia','Prefisso /64','Stato candidato','Preferred (s)','Valid (s)','Azione proposta firewall'],'notice'=>'Piano relativo ai lifetime forniti manualmente. Non verifica lease ISP, routing o raggiungibilità del vecchio prefisso. Prima di pubblicare RA occorre confermare la proprietà e la raggiungibilità dei prefissi e applicare atomicamente la policy per ciascuna zona. Nessuna modifica persistente; la scadenza effettiva non è automatizzata.'];
+}
 function iptm_plan_vrrp(array $config): array {
     iptm_plan_fields($config,['family','interface','node_a','node_b','vip','vrid']);
     $family=$config['family'];if(!in_array($family,[4,6],true))throw new InvalidArgumentException('Famiglia VRRP non valida.');
@@ -431,6 +456,7 @@ function iptm_network_candidate(string $raw): array {
     if(!is_array($config['config']))throw new InvalidArgumentException('Configurazione non valida.');
     return match($config['kind']){
         'pd'=>iptm_plan_pd($config['config']),
+        'pd-transition'=>iptm_plan_pd_transition($config['config']),
         'vrrp'=>iptm_plan_vrrp($config['config']),
         'pbr6'=>iptm_plan_pbr6($config['config']),
         'proxyarp'=>iptm_plan_proxyarp($config['config']),
@@ -442,12 +468,16 @@ function iptm_network_candidate_panel(): void {
     iptm_view_start('Pianificazione avanzata IPv6 e HA','Compila e verifica un candidato JSON. Nessuna modifica persistente, nessuna attivazione.');
     $examples=[
         'pd'=>['prefix'=>'2001:db8:1200::/56','wan'=>'eth0','segments'=>[['interface'=>'eth1.10','id'=>'10'],['interface'=>'eth1.20','id'=>'20']]],
+        'pd-transition'=>['old_prefix'=>'2001:db8:1200::/56','new_prefix'=>'2001:db8:1300::/56','wan'=>'eth0','segments'=>[['interface'=>'eth1.10','id'=>'10']],'old_valid_seconds'=>3600,'new_preferred_seconds'=>3600,'new_valid_seconds'=>7200,'grace_seconds'=>1800],
         'vrrp'=>['family'=>4,'interface'=>'eth1','node_a'=>'192.168.10.2','node_b'=>'192.168.10.3','vip'=>'192.168.10.1/24','vrid'=>10],
         'pbr6'=>['source'=>'2001:db8:1200:10::/64','lan'=>'eth1.10','wan'=>'eth0','gateway'=>'fe80::1','table'=>300,'priority'=>13000],
         'proxyarp'=>['address'=>'192.0.2.99','wan'=>'eth0','downstream'=>'eth1','upstream_peer'=>'192.0.2.2']
     ];
     $kind=$_GET['candidate_kind']??'pd';if(!is_string($kind)||!isset($examples[$kind]))$kind='pd';
-    foreach(array_keys($examples) as $k)echo iptm_view_link('multinic',strtoupper($k),['candidate_kind'=>$k]);
+    echo '<nav class=ops aria-label="Tipi di piano di rete">';
+    $labels=['pd'=>'IPv6 PD','pd-transition'=>'Rinumerazione PD','vrrp'=>'HA / VRRP','pbr6'=>'PBR IPv6','proxyarp'=>'Proxy ARP'];
+    foreach(array_keys($examples) as $k)echo iptm_view_link('multinic',$labels[$k],['candidate_kind'=>$k]);
+    echo '</nav>';
     $raw=$_GET['candidate_json']??json_encode(['kind'=>$kind,'config'=>$examples[$kind]],JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES);
     if(!is_string($raw)||strlen($raw)>16384)$raw='';
     echo '<form method="get" class="iptm-workspace-form"><input type="hidden" name="p" value="multinic"><input type="hidden" name="candidate_kind" value="'.h($kind).'"><label class="fl"><span>Piano JSON (esempio modificabile)</span><textarea name="candidate_json" rows="12" maxlength="16384" required>'.h($raw).'</textarea></label><button type="submit">Verifica candidato</button></form>';

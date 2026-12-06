@@ -146,6 +146,13 @@ function iptm_recovery_prepare(string $snapshot, string $family): array {
     return [0,$prepared,$err];
 }
 
+function iptm_acquire_apply_lock() {
+    try { return iptm_identity_lock(DATA_DIR.'/apply.lock', 2.0); }
+    catch (RuntimeException $e) {
+        if ($e->getMessage()==='Lock occupato') throw new RuntimeException('Firewall occupato da applicazione, ripristino o guardia di avvio. Attendere la conclusione e riprovare.');
+        throw new RuntimeException('Lock firewall non accessibile o non protetto: '.$e->getMessage().'. Verificare proprietà e permessi; non eliminare apply.lock.');
+    }
+}
 function iptm_release_apply_lock($lock): void {
     if (is_resource($lock)) {
         @flock($lock, LOCK_UN);
@@ -387,8 +394,7 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
     $GLOBALS['_iptm_post_stage']='firewall:locking';
     // Serialize applies before reading pending/draft; competing POSTs must not race
     // while replacing the live kernel rules and sharing the rollback timer.
-    $applyLock = @fopen(DATA_DIR . '/apply.lock', 'c');
-    if (!$applyLock || !@flock($applyLock, LOCK_EX | LOCK_NB)) { if (is_resource($applyLock)) fclose($applyLock); return 'Altra applicazione firewall in corso; riprova.'; }
+    try { $applyLock=iptm_acquire_apply_lock(); } catch (RuntimeException $e) { return $e->getMessage(); }
     $abortSlowTrial=false; $txid='';
     try {
     if(iptm_stage_journal_pending())return 'Configurazione interrotta: recuperare il journal prima di applicare.';
@@ -567,7 +573,10 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
     $txid = $healthToken??bin2hex(random_bytes(16)); // identificativo condiviso con il marker guidato
     [$setSnapshotRc,$setSnapshotOut,$setSnapshotErr] = priv('rollback-sets',$live,[$fam,$txid]);
     if ($setSnapshotRc !== 0) return 'Backup IPSet per rollback non verificato: nessuna prova avviata. '.herr($setSnapshotErr.$setSnapshotOut);
-    $slowTrial=iptm_slow_crowdsec_trial($txt,$live,$csch,svc_state('crowdsec-firewall-bouncer'),post_conf()['services']);
+    $postConfig=post_conf();
+    $slowTrial=iptm_slow_crowdsec_trial($txt,$live,$csch,svc_state('crowdsec-firewall-bouncer'),$postConfig['services'])
+        || trim($postConfig['services'])!=='' || trim($postConfig['script'])!==''
+        || in_array(svc_state('fail2ban')['active']??'',['active','activating','reloading'],true);
     // Initial independent watchdog remains armed as a fallback. Only after
     // health checks do we arm a shorter confirmation timer for the same txid.
     $initialSecs=$slowTrial ? $secs+600 : $secs;
@@ -620,21 +629,27 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
         return 'Test post-applicazione fallito: conferma bloccata, rollback automatico attivo.';
     $record = json_decode($pendingData, true);
     if (time() >= (int)$record['until']) return 'Prova scaduta: rollback automatico attivo.';
-    [$runtimeRc,$runtimeText,$runtimeErr]=priv('save'.$sx);
-    if($runtimeRc!==0 || !preg_match('/^\*filter\s*$/m',$runtimeText)) return 'Snapshot runtime dopo la prova non disponibile: watchdog attivo.';
     if ($slowTrial) {
-        if (($csWait=iptm_wait_crowdsec_rules($runtimeText,$fam))!=='') return $csWait.' Ripristino automatico predisposto.';
-        // Do not extend beyond the original watchdog. The short watchdog is
-        // armed first; if that fails the original still protects this trial.
+        // Bouncer readiness precedes the final baseline, not the reverse.
+        [$probeRc,$probeText,$probeErr]=priv('save'.$sx);
+        if($probeRc!==0) return 'Snapshot runtime post-servizi non disponibile: '.herr($probeErr).' Watchdog attivo.';
+        if (($csWait=iptm_wait_crowdsec_rules($probeText,$fam))!=='') return $csWait.' Ripristino automatico predisposto.';
+    }
+    try { $runtime=iptm_runtime_stable_snapshot($fam,(int)$record['until']); }
+    catch (RuntimeException $e) { return $e->getMessage().' Watchdog attivo.'; }
+    if ($slowTrial) {
+        // Arm the confirmation timer only after the stable baseline exists.
         $now=time();
-        if ($now+$secs >= (int)$record['until']) return 'Inizializzazione CrowdSec oltre il limite: ripristino automatico predisposto.';
+        if ($now+$secs >= (int)$record['until']) return 'Inizializzazione servizi post-Apply oltre il limite: ripristino automatico predisposto.';
         [$confirmArmRc,,$confirmArmErr]=priv('rollback-arm',null,[(string)$secs,$fam,$txid,'confirm']);
         if ($confirmArmRc!==0) return 'Timer di conferma non verificato: '.herr($confirmArmErr).'. Ripristino automatico predisposto.';
         $record['until']=$now+$secs;
         $record['preparing']=false;
     }
     if (time() >= (int)$record['until']) return 'Prova scaduta durante la verifica: rollback automatico attivo.';
-    $record['runtime_hash']=iptm_runtime_fingerprint($runtimeText);
+    $record['runtime_schema']=2;
+    $record['runtime_hash']=$runtime['hash'];
+    $record['runtime_tables']=$runtime['tables'];
     $record['health_ok'] = true;
     if (!atomic_data_write($pf, json_encode($record), 0600))
         return 'Impossibile registrare esito dei test: rollback automatico attivo.';
@@ -655,16 +670,62 @@ function do_apply(int $secs, string $fam = '4', bool $force = false, bool $confi
         iptm_release_apply_lock($applyLock);
     }
 }
-/** Fingerprint ordered iptables-save statements; ignore only comments/timestamps and counters. */
-function iptm_runtime_fingerprint(string $text): string {
-    $lines=[];
+/** Canonical kernel snapshot: only independent table/chain enumeration and
+ * counters may vary. Every policy and the exact ordered rules of each chain
+ * are retained. Missing, truncated or malformed snapshots are never accepted. */
+function iptm_runtime_snapshot(string $text): array {
+    if ($text==='' || strlen($text)>8388608 || preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/',$text)) throw new RuntimeException('Snapshot runtime vuoto o non valido.');
+    $tables=[];$table=null;$started=false;
     foreach(preg_split('/\r?\n/',$text) as $raw) {
         $line=trim($raw); if($line==='' || str_starts_with($line,'#')) continue;
-        if(preg_match('/^:/',$line)) $line=preg_replace('/\[[0-9]+:[0-9]+\]$/','[0:0]',$line);
-        $line=preg_replace('/^\[[0-9]+:[0-9]+\]\s+/','',$line);
-        $lines[]=$line;
+        if (preg_match('/^\*(filter|nat|mangle|raw|security)$/D',$line,$m)) {
+            if($table!==null || isset($tables[$m[1]])) throw new RuntimeException('Tabella runtime duplicata o non terminata.');
+            $table=$m[1];$tables[$table]=[];$started=false;continue;
+        }
+        if($table===null) throw new RuntimeException('Direttiva runtime fuori tabella.');
+        if($line==='COMMIT') {
+            if(!$tables[$table]) throw new RuntimeException('Tabella runtime senza catene.');
+            $table=null;continue;
+        }
+        if(preg_match('/^:([A-Za-z0-9_.:+-]{1,31})[ \t]+(ACCEPT|DROP|-)[ \t]+\[[0-9]+:[0-9]+\]$/D',$line,$m)) {
+            if($started || isset($tables[$table][$m[1]])) throw new RuntimeException('Catena runtime duplicata o fuori sequenza.');
+            $tables[$table][$m[1]]=['policy'=>$m[2],'rules'=>[]];continue;
+        }
+        $line=preg_replace('/^\[[0-9]+:[0-9]+\][ \t]+/','',$line);
+        if(!preg_match('/^-A[ \t]+([A-Za-z0-9_.:+-]{1,31})(?:[ \t]+\S.*)?$/D',$line,$m) || !isset($tables[$table][$m[1]])) throw new RuntimeException('Regola runtime non interpretabile.');
+        $started=true;$tables[$table][$m[1]]['rules'][]=$line;
     }
-    return hash('sha256',implode("\n",$lines));
+    if($table!==null || !isset($tables['filter'])) throw new RuntimeException('Snapshot runtime incompleto: manca filter o COMMIT.');
+    foreach(['INPUT','FORWARD','OUTPUT'] as $name) if(!in_array($tables['filter'][$name]['policy']??null,['ACCEPT','DROP'],true)) throw new RuntimeException('Snapshot runtime privo delle catene filter obbligatorie.');
+    ksort($tables,SORT_STRING);$hashes=[];
+    foreach($tables as $name=>$chains) { ksort($chains,SORT_STRING);$hashes[$name]=hash('sha256',serialize($chains)); }
+    return ['hash'=>hash('sha256',serialize($hashes)),'tables'=>$hashes];
+}
+function iptm_runtime_fingerprint(string $text): string {return iptm_runtime_snapshot($text)['hash'];}
+function iptm_runtime_read(string $fam,int $until): array {
+    if(time()>=$until) throw new RuntimeException('Prova scaduta durante la lettura runtime.');
+    [$rc,$text,$err]=priv($fam==='6'?'save6':'save');
+    if($rc!==0) throw new RuntimeException('Lettura runtime non riuscita: '.herr($err));
+    if(time()>=$until) throw new RuntimeException('Prova scaduta durante la lettura runtime.');
+    return iptm_runtime_snapshot($text);
+}
+function iptm_runtime_stable_snapshot(string $fam,int $until): array {
+    $previous=null;
+    for($i=0;$i<4;$i++) {
+        $current=iptm_runtime_read($fam,$until);
+        if($previous!==null && hash_equals($previous['hash'],$current['hash'])) return $current;
+        $previous=$current;
+        if($i<3) usleep(300000);
+    }
+    throw new RuntimeException('Regole runtime ancora in evoluzione dopo i servizi post-Apply. Ripristinare e verificare i gestori firewall esterni.');
+}
+function iptm_runtime_matches_trial(array $pending,array $current): string {
+    $expected=$pending['runtime_hash']??null;
+    if(($pending['runtime_schema']??null)!==2 || !is_string($expected) || !preg_match('/^[a-f0-9]{64}$/D',$expected)) return 'Snapshot della prova assente o di versione precedente: ripristinare e avviare una nuova prova.';
+    if(hash_equals($expected,$current['hash'])) return '';
+    $old=is_array($pending['runtime_tables']??null)?$pending['runtime_tables']:[];$changed=[];
+    foreach(['filter','nat','mangle','raw','security'] as $name) if(($old[$name]??null)!==($current['tables'][$name]??null)) $changed[]=$name;
+    return 'Regole runtime effettivamente cambiate durante la prova'.($changed?' (tabelle: '.implode(', ',$changed).')':'').': conferma negata. Verificare CrowdSec, Docker, VPN o altri gestori; ripristinare e ripetere la prova.';
 }
 /** Persistent draft-only transaction. Never changes the running firewall. */
 function iptm_stage_journal_path(): string {return DATA_DIR.'/configuration-stage.journal';}
@@ -714,8 +775,7 @@ function iptm_stage_recover_locked(): void {
     unset($GLOBALS['_Sc'],$GLOBALS['_settings_read_sha'],$GLOBALS['_draft_read_sha'],$GLOBALS['_v6_read_sha']);
 }
 function iptm_stage_recover(): void {
-    $apply=@fopen(DATA_DIR.'/apply.lock','c');
-    if(!$apply||!flock($apply,LOCK_EX|LOCK_NB)){if(is_resource($apply))fclose($apply);throw new RuntimeException('Altra transazione in corso.');}
+    $apply=iptm_acquire_apply_lock();
     try{if(pending()!==null)throw new RuntimeException('Risolvere prima la prova firewall pendente.');$locks=iptm_stage_lock_all();try{iptm_stage_recover_locked();}finally{foreach(array_reverse($locks) as $fp)fclose($fp);}}finally{iptm_release_apply_lock($apply);}
 }
 /** Called with apply.lock held. All old bytes are preserved, including absence. */
@@ -758,18 +818,17 @@ function iptm_stage_transaction(?array $settings,string $draft4,?string $draft6=
     }finally{foreach(array_reverse($locks) as $fp)fclose($fp);}
 }
 function iptm_reset_settings_transaction(string $draft): void {
-    $lock=@fopen(DATA_DIR.'/apply.lock','c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){if(is_resource($lock))fclose($lock);throw new RuntimeException('Altra transazione in corso.');}
+    $lock=iptm_acquire_apply_lock();
     try{iptm_stage_transaction(null,$draft);}finally{iptm_release_apply_lock($lock);}
 }
 function iptm_stage_settings(array $settings,string $draft4,?string $draft6=null): void {
-    $lock=@fopen(DATA_DIR.'/apply.lock','c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){if(is_resource($lock))fclose($lock);throw new RuntimeException('Altra transazione in corso.');}
+    $lock=iptm_acquire_apply_lock();
     try{iptm_stage_configuration($settings,$draft4,$draft6);}finally{iptm_release_apply_lock($lock);}
 }
 function iptm_stage_configuration(array $settings,string $draft4,?string $draft6=null): void {iptm_stage_transaction($settings,$draft4,$draft6);}
 function confirm_pending(?string $healthToken=null,?string $confirmedSettingsHash=null): string {
     $GLOBALS['_iptm_firewall_committed']=false;
-    $applyLock = @fopen(DATA_DIR . '/apply.lock', 'c');
-    if (!$applyLock || !@flock($applyLock, LOCK_EX | LOCK_NB)) { if (is_resource($applyLock)) fclose($applyLock); return 'Applicazione firewall ancora in corso: attendi prima di confermare.'; }
+    try { $applyLock=iptm_acquire_apply_lock(); } catch (RuntimeException $e) { return $e->getMessage(); }
     $settingsLock=null;
     try {
     if(iptm_stage_journal_pending())return 'Configurazione interrotta: recuperare il journal; watchdog attivo.';
@@ -800,9 +859,9 @@ function confirm_pending(?string $healthToken=null,?string $confirmedSettingsHas
     $txt = @file_get_contents(DATA_DIR . "/applied$sx.rules");
     if (!is_string($txt) || trim($txt) === '') return 'Snapshot delle regole applicate assente: watchdog ancora attivo.';
     if (!is_string($p['rules_hash'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D',$p['rules_hash']) || !hash_equals($p['rules_hash'],hash('sha256',$txt))) return 'Snapshot modificato durante la prova: conferma negata, watchdog attivo.';
-    [$runtimeCode,$runtimeRules,$runtimeErr]=priv('save'.$sx);
-    if($runtimeCode!==0 || trim((string)$runtimeRules)==='') return 'Runtime non verificabile: watchdog attivo. '.herr($runtimeErr);
-    if(!is_string($p['runtime_hash']??null) || !hash_equals($p['runtime_hash'],iptm_runtime_fingerprint($runtimeRules))) return 'Le regole runtime sono cambiate durante la prova o manca il nuovo snapshot: conferma negata; watchdog attivo.';
+    try { $runtime=iptm_runtime_read($fam,(int)$p['until']); }
+    catch (RuntimeException $e) {return $e->getMessage().' Watchdog attivo.';}
+    if(($drift=iptm_runtime_matches_trial($p,$runtime))!=='') return $drift.' Watchdog attivo.';
     if (time() >= (int)$p['until']) return 'Prova scaduta durante i test: rollback attivo.';
     $cfg=S_get();
     $settingsLock=iptm_identity_lock(DATA_DIR.'/settings.lock');
@@ -816,6 +875,11 @@ function confirm_pending(?string $healthToken=null,?string $confirmedSettingsHas
     }
     if (($bad=iptm_managed_policy_integrity($txt,$cfg,$fam))!=='') return $bad.' Watchdog attivo.';
     if(time()>=(int)$p['until'])return 'Prova scaduta durante la verifica di integrità: rollback attivo.';
+    // Integrity and MAC verification can be slow. Re-read just before persistence;
+    // never renew the baseline during confirmation.
+    try { $runtime=iptm_runtime_read($fam,(int)$p['until']); }
+    catch (RuntimeException $e) {return $e->getMessage().' Watchdog attivo.';}
+    if(($drift=iptm_runtime_matches_trial($p,$runtime))!=='') return $drift.' Watchdog attivo.';
     [$c, $e] = write_live($txt, $fam);
     if ($c) return 'Regole attive ma NON salvate su file; watchdog ancora attivo: ' . $e;
     [$cc, $co, $ce] = priv('rollback-cancel', null, isset($p['txid']) ? [(string)$p['txid']] : []);

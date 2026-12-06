@@ -4,23 +4,25 @@
 
 IPTM riunisce in un'unica interfaccia gli strumenti di amministrazione di un gateway basato su DietPi o Debian. Permette di preparare, analizzare e applicare configurazioni firewall IPv4 e IPv6, gestire le reti locali e configurare lo shaping del traffico tramite CAKE.
 
-[Scarica RC25 — setup completo](releases/IPTM_7.0.0_RC25_SETUP_COMPLETO.zip) · [Aggiornamento RC23/RC24 → RC25](releases/IPTM_7.0.0_RC25_UPDATE_DA_RC23_RC24.zip) · [Sorgenti RC25 (ZIP GitHub)](https://github.com/Graycius/IPTM/archive/924f74d35d7206a130b0c60d104ceb4429690061.zip) · [Cronologia delle versioni](CHANGELOG.md) · [Segnala un problema](https://github.com/Graycius/IPTM/issues)
+[Scarica RC37 — setup completo](releases/IPTM_7.0.0_RC37_SETUP_COMPLETO.zip) · [Aggiornamento RC36 → RC37](releases/IPTM_7.0.0_RC37_UPDATE_DA_RC36.zip) · [Sorgenti RC37](releases/IPTM_7.0.0_RC37_SORGENTI_GITHUB.zip) · [Cronologia delle versioni](CHANGELOG.md) · [Segnala un problema](https://github.com/Graycius/IPTM/issues)
 
 ![Schema dell'architettura IPTM: console web, backend, helper, kernel e integrazioni](docs/images/architecture.svg)
 
 *Diagrammi funzionali illustrativi; non sono screenshot dell'interfaccia.*
 
-## Versione corrente — 7.0.0 RC25 (6.99.25)
+## Versione corrente — 7.0.0 RC37 (6.99.37)
 
-Release candidata del 6 dicembre 2026. La RC25 consolida le modifiche RC23–RC24 e corregge la gestione della contesa durante la preparazione degli IPSet.
+Release candidata del 6 dicembre 2026. La RC37 consolida gli interventi RC28–RC36 e aggiunge la migrazione protetta dei servizi QoS ancora referenziati a release precedenti.
 
 | Area | Novità |
 | --- | --- |
-| IPSet MAC e blacklist | Attesa monotona fino a 90 secondi per il lock di pubblicazione, snapshot e cache; controllo delle transazioni pendenti prima e dopo l'acquisizione. Nessun retry delle operazioni mutanti. |
-| Diagnostica e recovery | Distinzione tra esito del probe in namespace e preparazione effettiva sull'host; codice 75 per contesa persistente; timeout PHP coordinati e budget snapshot corretto. |
-| Anti-spoofing IPv4/IPv6 | Analisi delle tabelle di routing non predefinite, sovrapposizioni e multipath; verifica dei vincoli e della precedenza prima di applicazione e conferma. |
-| Analisi semantica | Copertura conservativa mediante unioni di intervalli di porte, stati conntrack e flag TCP; evidenze per riga e segnalazione dei predicati non modellati. Nessuna eliminazione automatica delle regole. |
-| Concorrenza | Lock protetti delle bozze IPv4/IPv6, controlli del journal e delle revisioni prima della conferma. |
+| QoS e systemd | Distinzione fra configurazione persistente e transazione pendente; adozione sotto lock dei servizi accessori riconosciuti e inattivi, senza modificare qdisc o firewall. |
+| Catalogo e bonifica | Registro delle 36 unità, conservazione delle personalizzazioni, migrazione protetta delle unità riconosciute e backup/rollback. |
+| Interfaccia | Revisione responsive e accessibilità di base; rendering delle 58 pagine verificato in laboratorio nella RC33. |
+| Osservabilità | IPFIX/NetFlow v9 locale, contatori, riscontro CrowdSec, notifiche e backup selezionati. |
+| Apply e watchdog | Controlli snapshot e lock, protezioni di recupero mantenute. |
+
+La RC37 non è una release stabile. Il collaudo DietPi reale, il failover WAN legacy, i modelli IPSet storici e le transizioni HA restano aperti.
 
 L'aggiornamento non applica automaticamente nuove policy firewall. Per la cronologia completa consultare il [CHANGELOG](CHANGELOG.md).
 
@@ -61,10 +63,10 @@ Il motore QoS configura lo shaping per upload e download e consente di impostare
 
 ## Installazione su sistema pulito
 
-Versione corrente candidata: **7.0.0 RC25 (6.99.25)**. Scaricare il [pacchetto completo](releases/IPTM_7.0.0_RC25_SETUP_COMPLETO.zip) e controllare le [impronte SHA256](releases/IPTM_7.0.0_RC25_SHA256.txt). Il pacchetto è destinato alla prima installazione su un sistema pulito.
+Versione corrente candidata: **7.0.0 RC37 (6.99.37)**. Scaricare il [pacchetto completo](releases/IPTM_7.0.0_RC37_SETUP_COMPLETO.zip) e controllare le [impronte SHA256](releases/IPTM_7.0.0_RC37_SHA256.txt). Il pacchetto è destinato alla prima installazione su un sistema pulito.
 
 ```bash
-unzip IPTM_7.0.0_RC25_SETUP_COMPLETO.zip -d iptm-setup
+unzip IPTM_7.0.0_RC37_SETUP_COMPLETO.zip -d iptm-setup
 cd iptm-setup
 bash install.sh --verify-only
 sudo bash install.sh
@@ -93,10 +95,10 @@ La distribuzione distingue tre archivi:
 | Pacchetto | Utilizzo |
 | --- | --- |
 | `UPDATE_DA_*.zip` | Aggiornamento nativo tramite la console di un'installazione esistente compatibile. |
-| [Sorgenti RC25 (ZIP GitHub)](https://github.com/Graycius/IPTM/archive/924f74d35d7206a130b0c60d104ceb4429690061.zip) | Snapshot dei sorgenti e dei file tracciati del repository, fissato al commit RC25 con README aggiornato; comprende anche i pacchetti presenti nel repository. |
+| [Sorgenti RC37](releases/IPTM_7.0.0_RC37_SORGENTI_GITHUB.zip) | Archivio dei sorgenti RC37 e dei test, con documentazione e README aggiornato. Esclude i pacchetti binari, distribuiti separatamente; non è un installatore. |
 | `SETUP_COMPLETO.zip` | Prima installazione su un sistema pulito. |
 
-Per la RC25 è disponibile il [Native Update cumulativo da 6.99.23/6.99.24](releases/IPTM_7.0.0_RC25_UPDATE_DA_RC23_RC24.zip). Non utilizzare il pacchetto di prima installazione come aggiornamento web.
+Per la RC37 è disponibile il [Native Update cumulativo da 6.99.36](releases/IPTM_7.0.0_RC37_UPDATE_DA_RC36.zip). Non utilizzare il pacchetto di prima installazione come aggiornamento web.
 
 Prima di aggiornare, salvare le configurazioni e completare eventuali transazioni di recupero pendenti. Il manifest Native Update verifica la coerenza e le impronte dei file; non equivale a una firma digitale dell'autore. Non utilizzare archivi non verificati.
 
@@ -122,7 +124,7 @@ modules/       Moduli applicativi e viste
 runtime/       Helper e strumenti di esecuzione
 docs/images/   Diagrammi della documentazione
 installer/    Installatore, archivio nativo e verifiche offline
-releases/     Archivi RC25 e impronte SHA256
+releases/     Archivi di distribuzione e impronte SHA256
 ```
 
 ## Sicurezza e limiti

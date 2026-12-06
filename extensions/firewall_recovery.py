@@ -772,11 +772,63 @@ def run_pending(data_dir, family, txid, manual=False, helper='/usr/local/sbin/ip
         return True
     finally:
         if lock is not None:
-            os.close(lock)
+            try: fcntl.flock(lock, fcntl.LOCK_UN)
+            finally: os.close(lock)
+        os.close(dfd)
+
+
+def prepare_apply_lock(data_dir):
+    """Repair the old root-created empty lock in place, never unlink/recreate it.
+    Only an idle, regular single-link lock in the approved web-owned directory
+    is eligible. A busy lock or pending recovery is not disturbed.
+    """
+    import pwd
+    account = pwd.getpwnam('www-data')
+    dfd = open_directory(pathlib.Path(data_dir))
+    fd = None
+    try:
+        parent = os.fstat(dfd)
+        if parent.st_uid != account.pw_uid or parent.st_mode & 0o022:
+            raise RecoveryError('Directory lock firewall non protetta o non www-data')
+        flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+        try:
+            fd = os.open('apply.lock', flags, dir_fd=dfd)
+        except FileNotFoundError:
+            try:
+                fd = os.open('apply.lock', flags | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=dfd)
+            except FileExistsError:
+                fd = os.open('apply.lock', flags, dir_fd=dfd)
+        def checked():
+            st = os.fstat(fd)
+            entry = os.stat('apply.lock', dir_fd=dfd, follow_symlinks=False)
+            if (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_mode & 0o022
+                    or st.st_uid not in (0, account.pw_uid) or st.st_size != 0
+                    or (st.st_dev, st.st_ino) != (entry.st_dev, entry.st_ino)):
+                raise RecoveryError('Lock firewall non regolare, non vuoto o non protetto')
+            return st
+        checked()
+        try: fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError: return 'busy'
+        st = checked()
+        if st.st_uid == 0:
+            try: os.stat('pending.json', dir_fd=dfd, follow_symlinks=False)
+            except FileNotFoundError: pass
+            else: return 'pending'
+            os.fchown(fd, account.pw_uid, account.pw_gid)
+            os.fchmod(fd, 0o600)
+            os.fsync(fd); os.fsync(dfd)
+            if checked().st_uid != account.pw_uid:
+                raise RecoveryError('Proprietà lock firewall non verificata')
+            return 'repaired'
+        return 'ready'
+    finally:
+        if fd is not None: os.close(fd)
         os.close(dfd)
 
 
 def main():
+    if os.geteuid()==0 and len(sys.argv)==3 and sys.argv[1]=='prepare-apply-lock':
+        state=prepare_apply_lock(sys.argv[2]); print(state); return
     if os.geteuid()==0 and len(sys.argv)==3 and sys.argv[1]=='prepare-macs':
         payload=sys.stdin.buffer.read(2097153)
         if len(payload)>2097152: raise RecoveryError('Piano MAC troppo grande')

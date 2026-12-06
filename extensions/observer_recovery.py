@@ -20,7 +20,7 @@ ROOT=Path('/var/lib/iptm')
 CONFIG=Path('/etc/iptm-observer-recovery.json')
 STATE=ROOT/'observer-recovery.json'
 LOCK=ROOT/'observer-recovery.lock'
-ALLOWED=frozenset({'iptm-aggregate.timer','iptm-rule-counter.timer','iptm-notification.timer','iptm-ipfix.service','iptm-ipfix-export.service'})
+ALLOWED=frozenset({'iptm-aggregate.timer','iptm-rule-counter.timer','iptm-notification.timer','iptm-ipfix.service','iptm-ipfix-export.service','iptm-flow-interop.service'})
 SYSTEMCTL='/usr/bin/systemctl'
 WINDOW=3600
 MAX_TRIES=3
@@ -42,7 +42,7 @@ def validate_state(doc):
         raise ValueError('automation journal')
     previous=0
     for row in doc['events']:
-        if not isinstance(row,dict) or set(row)!={'at','service','result'} or type(row['at']) is not int or row['at']<previous or row['service'] not in ALLOWED or row['result'] not in ('intent','restarted','failed'):
+        if not isinstance(row,dict) or set(row)!={'at','service','result'} or type(row['at']) is not int or row['at']<previous or row['at'] <= 0 or not isinstance(row['service'],str) or row['service'] not in ALLOWED or not isinstance(row['result'],str) or row['result'] not in ('intent','restarted','failed'):
             raise ValueError('automation journal record')
         previous=row['at']
     return doc
@@ -66,7 +66,7 @@ def probe(name,run=systemctl):
     if p.returncode!=0:return 'unknown'
     values=p.stdout.splitlines()
     # Do not rely on ordering of systemd property output.
-    if len(values)!=2 or 'loaded' not in values:return 'unknown'
+    if len(values)!=2 or values.count('loaded')!=1:return 'unknown'
     value=next(v for v in values if v!='loaded')
     return value if value in ('active','inactive','failed','activating','deactivating') else 'unknown'
 

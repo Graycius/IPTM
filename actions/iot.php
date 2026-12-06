@@ -405,11 +405,7 @@ case 'warden_retire': {
                 $selected[$mac]=true;
             }
             if(count($selected)>32) {flash('Massimo 32 MAC per anteprima.','err');break;}
-            $lock=@fopen(DATA_DIR.'/apply.lock','c');
-            if (!$lock || !@flock($lock,LOCK_EX|LOCK_NB)) {
-                if(is_resource($lock))@fclose($lock);
-                flash('Firewall occupato: riprovare senza applicare regole.','err');break;
-            }
+            try {$lock=iptm_acquire_apply_lock();}catch(RuntimeException $e){flash($e->getMessage(),'err');break;}
             try {
                 $beforeS=S_get();$beforeDraft=get_draft();$S=$beforeS;
                 $S['iot_devices']=array_replace((array)($S['iot_devices']??[]),$newKinds);

@@ -528,7 +528,7 @@ echo '<p class=mut>Installazioni precedenti al multi-NIC: nessuna seconda scheda
             if(!$ro&&!empty($r['candidates'])&&empty($r['errors'])&&empty($r['reason']))echo '<form method="post">'.fh('p=update').'<input type="hidden" name="action" value="release_cleanup_run"><label><input type="checkbox" name="release_cleanup_confirm" value="1" required> Confermo la rimozione delle release obsolete (nuova verifica al momento della pulizia)</label><p><button class="d">Pulisci directory release</button></p></form>';
         }
     }
-    echo '<h4>Migrazione riferimenti delle release precedenti</h4><p class="mut">Migra le unità systemd IPTM riconosciute e inattive, incluso il recupero DNSCrypt, senza riavviare servizi. Le unità personalizzate, i processi attivi e i journal di recupero restano protetti. Dopo la migrazione ricalcola la pulizia.</p><p><a class="btn s" href="?p=update&amp;release_migrate_preview=1">Analizza unità da migrare</a></p>';
+    echo '<h4>Migrazione riferimenti delle release precedenti</h4><p class="mut">Migra le unità systemd IPTM riconosciute e inattive, incluso il recupero DNSCrypt, senza riavviare servizi. Le configurazioni QoS persistenti possono essere adottate se i servizi sono inattivi, il watchdog è aggiornato e le proprietà CAKE/IFB e DSCP sono verificate. Le unità personalizzate, i processi attivi e i journal di recupero restano protetti. Se una prova è in corso, ripeti l’analisi dopo il suo esito. Dopo la migrazione ricalcola la pulizia.</p><p><a class="btn s" href="?p=update&amp;release_migrate_preview=1">Analizza unità da migrare</a></p>';
     if(($_GET['release_migrate_preview']??'')==='1'){
         [$mr,$mo,$me]=priv('release-cleanup',null,['migrate-preview']);$mp=$mr===0?json_decode($mo,true):null;
         if(!is_array($mp)||!isset($mp['rows'],$mp['sha256']))echo '<p class="msg err">'.h($me?:$mo).'</p>';
@@ -581,6 +581,8 @@ echo '<p class=mut>Installazioni precedenti al multi-NIC: nessuna seconda scheda
         echo '<p>Unità ritirate: '.count($ret).' · copie archiviate: '.count($arc).' · configurazioni convertite: '.count($converted).' · componenti protetti: '.count($pre).'</p>';
         if (!empty($clean['reason'])) echo '<p class="mut">Rinvio: '.h((string)$clean['reason']).'</p>';
         $reasons=(array)($clean['preserved_reasons']??[]);
+        $supported=(array)($clean['current']??[]);
+        if($supported){echo '<p class="mut">'.count($supported).' unità supportate conservate; non sono residui da eliminare.</p>';foreach($supported as $unit)unset($reasons[$unit]);}
         if ($reasons) {
             echo '<details class="iptm-cleanup-residuals"><summary>Unità ancora necessarie o non ritirabili ('.count($reasons).')</summary><ul>';
             foreach (array_slice($reasons,0,48,true) as $unit=>$why) echo '<li><code>'.h((string)$unit).'</code> — '.h((string)$why).'</li>';
@@ -593,13 +595,9 @@ echo '<p class=mut>Installazioni precedenti al multi-NIC: nessuna seconda scheda
         [$cc,$oo,$ee]=priv('upgrade-cleanup',null,['scan']);$plan=$cc===0?json_decode($oo,true):null;
         if (!is_array($plan)||empty($plan['ok'])) echo '<p class="msg err">'.h($ee?:$oo).'</p>';
         else {
-            echo '<table><tr><th>Componente</th><th>Esito</th><th>Motivo</th></tr>';
-            foreach ((array)($plan['entries']??[]) as $e) echo '<tr><td>'.h($e['unit']??'').'</td><td>'.h($e['action']??'').'</td><td>'.h($e['reason']??'').'</td></tr>';
-            foreach ((array)($plan['old_software_backups']??[]) as $e) echo '<tr><td>'.h($e['file']??'').'</td><td>Archivia</td><td>'.h((string)($e['size']??0)).' byte</td></tr>';
-            foreach ((array)($plan['configuration_conversions']??[]) as $e) echo '<tr><td>'.h($e['path']??'').'</td><td>Conversione</td><td>POST_SCRIPT già disattivato</td></tr>';
-            echo '</table>';
-            if (!empty($plan['blocked'])) echo '<p class="msg warn">'.h($plan['blocked']).'</p>';
-            elseif (!$ro && (!empty($plan['removable'])||!empty($plan['old_software_backups'])||!empty($plan['configuration_conversions'])) && preg_match('/^[a-f0-9]{64}$/D',(string)($plan['sha256']??''))) echo '<form method="post">'.fh('p=update').'<input type="hidden" name="cleanup_sha256" value="'.h($plan['sha256']).'"><label><input type="checkbox" name="cleanup_confirm" value="1" required> Confermo la bonifica e il backup dei componenti elencati</label><p><button class="d" name="action" value="upgrade_cleanup_run">Esegui bonifica verificata</button></p></form>';
+            $count=iptm_cleanup_plan_view($plan);
+            if (!empty($plan['blocked'])) { /* shared rendering explains the blocker */ }
+            elseif (!$ro && $count>0 && preg_match('/^[a-f0-9]{64}$/D',(string)($plan['sha256']??''))) echo '<form method="post" class="iptm-cleanup-actions">'.fh('p=update&cleanup_preview=1').'<input type="hidden" name="cleanup_sha256" value="'.h($plan['sha256']).'"><label><input type="checkbox" name="cleanup_confirm" value="1" required> Confermo la bonifica e il backup dei componenti elencati</label><button type="submit" class="d" name="action" value="upgrade_cleanup_run">Esegui bonifica verificata</button></form>';
             else echo '<p>Nessun intervento confermabile.</p>';
         }
     }
@@ -611,7 +609,11 @@ echo '<p class=mut>Installazioni precedenti al multi-NIC: nessuna seconda scheda
 }
 
 function pg_manual() {   // analisi delle regole manuali: conversione verificata in opzioni esistenti o nuove opzioni personalizzate
-    global $M; $S = S_get(); $A = manual_analyze($M, $S); $ro = ($_SESSION['role'] ?? 'viewer') === 'viewer'; $R = $A['rules'];
+    global $M; $S = S_get();
+    try { $A = manual_analyze($M, $S); } catch (RuntimeException $e) {
+        iptm_view_start('Regole manuali: analisi e conversione'); iptm_view_error('Analisi non disponibile: '. $e->getMessage());
+        echo '<p>Verifica i parametri della bozza. Nessuna conversione è stata eseguita.</p><a class="btn s" href="?p=security">Controlla protezioni</a> <a class="btn s" href="?p=rules">Consulta regole</a>'; iptm_view_end(); return;
+    } $ro = ($_SESSION['role'] ?? 'viewer') === 'viewer'; $R = $A['rules'];
     $by = fn(string $c) => array_filter($R, fn($r) => $r['cat'] === $c); $nOpt = count($A['opts']) ? array_sum(array_map(fn($o) => count($o['rows']), $A['opts'])) : 0;
     $rowsOpt = $by('option'); $clean = $by('clean'); $keep = $by('keep'); $ex = array_filter($A['groups'], fn($g) => $g['exact']); $nEx = array_sum(array_map(fn($g) => count($g['rows']), $ex));
     echo '<div class=card><h2>Regole manuali: analisi e conversione</h2>';
@@ -767,6 +769,16 @@ function pg_conns() {
             if($rows)iptm_view_table(['Ora locale','Messaggi','Record','Senza accounting','Discontinuità sequenza','Record chiusura'],$rows,'Ultimi 60 intervalli osservati');
         }catch(Throwable $e){echo '<p>Ricevitore non disponibile o non abilitato.</p>';}
         echo '<p class="mut">UDP 127.0.0.1:4739, template snapshot IPTM 256–259 e chiusure 260–263, aggregati per minuto per 24 ore. Nessun IP o porta archiviati. UDP locale non autenticato; discontinuità non equivalgono a perdita certa. Attivazione da console; Il servizio exporter separato può osservare le chiusure conntrack; non è accounting garantito.</p></details>';
+        echo '<details><summary>Ricevitore interoperabile IPFIX / NetFlow v9</summary>';
+        try {
+            $raw=iptm_read_local_state(DATA_DIR.'/flow-interop.json',262144,true);
+            $report=$raw===null?null:json_decode($raw,true,32,JSON_THROW_ON_ERROR);
+            if(!is_array($report)||($report['format']??null)!=='iptm-flow-interop-v1'||!is_int($report['at']??null)||!is_array($report['minutes']??null))throw new RuntimeException();
+            $age=time()-$report['at'];echo '<p>Ultimo aggiornamento: '.h(date('c',$report['at'])).'. '.($age<0||$age>90?'Dati non recenti.':'Dati recenti; consegna non garantita.').'</p>';
+            $rows=[];foreach(array_slice($report['minutes'],-60) as $r){if(is_array($r)&&array_is_list($r)&&count($r)===5&&count(array_filter($r,'is_int'))===5&&min($r)>=0)$rows[]=[date('H:i',$r[0]),$r[1],$r[2],$r[3],$r[4]];}
+            if($rows)iptm_view_table(['Ora locale','Messaggi','Record IPFIX','Record NetFlow v9','Discontinuità'],$rows,'Ultimi 60 intervalli interoperabili');
+        }catch(Throwable $e){echo '<p>Ricevitore interoperabile non disponibile o non abilitato.</p>';}
+        echo '<p class="mut">UDP locale 127.0.0.1:4740, servizio separato facoltativo. Solo template dati ordinari, aggregati per minuto; nessun indirizzo o payload conservato. Non è contabilità, non espone una porta WAN.</p></details>';
         echo '<details'.(($_GET['tuple_audit']??null)==='1'?' open':'').'><summary>Analisi tuple originali e risposte (NAT)</summary><form method="get" class="ops"><input type="hidden" name="p" value="conns"><input type="hidden" name="tuple_audit" value="1"><label>Filtra IP in entrambe le tuple <input name="tuple_ip" maxlength="80" value="'.h(is_string($_GET['tuple_ip']??'')?substr($_GET['tuple_ip']??'',0,80):'').'"></label><button>Analizza campione</button></form>';
         if(($_GET['tuple_audit']??null)==='1'){
             try{
@@ -1082,6 +1094,20 @@ function pg_ips() {
                 }catch(Throwable $e){iptm_view_error('Confronto non disponibile: campione non valido o troppo grande.');}
             }
             iptm_view_end();
+            iptm_view_start('Riscontro kernel per indirizzo','Verifica esplicita, in sola lettura, dei set IPSet CrowdSec e delle regole DROP/REJECT dirette. Non attesta l’attraversamento della catena, l’ordine effettivo del pacchetto o i ban nftables.');
+            $checkIp=$_GET['cs_kernel_ip']??'';
+            echo '<form method="get" class="ops"><input type="hidden" name="p" value="ips"><input type="hidden" name="t" value="avvisi"><label class="fl">Indirizzo IPv4 o IPv6<input name="cs_kernel_ip" maxlength="45" required value="'.h(is_string($checkIp)?substr($checkIp,0,45):'').'"></label><button type="submit" class="s">Verifica presenza</button></form>';
+            if($checkIp!==''){
+                try{
+                    if(!is_string($checkIp)||strlen($checkIp)>45||!filter_var($checkIp,FILTER_VALIDATE_IP))throw new InvalidArgumentException('Indirizzo non valido.');
+                    $inv=ipset_inventory();[$sr,$dump]=priv(str_contains($checkIp,':')?'save6':'save');
+                    if(empty($inv['ok'])||$sr!==0)throw new RuntimeException('Inventario kernel non disponibile.');
+                    $rows=iptm_cs_kernel_evidence($checkIp,$inv['sets'],$dump,static function($name,$ip){[$rc,$out]=priv('ipset-test',null,[$name,$ip]);return $rc===0&&trim($out)==='yes';});
+                    iptm_view_table(['Set','Presenza IP','Catene con regola diretta'],$rows,'Evidenze IPSet (campione corrente)');
+                    echo '<p class="mut">Non confermata include assenza, errore e variazioni concorrenti. Una presenza non certifica un ban attivo.</p>';
+                }catch(Throwable $e){iptm_view_error('Verifica non disponibile: '.$e->getMessage());}
+            }
+            iptm_view_end();
         }
         if ($a) {
             $sg = []; $sr = [];
@@ -1385,17 +1411,66 @@ function iptm_ops_events(string $journal, string $q = '', int $limit = 100): arr
     $rows=iptm_log_snapshot($journal,$q)['rows'];
     return array_map(static fn($r)=>['timestamp'=>$r[0],'event'=>$r[1],'iface'=>$r[2]??'','src'=>$r[3]??'','dst'=>$r[4]??'','proto'=>$r[5]??'','port'=>$r[7]??''],array_slice($rows,0,max(1,min(200,$limit))));
 }
+/** Read-only status; never start, enable or reconfigure systemd units. */
+function iptm_observation_units_catalog(): array {
+    return [
+        'iptm-aggregate.timer'=>'Osservazioni aggregate',
+        'iptm-rule-counter.timer'=>'Contatori IPv4/IPv6',
+        'iptm-notification.timer'=>'Notifiche',
+        'iptm-ipfix.service'=>'Ricevitore IPFIX',
+        'iptm-flow-interop.service'=>'Ricevitore IPFIX/NetFlow v9 interoperabile',
+        'iptm-ipfix-export.service'=>'Esportatore chiusure IPFIX',
+        'iptm-portable-backup.timer'=>'Backup cifrato',
+        'iptm-portable-backup.service'=>'Ultima esecuzione backup',
+        'iptm-observer-recovery.timer'=>'Recupero osservatori',
+        'iptm-observer-recovery.service'=>'Ultima esecuzione recupero',
+    ];
+}
+function iptm_observation_units_decode(string $raw): array {
+    if(strlen($raw)>32768)throw new RuntimeException('Risposta systemd eccessiva.');
+    $units=iptm_observation_units_catalog();$out=[];
+    $fields=['Id','LoadState','ActiveState','UnitFileState','Result'];
+    foreach(preg_split('/\r?\n\s*\r?\n/',trim($raw)) as $block){
+        if(trim($block)==='')continue;
+        $row=[];
+        foreach(explode("\n",$block) as $line){
+            $pair=explode('=',trim($line),2);if(count($pair)!==2||!in_array($pair[0],$fields,true)||isset($row[$pair[0]])||!preg_match('/^[A-Za-z0-9_.@:-]{0,80}$/D',$pair[1]))throw new RuntimeException('Proprietà systemd non valida.');
+            $row[$pair[0]]=$pair[1];
+        }
+        $id=$row['Id']??'';if(!isset($units[$id])||isset($out[$id])||!isset($row['LoadState'],$row['ActiveState']))throw new RuntimeException('Unità inattesa o incompleta.');
+        $out[$id]=$row;
+    }
+    $rows=[];
+    foreach($units as $id=>$label){
+        $u=$out[$id]??[];
+        $rows[]=[$label,$id,$u['LoadState']??null,$u['ActiveState']??null,$u['UnitFileState']??null,$u['Result']??null];
+    }
+    return $rows;
+}
+function iptm_observation_units_panel(): void {
+    if(($_SESSION['role']??'viewer')!=='admin')return;
+    iptm_view_start('Servizi e automazioni IPTM','Stato osservato da systemd. Un timer attivo non dimostra l’esecuzione riuscita del servizio o la validità dei backup.');
+    try{
+        [$rc,$raw]=run(array_merge(['/usr/bin/systemctl','--no-pager','show','--property=Id,LoadState,ActiveState,UnitFileState,Result'],array_keys(iptm_observation_units_catalog())),null,6.0,32768);
+        if($rc!==0||!is_string($raw)||trim($raw)==='')throw new RuntimeException('systemd non disponibile');
+        iptm_view_table(['Funzione','Unità','Caricamento','Stato','Abilitazione','Esito servizio'],iptm_observation_units_decode($raw),'Unità di osservazione e recupero');
+    }catch(Throwable $e){iptm_view_error('Stato delle unità non verificabile. Nessuna deduzione su disponibilità o esito.');}
+    echo '<p class="mut">Le unità opzionali richiedono configurazione esplicita. Questa pagina non modifica systemd, firewall o rete.</p>';
+    iptm_view_end();
+}
+
 /** Read-only firewall security operations; not the security commit or QoS console. */
 function pg_security_operations(): void {
-    $tab = (string)($_GET['t'] ?? 'summary');
-    if (!in_array($tab, ['summary','policies','history'], true)) $tab = 'summary';
+    $tab = $_GET['t'] ?? 'summary';
+    if (!is_string($tab)||!in_array($tab, ['summary','policies','history','services'], true)) $tab = 'summary';
     echo '<div class="card"><h2>Centro operativo · Sicurezza</h2>';
     echo '<p class=mut>Analisi in sola lettura di regole iptables IPv4 e contatori. Nessuna applicazione, cattura o modifica della rete. I contatori possono azzerarsi dopo riavvii o ricaricamenti.</p>';
     echo '<div class=ops><a class="btn '.($tab==='summary'?'g':'s').'" href="?p=operations&amp;t=summary">Panoramica</a> '
         .'<a class="btn '.($tab==='policies'?'g':'s').'" href="?p=operations&amp;t=policies">Esplora policy</a> '
-        .(($_SESSION['role']??'viewer')==='admin'?'<a class="btn s" href="?p=operations&amp;t=history">Campioni e contatori</a> ':'')
+        .(($_SESSION['role']??'viewer')==='admin'?'<a class="btn s" href="?p=operations&amp;t=history">Campioni e contatori</a> <a class="btn s" href="?p=operations&amp;t=services">Servizi e automazioni</a> ':'')
         .'<a class="btn s" href="?p=log">Registro eventi</a></div></div>';
     if($tab==='history'){iptm_counter_history_panel();return;}
+    if($tab==='services'){if(($_SESSION['role']??'viewer')!=='admin'){iptm_view_error('Sezione riservata agli amministratori.');return;}iptm_observation_units_panel();return;}
     $L=live_state();
     if (empty($L['ok'])) {
         echo '<div class="card msg warn">Stato delle policy non disponibile: lettura iptables-save/helper fallita. Non significa che il firewall sia disabilitato. <a href="?p=postcheck">Apri diagnosi</a>.</div>';
@@ -1773,10 +1848,20 @@ function iptm_counter_history_panel(): void {
         echo '<p>Ultimo campione: '.(int)($s['age']??0).' secondi fa. Contatori diminuiti esclusi: '.(int)($s['reset']??0).'.</p>';
         $rows=[];foreach($s['samples']??[] as $r)$rows[]=[date('Y-m-d H:i:s',(int)$r[0]),$r[1],$r[2]];
         iptm_view_table(['Ora locale','Regole','Impronta layout'],$rows,'Campioni automatici');
-        if(($s['status']??'')==='observed')iptm_view_table(['Impronta / occorrenza','Delta pacchetti','Delta byte'],$s['rows']??[],'Ultimi due campioni');
+        if(($s['status']??'')==='observed'){
+            echo '<p>Intervallo osservato: '.(int)($s['interval']??0).' secondi.</p>';
+            $resolved=($s['labels_status']??'')==='matched'&&is_array($s['labels']??null);
+            $delta=[];foreach(iptm_view_rows($s['rows']??[]) as $row){
+                $id=$row[0]??'';if(!is_string($id))continue;
+                $label=$resolved?($s['labels'][$id]??[]):[];
+                $delta[]=[$id,$label[0]??null,$label[1]??null,$label[2]??null,$row[1]??null,$row[2]??null];
+            }
+            if(!$resolved)echo '<p class=mut>Regole live non riconciliate con il campione: le impronte restano disponibili senza attribuzione.</p>';
+            iptm_view_table(['Impronta / occorrenza','Tabella','Catena','Regola live (estratto)','Delta pacchetti','Delta byte'],$delta,'Ultimi due campioni');
+        }
         else echo '<p>Confronto non disponibile: campioni insufficienti oppure layout/boot modificato.</p>';
     }
-    echo '<p class=mut>Impronte non equivalenti a UUID. Reset tra campioni e modifiche transitorie possono non essere rilevati. Nessun dato di flusso archiviato.</p>';
+    echo '<p class=mut>Le regole live sono mostrate solo se boot e layout coincidono; non vengono archiviate. Impronte non equivalenti a UUID. Reset tra campioni e modifiche transitorie possono non essere rilevati. Nessun dato di flusso archiviato.</p>';
     iptm_view_end();
     iptm_view_start('Campioni manuali IPv4','Massimo sei campioni locali di contatori e occupazione conntrack; nessun indirizzo di flusso o payload archiviato. Intervallo minimo 60 secondi.');
     iptm_view_form('operations&t=history','counter_capture');iptm_view_submit('Registra campione');

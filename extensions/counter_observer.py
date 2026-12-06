@@ -26,15 +26,15 @@ def digest(s):
     return hashlib.sha256(s.encode('utf-8')).hexdigest()
 
 
-def parse_save(text):
+def parse_save(text, *, labels=False):
     if not isinstance(text, str) or len(text.encode('utf-8')) > MAX_BYTES:
         raise ValueError('snapshot size')
     table = None
-    tables = set()
-    chains = set()
+    tables = {}
     counts = Counter()
-    layout = []
-    rules = []
+    descriptions = {}
+    rules_seen = 0
+    rules_started = False
     for line in text.splitlines():
         if not line or line.startswith('#'):
             continue
@@ -43,38 +43,53 @@ def parse_save(text):
             if table is not None or name not in TABLES or name in tables:
                 raise ValueError('table')
             table = name
-            tables.add(name)
-            chains = set()
-            layout.append(line)
+            tables[table] = {}
+            rules_started = False
         elif line == 'COMMIT':
-            if table is None:
+            if table is None or not tables[table]:
                 raise ValueError('commit')
             table = None
-            layout.append(line)
         elif table is not None:
-            c = re.fullmatch(r':(\S+) (\S+) \[\d+:\d+\]', line)
+            chains = tables[table]
+            c = re.fullmatch(r':([A-Za-z0-9_.:+-]{1,31}) (ACCEPT|DROP|-) \[\d+:\d+\]', line)
             if c:
-                if c[1] in chains:
-                    raise ValueError('duplicate chain')
-                chains.add(c[1])
-                layout.append(':' + c[1] + ' ' + c[2])
+                if rules_started or c[1] in chains:
+                    raise ValueError('duplicate or late chain')
+                chains[c[1]] = (c[2], [])
                 continue
             r = re.fullmatch(r'\[(\d{1,20}):(\d{1,20})\]\s+(-A (\S+)(?: .*)?)', line)
             if not r or r[4] not in chains or len(r[3]) > 4096:
                 raise ValueError('rule')
+            rules_started = True
             packets, octets = int(r[1]), int(r[2])
-            if max(packets, octets) > U64 or len(rules) >= MAX_RULES:
+            if max(packets, octets) > U64 or rules_seen >= MAX_RULES:
                 raise ValueError('counter limit')
+            rules_seen += 1
             h = digest(table + '\0' + r[3])
             counts[h] += 1
             key = h + ':' + str(counts[h])
-            rules.append([key, str(packets), str(octets)])
-            layout.append(key)
+            chains[r[4]][1].append([key, str(packets), str(octets)])
+            if labels:
+                descriptions[key] = [table, r[4], r[3][:240]]
         else:
             raise ValueError('line outside table')
-    if table is not None or not tables:
+    if table is not None or 'filter' not in tables or any(tables['filter'].get(c,('-',[]))[0] not in ('ACCEPT','DROP') for c in ('INPUT','FORWARD','OUTPUT')):
         raise ValueError('incomplete snapshot')
-    return {'layout': digest('\n'.join(layout)), 'rules': rules}
+    # Match the independent enumeration tolerance used by the RC30 trial.
+    # Never reorder rules within the same chain. Legacy layout hashes differ;
+    # the summary rejects comparing a legacy sample with a canonical one.
+    layout = []; rules = []
+    for name in sorted(tables):
+        layout.append('*'+name)
+        for chain,(policy,rows) in sorted(tables[name].items()):
+            layout.append(':'+chain+' '+policy)
+            layout.extend(row[0] for row in rows)
+            rules.extend(rows)
+        layout.append('COMMIT')
+    result = {'layout': digest('\n'.join(layout)), 'rules': rules}
+    if labels:
+        result['descriptions'] = descriptions
+    return result
 
 
 def validate(doc):
@@ -114,6 +129,7 @@ def summary(samples, now):
     if len(current) < 2:
         return result
     a, b = current[-2:]
+    result['interval'] = b['at'] - a['at']
     if a['boot'] != b['boot'] or a['layout'] != b['layout'] or b['at'] <= a['at'] or [r[0] for r in a['rules']] != [r[0] for r in b['rules']]:
         result['status'] = 'changed'
         return result
@@ -126,6 +142,26 @@ def summary(samples, now):
         rows.append((new[0], dp, db))
     rows.sort(key=lambda r: (-r[1], -r[2], r[0]))
     result.update(status='observed', rows=[[k, str(p), str(b)] for k,p,b in rows[:50]])
+    return result
+
+
+def resolve_live(result, samples, now, boot, text):
+    """Resolve only against the exact sampled boot and complete live layout.
+
+    Labels are transient admin output; stored history retains only hashes.
+    A matching layout is not a guarantee of uninterrupted counters.
+    """
+    result['labels_status'] = 'unavailable'
+    current = [s for s in samples if 0 <= now-s['at'] <= MAX_AGE]
+    if result.get('status') != 'observed' or not current:
+        return result
+    live = parse_save(text, labels=True)
+    last = current[-1]
+    if last['boot'] != boot or last['layout'] != live['layout'] or [r[0] for r in last['rules']] != [r[0] for r in live['rules']]:
+        result['labels_status'] = 'changed'
+        return result
+    result['labels_status'] = 'matched'
+    result['labels'] = {row[0]: live['descriptions'][row[0]] for row in result['rows']}
     return result
 
 
@@ -148,6 +184,8 @@ def collect(family):
         now = int(time.time())
         sample.update(at=now, boot=boot)
         old = validate(read_private_json(path, limit=MAX_BYTES))
+        if old and now < old[-1]['at']:
+            raise ValueError('clock reversed; history preserved')
         old = [s for s in old if 0 <= now-s['at'] <= MAX_AGE]
         if old and now-old[-1]['at'] < 60:
             return
@@ -180,7 +218,20 @@ def main():
         return int(failed)
     if len(sys.argv) == 3 and sys.argv[1] == 'read' and sys.argv[2] in BINS:
         try:
-            print(json.dumps(summary(validate(read_private_json(path_for(sys.argv[2]), limit=MAX_BYTES)), int(time.time()))))
+            family = sys.argv[2]
+            now = int(time.time())
+            samples = validate(read_private_json(path_for(family), limit=MAX_BYTES))
+            result = summary(samples, now)
+            result['labels_status'] = 'unavailable'
+            if result['status'] == 'observed':
+                try:
+                    boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+                    proc = capture([BINS[family], '-c'], timeout=3, stdout_limit=MAX_BYTES, stderr_limit=8192)
+                    if proc.returncode == 0:
+                        resolve_live(result, samples, now, boot, proc.stdout)
+                except (OSError, ValueError, TimeoutError, RuntimeError, subprocess.SubprocessError):
+                    pass  # do not hide previously acquired history
+            print(json.dumps(result, ensure_ascii=False))
             return 0
         except (OSError, ValueError, RuntimeError):
             return 1

@@ -1,0 +1,51 @@
+[
+  {
+    "width": 320,
+    "viewport": 320,
+    "clippedChains": false,
+    "route": "rules",
+    "theme": "light",
+    "errors": []
+  },
+  {
+    "width": 375,
+    "viewport": 375,
+    "clippedChains": false,
+    "route": "status",
+    "theme": "light",
+    "errors": []
+  },
+  {
+    "width": 375,
+    "viewport": 375,
+    "clippedChains": false,
+    "route": "security",
+    "theme": "light",
+    "errors": []
+  },
+  {
+    "width": 1280,
+    "viewport": 1280,
+    "clippedChains": false,
+    "route": "update",
+    "theme": "light",
+    "errors": []
+  },
+  {
+    "width": 375,
+    "viewport": 375,
+    "clippedChains": false,
+    "route": "rules",
+    "theme": "dark",
+    "errors": []
+  },
+  {
+    "width": 1280,
+    "viewport": 1280,
+    "clippedChains": false,
+    "route": "sqm",
+    "theme": "dark",
+    "errors": []
+  }
+]
+PASS 6

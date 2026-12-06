@@ -1,10 +1,10 @@
 #!/usr/bin/python3
-"""Clean installation of IPTM 6.99.25. No firewall apply, no qdisc writes."""
+"""Clean installation of IPTM 6.99.37. No firewall apply, no qdisc writes."""
 import argparse, fcntl, hashlib, io, ipaddress, json, os, pathlib, pwd, re, secrets, shutil, socket, stat, subprocess, sys, tempfile, time, urllib.request, zipfile
 P=pathlib.Path
 BASE=P(__file__).resolve().parent
-VERSION='6.99.25'
-SHA='5d570929e1c77cb1dfa747b17935c4a2f0507b4a740d779736e62fbefb0be2fb'
+VERSION='6.99.37'
+SHA='40d8c7e6a28e1b1fc18c7aced52513cba2511f89b1b2872e86921ca29034487f'
 ROOT=P('/usr/local/lib/iptables-manager'); RELEASE=ROOT/'web/releases'/VERSION
 WEB=P('/var/www/iptm'); DATA=P('/var/lib/iptables-manager'); STATE=P('/var/lib/iptm-update-recovery'); INSTALL=P('/var/lib/iptm-install')
 SITE=P('/etc/apache2/sites-available/iptm.conf'); ENABLED=P('/etc/apache2/sites-enabled/iptm.conf'); SUDO=P('/etc/sudoers.d/iptm'); RECOVER=ROOT/'iptm-update-rescue.py'
@@ -129,7 +129,7 @@ def check_ancestors():
         protected(p)
 
 def no_existing():
-    candidates=[ROOT,WEB,DATA,STATE,INSTALL,HELPER,CONF,HCONF,DDIR,VAR,QSTATE,SITE,ENABLED,SUDO,UNIT,DROP,QUNIT,GUARD,NUNIT,NTIMER,RETUNIT,RETTIMER,RETLOG]+[NUNIT.with_name(n) for n in ('iptm-aggregate.service','iptm-aggregate.timer','iptm-rule-counter.service','iptm-rule-counter.timer','iptm-portable-backup.service','iptm-portable-backup.timer','iptm-ipfix.service','iptm-ipfix-export.service','iptm-observer-recovery.service','iptm-observer-recovery.timer')]
+    candidates=[ROOT,WEB,DATA,STATE,INSTALL,HELPER,CONF,HCONF,DDIR,VAR,QSTATE,SITE,ENABLED,SUDO,UNIT,DROP,QUNIT,GUARD,NUNIT,NTIMER,RETUNIT,RETTIMER,RETLOG]+[NUNIT.with_name(n) for n in ('iptm-aggregate.service','iptm-aggregate.timer','iptm-rule-counter.service','iptm-rule-counter.timer','iptm-portable-backup.service','iptm-portable-backup.timer','iptm-ipfix.service','iptm-ipfix-export.service','iptm-flow-interop.service','iptm-observer-recovery.service','iptm-observer-recovery.timer')]
     for p in candidates:
         if os.path.lexists(p): raise RuntimeError('Installazione non pulita: '+str(p)+'; non sovrascrivo')
     # www-data is privileged by the existing IPTM helper design; do not share
@@ -272,7 +272,7 @@ def safe_failure():
     print('Installazione incompleta: accesso IPTM disabilitato ove possibile. File e snapshot conservati. Controllare journalctl e non rieseguire alla cieca.',file=sys.stderr)
 
 def main():
-    ap=argparse.ArgumentParser(description='Prima installazione IPTM 6.99.25, Debian 12/13 amd64')
+    ap=argparse.ArgumentParser(description='Prima installazione IPTM 6.99.37, Debian 12/13 amd64')
     ap.add_argument('--bind',default='127.0.0.1');ap.add_argument('--allow',action='append',default=[]);ap.add_argument('--port',type=int,default=8080)
     ap.add_argument('--no-apt',action='store_true');ap.add_argument('--enable-firewall-boot',action='store_true');ap.add_argument('--verify-only',action='store_true');a=ap.parse_args()
     networks(a.bind,a.allow)

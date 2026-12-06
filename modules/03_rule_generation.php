@@ -147,7 +147,7 @@ function iptm_nat11_plan(array $S,?array $known=null): array {
     $raw=$S['nat11']??'';
     if(!is_string($raw)||strlen($raw)>4096)throw new RuntimeException('NAT 1:1: elenco non valido.');
     $hairpin=$S['nat11_hairpin']??0;
-    if(!in_array($hairpin,[0,1,'0','1',false,true],true))throw new RuntimeException('NAT 1:1: indicatore hairpin non valido.');
+    if(!in_array($hairpin,[0,1,2,'0','1','2',false,true],true))throw new RuntimeException('NAT 1:1: indicatore hairpin non valido.');
     if(trim($raw)===''){if($hairpin)throw new RuntimeException('Hairpin 1:1: associazioni mancanti.');return [];}
     $wan=$S['wan_if']??'';$lan=$S['lan_if']??'';
     if(!is_string($wan)||!is_string($lan)||!iptm_policy_interface($wan)||!iptm_policy_interface($lan)||$wan===$lan||!empty($S['single_nic'])||!in_array($wan,iptm_internet_egress_ifaces($S),true))throw new RuntimeException('NAT 1:1: WAN e LAN distinte obbligatorie.');
@@ -159,15 +159,39 @@ function iptm_nat11_plan(array $S,?array $known=null): array {
     foreach($known as $addresses)foreach((array)$addresses as $address)if(is_string($address))$local[explode('/',$address,2)[0]]=true;
     $hairpinNets=[];
     if($hairpin){
-        $bound=iptm_lan_ingress_pairs((string)($S['lan_ingress_map']??''));
-        foreach((array)$known[$lan] as $addr){
-            if(!is_string($addr))continue;
-            $net=iptm_trusted_lan_nets($addr);
-            if($net===''||str_contains($net,',')||!iptm_scope_within_lan($net,$nets)||str_ends_with($net,'/32'))continue;
-            foreach($bound as $scope=>$iface)if($iface!==$lan&&(iptm_scope_within_lan($scope,$net)||iptm_scope_within_lan($net,$scope)))continue 2;
-            $hairpinNets[$net]=true;
+        $rawMap=(string)($S['lan_ingress_map']??'');
+        $bound=iptm_lan_ingress_pairs($rawMap);
+        if(!iptm_lan_ingress_map_valid($rawMap))throw new RuntimeException('Hairpin 1:1: mappa ingressi non valida.');
+        $multi=(int)$hairpin===2;
+        $excluded=array_unique(array_merge([$wan,(string)($S['wg_if']??'')],explode(',',(string)($S['external_ifs']??'')),iptm_internet_egress_ifaces($S)));
+        $candidates=[$lan=>true];
+        if($multi)foreach($bound as $scope=>$iface){
+            if(!iptm_policy_interface($iface)||in_array($iface,$excluded,true)||!isset($known[$iface])||preg_match('/^(?:veth|docker|ifb|br-|wg|tun|tap)/i',$iface))throw new RuntimeException('Hairpin 1:1: zona non idonea: '.$iface);
+            $candidates[$iface]=true;
         }
-        if(!$hairpinNets||count($hairpinNets)>16)throw new RuntimeException('Hairpin 1:1: rete connessa LAN non verificabile.');
+        foreach($candidates as $iface=>$_){
+            if(in_array($iface,$excluded,true))throw new RuntimeException('Hairpin 1:1: interfaccia LAN esterna o VPN.');
+            foreach((array)($known[$iface]??[]) as $addr){
+                if(!is_string($addr))continue;
+                $net=iptm_trusted_lan_nets($addr);
+                if($net===''||str_contains($net,',')||!iptm_scope_within_lan($net,$nets)||str_ends_with($net,'/32'))continue;
+                if($iface!==$lan&&($bound[$net]??null)!==$iface)continue; // exact explicit connected subnet
+                foreach($bound as $scope=>$boundIf)if($boundIf!==$iface&&(iptm_scope_within_lan($scope,$net)||iptm_scope_within_lan($net,$scope)))continue 2;
+                if($multi)foreach($known as $otherIf=>$otherAddrs){
+                    if($otherIf===$iface)continue;
+                    foreach((array)$otherAddrs as $otherAddr){
+                        if(!is_string($otherAddr))continue;
+                        $otherNet=iptm_trusted_lan_nets($otherAddr);
+                        if($otherNet!==''&&(iptm_scope_within_lan($net,$otherNet)||iptm_scope_within_lan($otherNet,$net)))throw new RuntimeException('Hairpin 1:1: rete connessa ambigua: '.$net);
+                    }
+                }
+                if($multi)foreach($hairpinNets as $existing=>$existingIf){
+                    if($existing!==$net&&(iptm_scope_within_lan($net,$existing)||iptm_scope_within_lan($existing,$net)))throw new RuntimeException('Hairpin 1:1: subnet connesse sovrapposte: '.$net);
+                }
+                $hairpinNets[$net]=$iface;
+            }
+        }
+        if(!$hairpinNets||count($hairpinNets)>16)throw new RuntimeException('Hairpin 1:1: reti connesse LAN non verificabili.');
     }
     $lines=preg_split('/\r?\n/',trim($raw));if(count($lines)>32)throw new RuntimeException('NAT 1:1: massimo 32 associazioni.');
     $plan=['PREROUTING'=>[],'POSTROUTING'=>[],'IPTM-NAT11'=>[]];$external=[];$internal=[];
@@ -194,13 +218,14 @@ function iptm_nat11_plan(array $S,?array $known=null): array {
         $plan['IPTM-NAT11'][]="-A IPTM-NAT11 -s $int -j SNAT --to-source $ext";
         if($hairpin){
             $matched=false;
-            foreach(array_keys($hairpinNets) as $net){
+            foreach($hairpinNets as $net=>$zoneIf){
                 if(!iptm_scope_within_lan($int,$net))continue;
+                if(iptm_nat11_nonhost($int,$net))throw new RuntimeException('Hairpin 1:1: indirizzo rete/broadcast della zona non ammesso.');
                 $matched=true;
-                $plan['PREROUTING'][]="-A PREROUTING -i $lan -s $net -d $ext -j DNAT --to-destination $int";
-                $plan['POSTROUTING'][]="-A POSTROUTING -o $lan -s $net -d $int -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdst $ext -j MASQUERADE";
+                $plan['PREROUTING'][]="-A PREROUTING -i $zoneIf -s $net -d $ext -j DNAT --to-destination $int";
+                $plan['POSTROUTING'][]="-A POSTROUTING -o $zoneIf -s $net -d $int -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdst $ext -j MASQUERADE";
             }
-            if(!$matched)throw new RuntimeException('Hairpin 1:1: host interno non connesso direttamente alla LAN primaria.');
+            if(!$matched)throw new RuntimeException('Hairpin 1:1: host interno non connesso direttamente a una zona abilitata.');
         }
     }
     return $plan['PREROUTING']?$plan:[];

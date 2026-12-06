@@ -183,25 +183,28 @@ case 'qos_auto_enable':case 'qos_auto_disable': {
 case 'upgrade_cleanup_scan': {
     $back='p=sqm';
     if(($_SESSION['role']??'viewer')!=='admin'){flash('Amministratore richiesto','err');break;}
+    unset($_SESSION['iptm_cleanup_scan']);
     [$c,$o,$e]=priv('upgrade-cleanup',null,['scan']);$j=json_decode($o,true);
-    if($c===0&&!empty($j['ok'])){
-        $_SESSION['iptm_cleanup_scan']=['sha256'=>(string)$j['sha256'],'created'=>time()];
-        flash('Inventario pulizia aggiornato: '.count((array)($j['removable']??[])).' unità ritirabili senza arrestare servizi attivi.','ok');
+    if($c===0&&($j['ok']??false)===true&&is_string($j['sha256']??null)&&preg_match('/^[a-f0-9]{64}$/D',$j['sha256'])){
+        $count=count((array)($j['removable']??[]))+count((array)($j['old_software_backups']??[]))+count((array)($j['configuration_conversions']??[]));
+        if(!empty($j['blocked']))flash('Bonifica sospesa: '.(string)$j['blocked'],'err');
+        elseif($count===0)flash('Nessun intervento da confermare. Unità supportate conservate.','ok');
+        else{$_SESSION['iptm_cleanup_scan']=['sha256'=>$j['sha256'],'created'=>time()];flash('Anteprima registrata: '.$count.' interventi. Verifica e conferma entro 10 minuti.','ok');}
     }else flash('Inventario pulizia fallito: '.herr((string)($j['error']??$e??$o)),'err');
     break;
 }
 case 'upgrade_cleanup_retire': {
     $back='p=sqm';$st=$_SESSION['iptm_cleanup_scan']??null;
-    $sha=(string)($_POST['legacy_sha256']??'');
-    if(($_SESSION['role']??'viewer')!=='admin'||!is_array($st)||time()-(int)($st['created']??0)>600||
-       !preg_match('/^[0-9a-f]{64}$/D',$sha)||!hash_equals((string)$st['sha256'],$sha)){
-        flash('Inventario scaduto o cambiato: rigenerare verifica componenti','err');break;
+    $sha=$_POST['legacy_sha256']??null;
+    if(($_SESSION['role']??'viewer')!=='admin'||($_POST['cleanup_confirm']??null)!=='1'||!iptm_cleanup_preview_valid($st,$sha,time())){
+        flash('Conferma mancante o anteprima scaduta: registrare una nuova verifica','err');break;
     }
+    unset($_SESSION['iptm_cleanup_scan']); // single use even on failure
     [$c,$o,$e]=priv('upgrade-cleanup',null,['retire',$sha]);$j=json_decode($o,true);
-    if($c===0&&!empty($j['ok'])){
-        unset($_SESSION['iptm_cleanup_scan']);
-        flash('Unità obsolete archiviate: '.implode(', ',(array)($j['retired']??[])).'. Copie conservate in area root protetta.','ok');
-    }else flash('Ritiro legacy rifiutato: '.herr((string)($j['error']??$e??$o)),'err');
+    if($c===0&&($j['ok']??false)===true){
+        if(($j['state']??'')==='deferred')flash('Bonifica rinviata: '.(string)($j['reason']??'transazione in corso'),'err');
+        else{flash('Bonifica: '.count((array)($j['retired']??[])).' unità ritirate, '.count((array)($j['archived']??[])).' copie archiviate, '.count((array)($j['converted']??[])).' conversioni.','ok');audit('Bonifica software verificata');}
+    }else flash('Bonifica rifiutata: '.herr((string)($j['error']??$e??$o)),'err');
     break;
 }
 

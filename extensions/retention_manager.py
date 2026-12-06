@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""IPTM 6.99.25: conservative retention of IPTM-owned completed artifacts.
+"""IPTM 6.99.37: conservative retention of IPTM-owned completed artifacts.
 
 CLI is root-only. Preview and run share the SAME selection function. No deletion of
 live files, user-named backups, journals, locks, pending transactions or external logs.
@@ -464,31 +464,14 @@ def install(release=None,data=DATA):
     if not re.fullmatch(r'/usr/local/lib/iptables-manager/web/releases/\d+(?:\.\d+){2}/extensions/retention_manager\.py',release):
         raise ValueError('percorso release non autorizzato')
     policy=load_policy(data)
-    # Do not take ownership of pre-existing units not created by IPTM.
-    unit=Path('/etc/systemd/system/iptm-retention.service')
-    timer=Path('/etc/systemd/system/iptm-retention.timer')
-    for p in (unit,timer):
-        try:blob=read_regular(p,owner=0,limit=16384)
-        except FileNotFoundError:continue
-        if not any(line.startswith(b'Description=IPTM managed retention - ') for line in blob.splitlines()):
-            raise ValueError('unità systemd esistente non riconosciuta: '+str(p))
+    from observation_units import retention_units,reconcile_release_units
     has_logrotate=Path('/usr/sbin/logrotate').is_file() or Path('/usr/bin/logrotate').is_file()
     if has_logrotate:check_logrotate_config(Path('/etc/logrotate.d/iptm'),data)
-    atomic_system_file(unit,('[Unit]\nDescription=IPTM managed retention - backups and logs\n'
-       'After=local-fs.target\n[Service]\nType=oneshot\nUser=root\n'
-       f'ExecStart=/usr/bin/python3 -B {release} run\n'
-       'Nice=10\nIOSchedulingClass=best-effort\nIOSchedulingPriority=7\n'
-       'NoNewPrivileges=true\nPrivateTmp=true\n'))
-    atomic_system_file(timer,('[Unit]\nDescription=IPTM managed retention - daily\n'
-       '[Timer]\nOnCalendar=daily\nPersistent=true\nRandomizedDelaySec=15min\nUnit=iptm-retention.service\n'
-       '[Install]\nWantedBy=timers.target\n'))
-    if has_logrotate:
+    root=Path(release).parent.parent
+    report=reconcile_release_units(retention_units(root),root)
+    if report['ok'] and report['state']=='completed' and has_logrotate:
         atomic_system_file(Path('/etc/logrotate.d/iptm'),logrotate_config(policy,data))
-    r=capture(['/usr/bin/systemctl', 'daemon-reload'], timeout=15, text=False, stdout_limit=1048576, stderr_limit=262144)
-    if r.returncode:raise ValueError('systemd daemon-reload fallito')
-    r=capture(['/usr/bin/systemctl', 'enable', '--now', 'iptm-retention.timer'], timeout=20, text=False, stdout_limit=1048576, stderr_limit=262144)
-    if r.returncode:raise ValueError('timer systemd non avviabile')
-    return {'ok':True,'timer':'iptm-retention.timer','logrotate_present':bool(Path('/usr/sbin/logrotate').exists() or Path('/usr/bin/logrotate').exists())}
+    return dict(report,timer='iptm-retention.timer',logrotate_present=has_logrotate)
 
 
 def status(data=DATA):

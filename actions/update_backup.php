@@ -49,7 +49,9 @@ case 'upgrade_cleanup_run': {
     if (!is_string($expected)||!preg_match('/^[a-f0-9]{64}$/D',$expected)||($_POST['cleanup_confirm']??null)!=='1') {flash('Calcola e conferma prima l’anteprima di bonifica.','err');break;}
     [$code, $out, $err] = priv('upgrade-cleanup', null, ['retire',$expected]);
     $result = $code === 0 ? json_decode($out, true) : null;
-    if ($code === 0 && is_array($result) && !empty($result['ok'])) {
+    if ($code === 0 && is_array($result) && ($result['ok']??false)===true && ($result['state']??'')==='deferred') {
+        flash('Bonifica rinviata: '.(string)($result['reason']??'transazione in corso'),'err');
+    } elseif ($code === 0 && is_array($result) && ($result['ok']??false)===true) {
         flash('Pulizia verificata: '.count((array)($result['retired']??[])).' unità ritirate, '.count((array)($result['archived']??[])).' copie obsolete archiviate; componenti operativi preservati.', 'ok');
         audit('Pulizia post-update: '.substr((string)($result['state']??''),0,64));
     } else flash('Pulizia non eseguita: '.herr((string)($result['error']??$out.$err)), 'err');
@@ -130,8 +132,7 @@ case 'policy_export': {
                 flash('Seleziona un file JSON IPTM valido (max 5 MiB).','err'); break;
             }
             $raw=file_get_contents($f['tmp_name']);
-            $importLock=@fopen(DATA_DIR.'/apply.lock','c');
-            if(!$importLock || !@flock($importLock,LOCK_EX|LOCK_NB)) {if(is_resource($importLock))fclose($importLock);flash('Altra transazione in corso.','err');break;}
+            try {$importLock=iptm_acquire_apply_lock();}catch(RuntimeException $e){flash($e->getMessage(),'err');break;}
             try {
                 $plan=iptm_import_plan((string)$raw);
                 iptm_stage_configuration($plan['settings'],$plan['draft'],$plan['draft6']??null);
@@ -268,8 +269,7 @@ case 'policy_export': {
         case 'backup_prune': {
             $back='p=history';
             if (($_SESSION['role']??'')!=='admin') { flash('Solo amministratori.', 'err'); break; }
-            $lock=@fopen(DATA_DIR.'/apply.lock','c');
-            if(!$lock || !@flock($lock,LOCK_EX|LOCK_NB)){if(is_resource($lock))fclose($lock);flash('Altra transazione in corso.','err');break;}
+            try {$lock=iptm_acquire_apply_lock();}catch(RuntimeException $e){flash($e->getMessage(),'err');break;}
             $deleted=0;$skipped=0;
             try {
                 if(pending()!==null) throw new RuntimeException('Prova o recupero firewall pendente.');
@@ -305,8 +305,7 @@ case 'policy_export': {
         case 'restore_backup': {
             $name=$_POST['name']??null;
             if(!is_string($name)){flash('Nome backup non valido.','err');break;}
-            $lock=@fopen(DATA_DIR.'/apply.lock','c');
-            if(!$lock||!@flock($lock,LOCK_EX|LOCK_NB)){if(is_resource($lock))fclose($lock);flash('Altra transazione in corso.','err');break;}
+            try {$lock=iptm_acquire_apply_lock();}catch(RuntimeException $e){flash($e->getMessage(),'err');break;}
             try {
                 if(is_file(DATA_DIR.'/pending.json'))throw new RuntimeException('Prova firewall pendente.');
                 $text=iptm_rules_backup_read($name);$v6=$name[7]==='6';

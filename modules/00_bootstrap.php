@@ -143,8 +143,8 @@ define('ROLLBACK_SECS', $__wi('ROLLBACK_SECS', 60, 10, 3600));      // secondi p
 define('MIN_PW', $__wi('MIN_PW', 10, 8, 128));
 define('ABS_SESSION_SECS', $__wi('ABS_SESSION_SECS', 28800, 300, 86400));
 define('IDLE_SECS', $__wi('IDLE_SECS', 1800, 60, 86400));           // scadenza della sessione per inattivita'
-const APP_VERSION = '6.99.25';
-const APP_BUILD = '20261206.82.iptm-6.99.25';
+const APP_VERSION = '6.99.37';
+const APP_BUILD = '20261206.95.iptm-6.99.37';
 const SETTINGS_SCHEMA = 46;   // versione schema settings.json (migrazioni in S_load)
 define('HELPER', $__wp('HELPER', '/usr/local/sbin/iptm-helper'));   // creato da install-dietpi.sh (operazioni root)
 define('BIN_IP', $__wp('BIN_IP', '/usr/sbin/ip'));

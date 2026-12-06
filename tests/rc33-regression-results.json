@@ -1,0 +1,938 @@
+[
+  {
+    "test": "lint actions/diagnostics.php",
+    "exit": 0
+  },
+  {
+    "test": "lint actions/dns.php",
+    "exit": 0
+  },
+  {
+    "test": "lint actions/firewall.php",
+    "exit": 0
+  },
+  {
+    "test": "lint actions/identity.php",
+    "exit": 0
+  },
+  {
+    "test": "lint actions/iot.php",
+    "exit": 0
+  },
+  {
+    "test": "lint actions/network.php",
+    "exit": 0
+  },
+  {
+    "test": "lint actions/qos.php",
+    "exit": 0
+  },
+  {
+    "test": "lint actions/security.php",
+    "exit": 0
+  },
+  {
+    "test": "lint actions/system.php",
+    "exit": 0
+  },
+  {
+    "test": "lint actions/update_backup.php",
+    "exit": 0
+  },
+  {
+    "test": "lint loader/iptables-manager.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/00_bootstrap.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/01_core_utilities.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/02_rule_model.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/03_rule_generation.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/04_system_probes.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/05_rule_import.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/06_manual_rules.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/07_identity_audit.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/08_alias_ipsets.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/09_packet_tracer.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/10_net_devices_ips.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/11_firewall_transaction.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/12_policy_analysis.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/13_runtime_diagnostics.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/14_system_advice.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/15_apps_services.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/16_statistics.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/17_common_ui_ops.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/18_integrations.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/19_http_boot_auth.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/20_download_backup.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/21_application_state.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/22_actions_controller.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/23_firewall_pages.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/24_network_pages.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/25_antivirus_pages.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/26_health_dns_qos_pages.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/27_more_system_pages.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/28_system_monitoring.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/29_render_frontend.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/30_features_core.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/31_features_pages.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/32_diagnostics_pages.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/33_dns_wizard.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/34_qos_pages.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/35_iot_zones_pages.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/36_health_pages.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/37_topology_page.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/38_visual_engine.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/39_retention_pages.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/40_multinic_pages.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/41_performance_pages.php",
+    "exit": 0
+  },
+  {
+    "test": "lint modules/42_policy_review.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/acl6_schedule_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/acl_calendar_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/acl_identity_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/advanced_readonly_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/conntrack_pressure_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/counter_observations_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/cs_kernel_evidence_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/device_history_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/fixtures/cleanup-fixture.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/forward_overlap_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/ipfix_snapshot_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/kernel_fixture.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/lab_decision_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/manual_rule_uuid_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/nat11_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/nat11_zones_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/network_candidate_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/network_inventory_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/observation_units_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/quarantine_vlan_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/rc30_runtime_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/rc32_cleanup_ui_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/rc33_manual_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/rc33_render_fixture.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/rc33_ui_fixture.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/rc33_ui_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/route_flow_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/security_overlap_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/time_gate4_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/time_gate_extended_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lint tests/vpn_egress_guard_test.php",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/aggregate_observer.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/antidpi_live.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/antidpi_sources.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/command_transport.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/compat6_readiness.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/counter_observer.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/device_insights.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/dns_policy.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/dns_tls_guard.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/fabric_manager.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/fabric_runtime.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/firewall_recovery.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/flow_interop.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/host_config_backup.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/ipfix_exporter.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/ipfix_receiver.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/ipset_optimization.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/live_rule_cleanup.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/maintenance_diagnostics.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/multinic_manager.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/native_update.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/network_alias_trial.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/network_audit.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/network_guard.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/network_runtime.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/nm_control.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/notification_worker.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/observation_units.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/observer_recovery.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/operator_insights.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/pihole_credentials.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/portable_backup.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/postinstall.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/qos_engine.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/qos_equivalence.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/qos_policy.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/retention_manager.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/rethink_catalog.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/retire_legacy_proxy.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/root_privileges.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/rules_optimizer.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/rules_performance.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/security_stack.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/sqm_measure.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/sqm_uplink.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/ssh_continuity.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/traffic_fabric.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/traffic_observer.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/traffic_policy.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/upgrade_cleanup.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/zapret2_manager.py",
+    "exit": 0
+  },
+  {
+    "test": "compile extensions/zapret_manager.py",
+    "exit": 0
+  },
+  {
+    "test": "compile installer/setup/install.py",
+    "exit": 0
+  },
+  {
+    "test": "compile installer/setup/iptm-update-rescue.py",
+    "exit": 0
+  },
+  {
+    "test": "compile installer/setup/test_setup.py",
+    "exit": 0
+  },
+  {
+    "test": "compile runtime/iptm-crowdsec-audit.py",
+    "exit": 0
+  },
+  {
+    "test": "compile runtime/iptm-dns-bundle.py",
+    "exit": 0
+  },
+  {
+    "test": "compile runtime/iptm-iot-warden.py",
+    "exit": 0
+  },
+  {
+    "test": "compile runtime/iptm-maintenance.py",
+    "exit": 0
+  },
+  {
+    "test": "compile runtime/iptm-security.py",
+    "exit": 0
+  },
+  {
+    "test": "compile runtime/iptm-traffic-av.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/aggregate_observer_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/automatic_device_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/backup_retention_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/bundle_vault_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/counter_observer_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/flow_interop_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/host_config_backup_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/incident_notification_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/ipfix_exporter_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/ipfix_kernel_event.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/ipfix_receiver_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/monitor_health_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/observer_recovery_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/pbr6_runtime_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/portable_backup_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/proxyarp_runtime_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/rc32_cleanup_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/security_correlation_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tests/wan_runtime_test.py",
+    "exit": 0
+  },
+  {
+    "test": "compile tools/iptm_bundle_vault.py",
+    "exit": 0
+  },
+  {
+    "test": "js charts.js",
+    "exit": 0
+  },
+  {
+    "test": "js console.js",
+    "exit": 0
+  },
+  {
+    "test": "js diagnostics.js",
+    "exit": 0
+  },
+  {
+    "test": "js domains.js",
+    "exit": 0
+  },
+  {
+    "test": "js firewall.js",
+    "exit": 0
+  },
+  {
+    "test": "js forms.js",
+    "exit": 0
+  },
+  {
+    "test": "js interface.js",
+    "exit": 0
+  },
+  {
+    "test": "js networkui.js",
+    "exit": 0
+  },
+  {
+    "test": "js preferences.js",
+    "exit": 0
+  },
+  {
+    "test": "js rules.js",
+    "exit": 0
+  },
+  {
+    "test": "js topology.js",
+    "exit": 0
+  },
+  {
+    "test": "js wizard.js",
+    "exit": 0
+  },
+  {
+    "test": "shell installer/install.sh",
+    "exit": 0
+  },
+  {
+    "test": "shell installer/uninstall.sh",
+    "exit": 0
+  },
+  {
+    "test": "shell tests/ipfix_kernel_event.sh",
+    "exit": 0
+  },
+  {
+    "test": "shell tests/kernel_syntax.sh",
+    "exit": 0
+  },
+  {
+    "test": "shell tests/kernel_traffic.sh",
+    "exit": 0
+  },
+  {
+    "test": "shell tests/pbr6_kernel_lab.sh",
+    "exit": 0
+  },
+  {
+    "test": "shell tests/proxyarp_kernel_lab.sh",
+    "exit": 0
+  },
+  {
+    "test": "shell tests/vrrp_kernel_lab.sh",
+    "exit": 0
+  },
+  {
+    "test": "shell runtime/iptm-helper",
+    "exit": 0
+  },
+  {
+    "test": "acl6_schedule_test.php",
+    "exit": 0
+  },
+  {
+    "test": "acl_calendar_test.php",
+    "exit": 0
+  },
+  {
+    "test": "acl_identity_test.php",
+    "exit": 0
+  },
+  {
+    "test": "advanced_readonly_test.php",
+    "exit": 0
+  },
+  {
+    "test": "conntrack_pressure_test.php",
+    "exit": 0
+  },
+  {
+    "test": "counter_observations_test.php",
+    "exit": 0
+  },
+  {
+    "test": "cs_kernel_evidence_test.php",
+    "exit": 0
+  },
+  {
+    "test": "device_history_test.php",
+    "exit": 0
+  },
+  {
+    "test": "forward_overlap_test.php",
+    "exit": 0
+  },
+  {
+    "test": "ipfix_snapshot_test.php",
+    "exit": 0
+  },
+  {
+    "test": "lab_decision_test.php",
+    "exit": 0
+  },
+  {
+    "test": "manual_rule_uuid_test.php",
+    "exit": 0
+  },
+  {
+    "test": "nat11_test.php",
+    "exit": 0
+  },
+  {
+    "test": "nat11_zones_test.php",
+    "exit": 0
+  },
+  {
+    "test": "network_candidate_test.php",
+    "exit": 0
+  },
+  {
+    "test": "network_inventory_test.php",
+    "exit": 0
+  },
+  {
+    "test": "observation_units_test.php",
+    "exit": 0
+  },
+  {
+    "test": "quarantine_vlan_test.php",
+    "exit": 0
+  },
+  {
+    "test": "rc30_runtime_test.php",
+    "exit": 0
+  },
+  {
+    "test": "rc32_cleanup_ui_test.php",
+    "exit": 0
+  },
+  {
+    "test": "rc33_manual_test.php",
+    "exit": 0
+  },
+  {
+    "test": "rc33_ui_test.php",
+    "exit": 0
+  },
+  {
+    "test": "route_flow_test.php",
+    "exit": 0
+  },
+  {
+    "test": "security_overlap_test.php",
+    "exit": 0
+  },
+  {
+    "test": "time_gate4_test.php",
+    "exit": 0
+  },
+  {
+    "test": "time_gate_extended_test.php",
+    "exit": 0
+  },
+  {
+    "test": "vpn_egress_guard_test.php",
+    "exit": 0
+  },
+  {
+    "test": "aggregate_observer_test.py",
+    "exit": 0
+  },
+  {
+    "test": "automatic_device_test.py",
+    "exit": 0
+  },
+  {
+    "test": "backup_retention_test.py",
+    "exit": 0
+  },
+  {
+    "test": "bundle_vault_test.py",
+    "exit": 0
+  },
+  {
+    "test": "counter_observer_test.py",
+    "exit": 0
+  },
+  {
+    "test": "flow_interop_test.py",
+    "exit": 0
+  },
+  {
+    "test": "host_config_backup_test.py",
+    "exit": 0
+  },
+  {
+    "test": "incident_notification_test.py",
+    "exit": 0
+  },
+  {
+    "test": "ipfix_exporter_test.py",
+    "exit": 0
+  },
+  {
+    "test": "ipfix_receiver_test.py",
+    "exit": 0
+  },
+  {
+    "test": "monitor_health_test.py",
+    "exit": 0
+  },
+  {
+    "test": "observer_recovery_test.py",
+    "exit": 0
+  },
+  {
+    "test": "pbr6_runtime_test.py",
+    "exit": 0
+  },
+  {
+    "test": "portable_backup_test.py (non-age)",
+    "exit": 0
+  },
+  {
+    "test": "proxyarp_runtime_test.py",
+    "exit": 0
+  },
+  {
+    "test": "rc32_cleanup_test.py",
+    "exit": 0
+  },
+  {
+    "test": "security_correlation_test.py",
+    "exit": 0
+  },
+  {
+    "test": "wan_runtime_test.py",
+    "exit": 0
+  },
+  {
+    "test": "setup verify-only",
+    "exit": 0
+  },
+  {
+    "test": "installer and recovery",
+    "exit": 0
+  }
+]

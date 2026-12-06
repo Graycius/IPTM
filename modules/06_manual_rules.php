@@ -111,7 +111,9 @@ function manual_option_index(array $S): array {   // per ogni opzione ON/OFF spe
     $keyset = function (array $S) { [$sec] = gen_sections($S); $o = []; foreach ($sec as $x) foreach ($x['rules'] as $r) if ($r[0] !== '#') $o[$x['t'] . '|' . rkey($r)] = $x['title']; return $o; };
     $b0 = $keyset($S); $idx = [];
     foreach (SEC_FIELDS as $grp) foreach ($grp as $k => $ty) {
-        if ($ty !== 'b' || !empty($S[$k])) continue; $S2 = $S; $S2[$k] = 1; $new = array_diff_key($keyset($S2), $b0);
+        if ($ty !== 'b' || !empty($S[$k])) continue; $S2 = $S; $S2[$k] = 1;
+        // A disabled option can require parameters not configured yet. It is not a valid conversion candidate.
+        try { $new = array_diff_key($keyset($S2), $b0); } catch (RuntimeException $e) { continue; }
         if ($new) $idx[$k] = ['rk' => array_fill_keys(array_keys($new), 1), 'titles' => array_values(array_unique($new))];
     }
     return $idx;

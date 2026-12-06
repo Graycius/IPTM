@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Opt-in root-owned daily encrypted portable backup onto a verified mount.
-No remote credential storage, no plaintext on disk, no remote deletion.
+No remote credential storage or plaintext on disk. Optional conservative retention.
 """
 from __future__ import annotations
 import fcntl
@@ -47,13 +47,15 @@ try{
 
 def config(raw):
     d=strict_json_loads(raw)
-    if not isinstance(d,dict) or set(d)!={'recipient','mount_source'}:
+    if not isinstance(d,dict) or set(d) not in ({'recipient','mount_source'},{'recipient','mount_source','retain_count','min_age_days'}):
         raise ValueError('backup configuration')
     if not isinstance(d['recipient'],str) or not re.fullmatch(r'age1[023456789acdefghjklmnpqrstuvwxyz]{58}',d['recipient']):
         raise ValueError('age public recipient required')
     source=d['mount_source']
     if not isinstance(source,str) or not 1<=len(source)<=250 or not re.fullmatch(r'[A-Za-z0-9_.:/@%+-]+',source):
         raise ValueError('invalid mount source')
+    if 'retain_count' in d and (type(d['retain_count']) is not int or not 7<=d['retain_count']<=365 or type(d['min_age_days']) is not int or not 1<=d['min_age_days']<=365):
+        raise ValueError('invalid retention limits')
     return d
 
 def mount_record(raw, mount, source):
@@ -167,7 +169,7 @@ def encrypt(raw,recipient):
     if p.returncode or not p.stdout.startswith(b'age-encryption.org/v1\n'):raise ValueError('age encryption failed')
     return p.stdout
 
-def publish(fd,source,cipher,expected):
+def publish(fd,source,cipher,expected,retention=False):
     if fd_mount(fd)!=expected or mount_id(source)!=expected:raise ValueError('remote mount changed')
     # Limit growth without automatically deleting any remote backup.
     count=0;scanned=0
@@ -177,7 +179,7 @@ def publish(fd,source,cipher,expected):
             if scanned>4096:raise ValueError('remote directory scan limit')
             if NAME.fullmatch(e.name):
                 count+=1
-                if count>=365:raise ValueError('remote retention limit')
+                if count>=365+int(retention):raise ValueError('remote retention limit')
     tag=secrets.token_hex(8)
     name=time.strftime('iptm-portable-%Y%m%dT%H%M%SZ-',time.gmtime())+tag+'.age'
     tmp='.iptm-backup-'+tag
@@ -195,6 +197,65 @@ def publish(fd,source,cipher,expected):
         try:os.unlink(tmp,dir_fd=fd)
         except FileNotFoundError:pass
 
+def archive_meta(fd,name):
+    """Only normal, private, single-link age objects on this mount."""
+    if not NAME.fullmatch(name): raise ValueError('unexpected archive name')
+    f=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,dir_fd=fd)
+    try:
+        st=os.fstat(f)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid!=0 or st.st_nlink!=1 or st.st_mode&0o077 or not 32<=st.st_size<=MAX_CIPHER:
+            raise ValueError('unprotected archive')
+        if not os.read(f,22).startswith(b'age-encryption.org/v1\n'): raise ValueError('not an age archive')
+        return st
+    finally: os.close(f)
+
+def same_object(a,b):
+    return (a.st_dev,a.st_ino,a.st_size,a.st_mtime_ns,a.st_ctime_ns,a.st_mode,a.st_uid,a.st_nlink)==(b.st_dev,b.st_ino,b.st_size,b.st_mtime_ns,b.st_ctime_ns,b.st_mode,b.st_uid,b.st_nlink)
+
+def verify_cipher(fd,name,cipher):
+    st=archive_meta(fd,name)
+    f=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,dir_fd=fd)
+    try:
+        if not same_object(st,os.fstat(f)): raise ValueError('archive replaced')
+        with os.fdopen(f,'rb',closefd=False) as stream: raw=stream.read(MAX_CIPHER+1)
+        if not same_object(st,os.fstat(f)) or raw!=cipher: raise ValueError('published ciphertext differs')
+    finally: os.close(f)
+    return st
+
+def prune_verified(fd,source,expected,new,cipher,retain_count,min_age_days,now=None):
+    """Opt-in retention, only after read-back of a new object; never certify decryptability.
+    Caller must hold a directory lock and own a dedicated, sole-writer mount.
+    """
+    import datetime
+    if type(retain_count) is not int or not 7<=retain_count<=365 or type(min_age_days) is not int or not 1<=min_age_days<=365: raise ValueError('retention policy')
+    st=os.fstat(fd)
+    if st.st_uid!=0 or st.st_mode&0o077 or not stat.S_ISDIR(st.st_mode): raise ValueError('retention requires private root-owned mount')
+    if fd_mount(fd)!=expected or mount_id(source)!=expected: raise ValueError('remote mount changed')
+    newest=verify_cipher(fd,new,cipher)
+    now=time.time() if now is None else now
+    candidates=[]
+    with os.scandir(fd) as entries:
+        for i,e in enumerate(entries):
+            if i>=4096: raise ValueError('remote directory scan limit')
+            if not NAME.fullmatch(e.name): continue
+            meta=archive_meta(fd,e.name)
+            if meta.st_dev!=newest.st_dev: raise ValueError('archive device changed')
+            dt=datetime.datetime.strptime(e.name[14:30],'%Y%m%dT%H%M%SZ').replace(tzinfo=datetime.timezone.utc).timestamp()
+            if dt>now+300 or meta.st_mtime>now+300: raise ValueError('future backup timestamp')
+            candidates.append((dt,e.name,meta))
+    if len(candidates)>366 or new not in {x[1] for x in candidates}: raise ValueError('unexpected retention inventory')
+    candidates.sort(key=lambda x:(x[0],x[1]),reverse=True)
+    cutoff=now-min_age_days*86400
+    # Keep both the newest N names and the newly published file, regardless of timestamp order.
+    victims=[(name,meta) for dt,name,meta in candidates[retain_count:] if name!=new and dt<cutoff and meta.st_mtime<cutoff]
+    for name,meta in victims:
+        if fd_mount(fd)!=expected or mount_id(source)!=expected: raise ValueError('remote mount changed')
+        if not same_object(newest,os.stat(new,dir_fd=fd,follow_symlinks=False)) or not same_object(meta,os.stat(name,dir_fd=fd,follow_symlinks=False)): raise ValueError('archive changed')
+        os.unlink(name,dir_fd=fd)
+        os.fsync(fd)
+    return len(victims)
+
+
 def main():
     if os.geteuid()!=0 or len(sys.argv)!=1:return 2
     version=Path(__file__).resolve().parent.parent.name
@@ -207,8 +268,16 @@ def main():
         fd=open_directory(MOUNT)
         try:
             if fd_mount(fd)!=mid:raise ValueError('remote mount changed')
+            retention='retain_count' in c
+            if retention:
+                st=os.fstat(fd)
+                if st.st_uid!=0 or st.st_mode&0o077:raise ValueError('retention requires private root-owned mount')
+                fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
             cipher=encrypt(snapshot(version),c['recipient'])
-            name=publish(fd,c['mount_source'],cipher,mid)
+            name=publish(fd,c['mount_source'],cipher,mid,retention)
+            if retention:
+                removed=prune_verified(fd,c['mount_source'],mid,name,cipher,c['retain_count'],c['min_age_days'])
+                print('IPTM retention removed '+str(removed)+' old encrypted archives; decryptability not tested.')
         finally:os.close(fd)
         print('IPTM encrypted portable backup created: '+name)
         return 0

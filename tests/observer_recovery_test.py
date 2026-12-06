@@ -28,6 +28,13 @@ class Tests(unittest.TestCase):
         def run(*a):
             self.assertEqual(a[0],'is-enabled');return result(1,'disabled\n')
         self.assertEqual(m.cycle(conf(),None,1000,run,lambda v:self.fail('write')),[(UNIT,'disabled')])
+    def test_malformed_systemd_and_journal_fail_closed(self):
+        def run(*a):
+            return result(s='enabled\n' if a[0]=='is-enabled' else 'loaded\nloaded\n')
+        self.assertEqual(m.probe(UNIT,run),'unknown')
+        for field,value in [('service',[]),('result',{}),('at',0)]:
+            row={'at':100,'service':UNIT,'result':'intent'};row[field]=value
+            with self.assertRaises(ValueError):m.validate_state({'schema':1,'events':[row]})
     def test_persistence_failure_prevents_restart(self):
         def run(*a):
             self.assertNotEqual(a[0],'restart')
