@@ -1754,7 +1754,7 @@ function iptm_revision_render(string $before,string $after,string $from,string $
 
 function iptm_counter_history_panel(): void {
     if(($_SESSION['role']??'viewer')!=='admin'){iptm_view_error('Sezione riservata agli amministratori.');return;}
-    iptm_view_start('Campioni automatici IPv4 e IPv6','Ultimi sei campioni per famiglia, massimo 24 ore, 2000 regole per campione. Il timer watch acquisisce soltanto impronte e contatori; nessuna modifica alle regole.');
+    iptm_view_start('Campioni automatici IPv4 e IPv6','Ultimi sei campioni per famiglia, massimo 24 ore, 2000 regole per campione. Il timer dedicato iptm-rule-counter acquisisce soltanto impronte e contatori; nessuna modifica alle regole.');
     foreach(['4','6'] as $family){
         echo '<h3>IPv'.h($family).'</h3>';
         [$rc,$raw]=priv('counter-history',null,[$family]);

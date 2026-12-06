@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import subprocess
 import time
 from command_transport import capture, domain_lock, durable_replace, read_private_json
 
@@ -81,11 +82,14 @@ def validate(doc):
         return []
     if not isinstance(doc, dict) or set(doc) != {'samples'} or not isinstance(doc['samples'], list) or len(doc['samples']) > MAX_SAMPLES:
         raise ValueError('history')
+    previous=0
     for s in doc['samples']:
         if not isinstance(s, dict) or set(s) != {'at', 'boot', 'layout', 'rules'}:
             raise ValueError('sample')
         if type(s['at']) is not int or s['at'] <= 0 or not isinstance(s['boot'], str) or not BOOT.fullmatch(s['boot']):
             raise ValueError('sample time')
+        if s['at']<=previous:raise ValueError('sample order')
+        previous=s['at']
         if not isinstance(s['layout'], str) or not re.fullmatch(r'[0-9a-f]{64}', s['layout']) or not isinstance(s['rules'], list) or len(s['rules']) > MAX_RULES:
             raise ValueError('sample layout')
         seen = set()
@@ -161,11 +165,16 @@ def main():
     if os.geteuid() != 0:
         return 2
     if sys.argv[1:] == ['collect']:
+        version=Path(__file__).resolve().parent.parent.name
+        # A failed update or rollback must leave old version-pinned timers inert.
+        if not re.fullmatch(r'\d+\.\d+\.\d+',version):return 2
+        with open('/usr/local/sbin/iptm-helper','rb') as f:header=f.read(512)
+        if not re.search(rb'^# iptm-helper v'+re.escape(version.encode())+rb'\s',header,re.M):return 0
         failed = False
         for family in BINS:
             try:
                 collect(family)
-            except (OSError, ValueError, TimeoutError, RuntimeError):
+            except (OSError, ValueError, TimeoutError, RuntimeError, subprocess.SubprocessError):
                 failed = True
                 print('Contatori IPv' + family + ': campione non acquisito', file=sys.stderr)
         return int(failed)

@@ -1,0 +1,21 @@
+"""Shared fixed service templates for the two observation timers."""
+import pathlib
+import re
+
+def observation_units(release, data):
+    release=str(release); data=str(data)
+    if not re.fullmatch(r'/[A-Za-z0-9._/-]{1,250}',release) or not re.fullmatch(r'/[A-Za-z0-9._/-]{1,200}',data) or '..' in pathlib.Path(release).parts or '..' in pathlib.Path(data).parts:
+        raise ValueError('invalid observation paths')
+    common='TimeoutStartSec=20\nUMask=0077\nNoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=strict\nProtectHome=true\nMemoryMax=96M\n'
+    specs={
+        'iptm-aggregate':('IPTM managed aggregate network observations',
+            f'User=www-data\nGroup=www-data\nExecStart=/usr/bin/python3 -I -B {release}/extensions/aggregate_observer.py {data}\nReadWritePaths={data}\nRestrictAddressFamilies=AF_UNIX AF_NETLINK\nCapabilityBoundingSet=\n'),
+        'iptm-rule-counter':('IPTM managed rule counter observations',
+            f'User=root\nExecStart=/usr/bin/python3 -E -s -B {release}/extensions/counter_observer.py collect\nReadWritePaths=/var/lib/iptm\nRestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6\nCapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW\n')
+    }
+    out={}
+    for name,(desc,body) in specs.items():
+        description='Description='+desc
+        out[name+'.service']=(description,('[Unit]\n'+description+'\n[Service]\nType=oneshot\n'+common+body).encode())
+        out[name+'.timer']=(description,('[Unit]\n'+description+'\n[Timer]\nOnBootSec=2min\nOnUnitInactiveSec=5min\nUnit='+name+'.service\n[Install]\nWantedBy=timers.target\n').encode())
+    return out

@@ -39,3 +39,7 @@ Non dichiarare 7.0.0 stabile fino alla chiusura dei criteri e a collaudi riprodu
 ## Raccolta automatica per regola
 
 Il timer watch esistente acquisisce snapshot tramite iptables-save -c e ip6tables-save -c, senza mutazioni. Archivio root 0600 per famiglia, lock e sostituzione durevole, massimo 2000 regole/campione e 6 campioni; esclusione campioni oltre 24 ore alla lettura e al nuovo salvataggio, confronto solo stesso boot/layout. Contatori unsigned64 esatti. UI amministratore in Operazioni / Storico. Identità tramite impronta e occorrenza, non UUID; non rileva tutti i reset transitori. Il timer e la distribuzione del driver sul gateway non sono stati collaudati.
+
+## Distribuzione candidata RC26
+
+Il builder `tools/build_rc26.py` crea un albero di distribuzione 6.99.26 a partire dal checkout, rigenera manifest e SHA-256, compone update nativo da RC25, setup pulito e sorgenti versionati. Il parser originale RC25 verifica il nuovo archivio e l'installer è sottoposto a verify-only e ai test di staging/recovery. Il ramo di sviluppo conserva il sorgente base RC25; la versione è stampata nell'albero di distribuzione, non in main. I timer aggregate e counter sono ora distinti e condividono il generatore delle unità fra setup e postinstall; i timer non applicano policy e rispettano il cambio release. L'installazione reale su DietPi non è verificata.

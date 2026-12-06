@@ -295,22 +295,23 @@ def ensure_aggregate_observations():
         if not isinstance(data,str) or not re.fullmatch(r'/[A-Za-z0-9._/-]{1,200}',data) or '..' in pathlib.Path(data).parts:raise ValueError('invalid data path')
         st=pathlib.Path(data).lstat()
         if not stat.S_ISDIR(st.st_mode) or st.st_uid!=pwd.getpwnam('www-data').pw_uid or st.st_mode&0o022:raise ValueError('unprotected data path')
-        worker=ENGINE.with_name('aggregate_observer.py')
-        st=worker.lstat()
-        if not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode&0o022 or st.st_nlink!=1:raise ValueError('unprotected worker')
-        desc='Description=IPTM managed aggregate network observations'
-        service=pathlib.Path('/etc/systemd/system/iptm-aggregate.service');timer=service.with_suffix('.timer')
-        for path in (service,timer):
+        from observation_units import observation_units
+        units=observation_units(ENGINE.parent.parent,data)
+        for name in ('aggregate_observer.py','counter_observer.py','observation_units.py'):
+            worker=ENGINE.with_name(name);st=worker.lstat()
+            if not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode&0o022 or st.st_nlink!=1:raise ValueError('unprotected worker')
+        for name,(desc,content) in units.items():
+            path=pathlib.Path('/etc/systemd/system')/name
             if path.exists() or path.is_symlink():
                 st=path.lstat()
                 if not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode&0o022 or st.st_nlink!=1 or st.st_size>16384 or desc not in path.read_text().splitlines():raise ValueError('unknown existing unit')
-        unit=f"[Unit]\n{desc}\n[Service]\nType=oneshot\nUser=www-data\nGroup=www-data\nExecStart=/usr/bin/python3 -I -B {worker} {data}\nTimeoutStartSec=20\nUMask=0077\nNoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=strict\nProtectHome=true\nReadWritePaths={data}\nRestrictAddressFamilies=AF_UNIX AF_NETLINK\nMemoryMax=96M\nCapabilityBoundingSet=\n"
-        schedule=f"[Unit]\n{desc}\n[Timer]\nOnBootSec=2min\nOnUnitInactiveSec=5min\nUnit=iptm-aggregate.service\n[Install]\nWantedBy=timers.target\n"
-        durable_replace(service,unit.encode(),mode=0o644)
-        durable_replace(timer,schedule.encode(),mode=0o644)
+        for name,(_,content) in units.items():
+            durable_replace(pathlib.Path('/etc/systemd/system')/name,content,mode=0o644)
         call('systemctl','daemon-reload',timeout=15)
-        call('systemctl','enable','--now',timer.name,timeout=20)
-        return {'ok':True,'timer':timer.name}
+        for timer in ('iptm-aggregate.timer','iptm-rule-counter.timer'):
+            call('systemctl','enable','--now',timer,timeout=20)
+            call('systemctl','is-active','--quiet',timer,timeout=10)
+        return {'ok':True,'timers':['iptm-aggregate.timer','iptm-rule-counter.timer']}
     except (OSError,ValueError,TypeError,KeyError,AttributeError,PostinstallError,subprocess.TimeoutExpired) as e:
         return {'ok':False,'error':'Aggregate observer: '+type(e).__name__}
 
