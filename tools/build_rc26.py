@@ -66,7 +66,11 @@ def main():
     for n,b in setup.items():
         p=stage/n;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b)
     zip_write(out/'IPTM_7.0.0_RC27_SETUP_COMPLETO.zip',setup)
-    zip_write(out/'IPTM_7.0.0_RC27_SORGENTI.zip',{**source,'ROADMAP.md':setup['ROADMAP.md'],'tools/iptm_bundle_vault.py':(ROOT/'tools/iptm_bundle_vault.py').read_bytes()})
+    extra={'ROADMAP.md':setup['ROADMAP.md'],'tools/iptm_bundle_vault.py':(ROOT/'tools/iptm_bundle_vault.py').read_bytes()}
+    for n in names:
+        if n.startswith('tests/') and re.fullmatch(r'tests/[A-Za-z0-9_.-]+\.(?:php|py|sh)',n):
+            extra[n]=(ROOT/n).read_bytes()
+    zip_write(out/'IPTM_7.0.0_RC27_SORGENTI.zip',{**source,**extra})
     for p in (stage/'sorgenti').rglob('*'):
         if not p.is_file():continue
         if p.suffix=='.php':subprocess.run(['php','-l',str(p)],check=True,stdout=subprocess.DEVNULL)

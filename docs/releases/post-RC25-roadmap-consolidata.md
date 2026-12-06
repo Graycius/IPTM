@@ -23,13 +23,13 @@
 | NAT 1:1 hairpin e proxy ARP | Hairpin LAN primaria e Proxy ARP routed selettivo implementati; NAT 1:1 on-link senza route downstream, ulteriori topologie e prove host aperti |
 | NetFlow/IPFIX | Ricevitore UDP continuo locale + exporter DESTROY IPv4/IPv6 opt-in, aggregati 24h separati per chiusure. Template generici, NetFlow v9, interoperabilità esterna e test eventi reali sul gateway aperti |
 | Quarantena automatica | Implementata come limite preventivo FORWARD su VLAN dedicata, allowlist MAC esplicita, nessun ACCEPT, verifica IPv6; identità forte, accesso locale e isolamento L2 richiedono ulteriori controlli e test host |
-| Identificativi regole | UUID persistenti delle regole manuali IPv4 nella bozza e import/export delle regole attive; ID gruppi ACL e fingerprint per le generate, non UUID stabili delle espansioni o recupero dal kernel |
+| Identificativi regole | UUID v4 persistenti manuali IPv4 e UUID v5 deterministici per espansioni esatte generate IPv4/IPv6; ID gruppi ACL, import attivo e metadata bozza. Non recuperabili dal dump kernel privo di commenti e non stabili dopo modifica semantica |
 | Contatori automatici per regola | Raccolta IPv4/IPv6 nel timer dedicato, 6 campioni/famiglia, massimo 24 ore e 2 MiB; verifica boot/layout/reset; collaudo del timer reale aperto |
 | Correlazione temporale | Implementato confronto aggregato tra alert EVE e CrowdSec JSON con intervallo esplicito; verifica ban effettivo e collaudo con log reali restano aperti |
 | PBR | Preferenze host IPv4 console, verifica riserve RPDB al boot; PBR IPv6 statico root stage/apply/confirm con tre regole, preserve main e prohibit; GUI produce piano JSON. Failover dinamico IPv6, interazione NAT/QoS e collaudo DietPi aperti |
 | Automazioni | Ripristino tipizzato opt-in dei soli servizi di osservazione IPTM, cooldown, max 3 intenti/ora per unità, journal durevole; azioni firewall/quarantena/rete automatizzate ancora aperte |
 | Backup remoto cifrato | Timer giornaliero opt-in su mount remoto NFS/CIFS/SSHFS verificato, bundle portabile age con chiave pubblica; montaggio/autenticazione del server e ripristino su host reale da collaudare |
-| IPv6 PD | Pianificatore web /64 con ID stabili, collisioni e capacità; acquisizione lease DHCPv6, RA, rinnovo e transazione firewall ancora aperti |
+| IPv6 PD | Pianificatore web /64, ID stabili, collisioni e frammenti networkd DHCPv6-PD/RA; attivazione, lease reali, rinnovo e transazione firewall ancora aperti |
 | HA VRRP | Generazione validata di due frammenti Keepalived v3 IPv4/IPv6; attivazione, fencing, sync config/conntrack e collaudo due nodi aperti |
 | UI/UX | Aperto: test browser mobile/accessibilità, form, tabelle, navigazione, guide |
 | Architettura | Aperto: integrazione moduli, audit privilegi, ownership, manifest e migrazioni |
@@ -56,7 +56,7 @@ Verifica snapshot backup: usa il lock condiviso `request-transaction.lock` già 
 
 ## Identità individuale delle regole manuali
 
-L'editor IPv4 assegna UUID v4 alle regole manuali al primo salvataggio, conserva l'identità in modifica/spostamento/toggle e genera un nuovo UUID in duplicazione. I metadati sono commenti esterni alla sintassi kernel; import delle regole attive li conserva, import delle disattivate segue il comportamento preesistente. Corretto lo spostamento attraverso blocchi generati e la duplicazione all'interno di un blocco. Le regole generate conservano i propri ID di sezione, non UUID stabili per tutte le espansioni. Un dump iptables-save privo di commenti non recupera gli UUID. Non sono autorizzazioni né chiavi di matching live.
+L'editor IPv4 assegna UUID v4 alle regole manuali al primo salvataggio, conserva l'identità in modifica/spostamento/toggle e genera un nuovo UUID in duplicazione. I metadati sono commenti esterni alla sintassi kernel; import delle regole attive li conserva, import delle disattivate segue il comportamento preesistente. Corretto lo spostamento attraverso blocchi generati e la duplicazione all'interno di un blocco. La RC27 assegna inoltre UUID v5 deterministici alle espansioni generate IPv4 e IPv6, mantenendo gli ID di sezione. Un dump iptables-save privo di commenti non recupera gli UUID. Non sono autorizzazioni né chiavi di matching live.
 
 ## Consegna unica e verifica
 
@@ -100,3 +100,7 @@ Il piano web PBR6 produce JSON per il runtime console già protetto: `schema:1`,
 ## Proxy ARP selettivo routed
 
 Il piano web `proxyarp` genera il JSON per il runtime root console (massimo 32 entry). Il target e il peer devono essere host della stessa subnet WAN di default; downstream distinto e preesistente. Prima di apply/boot il kernel deve mostrare forwarding attivo, nessuna entry già esistente e route unicast verso il downstream per il target con ingresso WAN dal peer dichiarato. Il runtime aggiunge esclusivamente `ip neigh add proxy` per l'host e registra l'inverso esatto nel journal. Nessun sysctl globale, alias, route o permesso firewall viene aggiunto. Se la route è on-link sulla WAN, l'operazione è rifiutata: non tutte le topologie NAT 1:1 possono usare proxy neighbour Linux. Test reale con ARP e ICMP in namespace e rimozione dell'entry. Il runtime non può coordinare agenti esterni che modifichino contemporaneamente gli stessi oggetti kernel; serve proprietà esclusiva della configurazione durante trial e recovery.
+
+## Identità delle espansioni generate e frammenti PD
+
+UUID v5 derivati da famiglia, tabella, sezione, testo esatto e occorrenza. Rigenerazione invariata conserva gli ID; duplicati hanno occorrenze distinte. Le nuove regole IPv6 generate ricevono commenti di metadati senza modificare il testo delle regole. Gli UUID non sono aggiunti come match kernel, quindi un dump live privo di commenti non conserva identità; modifiche semantiche cambiano ID. I profili PD ora comprendono frammenti systemd-networkd `PrefixDelegationHint`, `DHCPPrefixDelegation`, `UplinkInterface`, `SubnetId`, `Assign`, `Announce`, `Token`, da integrare manualmente nel gestore esistente. Riferimento Debian Trixie: https://manpages.debian.org/trixie/systemd/systemd.network.5.en.html. Non attivano DHCPv6 o RA sul gateway e non gestiscono automaticamente il rinnovo del firewall.

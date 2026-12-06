@@ -1308,7 +1308,8 @@ function v6_gen(array $V,array $iotPolicies=[],array $iotExceptions=[],array $pr
     // All grants/denials after the control marker concern NEW flows only.
     $new=false;foreach ($L as &$row) {if ($row==='# IPTM6-NEW-START') {$new=true;continue;} if ($new && str_starts_with($row,'-A ')) $row=iptm_new_rule($row);}unset($row);
     if ($V['log']) foreach (['INPUT','FORWARD'] as $c) $L[] = "-A $c -m limit --limit 10/min -j LOG --log-prefix \"IPT6-UNMATCHED: \" --log-level 4";
-    $L[] = 'COMMIT'; return implode("\n",$L)."\n";
+    $L[] = 'COMMIT'; $text=implode("\n",$L)."\n";
+    return function_exists('iptm_ipv6_generated_metadata')?iptm_ipv6_generated_metadata($text):$text;
 }
 
 function cut40(string $s): string { preg_match('/^.{0,40}/us', $s, $m); return $m[0] ?? ''; }

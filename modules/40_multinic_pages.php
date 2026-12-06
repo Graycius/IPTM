@@ -376,7 +376,15 @@ function iptm_plan_pd(array $config): array {
         $router=$prefix;$router[15]=chr(1);
         $rows[]=[$iface,dechex((int)$slot),inet_ntop($prefix).'/64',inet_ntop($router).'/64'];
     }
-    return ['rows'=>$rows,'headers'=>['Interfaccia','ID stabile','Prefisso /64','Gateway proposto'],'notice'=>'Piano di rinumerazione: non avvia DHCPv6-PD, non pubblica RA e non modifica il firewall. Il nuovo prefisso richiede una transazione dual-stack e gestione delle lifetime.'];
+    $out=[];
+    $wanFragment="[Network]\nDHCP=ipv6\nIPv6AcceptRA=yes\n\n[DHCPv6]\nPrefixDelegationHint=::/".$bits."\n";
+    $out[]=[$wan,'WAN','','',$wanFragment];
+    foreach($rows as $row){
+        [$iface,$id,$prefix,$router]=$row;
+        $fragment="[Network]\nIPv6SendRA=yes\nDHCPPrefixDelegation=yes\n\n[DHCPPrefixDelegation]\nUplinkInterface=".$wan."\nSubnetId=0x".$id."\nAssign=yes\nAnnounce=yes\nToken=::1\n";
+        $out[]=[$iface,$id,$prefix,$router,$fragment];
+    }
+    return ['rows'=>$out,'headers'=>['Interfaccia','ID stabile','Prefisso /64','Gateway proposto','Frammento networkd candidato'],'notice'=>'Frammenti per systemd-networkd da integrare nelle configurazioni esistenti, non file da installare alla cieca. Non avvia DHCPv6-PD, non pubblica RA e non modifica il firewall. DHCP=ipv6 non preserva automaticamente un profilo DHCPv4: adeguare al gestore reale. Rinnovo e lifetime richiedono transazione firewall coordinata.'];
 }
 function iptm_plan_vrrp(array $config): array {
     iptm_plan_fields($config,['family','interface','node_a','node_b','vip','vrid']);

@@ -10,13 +10,58 @@ function parse_rules(string $txt): array {
 
 /** Draft metadata only; never inject matches/comments into kernel rule syntax. */
 function iptm_rule_uuid_valid(mixed $v): bool {
-    return is_string($v)&&preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D',$v)===1;
+    return is_string($v)&&preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D',$v)===1;
 }
 function iptm_rule_uuid_new(): string {
     $b=random_bytes(16);$b[6]=chr((ord($b[6])&15)|64);$b[8]=chr((ord($b[8])&63)|128);
     $h=bin2hex($b);return substr($h,0,8).'-'.substr($h,8,4).'-'.substr($h,12,4).'-'.substr($h,16,4).'-'.substr($h,20);
 }
+
+/** UUID v5 names an exact expansion, not a mutable logical policy. */
+function iptm_generated_rule_uuid(string $family,string $table,string $section,string $raw,int $occurrence): string {
+    $namespace=hex2bin('8dc28e9a1f2c4cb79d28b18ab5b9c9b0');
+    $name=json_encode([$family,$table,$section,$raw,$occurrence],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+    $bytes=substr(sha1($namespace.$name,true),0,16);
+    $bytes[6]=chr((ord($bytes[6])&15)|80);$bytes[8]=chr((ord($bytes[8])&63)|128);
+    $h=bin2hex($bytes);return substr($h,0,8).'-'.substr($h,8,4).'-'.substr($h,12,4).'-'.substr($h,16,4).'-'.substr($h,20);
+}
+function iptm_assign_generated_rule_ids(array &$model,string $family='4',bool $all=false): void {
+    $counts=[];
+    foreach($model as &$table){
+        if(($table['k']??'')!=='table')continue;
+        $section='';
+        foreach($table['items'] as &$item){
+            if($item['t']==='c'){
+                if(preg_match('/^# >>> IPTM:(\S+)/',$item['x'],$m))$section=$m[1];
+                elseif(str_starts_with($item['x'],'# <<< IPTM:'))$section='';
+                continue;
+            }
+            if($item['t']!=='rule'||(!$all&&$section===''))continue;
+            $scope=$section===''?'ipv6-generated':$section;
+            $key=hash('sha256',json_encode([$family,$table['name'],$scope,$item['r']],JSON_THROW_ON_ERROR));
+            $counts[$key]=($counts[$key]??0)+1;
+            $item['uuid']=iptm_generated_rule_uuid($family,$table['name'],$scope,$item['r'],$counts[$key]);
+        }unset($item);
+    }unset($table);
+}
+/** Preserve every non-rule line byte-for-byte; annotate only complete generated rules. */
+function iptm_ipv6_generated_metadata(string $text): string {
+    $table='';$counts=[];$out=[];
+    foreach(explode("\n",$text) as $line){
+        if(preg_match('/^\*([a-z0-9_]+)$/D',$line,$m))$table=$m[1];
+        elseif($line==='COMMIT')$table='';
+        elseif(str_starts_with($line,'# IPTM-RULE-ID:'))continue;
+        elseif($table!==''&&preg_match('/^-A [A-Za-z0-9_.:-]{1,28}(?: .+)?$/D',$line)){
+            $key=hash('sha256',$table."\0".$line);$counts[$key]=($counts[$key]??0)+1;
+            $out[]='# IPTM-RULE-ID: '.iptm_generated_rule_uuid('6',$table,'ipv6-generated',$line,$counts[$key]);
+        }
+        $out[]=$line;
+    }
+    return implode("\n",$out);
+}
+
 function iptm_assign_manual_rule_ids(array &$model): void {
+    iptm_assign_generated_rule_ids($model);
     $used=[];
     foreach($model as &$table){
         if(($table['k']??'')!=='table')continue;
@@ -28,9 +73,9 @@ function iptm_assign_manual_rule_ids(array &$model): void {
                 continue;
             }
             if($item['t']!=='rule')continue;
-            if($region){unset($item['uuid']);continue;}
+            if($region){continue;}
             $id=$item['uuid']??null;
-            if(!iptm_rule_uuid_valid($id)||isset($used[$id])){
+            if(!iptm_rule_uuid_valid($id)||$id[14]!=='4'||isset($used[$id])){
                 do{$id=iptm_rule_uuid_new();}while(isset($used[$id]));
                 $item['uuid']=$id;
             }
@@ -84,6 +129,7 @@ function parse_rules_raw(string $txt): array {
     return $out;
 }
 function ser(array $m): string {
+    iptm_assign_generated_rule_ids($m);
     $L = []; $seen=[];
     foreach ($m as $b) {
         if ($b['k'] === 'text') { foreach ($b['lines'] as $l) $L[] = $l; continue; }
