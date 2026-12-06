@@ -1454,6 +1454,8 @@ function pg_tracer() {
     echo '<label class="fl"><span>Famiglia</span><select name="family"><option value="4"'.($query('family','4')==='4'?' selected':'').'>IPv4</option><option value="6"'.($query('family','4')==='6'?' selected':'').'>IPv6</option></select></label>';
     foreach(['flow'=>['Percorso',['local'=>'Verso questo host (INPUT)','forward'=>'Attraverso il router (FORWARD)','out'=>'Da questo host (OUTPUT)'],'local'],'in'=>['Ingresso',$options,''],'out'=>['Uscita',$options,''],'proto'=>['Protocollo',['tcp'=>'TCP','udp'=>'UDP','icmp'=>'ICMP','ipv6-icmp'=>'ICMPv6'],'tcp'],'state'=>['Stato',['NEW'=>'Nuova connessione','ESTABLISHED'=>'Connessione stabilita'],'NEW'],'direction'=>['Direzione conntrack',[''=>'Automatica / sconosciuta','ORIGINAL'=>'Originale','REPLY'=>'Risposta'],'']] as $key=>[$label,$choices,$default])echo '<label class="fl"><span>'.iptm_view_text($label).'</span>'.sel($key,$choices,$query($key,$default)).'</label>';
     foreach(['src'=>['IP origine','192.168.1.50'],'dst'=>['IP destinazione','192.168.1.2'],'sport'=>['Porta origine','50000'],'dport'=>['Porta destinazione','22'],'mac'=>['MAC di ingresso (facoltativo)','02:00:00:00:00:01'],'icmp'=>['Tipo ICMP / ICMPv6','echo-request'],'hoplimit'=>['Hop limit IPv6','255']] as $key=>[$label,$ph])echo '<label class="fl"><span>'.iptm_view_text($label).'</span><input name="'.$key.'" value="'.h($query($key)).'" placeholder="'.h($ph).'"'.(in_array($key,['src','dst'],true)?' required':'').'></label>';
+    $canCompare=($_SESSION['role']??'viewer')==='admin';
+    if($canCompare)echo '<label class="fl"><span><input type="checkbox" name="compare_live" value="1"'.($query('compare_live')==='1'?' checked':'').'> Confronta con le regole lette dal kernel</span><small>Solo lettura: non invia pacchetti e non verifica i match dinamici.</small></label>';
     echo '</div><div class="iptm-workspace-actions"><button type="submit" class="g">Esegui simulazione</button></div></form>';iptm_view_end();
     if(!array_key_exists('src',$_GET)&&!array_key_exists('dst',$_GET))return;
     iptm_view_start('Risultato teorico');
@@ -1461,13 +1463,41 @@ function pg_tracer() {
     $notes=array_unique((array)($result['nt']??[]));$verdict=(string)($result['verdict']??'');
     echo '<p><strong>'.iptm_view_text($notes?'Esito condizionato (non determinato con certezza)':match($verdict){'ACCEPT'=>'Accettato nella simulazione','DROP'=>'Scartato nella simulazione','REJECT'=>'Rifiutato nella simulazione',default=>'Esito non determinato'}).'</strong></p>';
     if($notes)echo '<p class="msg warn" role="status">Esito illustrativo: '.iptm_view_text($verdict).'. Non è una decisione accertata del kernel.</p>';
-    if(!empty($result['where']))echo '<p>Decisione: '.iptm_view_text($result['where']).'</p>';
+    $decision=iptm_lab_decision($result);
+    echo '<p class="mut">Origine: bozza · SHA-256 <code>'.h(hash('sha256',$text)).'</code></p>';
+    if($decision['kind']!=='none'){
+        echo '<h3>Motivo del blocco simulato</h3>';
+        iptm_view_table(['Tabella / catena','Origine','Regola o policy'],[[$decision['location'],$decision['kind']==='policy'?'Policy predefinita':'Regola n. '.$decision['position'],$decision['rule']]],'Decisione terminale nella simulazione');
+    }elseif(!empty($result['where']))echo '<p>Decisione: '.iptm_view_text($result['where']).'</p>';
     if(!empty($result['k']['dnat']))echo '<p>DNAT: '.iptm_view_text($result['k']['d'].':'.$result['k']['dport']).'</p>';
     if(!empty($result['k']['snat']))echo '<p>SNAT: '.iptm_view_text($result['k']['snat']).'</p>';
     $rows=[];foreach($result['steps'] as [$table,$chain,$n,$rule])$rows[]=[$table.' / '.$chain,$n?:'Policy',$rule];
     iptm_view_table(['Tabella / catena','Posizione','Regola'],$rows,'Percorso simulato');
     foreach($notes as $note)echo '<p class="mut">'.iptm_view_text($note).'</p>';
     echo '<p class="mut">Routing, ipset, limiti dinamici e payload non sono completamente simulati. Verifica la connettività durante la prova reale.</p>';iptm_view_end();
+    if(!$canCompare||$query('compare_live')!=='1')return;
+    iptm_view_start('Confronto bozza / kernel','Confronto statico sul medesimo pacchetto. Il dump non è una prova del traffico reale e può cambiare durante la lettura.');
+    try{
+        [$rc,$liveText]=run([BIN_SUDO,'-n',HELPER,$packet['family']==='6'?'save6':'save'],null,8.0,1048576);
+        if($rc!==0||!is_string($liveText)||trim($liveText)===''||strlen($liveText)>1048576||substr_count($liveText,"\n")>6000||!preg_match('/^\*filter\s*$/m',$liveText))throw new RuntimeException('Dump del kernel non disponibile o oltre i limiti.');
+        $liveModel=parse_rules($liveText);
+        if(tb($liveModel,'filter')<0)throw new RuntimeException('Tabella filter non disponibile.');
+        foreach($liveModel as $block)if(($block['k']??'')==='table'&&empty($block['closed']))throw new RuntimeException('Dump del kernel incompleto.');
+        $liveResult=lab46_trace_packet($liveModel,$packet);
+        $liveDecision=iptm_lab_decision($liveResult);
+        iptm_view_table(['Origine','Esito teorico','Decisione terminale'],[
+            ['Bozza',$verdict,$decision['location']?:'Non individuata'],
+            ['Kernel',$liveResult['verdict'],$liveDecision['location']?:'Non individuata']
+        ],'Confronto degli esiti teorici');
+        $comparison=iptm_lab_compare($result,$liveResult);
+        echo '<p>'.iptm_view_text(match($comparison){'same'=>'Stesso esito teorico; non dimostra equivalenza delle policy.','different'=>'Esiti teorici differenti: verifica le regole e le integrazioni attive.',default=>'Confronto non determinato.'}).'</p>';
+        echo '<p class="mut">Dump kernel · SHA-256 <code>'.h(hash('sha256',$liveText)).'</code></p>';
+        if($liveDecision['kind']!=='none')iptm_view_table(['Tabella / catena','Origine','Regola o policy'],[[$liveDecision['location'],$liveDecision['kind']==='policy'?'Policy predefinita':'Regola n. '.$liveDecision['position'],$liveDecision['rule']]],'Decisione terminale nel dump');
+        $liveRows=[];foreach($liveResult['steps'] as [$table,$chain,$n,$rule])$liveRows[]=[$table.' / '.$chain,$n?:'Policy',$rule];
+        iptm_view_table(['Tabella / catena','Posizione','Regola'],$liveRows,'Percorso teorico nel dump kernel');
+        foreach(array_unique((array)($liveResult['nt']??[])) as $note)echo '<p class="mut">'.iptm_view_text($note).'</p>';
+    }catch(Throwable $e){iptm_view_error('Confronto kernel non disponibile o incompleto. La simulazione della bozza resta consultabile.');}
+    iptm_view_end();
 }
 
 function pg_lists() {
