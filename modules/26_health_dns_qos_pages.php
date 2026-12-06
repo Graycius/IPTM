@@ -755,6 +755,19 @@ function iptm_ip_html(string $ip, string $port=''): string {
 function pg_conns() {
     [$c, $o, $e] = priv('conns'); echo '<div class=card><h2>Connessioni attive</h2>';
     if ($c) { echo '<p class=mut>Non leggibili (serve il modulo nf_conntrack): ' . h($e) . '</p></div>'; return; }
+    if(($_SESSION['role']??'viewer')==='admin'){
+        echo '<details'.(($_GET['tuple_audit']??null)==='1'?' open':'').'><summary>Analisi tuple originali e risposte (NAT)</summary><form method="get" class="ops"><input type="hidden" name="p" value="conns"><input type="hidden" name="tuple_audit" value="1"><label>Filtra IP in entrambe le tuple <input name="tuple_ip" maxlength="80" value="'.h(is_string($_GET['tuple_ip']??'')?substr($_GET['tuple_ip']??'',0,80):'').'"></label><button>Analizza campione</button></form>';
+        if(($_GET['tuple_audit']??null)==='1'){
+            try{
+                $ip=$_GET['tuple_ip']??'';if(!is_string($ip)||strlen($ip)>80)throw new InvalidArgumentException('Filtro IP non valido.');
+                $r=iptm_flow_tuple_observations($o,trim($ip));
+                echo '<p>'.(int)$r['matched'].' tuple complete corrispondenti su '.(int)$r['valid'].' TCP/UDP valide; '.(int)$r['translated'].' con differenze di traduzione, '.(int)$r['unknown'].' con byte non disponibili, '.(int)$r['skipped'].' righe TCP/UDP incomplete o non interpretabili.</p>';
+                if($r['rows'])iptm_view_table(['Protocollo','Origine','Destinazione','Origine risposta','Destinazione risposta','Differenza compatibile con NAT','Byte originale','Byte risposta'],$r['rows'],'Prime 100 tuple');
+                echo '<p class="mut">Confronto delle tuple del campione conntrack, non attribuzione certa a una regola NAT. Non comprende flussi già scaduti e non archivia dati.</p>';
+            }catch(Throwable $e){iptm_view_error('Analisi tuple non disponibile: filtro o campione non valido.');}
+        }
+        echo '</details>';
+    }
     $cn = conn_parse($o);
     try{$filters=iptm_conn_filters($_GET);$filtered=iptm_conn_filtered($cn,$filters);}catch(InvalidArgumentException $e){iptm_view_error($e->getMessage());echo '<p><a href="?p=conns">Azzera filtri</a></p></div>';return;}
     $by = []; $src = []; foreach ($cn as $x) { $by[$x['proto'] . ($x['state'] ? '/' . $x['state'] : '')] = ($by[$x['proto'] . ($x['state'] ? '/' . $x['state'] : '')] ?? 0) + 1; $src[$x['src']] = ($src[$x['src']] ?? 0) + 1; } arsort($by); arsort($src); $tb = []; foreach ($cn as $x) $tb[$x['src']] = ($tb[$x['src']] ?? 0) + (int)$x['bytes']; arsort($tb);

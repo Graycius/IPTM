@@ -320,6 +320,7 @@ function iptm_routing_rows(string $json,int $limit=200): array {
 }
 function iptm_routing_panel(): void {
     if(($_SESSION['role']??'viewer')!=='admin')return;
+    iptm_route_lookup_panel();
     iptm_view_start('Routing e policy routing','Inventario di sola lettura: non modifica route, gateway o marcature. Non verifica il failover.');
     echo iptm_view_link('multinic','Route e regole IPv4',['route_audit'=>'4']).iptm_view_link('multinic','Route e regole IPv6',['route_audit'=>'6']);
     $family=$_GET['route_audit']??'';
@@ -335,6 +336,64 @@ function iptm_routing_panel(): void {
             }catch(Throwable $e){iptm_view_error('Inventario routing non disponibile o incompleto.');}
         }
         echo '<p class=mut>Le tabelle implicite e i nexthop multipli sono riportati come forniti da iproute2; i dump sono acquisiti separatamente.</p>';
+    }
+    iptm_view_end();
+}
+
+/** A single kernel route lookup, without packet transmission or configuration edits.
+ * All arguments are validated and passed as separate argv entries. */
+function iptm_route_lookup_args(array $input): array {
+    $read=static function(string $k)use($input): string {
+        $v=$input[$k]??'';
+        if(!is_string($v)||strlen($v)>80)throw new InvalidArgumentException('Campo routing non valido.');
+        return trim($v);
+    };
+    $dst=$read('rdst');$src=$read('rsrc');$iface=$read('riif');$mark=$read('rmark');
+    $proto=$read('rproto');$sport=$read('rsport');$dport=$read('rdport');
+    if(!filter_var($dst,FILTER_VALIDATE_IP))throw new InvalidArgumentException('Destinazione IP obbligatoria.');
+    $bin=inet_pton($dst);$family=strlen($bin)===4?'4':'6';
+    $args=['-j','-'.$family,'route','get',inet_ntop($bin)];
+    if($src!==''){
+        if(!filter_var($src,FILTER_VALIDATE_IP,$family==='4'?FILTER_FLAG_IPV4:FILTER_FLAG_IPV6))throw new InvalidArgumentException('Sorgente di famiglia diversa o non valida.');
+        $args[]='from';$args[]=inet_ntop(inet_pton($src));
+    }
+    if($iface!==''){
+        if($src===''||!preg_match('/^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$/D',$iface))throw new InvalidArgumentException('Per ingresso simulato servono sorgente e interfaccia valide.');
+        $args[]='iif';$args[]=$iface;
+    }
+    if($mark!==''){
+        if(!preg_match('/^0x[0-9a-fA-F]{1,8}$/D',$mark))throw new InvalidArgumentException('Mark: usare 0x seguito da 1–8 cifre esadecimali.');
+        $args[]='mark';$args[]=strtolower($mark);
+    }
+    if(!in_array($proto,['','tcp','udp'],true))throw new InvalidArgumentException('Protocollo non valido.');
+    if($proto!==''){$args[]='ipproto';$args[]=$proto;}
+    foreach(['sport'=>$sport,'dport'=>$dport] as $k=>$v){
+        if($v==='')continue;
+        if($proto===''||!preg_match('/^[0-9]{1,5}$/D',$v)||(int)$v<1||(int)$v>65535)throw new InvalidArgumentException('Porta o protocollo non valido.');
+        $args[]=$k;$args[]=(string)(int)$v;
+    }
+    return $args;
+}
+function iptm_route_lookup_panel(): void {
+    if(($_SESSION['role']??'viewer')!=='admin')return;
+    iptm_view_start('Verifica percorso per indirizzo','Interroga il kernel con i selettori espliciti. Non invia pacchetti, non crea policy PBR, non simula NAT, assegnazione mark o firewall. Senza mark specificata non riproduce necessariamente la selezione Multi-WAN.');
+    echo '<form method="get" class="iptm-workspace-form"><input type="hidden" name="p" value="multinic"><input type="hidden" name="route_lookup" value="1"><div class="row">';
+    foreach(['rdst'=>'IP destinazione','rsrc'=>'IP sorgente (facoltativo)','riif'=>'Interfaccia ingresso (facoltativa)','rmark'=>'Mark esadecimale (facoltativa)','rsport'=>'Porta sorgente','rdport'=>'Porta destinazione'] as $k=>$label){
+        $v=$_GET[$k]??'';echo '<label class="fl"><span>'.h($label).'</span><input name="'.$k.'" maxlength="80" '.($k==='rdst'?'required ':'').'value="'.h(is_string($v)?substr($v,0,80):'').'"></label>';
+    }
+    $p=$_GET['rproto']??'';
+    echo '<label class="fl"><span>Protocollo</span>'.sel('rproto',[''=>'Non specificato','tcp'=>'TCP','udp'=>'UDP'],is_string($p)?$p:'').'</label></div><div class="ops"><button>Verifica percorso</button><a class="btn s" href="?p=multinic">Azzera</a></div></form>';
+    if(($_GET['route_lookup']??null)==='1'){
+        try{
+            $args=iptm_route_lookup_args($_GET);
+            [$rc,$out]=run(array_merge([BIN_IP],$args),null,5.0,65536);
+            if($rc!==0||!is_string($out))throw new RuntimeException('Lookup non riuscito: route assente, selettori incompatibili o funzione kernel non disponibile.');
+            $data=iptm_routing_rows($out,20);
+            if(!$data['total'])throw new RuntimeException('Nessuna risposta dal kernel.');
+            iptm_view_table(['Priorità','Tabella','Destinazione','Interfaccia','Gateway','Metrica','Dettagli JSON'],$data['rows'],'Risposta routing');
+            echo '<p class="mut">Risultato istantaneo, non prova di connettività o di autorizzazione. Una tabella omessa nella risposta non viene dedotta.</p>';
+        }catch(InvalidArgumentException $e){iptm_view_error($e->getMessage());}
+        catch(Throwable $e){iptm_view_error('Percorso non verificabile con i selettori forniti.');}
     }
     iptm_view_end();
 }

@@ -203,3 +203,57 @@ function iptm_device_history_write(bool $clear=false): void {
         if(strlen($json)>2097152||!atomic_data_write(DATA_DIR.'/device-observations.json',$json,0600))throw new RuntimeException('Archivio non aggiornato.');
     }finally{flock($lock,LOCK_UN);fclose($lock);}
 }
+
+/** Inspect both conntrack tuples independently from the legacy API parser.
+ * Missing accounting remains unknown, never zero. No payload or persistent data. */
+function iptm_flow_tuple_observations(string $raw,string $filter=''): array {
+    if(strlen($raw)>4194304||substr_count($raw,"\n")>20000)throw new RuntimeException('Campione flussi oltre il limite.');
+    if($filter!==''&&!filter_var($filter,FILTER_VALIDATE_IP))throw new InvalidArgumentException('Filtro IP non valido.');
+    $wanted=$filter===''?null:inet_pton($filter);$rows=[];$valid=0;$matched=0;$unknown=0;$translated=0;$skipped=0;
+    foreach(explode("\n",$raw) as $line){
+        $line=trim($line);if($line==='')continue;
+        if(!preg_match('/^(?:(?:ipv4|ipv6)\s+\d+\s+)?(tcp|udp)\s+\d+\s+\d+\s+(.*)$/D',$line,$m))continue;
+        preg_match_all('/(?:^|\s)(src|dst|sport|dport|bytes|packets)=(\S+)/',$m[2],$kv,PREG_SET_ORDER);
+        $tuples=[];$i=-1;$bad=false;
+        foreach($kv as $pair){
+            if($pair[1]==='src'){$i++;$tuples[$i]=[];}
+            if($i<0||$i>1||isset($tuples[$i][$pair[1]])){$bad=true;break;}
+            $tuples[$i][$pair[1]]=$pair[2];
+        }
+        if($bad||count($tuples)!==2){$skipped++;continue;}
+        $width=null;
+        foreach($tuples as &$t){
+            foreach(['src','dst'] as $k){
+                if(!filter_var($t[$k]??'',FILTER_VALIDATE_IP)){$bad=true;break;}
+                $packed=inet_pton($t[$k]);$width??=strlen($packed);
+                if(strlen($packed)!==$width){$bad=true;break;}
+                $t[$k]=inet_ntop($packed);
+            }
+            foreach(['sport','dport'] as $k){
+                if(!isset($t[$k])||!preg_match('/^[0-9]{1,5}$/D',$t[$k])||(int)$t[$k]>65535){$bad=true;break;}
+                $t[$k]=(int)$t[$k];
+            }
+            foreach(['bytes','packets'] as $k){
+                if(!isset($t[$k])){$t[$k]=null;continue;}
+                $v=$t[$k];if(!ctype_digit($v)||strlen($v)>20){$bad=true;break;}
+                // Keep exact decimal counters as strings, without float rounding.
+                $t[$k]=ltrim($v,'0')?:'0';
+            }
+        }
+        unset($t);
+        if($bad){$skipped++;continue;}
+        $valid++;[$a,$b]=$tuples;
+        if($wanted!==null&&!in_array($wanted,array_map('inet_pton',[$a['src'],$a['dst'],$b['src'],$b['dst']]),true))continue;
+        $matched++;
+        $snat=$a['src']!==$b['dst']||$a['sport']!==$b['dport'];
+        $dnat=$a['dst']!==$b['src']||$a['dport']!==$b['sport'];
+        $label=$snat?($dnat?'Sorgente + destinazione':'Sorgente') : ($dnat?'Destinazione':'Nessuna differenza');
+        if($snat||$dnat)$translated++;
+        if($a['bytes']===null||$b['bytes']===null)$unknown++;
+        if(count($rows)<100){
+            $endpoint=static fn(array $t,string $side):string=>(str_contains($t[$side],':')?'['.$t[$side].']':$t[$side]).':'.$t[$side==='src'?'sport':'dport'];
+            $rows[]=[$m[1],$endpoint($a,'src'),$endpoint($a,'dst'),$endpoint($b,'src'),$endpoint($b,'dst'),$label,$a['bytes']??'N/D',$b['bytes']??'N/D'];
+        }
+    }
+    return ['valid'=>$valid,'matched'=>$matched,'translated'=>$translated,'unknown'=>$unknown,'skipped'=>$skipped,'rows'=>$rows];
+}
