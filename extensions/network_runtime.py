@@ -450,9 +450,10 @@ def route_commands(step):
            ['iptables','-w','-t','mangle','-D',picker,'-j',PICK_A]),
           (['iptables','-w','-t','mangle','-I','PREROUTING','1','-j',name],
            ['iptables','-w','-t','mangle','-D','PREROUTING','-j',name])]
-    for destination in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','169.254.0.0/16','127.0.0.0/8'):
+    cmds.append((['iptables','-w','-t','mangle','-A',name,'-i',source,'-m','addrtype','--dst-type','LOCAL','-j','RETURN'],None))
+    for destination in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','169.254.0.0/16','127.0.0.0/8','224.0.0.0/4','255.255.255.255/32'):
         cmds.append((['iptables','-w','-t','mangle','-A',name,'-i',source,'-d',destination,'-j','RETURN'],None))
-    cmds.append((['iptables','-w','-t','mangle','-A',name,'-i',source,'-m','conntrack','--ctstate','ESTABLISHED,RELATED',
+    cmds.append((['iptables','-w','-t','mangle','-A',name,'-i',source,'-m','conntrack','--ctstate','NEW,ESTABLISHED,RELATED',
                   '-j','CONNMARK','--restore-mark','--nfmask','0xff000000','--ctmask','0xff000000'],None))
     cmds.append((['iptables','-w','-t','mangle','-A',name,'-i',source,'-m','conntrack','--ctstate','NEW',
                   '-m','connmark','--mark','0x00000000/0xff000000','-j',picker],None))
@@ -465,67 +466,101 @@ def route_commands(step):
                       '-j','CONNMARK','--set-xmark',mark+'/0xff000000'],None))
         table=str(220+i);priority=str(12010+i)
         cmds.append((['ip','-4','route','add','default','via',gateway,'dev',dev,'table',table],
-                     ['ip','-4','route','flush','table',table]))
+                     ['ip','-4','route','del','default','via',gateway,'dev',dev,'table',table]))
         cmds.append((['ip','-4','rule','add','priority',priority,'fwmark',mark+'/0xff000000','lookup',table],
                      ['ip','-4','rule','del','priority',priority,'fwmark',mark+'/0xff000000','lookup',table]))
     return cmds
 
 
-def health_check(*,runner=None):
-    """Hysteresis: avoid flipping when a single gateway probe fails.
+def wan_probe_observation(previous, ok):
+    """Two passes / three failures; no initial health assertion."""
+    row=previous if isinstance(previous,dict) else {}
+    health=row.get('healthy')
+    if health is not None and type(health) is not bool:health=None
+    def count(key):
+        value=row.get(key,0)
+        return value if type(value) is int and 0<=value<=4 else 0
+    passes,fails=count('passes'),count('fails')
+    if ok:
+        passes=min(4,passes+1);fails=0
+        if passes>=2:health=True
+    else:
+        fails=min(4,fails+1);passes=0
+        if fails>=3:health=False
+    return {'passes':passes,'fails':fails,'healthy':health,'last_probe':bool(ok)}
 
-    Only new-flow selection rules are touched. Existing conntrack state and
-    the kernel's default route are left intact. No full chain flush.
-    """
+
+def wan_health_status(links):
+    values=[row['healthy'] for row in links.values()]
+    if not values or any(x is None for x in values):return 'probing'
+    if all(x is False for x in values):return 'unreachable'
+    if all(x is True for x in values):return 'healthy'
+    return 'degraded'
+
+
+def health_check(*,runner=None):
+    """Switch only after a known health decision. An outage never looks healthy."""
     require_root()
     state=read_doc(STATE)
     if not state or state.get('status')!='confirmed':return {'ok':True,'status':'inactive'}
+    boot=boot_id()
+    if state.get('version')!=VERSION or boot=='unknown' or state.get('boot_id')!=boot:
+        raise NetworkError('Stato WAN di un’altra release o boot: recovery necessario')
     raw=read_doc(PLAN) or {}
     wan=raw.get('wan')
     if not wan:return {'ok':True,'status':'no-multiwan'}
-    uplinks=wan['uplinks'];hist_path=ROOT/'wan-health.json'
-    old=read_doc(hist_path) or {'links':{},'active':[]}
-    links=old.get('links',{});now=[]
+    typed(wan,{'uplinks','source','mode'},('uplinks','source','mode'))
+    uplinks=wan['uplinks'];nic(wan['source'])
+    if not isinstance(uplinks,list) or not 2<=len(uplinks)<=3 or wan['mode'] not in ('balanced','failover'):
+        raise NetworkError('Piano WAN non valido')
+    names=[]
+    for item in uplinks:
+        typed(item,{'interface','gateway','weight','address'},('interface','gateway','weight'))
+        name=nic(item['interface']);pure_ip(item['gateway']);bounded(item['weight'],1,100)
+        if name in names or name==wan['source']:raise NetworkError('Interfacce WAN duplicate')
+        names.append(name)
+    identity=hashlib.sha256(json.dumps([state.get('token'),boot,wan],sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    hist_path=ROOT/'wan-health.json'
+    old=read_doc(hist_path) or {}
+    if old.get('identity')!=identity:old={}
+    previous=old.get('links',{})
+    if not isinstance(previous,dict):previous={}
+    links={}
     for item in uplinks:
         dev=item['interface'];gateway=item['gateway']
-        row=links.get(dev,{'fails':0,'passes':0,'healthy':True})
         probe=run(['ping','-n','-c','1','-W','2','-I',dev,gateway],runner=runner,check=False,timeout=6)
-        if probe.returncode==0:
-            row['passes']=min(4,row.get('passes',0)+1);row['fails']=0
-            if row['passes']>=2:row['healthy']=True
-        else:
-            row['fails']=min(4,row.get('fails',0)+1);row['passes']=0
-            if row['fails']>=3:row['healthy']=False
-        links[dev]=row
-        if row['healthy']:now.append(dev)
-    if not now:
-        # Both gateways failed: do not disconnect every new flow by clearing all.
-        now=old.get('active') or [uplinks[0]['interface']]
-    # Read the kernel's actual single selector jump; the on-disk journal is
-    # not authoritative after a process crash or a failed disk write.
+        links[dev]=wan_probe_observation(previous.get(dev),probe.returncode==0)
+    status=wan_health_status(links)
+    eligible=[dev for dev in names if links[dev]['healthy'] is True]
     rules=run(['iptables','-w','-t','mangle','-S','IPTM5_SELECT'],runner=runner)
-    entries=[line.split() for line in rules.stdout.splitlines()
-             if line.startswith('-A IPTM5_SELECT ')]
-    if len(entries)!=1 or entries[0][:3]!=['-A','IPTM5_SELECT','-j'] or \
-       len(entries[0])!=4 or entries[0][3] not in (PICK_A,PICK_B):
+    entries=[line.split() for line in rules.stdout.splitlines() if line.startswith('-A IPTM5_SELECT ')]
+    if len(entries)!=1 or entries[0][:3]!=['-A','IPTM5_SELECT','-j'] or len(entries[0])!=4 or entries[0][3] not in (PICK_A,PICK_B):
         raise NetworkError('Selettore WAN non riconosciuto: cambio negato')
     active=entries[0][3]
-    if now!=old.get('active') or active!=old.get('selector'):
-        inactive=PICK_B if active==PICK_A else PICK_A
-        # Only the *inactive* chain is ever flushed. A failed append does not
-        # alter the active forwarding path, and no conntrack entries are cleared.
-        run(['iptables','-w','-t','mangle','-F',inactive],runner=runner)
-        try:
-            for cmd in new_flow_selection(wan['source'],uplinks,wan['mode'],now,chain=inactive):
-                run(cmd,runner=runner)
-        except Exception:
-            run(['iptables','-w','-t','mangle','-F',inactive],runner=runner,check=False)
-            raise
-        # iptables -R replaces a single jump in one kernel operation.
-        run(['iptables','-w','-t','mangle','-R','IPTM5_SELECT','1','-j',inactive],runner=runner)
-    write_doc(hist_path,{'links':links,'active':now,'selector':inactive if (now!=old.get('active') or active!=old.get('selector')) else active,
-                         'updated_at':int(time.time()),'mode':wan['mode']})
-    return {'ok':True,'status':'healthy' if len(now)==len(uplinks) else 'degraded','active':now}
+    retained=old.get('active')
+    if old.get('selector')!=active or not isinstance(retained,list) or not all(isinstance(x,str) and x in names for x in retained):
+        retained=None
+    switched=False
+    # In initial probing or total outage preserve the actual selector in place.
+    # Do not recreate it from stale disk data or call a fallback WAN healthy.
+    if status in ('healthy','degraded') and eligible:
+        wanted=eligible if wan['mode']=='balanced' else eligible[:1]
+        if retained!=wanted:
+            inactive=PICK_B if active==PICK_A else PICK_A
+            run(['iptables','-w','-t','mangle','-F',inactive],runner=runner)
+            try:
+                for cmd in new_flow_selection(wan['source'],uplinks,wan['mode'],wanted,chain=inactive):
+                    run(cmd,runner=runner)
+            except Exception:
+                run(['iptables','-w','-t','mangle','-F',inactive],runner=runner,check=False)
+                raise
+            run(['iptables','-w','-t','mangle','-R','IPTM5_SELECT','1','-j',inactive],runner=runner)
+            active=inactive;switched=True
+        retained=wanted
+    record={'identity':identity,'links':links,'active':retained,'eligible':eligible,'selector':active,
+            'updated_at':int(time.time()),'mode':wan['mode'],'status':status,'scope':'gateway-icmp'}
+    write_doc(hist_path,record)
+    return {'ok':True,'status':status,'active':retained,'eligible':eligible,'switched':switched,'scope':'gateway-icmp'}
 
 
 def network_command_list(step):

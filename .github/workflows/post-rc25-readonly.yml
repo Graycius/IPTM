@@ -26,3 +26,5 @@ jobs:
           php tests/security_overlap_test.php
       - name: Aggregate observer tests
         run: python3 tests/aggregate_observer_test.py
+      - name: WAN runtime tests
+        run: python3 tests/wan_runtime_test.py
