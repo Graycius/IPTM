@@ -228,8 +228,37 @@ function iptm_time_gate4_integrity(string $text,array $S): string {
     }catch(Throwable $e){return 'Limiti temporali IPv4: '.$e->getMessage().'. Rigenera e verifica la bozza.';}
 }
 
+
+function iptm_time_gate_extended_integrity(string $text,array $S,int $family): string {
+    try{
+        $plan=iptm_time_gate_extended($S,$family);if(!$plan)return '';
+        $filter=iptm46_index($text)['filter'];$parents=['INPUT','FORWARD','OUTPUT'];
+        foreach($plan as $chain=>$rules){
+            if(!in_array($chain,$parents,true)){
+                if(($filter[$chain]['policy']??null)!=='-'||($filter[$chain]['rules']??null)!==$rules)throw new RuntimeException('catena temporale non conforme');
+                continue;
+            }
+            $pending=array_fill_keys($rules,true);$counts=array_fill_keys($rules,0);
+            foreach($filter[$chain]['rules']??[] as $r){
+                if(isset($counts[$r])){$counts[$r]++;unset($pending[$r]);continue;}
+                if(!$pending)continue;
+                // Local limits explicitly exclude loopback.
+                if($chain==='INPUT'&&$r==='-A INPUT -i lo -j ACCEPT')continue;
+                if(!preg_match('/^-A '.preg_quote($chain,'/').' (.+)$/D',$r,$m)||!iptm_antispoof_is_jump($m[1]))throw new RuntimeException('precedenza non verificabile in '.$chain);
+                $target=iptm_shadow_target($m[1]);
+                if(in_array($target,['DROP','REJECT','LOG','NFLOG','ULOG'],true))continue;
+                if($target!==null&&iptm_antispoof_deny_chain($target,$filter))continue;
+                throw new RuntimeException('possibile bypass in '.$chain);
+            }
+            if($pending||array_filter($counts,static fn($n)=>$n!==1))throw new RuntimeException('regola mancante o duplicata in '.$chain);
+        }
+        return '';
+    }catch(Throwable $e){return 'Limiti temporali estesi IPv'.$family.': '.$e->getMessage().'. Rigenera e verifica la bozza.';}
+}
+
 function iptm_managed_policy_integrity(string $text,array $S,string $family): string {
     if(!in_array($family,['4','6'],true))return 'Famiglia firewall non valida.';
+    if(($bad=iptm_time_gate_extended_integrity($text,$S,(int)$family))!=='')return $bad;
     if(($bad=iptm_vpn_guard_integrity($text,$S,(int)$family))!=='')return $bad;
     if(($bad=iptm_host_egress_integrity($text,$S,(int)$family))!=='')return $bad;
     if(($bad=iptm_antispoof_integrity($text,$S,(int)$family))!=='')return $bad;
@@ -812,7 +841,7 @@ function revert_pending(?string $expectedTxid = null): string {
     return '';
 }
 
-function v6_def(): array { return ['acl6_schedule'=>'', 'on' => 0, 'mode' => 'host', 'lan_if' => '', 'wan_if' => '', 'lan_prefix' => 'fe80::/10', 'icmp' => 1, 'dhcp6' => 1, 'ssh' => 1, 'ssh_port' => 22, 'ports' => '', 'log' => 0, 'crowdsec' => 0, 'cs_sets' => '', 'bogon' => 1, 'ssh_rl' => 1, 'invalid' => 1, 'rpfilter' => 0, 'dot_block' => 0, 'quic_block' => 0, 'wg_on' => 0, 'wg_if' => 'wg0', 'wg_prefix' => '', 'wg_profiles6' => '', 'wg_profiles6_enabled' => 0, 'wg_port' => 51820, 'wg_input' => 0, 'wg_lan' => 1, 'wg_internet' => 0, 'wg_lan_to_vpn' => 0]; }
+function v6_def(): array { return ['time_gate6'=>'','acl6_schedule'=>'', 'on' => 0, 'mode' => 'host', 'lan_if' => '', 'wan_if' => '', 'lan_prefix' => 'fe80::/10', 'icmp' => 1, 'dhcp6' => 1, 'ssh' => 1, 'ssh_port' => 22, 'ports' => '', 'log' => 0, 'crowdsec' => 0, 'cs_sets' => '', 'bogon' => 1, 'ssh_rl' => 1, 'invalid' => 1, 'rpfilter' => 0, 'dot_block' => 0, 'quic_block' => 0, 'wg_on' => 0, 'wg_if' => 'wg0', 'wg_prefix' => '', 'wg_profiles6' => '', 'wg_profiles6_enabled' => 0, 'wg_port' => 51820, 'wg_input' => 0, 'wg_lan' => 1, 'wg_internet' => 0, 'wg_lan_to_vpn' => 0]; }
 function v6_get(): string {
     $f = DATA_DIR . '/draft6.rules';
     $s = iptm_read_local_state($f, 4194304, true);
@@ -1147,6 +1176,8 @@ function v6_gen(array $V,array $iotPolicies=[],array $iotExceptions=[],array $pr
     if (!v_ok('setlist',(string)$V['cs_sets'])) throw new RuntimeException('Set CrowdSec IPv6 non validi');
     $L = ['# Generato da iptables-manager (IPv6)', '*filter', ':INPUT DROP [0:0]', ':FORWARD DROP [0:0]', ':OUTPUT ACCEPT [0:0]'];
     $wg6=iptm_wg6_plan($V,$protocolExceptions);foreach(array_keys($wg6) as $c)if(!in_array($c,['INPUT','FORWARD'],true))$L[]=":$c - [0:0]";
+    $extendedGate6=iptm_time_gate_extended($protocolExceptions,6,$V);
+    foreach(array_keys($extendedGate6) as $c)if(!in_array($c,['INPUT','OUTPUT','FORWARD'],true))$L[]=":$c - [0:0]";
     // Optional IPv6 host-only OUTPUT restrictions; do not alter default policy or INPUT/FORWARD.
     $hostPlan=iptm_host_egress_plan($protocolExceptions,6);
     if($hostPlan){$L[]=':IPTM6-HOST-EGRESS - [0:0]';foreach($hostPlan as $rules)array_push($L,...$rules);}
@@ -1190,6 +1221,7 @@ function v6_gen(array $V,array $iotPolicies=[],array $iotExceptions=[],array $pr
     }
     array_push($L,...iptm_iot_v6_restrictions($V,$iotPolicies,$iotExceptions));
     array_push($L,...iptm_acl6_plan($V));
+    foreach($extendedGate6 as $rules)array_push($L,...$rules);
     foreach ($core as $rules) array_push($L,...$rules['spi']);
     foreach ($core as $rules) array_push($L,...$rules['control']);
     // NDP/RA and DHCPv6 are control exceptions; do not require NEW.

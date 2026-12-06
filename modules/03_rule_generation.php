@@ -4,7 +4,7 @@
 //   # >>> IPTM:<id> ...   /   # <<< IPTM:<id>
 // dentro rules.v4. Il resto del file (le tue regole) non viene toccato.
 function S_def(): array {
-    return ['iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'time_gate4'=>'', 'wg_egress4'=>'', 'wg_egress6'=>'', 'wg_profiles4' => '', 'wg_profiles_enabled' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
+    return ['iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'time_gate4'=>'', 'time_gate_local4'=>'', 'wg_egress4'=>'', 'wg_egress6'=>'', 'wg_profiles4' => '', 'wg_profiles_enabled' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
         'spi' => 0, 'antispoof' => 0, 'antispoof_mc' => 0, 'spoof_on' => 0, 'spoof_if' => '', 'spoof_nets' => '', 'invalid' => 0, 'blockping' => 0, 'ident' => 0, 'multicast' => 0,
         'icmp_limit' => 0, 'icmp_echo_rate' => '2/sec', 'icmp_echo_burst' => 5, 'icmp_other_rate' => '5/sec', 'icmp_other_burst' => 10, 'igmp_accept' => 0,
         'lan_tcp_accept' => 0, 'docker_accept' => 0, 'docker_nets' => '172.16.0.0/12', 'bcast_accept' => 0, 'dhcp_accept' => 1, 'coap_accept' => 0, 'lan_out_fwd' => 0, 'cs_set_match' => 0,
@@ -1795,7 +1795,63 @@ function iptm_time_gate4_plan(array $S): array {
     return $plan['FORWARD']?$plan:[];
 }
 
+
+/** A temporal ceiling, not a grant. Local mode covers INPUT and reply OUTPUT.
+ * IPv4 local: source|destination|proto|port|start|end.
+ * IPv6: local/forward|source|destination|proto|port|start|end.
+ */
+function iptm_time_gate_extended(array $S,int $family,?array $V=null): array {
+    if(!in_array($family,[4,6],true))throw new RuntimeException('Famiglia limite temporale non valida.');
+    $V=$V??(is_array($S['v6']??null)?$S['v6']:[]);
+    $raw=$family===4?($S['time_gate_local4']??''):($V['time_gate6']??'');
+    if(!is_string($raw)||strlen($raw)>8192)throw new RuntimeException('Limite temporale: elenco non valido.');
+    if(trim($raw)==='')return [];
+    $lan=$family===4?iptm_trusted_lan_nets((string)($S['lan_nets']??'')):'';
+    if($family===6){
+        if(empty($V['on'])||!in_array($V['mode']??'', ['host','router'],true)||!iptm_policy_interface((string)($V['lan_if']??'')))throw new RuntimeException('Limite IPv6: configurare la LAN IPv6.');
+        $prefixes=iptm_vpn_guard_scopes($V['lan_prefix']??'',6,false);
+    }
+    $lines=preg_split('/\r?\n/',trim($raw));if(count($lines)>32)throw new RuntimeException('Limite temporale: massimo 32 righe.');
+    $plan=[];$tuples=[];
+    foreach($lines as $line){
+        if(trim($line)==='')continue;
+        $f=array_map('trim',explode('|',$line));
+        if(count($f)!==($family===4?6:7))throw new RuntimeException('Limite temporale: numero campi non valido.');
+        $mode=$family===4?'local':array_shift($f);
+        if(!in_array($mode,['local','forward'],true)||($mode==='forward'&&(($V['mode']??'')!=='router'||($V['lan_if']??'')===($V['wan_if']??''))))throw new RuntimeException('Limite temporale: modalità transito non valida.');
+        [$source,$dest,$proto,$port,$start,$end]=$f;
+        $src=iptm_vpn_guard_scopes($source,$family);$dst=iptm_vpn_guard_scopes($dest,$family);
+        $mask=$family===4?'/32':'/128';
+        if(count($src)!==1||count($dst)!==1||!str_ends_with($src[0],$mask)||!str_ends_with($dst[0],$mask)||$src===$dst||!in_array($proto,['tcp','udp'],true)||$port===''||!v_ok('port',$port)||$start===''||$end==='')throw new RuntimeException('Limite temporale: due host distinti, TCP/UDP, porta e date obbligatori.');
+        $srcNet=$src[0];$src=explode('/',$srcNet,2)[0];$dst=explode('/',$dst[0],2)[0];
+        if($family===4){
+            if(!iptm_scope_within_lan($srcNet,$lan))throw new RuntimeException('Limite temporale: sorgente fuori LAN.');
+            $oct=(int)explode('.',$dst)[0];
+            if($oct===0||$oct===127||$oct>=224)throw new RuntimeException('Limite temporale: destinazione non unicast.');
+        }else{
+            foreach([$src,$dst] as $ip)if(!iptm_prefix_contains_host('2000::/3',$ip)&&!iptm_prefix_contains_host('fc00::/7',$ip))throw new RuntimeException('Limite IPv6: solo unicast globale/ULA.');
+            $inside=false;foreach($prefixes as $net)if(iptm_prefix_contains_host($net,$src)){$inside=true;break;}
+            if(!$inside)throw new RuntimeException('Limite IPv6: sorgente fuori LAN.');
+        }
+        $cal=iptm_acl_calendar(['time_basis'=>'utc','active_from'=>$start,'active_until'=>$end]);
+        $tuple=implode('|',[$mode,$src,$dst,$proto,$port]);
+        if(isset($tuples[$tuple]))throw new RuntimeException('Limite temporale: tupla duplicata.');
+        $tuples[$tuple]=true;$child='IPTM-TL-'.substr(hash('sha256',$tuple),0,16);
+        if(isset($plan[$child]))throw new RuntimeException('Limite temporale: collisione catene.');
+        $parents=$mode==='local'?['INPUT'=>' ! -i lo','OUTPUT'=>' ! -o lo']:['FORWARD'=>''];
+        foreach($parents as $parent=>$extra){
+            $base="-A $parent$extra";
+            $plan[$parent][]="$base -p $proto -m conntrack --ctproto $proto --ctorigsrc $src --ctorigdst $dst --ctorigdstport $port -j $child";
+            if($parent!=='OUTPUT')$plan[$parent][]="$base -s $src -d $dst -p $proto --dport $port -m conntrack --ctstate UNTRACKED -j DROP";
+            if($parent!=='INPUT')$plan[$parent][]="$base -s $dst -d $src -p $proto --sport $port -m conntrack --ctstate UNTRACKED -j DROP";
+        }
+        $plan[$child]=["-A $child -m time".$cal['args'].' -j RETURN',"-A $child -j DROP"];
+    }
+    return $plan;
+}
+
 function gen_sections(array $S): array {
+    $extendedGate4=iptm_time_gate_extended($S,4);
     $timeGate4=iptm_time_gate4_plan($S);
     foreach([4,6] as $family)iptm_vpn_guard_plan($S,$family);
     // Reject malformed active service rows before default normalization can drop them.
@@ -1867,6 +1923,11 @@ function gen_sections(array $S): array {
     foreach($wgPlan as [$id,$chain,$rules])$add($id,'VPN IPv4: limite individuale peer','filter',$chain,'top',99,$rules);
     foreach($timeGate4 as $chain=>$rules)$add($chain==='FORWARD'?'time-gate4':'time-gate4-'.substr($chain,8),'Limite temporale transito IPv4','filter',$chain,'top',0,$rules);
     if($timeGate4)$warn[]='Limiti temporali IPv4: nessun ACCEPT aggiunto; fuori finestra vengono bloccate le tuple originali anche nei flussi stabiliti. Verificare IPv6, orologio, NAT e percorsi alternativi.';
+    foreach($extendedGate4 as $chain=>$rules){
+        $id=in_array($chain,['INPUT','OUTPUT'],true)?'time-gate-local-'.strtolower($chain):'time-gate-local-'.substr($chain,8);
+        $add($id,'Limite temporale servizi locali IPv4','filter',$chain,'top',$chain==='OUTPUT'?-90:0,$rules);
+    }
+    if($extendedGate4)$warn[]='Limiti temporali locali IPv4: verificare accesso amministrativo anche dopo la scadenza. Nessun ACCEPT creato.';
     $guard4=iptm_vpn_guard_plan($S,4);
     if($guard4){$add('wg-egress-guard','VPN: limite uscita per sorgente','filter','FORWARD','top',0,$guard4);$warn[]='Limite uscita tunnel: blocca anche i flussi già stabiliti fuori dal tunnel. Non crea route o permessi. Verificare IPv6, DNS locale e indirizzi dei client.';}
     if(iptm_wg_profiles4_enabled($S))$warn[]='WireGuard: profili IPv4 individuali attivi per nuove connessioni; occorrono anche le autorizzazioni VPN/servizi. Se IPv6 è disponibile, configurare e applicare prima i profili IPv6; le sessioni già stabilite non sono limitate dai profili.';
@@ -2656,6 +2717,8 @@ function iptm_filter_phase(string $id): int {
         'host-egress-jump' => IptmFilterPhase::RESTRICTION,
         'wg-egress-guard' => IptmFilterPhase::RESTRICTION,
         'time-gate4' => IptmFilterPhase::SERVICE_REVOKE,
+        'time-gate-local-input' => IptmFilterPhase::SERVICE_REVOKE,
+        'time-gate-local-output' => IptmFilterPhase::SERVICE_REVOKE,
         'bl-jump-in' => IptmFilterPhase::THREAT_BLOCK,
         'bl-jump-fw' => IptmFilterPhase::THREAT_BLOCK,
         'bl-jump-fw-d' => IptmFilterPhase::THREAT_BLOCK,
@@ -3072,13 +3135,13 @@ function iptm_compile_model(array &$M, array $S, bool $allowDnsGuardRemoval = fa
         }
     }
     // Do not share a generated time-gate chain with unrelated manual rules.
-    $tg=iptm_time_gate4_plan($S);
+    $tg=array_merge(iptm_time_gate4_plan($S),iptm_time_gate_extended($S,4));
     $ti=tb($M,'filter');
     if($tg&&$ti>=0)foreach($M[$ti]['items'] as $item){
-        if($item['t']==='chain'&&$item['n']!=='FORWARD'&&isset($tg[$item['n']]))throw new RuntimeException('Limite temporale: catena riservata già presente.');
+        if($item['t']==='chain'&&!in_array($item['n'],['INPUT','OUTPUT','FORWARD'],true)&&isset($tg[$item['n']]))throw new RuntimeException('Limite temporale: catena riservata già presente.');
         if($item['t']==='rule'){
             $target=rule_parse($item['r'])['target'];
-            if($target!=='FORWARD'&&isset($tg[$target]))throw new RuntimeException('Limite temporale: riferimento esterno alla catena riservata.');
+            if(!in_array($target,['INPUT','OUTPUT','FORWARD'],true)&&isset($tg[$target]))throw new RuntimeException('Limite temporale: riferimento esterno alla catena riservata.');
         }
     }
     iptm_emit_sections($M, $secs);

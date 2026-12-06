@@ -90,6 +90,14 @@ case 'sec_preset': {
                     $S['time_gate4']=$timeRaw;
                     try{iptm_time_gate4_plan($S);}catch(Throwable $e){$err[]=$e->getMessage();}
                 }
+                $localRaw=$_POST['time_gate_local4']??null;
+                if(!is_string($localRaw)||strlen($localRaw)>8192)$err[]='Modulo limiti temporali locali incompleto o non valido.';
+                else{
+                    $localRaw=trim($localRaw);
+                    if(!empty($S['time_gate_local4'])&&$S['time_gate_local4']!==$localRaw&&($_POST['time_gate_local4_confirm']??null)!=='1')$err[]='Confermare modifica dei limiti locali esistenti.';
+                    $S['time_gate_local4']=$localRaw;
+                    try{iptm_time_gate_extended($S,4);}catch(Throwable $e){$err[]=$e->getMessage();}
+                }
                 foreach ([['svc_in', 's_in', false], ['svc_fwd', 's_fw', true]] as [$key, $pk, $fwd]) {
                     $rows = [];
                     foreach ((array)($_POST[$pk] ?? []) as $r) {

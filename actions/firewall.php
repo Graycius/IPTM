@@ -256,13 +256,15 @@ case 'rule_op': {
             $S = S_get(); $V = v6_def(); $err = false;
             $postedSettings=$_POST['_settings_rev']??null;$actualSettings=$GLOBALS['_settings_read_sha']??null;
             if(!is_string($postedSettings)||!is_string($actualSettings)||!hash_equals($actualSettings,$postedSettings)){flash('Impostazioni cambiate o modulo IPv6 obsoleto: ricaricare.','err');break;}
-            foreach(['mode','lan_if','wan_if','lan_prefix','ssh_port','ports','wg_prefix','wg_if','wg_port','cs_sets','wg_profiles6','acl6_schedule','_form_complete','rev6'] as $key)if(!isset($_POST[$key])||!is_string($_POST[$key])){$err=true;break;}
+            foreach(['mode','lan_if','wan_if','lan_prefix','ssh_port','ports','wg_prefix','wg_if','wg_port','cs_sets','wg_profiles6','acl6_schedule','time_gate6','_form_complete','rev6'] as $key)if(!isset($_POST[$key])||!is_string($_POST[$key])){$err=true;break;}
             foreach(['icmp','dhcp6','ssh','log','crowdsec','bogon','ssh_rl','wg_on','wg_input','wg_lan','wg_internet','wg_profiles6_enabled','wg_profiles6_disable_confirm','wg_lan_to_vpn'] as $key)if(isset($_POST[$key])&&$_POST[$key]!=='1')$err=true;
             if($err||$_POST['_form_complete']!=='1'||!preg_match('/^[a-f0-9]{64}$/D',$_POST['rev6'])||!in_array($_POST['mode'],['host','router'],true)){flash('Modulo IPv6 incompleto o non valido: nessuna modifica.','err');break;}
             $V['acl6_schedule']=trim($_POST['acl6_schedule']);
+            $V['time_gate6']=trim($_POST['time_gate6']);
             $V['wg_profiles6']=$_POST['wg_profiles6'];$V['wg_profiles6_enabled']=(isset($_POST['wg_profiles6_enabled'])||iptm_wg_profiles4_enabled($S))?1:0;
             if(!empty($V['wg_profiles6'])&&!$V['wg_profiles6_enabled']){flash('Attivare i profili IPv6 oppure rimuoverli prima di disattivare.','err');break;}
             $prevV=array_replace(v6_def(),is_array($S['v6']??null)?$S['v6']:[]);
+            if(($prevV['time_gate6']??'')!==''&&$prevV['time_gate6']!==$V['time_gate6']&&($_POST['time_gate6_confirm']??null)!=='1'){flash('Confermare modifica dei limiti temporali IPv6.','err');break;}
             if(($prevV['acl6_schedule']??'')!==''&&$prevV['acl6_schedule']!==$V['acl6_schedule']&&($_POST['acl6_change_confirm']??null)!=='1'){flash('Confermare la modifica delle restrizioni temporali IPv6.','err');break;}
             if(iptm_wg6_required($prevV,[])&&!$V['wg_profiles6_enabled']&&$V['wg_profiles6']===''&&($_POST['wg_profiles6_disable_confirm']??'')!=='1'){flash('Confermare esplicitamente la disattivazione delle restrizioni IPv6.','err');break;}
 
