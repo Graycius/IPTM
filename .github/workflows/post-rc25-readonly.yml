@@ -1,14 +1,14 @@
-name: Post-RC25 read-only regression
+name: RC37 regression and distribution verification
 on:
   push:
     branches:
-      - develop/rc25-diagnostica-avanzata
+      - release/rc37
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   regression:
-    if: github.ref == 'refs/heads/develop/rc25-diagnostica-avanzata'
+    if: github.ref == 'refs/heads/release/rc37'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -85,22 +85,12 @@ jobs:
         run: bash tests/proxyarp_kernel_lab.sh
       - name: Real isolated VRRP IPv4 failover
         run: bash tests/vrrp_kernel_lab.sh
-      - name: Build source snapshot (not installable)
+      - name: Verify published RC37 archive and installer
         run: |
-          mkdir -p /tmp/iptm-source
-          git archive --format=zip --output=/tmp/iptm-source/IPTM-post-RC25-sources.zip HEAD
-          cd /tmp/iptm-source && sha256sum IPTM-post-RC25-sources.zip > SHA256.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: IPTM-post-RC25-source-snapshot
-          path: /tmp/iptm-source/
-      - name: Build and verify RC27 candidate native update and clean setup
-        run: python3 tools/build_rc26.py /tmp/iptm-rc27
-      - uses: actions/upload-artifact@v4
-        with:
-          name: IPTM-RC27-candidate-packages
-          path: /tmp/iptm-rc27/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: IPTM-RC27-SHA256
-          path: /tmp/iptm-rc27/SHA256.txt
+          python3 tools/verify_rc37_distribution.py
+          mkdir -p /tmp/iptm-rc37-setup
+          unzip -q releases/IPTM_7.0.0_RC37_SETUP_COMPLETO.zip -d /tmp/iptm-rc37-setup
+          bash /tmp/iptm-rc37-setup/install.sh --verify-only
+          sudo -n python3 -B /tmp/iptm-rc37-setup/setup/test_setup.py
+      - name: RC37 QoS companion regressions
+        run: python3 -B tests/rc37_qos_companions_test.py
