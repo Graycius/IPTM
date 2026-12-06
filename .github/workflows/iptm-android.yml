@@ -40,10 +40,10 @@ jobs:
       - name: Verifica firma e SHA256
         run: |
           mkdir -p dist
-          cp mobile/app/build/outputs/apk/debug/app-debug.apk dist/IPTM-Mobile-1.0.0-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/IPTM-Mobile-1.0.0-debug.apk
+          cp mobile/app/build/outputs/apk/debug/app-debug.apk dist/IPTM-Mobile-1.0.1-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/IPTM-Mobile-1.0.1-debug.apk
           cd dist
-          sha256sum IPTM-Mobile-1.0.0-debug.apk > SHA256SUMS.txt
+          sha256sum IPTM-Mobile-1.0.1-debug.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: IPTM-Mobile-APK
