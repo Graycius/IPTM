@@ -851,6 +851,9 @@ function pg_forward(): void {
 function iptm_access_card($index,array $policy): string {
     $key='a['.$index.']';
     $body='<section class="card iptm-policy-editor"><h3>Criterio di accesso</h3><div class="ops">'.iptm_edit_check($key.'[on]','Attivo',!empty($policy['on'])).iptm_edit_check($key.'[del]','Elimina').'</div>';
+    $id=$policy['id']??'';if(!is_string($id))$id='';
+    $body.='<input type="hidden" name="'.h($key.'[id]').'" value="'.h($id).'">';
+    if($id!=='')$body.='<p class="mut">ID criterio: <code>'.h($id).'</code></p>';
     $body.='<label class="fl">Nome'.iptm_edit_text($key.'[name]','Nome',$policy['name']??'').'</label><label class="fl">Client (IP, rete, intervallo, MAC)'.iptm_edit_text($key.'[clients]','Client',$policy['clients']??'','Uno per riga; vuoto = tutta la LAN',true).'</label><fieldset><legend>Giorni</legend>';
     $days=(array)($policy['days']??[]);foreach(DAYS as $id=>$day)$body.=iptm_edit_check($key.'[days][]',(string)$day,!$days||in_array($id,$days,true),(string)$id);
     $body.='</fieldset><div class="row"><label class="fl">Dalle'.iptm_edit_text($key.'[from]','Dalle',($policy['from']??'')?:'00:00').'</label><label class="fl">Alle'.iptm_edit_text($key.'[to]','Alle',($policy['to']??'')?:'24:00').'</label></div><fieldset><legend>Servizi da bloccare</legend>';

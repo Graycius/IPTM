@@ -24,6 +24,7 @@ jobs:
           php tests/acl_calendar_test.php
           php tests/counter_observations_test.php
           php tests/security_overlap_test.php
+          php tests/acl_identity_test.php
       - name: Aggregate observer tests
         run: python3 tests/aggregate_observer_test.py
       - name: WAN runtime tests

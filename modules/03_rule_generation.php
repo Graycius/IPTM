@@ -1193,6 +1193,39 @@ function iptm_acl_calendar_fragments(array $segments,array $calendar): array {
     return array_map(static fn(string $s):string=>($s===''?'-m time':$s).$calendar['args'],$segments);
 }
 
+
+/** Stable settings identity for ACL groups. Not a kernel handle or rule index. */
+function iptm_acl_ids(array $rows): array {
+    $known=[];
+    foreach($rows as $row){
+        if(!is_array($row))throw new RuntimeException('ACL: criterio non valido.');
+        if(!array_key_exists('id',$row)||$row['id']==='')continue;
+        $id=$row['id'];
+        if(!is_string($id)||!preg_match('/^[a-f0-9]{32}$/D',$id)||isset($known[$id]))throw new RuntimeException('ACL: identificativo non valido o duplicato.');
+        $known[$id]=true;
+    }
+    return $known;
+}
+function iptm_acl_assign_id(mixed $id,array $known,array &$used): string {
+    if(!is_string($id))throw new RuntimeException('ACL: identificativo non valido.');
+    if($id!==''){
+        if(!preg_match('/^[a-f0-9]{32}$/D',$id)||!isset($known[$id])||isset($used[$id]))throw new RuntimeException('ACL: identificativo non riconosciuto o duplicato. Ricaricare la pagina.');
+    }else{
+        for($i=0;$i<8;$i++){
+            $id=bin2hex(random_bytes(16));
+            if(!isset($known[$id])&&!isset($used[$id]))break;
+        }
+        if(isset($known[$id])||isset($used[$id]))throw new RuntimeException('ACL: generazione identificativo non riuscita.');
+    }
+    $used[$id]=true;
+    return $id;
+}
+function iptm_acl_section_id(array $row,int $index): string {
+    $id=$row['id']??'';
+    if(!is_string($id)||($id!==''&&!preg_match('/^[a-f0-9]{32}$/D',$id)))throw new RuntimeException('ACL: identificativo non valido.');
+    return $id!==''?'acl-v1-'.$id:'acl-'.($index+1);
+}
+
 function acl_time(array $p): array {   // finestre orarie -> frammenti xt_time UTC
     $calendar=iptm_acl_calendar($p);
     $names = array_keys(DAYS); $rawDays=$p['days']??[];
@@ -2365,7 +2398,8 @@ function gen_sections(array $S): array {
     // ---------- restrizioni di accesso ai nuovi flussi (dopo la base conntrack)
     $aclTotal=0;
     if (count($S['acl'])>256) throw new RuntimeException('ACL: massimo 256 criteri.');
-    foreach ($S['acl'] as $i => $p) {
+    iptm_acl_ids($S['acl']);
+    foreach (array_values($S['acl']) as $i => $p) {
         if (!is_array($p)) throw new RuntimeException('ACL: criterio non valido.');
         if (empty($p['on'])) continue;
         foreach(['name','clients','custom','urls'] as $field)
@@ -2386,7 +2420,7 @@ function gen_sections(array $S): array {
         if(!empty($p['urls']))$warn[]='ACL parole chiave: confronto sul singolo pacchetto in chiaro; non filtra URL HTTPS né ricostruisce stream TCP.';
         $r = ['# Criterio: ' . ($p['name'] ?: 'senza nome')];
         foreach ($cl as $c) foreach ($times as $t) foreach ($tg as $f) $r[] = $J('-A FORWARD', $c, $t, $f, '-j DROP');
-        $add('acl-' . ($i + 1), 'Restrizione: ' . ($p['name'] ?: 'criterio ' . ($i + 1)), 'filter', 'FORWARD', 'top', 7, $r);
+        $add(iptm_acl_section_id($p,$i), 'Restrizione: ' . ($p['name'] ?: 'criterio ' . ($i + 1)), 'filter', 'FORWARD', 'top', 7, $r);
     }
     // ---------- catene WAN (solo interfaccia unica)
     $cn = ['filter|INPUT|i' => 'IPTM-WAN-IN', 'filter|FORWARD|i' => 'IPTM-WAN-FWI', 'filter|FORWARD|o' => 'IPTM-WAN-FWO', 'nat|PREROUTING|i' => 'IPTM-WAN-PRE'];
@@ -2626,7 +2660,7 @@ function iptm_filter_phase(string $id): int {
     if (isset($exact[$id])) return $exact[$id];
     if (preg_match('/^(?:fqb-[a-z0-9]{1,12}|iot-(?:[0-9a-f]{12}|g[1-9][0-9]*))$/D', $id))
         return IptmFilterPhase::THREAT_BLOCK;
-    if (preg_match('/^acl-[1-9][0-9]*$/D', $id)) return IptmFilterPhase::SERVICE_REVOKE;
+    if (preg_match('/^acl-(?:[1-9][0-9]*|v1-[a-f0-9]{32})$/D', $id)) return IptmFilterPhase::SERVICE_REVOKE;
     if (preg_match('/^zone-revoke-[A-Za-z0-9_.-]*-(?:input|forward)$/D', $id))
         return IptmFilterPhase::ZONE_REVOKE;
     throw new RuntimeException('Fase firewall non registrata: '.$id.'. Bozza precedente conservata.');

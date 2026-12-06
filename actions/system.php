@@ -103,7 +103,7 @@ case 'sec_preset': {
                 }
             }
             if ($sec === 'access') {
-                $rows = [];
+                $rows = [];$knownAcl=iptm_acl_ids((array)($S['acl']??[]));$usedAcl=[];
                 foreach ((array)($_POST['a'] ?? []) as $r) {
                     if (!is_array($r) || !empty($r['del'])) continue;
                     $bad=false;
@@ -120,6 +120,7 @@ case 'sec_preset': {
                     if ($x['name'] === '' && $x['clients'] === '' && !$x['svc'] && $x['custom'] === '' && $x['urls'] === '') continue;   // riga vuota del form: non è un criterio
                     [, $bad] = acl_clients($x['clients'],$S);
                     if (!v_ok('name', $x['name']) || !v_ok('time', $x['from']) || !v_ok('time', $x['to']) || $bad) { $err[] = 'criterio «' . $x['name'] . '»' . ($bad ? ' (client non valido: ' . $bad[0] . ')' : ''); continue; }
+                    try{$x['id']=iptm_acl_assign_id(array_key_exists('id',$r)?$r['id']:'',$knownAcl,$usedAcl);}catch(RuntimeException $e){$err[]=$e->getMessage();continue;}
                     $rows[] = $x;
                 }
                 $S['acl'] = $rows;
