@@ -10,6 +10,20 @@ IPTM riunisce in un'unica interfaccia gli strumenti di amministrazione di un gat
 
 *Diagrammi funzionali illustrativi; non sono screenshot dell'interfaccia.*
 
+## Versione corrente — 7.0.0 RC25 (6.99.25)
+
+Release candidata del 6 dicembre 2026. La RC25 consolida le modifiche RC23–RC24 e corregge la gestione della contesa durante la preparazione degli IPSet.
+
+| Area | Novità |
+| --- | --- |
+| IPSet MAC e blacklist | Attesa monotona fino a 90 secondi per il lock di pubblicazione, snapshot e cache; controllo delle transazioni pendenti prima e dopo l'acquisizione. Nessun retry delle operazioni mutanti. |
+| Diagnostica e recovery | Distinzione tra esito del probe in namespace e preparazione effettiva sull'host; codice 75 per contesa persistente; timeout PHP coordinati e budget snapshot corretto. |
+| Anti-spoofing IPv4/IPv6 | Analisi delle tabelle di routing non predefinite, sovrapposizioni e multipath; verifica dei vincoli e della precedenza prima di applicazione e conferma. |
+| Analisi semantica | Copertura conservativa mediante unioni di intervalli di porte, stati conntrack e flag TCP; evidenze per riga e segnalazione dei predicati non modellati. Nessuna eliminazione automatica delle regole. |
+| Concorrenza | Lock protetti delle bozze IPv4/IPv6, controlli del journal e delle revisioni prima della conferma. |
+
+L'aggiornamento non applica automaticamente nuove policy firewall. Per la cronologia completa consultare il [CHANGELOG](CHANGELOG.md).
+
 ## Funzionalità
 
 | Area | Descrizione |
@@ -86,6 +100,17 @@ Per la RC25 è disponibile il [Native Update cumulativo da 6.99.23/6.99.24](rele
 
 Prima di aggiornare, salvare le configurazioni e completare eventuali transazioni di recupero pendenti. Il manifest Native Update verifica la coerenza e le impronte dei file; non equivale a una firma digitale dell'autore. Non utilizzare archivi non verificati.
 
+### Diagnostica dopo l'aggiornamento
+
+Se la preparazione degli IPSet fallisce con una contesa del lock (codice 75 o errore di risorsa temporaneamente non disponibile):
+
+1. Verificare dalla console lo stato delle operazioni pendenti e del recupero.
+2. Non cancellare manualmente i lock, i journal o gli insiemi già referenziati dalle regole attive.
+3. Attendere la conclusione delle operazioni concorrenti prima di avviare una nuova prova dalla console web.
+4. Se l'errore persiste, raccogliere la diagnostica della fase effettivamente fallita e aprire una segnalazione.
+
+Un probe riuscito in namespace isolato dimostra soltanto il comportamento verificato dal test sintetico; non certifica la preparazione degli insiemi sull'host, le policy complete o il rollback del gateway.
+
 ## Struttura del progetto
 
 ```text
@@ -103,6 +128,8 @@ releases/     Archivi RC25 e impronte SHA256
 ## Sicurezza e limiti
 
 IPTM opera su configurazioni di sistema privilegiate. I controlli di input, le autorizzazioni, gli snapshot, i journal e i lock riducono i rischi delle operazioni gestite, ma non garantiscono l'atomicità rispetto a modifiche effettuate da programmi esterni.
+
+Restano da verificare sul sistema reale la coesistenza dei servizi esterni, il recupero dopo interruzioni e la compatibilità kernel. La segmentazione VLAN dispone di strumenti di pianificazione e trial L2, ma non costituisce provisioning coordinato completo di DHCP, routing, firewall e switch. L'anti-spoofing L3 non autentica le sorgenti sulla stessa LAN; l'analisi semantica non dimostra l'equivalenza di tutte le policy dinamiche.
 
 Il software non sostituisce un collaudo sul gateway effettivo. Prima dell'uso in produzione verificare compatibilità del kernel, routing, accesso amministrativo, ripristino IPv4/IPv6, shaping e coesistenza con i servizi installati. La classificazione per porte e DSCP non costituisce riconoscimento applicativo Layer 7. Non è dichiarata una certificazione WCAG o di sicurezza.
 
