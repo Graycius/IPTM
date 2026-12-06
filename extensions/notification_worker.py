@@ -112,7 +112,7 @@ def validate_job(job,now):
         raise ValueError('Tempi job non validi')
     if not isinstance(job.get('config_sha'),str) or not re.fullmatch(r'[0-9a-f]{64}',job['config_sha']):
         raise ValueError('Impronta job non valida')
-    if job.get('kind') not in (None,INCIDENT_KIND):raise ValueError('Tipo job non valido')
+    if job.get('kind') not in (None,*AUTO_KINDS):raise ValueError('Tipo job non valido')
     channels=job.get('channels')
     if channels is not None and (not isinstance(channels,list) or not channels or len(channels)>2 or any(not isinstance(x,str) or x not in ('Telegram','Webhook') for x in channels) or len(set(channels))!=len(channels)):
         raise ValueError('Canali job non validi')
@@ -122,6 +122,9 @@ def validate_job(job,now):
 # Opt-in incident notifications, independent of dashboard requests.
 # Use the same thresholds and discontinuity rules as the PHP local report.
 INCIDENT_KIND='ct_incident'
+MONITOR_KIND='monitor_health'
+MONITOR_STATE='monitor-health.state'
+AUTO_KINDS=(INCIDENT_KIND,MONITOR_KIND)
 INCIDENT_STATE='ct-incident.state'
 
 def incident_events(samples, now):
@@ -154,13 +157,13 @@ def incident_events(samples, now):
         return []
     return events
 
-def incident_enabled(data, c):
+def incident_enabled(data, c, kind=INCIDENT_KIND):
     # Require explicit consent and agreement of both saved config sources.
     # A partially completed save cannot redirect an incident to old credentials.
     try:
         s=json.loads(safe_read(data/'settings.json',2097152))
         n=s.get('notify') if isinstance(s,dict) else None
-        if not isinstance(n,dict) or not isinstance(n.get('ev'),list) or INCIDENT_KIND not in n['ev']:
+        if not isinstance(n,dict) or not isinstance(n.get('ev'),list) or kind not in AUTO_KINDS or kind not in n['ev']:
             return False
         return bool(c.get('tg_token') or c.get('webhook')) and all(isinstance(n.get(k,''),str) and n.get(k,'')==c.get(k,'') for k in ('tg_token','tg_chat','webhook'))
     except (OSError,ValueError,TypeError):
@@ -206,11 +209,85 @@ def incident_prepare(data,d,c,now):
         put(path,cursor)
     put(path,cursor)
 
+
+def monitor_observation(data,now):
+    try:
+        samples=json.loads(safe_read(data/'aggregate-observations.json',2097152))
+        if not isinstance(samples,list) or not samples or len(samples)>288:
+            return False
+        previous=0
+        for row in samples:
+            if not isinstance(row,dict) or type(row.get('at')) is not int or row['at']<=previous:
+                return False
+            previous=row['at']
+        s=samples[-1]
+        boot=safe_boot()
+        return (boot is not None and s.get('boot')==boot and
+                -60<=now-s['at']<=900 and type(s.get('ct')) is int and s['ct']>=0 and
+                type(s.get('max')) is int and s['max']>0)
+    except (OSError,ValueError,TypeError):
+        return False
+
+def safe_boot():
+    try:
+        with open('/proc/sys/kernel/random/boot_id','r',encoding='ascii') as f:
+            value=f.read(80).strip()
+        return value if re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',value) else None
+    except (OSError,ValueError):
+        return None
+
+def monitor_step(old, healthy, now):
+    # Confirm a sustained condition, not multiple worker invocations in one minute.
+    result=dict(old); wanted='healthy' if healthy else 'unavailable'
+    if result['candidate']!=wanted:
+        result.update(candidate=wanted,since=now)
+    event=None
+    if result['status']!=wanted and now-result['since']>=300:
+        if wanted=='unavailable':
+            event='unavailable'
+        elif result['status']=='unavailable':
+            event='restored'
+        result['status']=wanted
+    return result,event
+
+def monitor_prepare(data,d,c,now):
+    path=d/MONITOR_STATE
+    if not incident_enabled(data,c,MONITOR_KIND):
+        path.unlink(missing_ok=True)
+        return
+    fp=hashlib.sha256(json.dumps(c,sort_keys=True).encode()).hexdigest()
+    try:
+        old=json.loads(safe_read(path,4096))
+        if (not isinstance(old,dict) or set(old)!={'fingerprint','status','candidate','since','last'} or
+            old['status'] not in ('unknown','healthy','unavailable') or
+            old['candidate'] not in ('unknown','healthy','unavailable') or
+            not all(type(old[k]) is int for k in ('since','last')) or
+            not 0<old['since']<=old['last']<=now+60):
+            raise ValueError('invalid monitor cursor')
+    except FileNotFoundError:
+        old=None
+    # After an extended worker gap or clock reversal discard continuity evidence,
+    # retaining the last notified state only for the same destination.
+    if old is None or old['fingerprint']!=fp:
+        old={'fingerprint':fp,'status':'unknown','candidate':'unknown','since':now,'last':now}
+    elif now<old['last'] or now-old['last']>900:
+        old.update(candidate='unknown',since=now,last=now)
+    new,event=monitor_step(old,monitor_observation(data,now),now)
+    new['last']=now
+    if event:
+        msg=('IPTM: campioni conntrack assenti, obsoleti o non validi; monitoraggio non disponibile.'
+             if event=='unavailable' else
+             'IPTM: acquisizione conntrack nuovamente disponibile; verificare lo stato di occupazione.')
+        if not enqueue(data,msg,kind=MONITOR_KIND,expected=fp):
+            # Preserve candidate duration for retry, not a false delivered state.
+            new['status']=old['status']
+    put(path,new)
+
 def enqueue(data,msg,*,kind=None,expected=None):
     c=config(data) if (data/'notify.env').exists() else {}
     if not c.get('tg_token') and not c.get('webhook'): return kind is None
-    if kind not in (None,INCIDENT_KIND): raise ValueError('invalid event type')
-    if kind==INCIDENT_KIND and not incident_enabled(data,c): return False
+    if kind not in (None,*AUTO_KINDS): raise ValueError('invalid event type')
+    if kind in AUTO_KINDS and not incident_enabled(data,c,kind): return False
     fingerprint=hashlib.sha256(json.dumps(c,sort_keys=True).encode()).hexdigest()
     if expected is not None and expected!=fingerprint:return False
     d=queue_dir(data)
@@ -238,13 +315,16 @@ def drain(data,delivery=deliver):
         try:incident_prepare(data,d,c,now)
         except (OSError,ValueError,TypeError):
             print('IPTM notifica: monitoraggio incidenti non disponibile',file=sys.stderr)
+        try:monitor_prepare(data,d,c,now)
+        except (OSError,ValueError,TypeError):
+            print('IPTM notifica: controllo disponibilita monitor non riuscito',file=sys.stderr)
         processed=0
         for path in sorted(d.glob('*.json'))[:MAX_JOBS]:
             try:
                 job=validate_job(json.loads(safe_read(path)),now)
             except (OSError,ValueError,TypeError,KeyError):
                 path.unlink(missing_ok=True); record(d,'worker','invalid'); print('IPTM notifica: job non valido eliminato',file=sys.stderr); continue
-            if job.get('kind')==INCIDENT_KIND and not incident_enabled(data,c):
+            if job.get('kind') in AUTO_KINDS and not incident_enabled(data,c,job['kind']):
                 path.unlink();record(d,'worker','cancelled');continue
             if job.get('config_sha')!=fingerprint:
                 path.unlink(); record(d,'worker','cancelled'); print('IPTM notifica: destinazione cambiata, job annullato',file=sys.stderr); continue

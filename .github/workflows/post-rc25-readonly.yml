@@ -42,3 +42,5 @@ jobs:
         run: python3 tests/automatic_device_test.py
       - name: Incident notification tests
         run: python3 tests/incident_notification_test.py
+      - name: Monitor availability tests
+        run: python3 tests/monitor_health_test.py
