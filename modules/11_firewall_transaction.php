@@ -210,7 +210,10 @@ function iptm_managed_policy_integrity(string $text,array $S,string $family): st
     if(($bad=iptm_vpn_guard_integrity($text,$S,(int)$family))!=='')return $bad;
     if(($bad=iptm_host_egress_integrity($text,$S,(int)$family))!=='')return $bad;
     if(($bad=iptm_antispoof_integrity($text,$S,(int)$family))!=='')return $bad;
-    if($family==='6')return iptm_wg6_integrity($text,$S);
+    if($family==='6'){
+        if(($bad=iptm_acl6_integrity($text,$S))!=='')return $bad;
+        return iptm_wg6_integrity($text,$S);
+    }
     foreach(['iptm_wg_profiles4_integrity','iptm_aggregate_integrity','iptm_mac_opt_integrity'] as $verify)
         if(($bad=$verify($text,$S))!=='')return $bad;
     return '';
@@ -786,7 +789,7 @@ function revert_pending(?string $expectedTxid = null): string {
     return '';
 }
 
-function v6_def(): array { return ['on' => 0, 'mode' => 'host', 'lan_if' => '', 'wan_if' => '', 'lan_prefix' => 'fe80::/10', 'icmp' => 1, 'dhcp6' => 1, 'ssh' => 1, 'ssh_port' => 22, 'ports' => '', 'log' => 0, 'crowdsec' => 0, 'cs_sets' => '', 'bogon' => 1, 'ssh_rl' => 1, 'invalid' => 1, 'rpfilter' => 0, 'dot_block' => 0, 'quic_block' => 0, 'wg_on' => 0, 'wg_if' => 'wg0', 'wg_prefix' => '', 'wg_profiles6' => '', 'wg_profiles6_enabled' => 0, 'wg_port' => 51820, 'wg_input' => 0, 'wg_lan' => 1, 'wg_internet' => 0, 'wg_lan_to_vpn' => 0]; }
+function v6_def(): array { return ['acl6_schedule'=>'', 'on' => 0, 'mode' => 'host', 'lan_if' => '', 'wan_if' => '', 'lan_prefix' => 'fe80::/10', 'icmp' => 1, 'dhcp6' => 1, 'ssh' => 1, 'ssh_port' => 22, 'ports' => '', 'log' => 0, 'crowdsec' => 0, 'cs_sets' => '', 'bogon' => 1, 'ssh_rl' => 1, 'invalid' => 1, 'rpfilter' => 0, 'dot_block' => 0, 'quic_block' => 0, 'wg_on' => 0, 'wg_if' => 'wg0', 'wg_prefix' => '', 'wg_profiles6' => '', 'wg_profiles6_enabled' => 0, 'wg_port' => 51820, 'wg_input' => 0, 'wg_lan' => 1, 'wg_internet' => 0, 'wg_lan_to_vpn' => 0]; }
 function v6_get(): string {
     $f = DATA_DIR . '/draft6.rules';
     $s = iptm_read_local_state($f, 4194304, true);
@@ -1045,6 +1048,63 @@ function iptm_wg6_live_guard(array $S): string {
     if(iptm_wg6_integrity($live,$S,true)!=='')return 'Profili VPN: applicare prima la bozza IPv6 con i profili corrispondenti. La guardia IPv6 attiva non coincide con la configurazione; nessuna applicazione IPv4.';
     return '';
 }
+
+/** IPv6 scheduled LAN forwarding restrictions. No grants, no DNS/host/L2 claim.
+ * One line: source|tcp/udp|ports|days|from|to|startUTC|endUTC.
+ */
+function iptm_acl6_plan(array $V): array {
+    $raw=$V['acl6_schedule']??'';
+    if(!is_string($raw)||strlen($raw)>8192)throw new RuntimeException('ACL IPv6: elenco non valido.');
+    if(trim($raw)==='')return [];
+    $lan=$V['lan_if']??'';$wan=$V['wan_if']??'';
+    if(($V['mode']??'')!=='router'||empty($V['on'])||!is_string($lan)||!is_string($wan)||!iptm_policy_interface($lan)||$lan===$wan)throw new RuntimeException('ACL IPv6: serve modalità router con LAN distinta.');
+    $prefixes=iptm_vpn_guard_scopes($V['lan_prefix']??'',6,false);
+    $lines=preg_split('/\r?\n/',trim($raw));if(count($lines)>32)throw new RuntimeException('ACL IPv6: massimo 32 righe.');
+    $out=[];
+    foreach($lines as $line){
+        if(trim($line)==='')continue;
+        $fields=array_map('trim',explode('|',$line));
+        if(count($fields)!==8)throw new RuntimeException('ACL IPv6: occorrono otto campi per riga.');
+        [$source,$proto,$ports,$days,$from,$to,$start,$end]=$fields;
+        $sources=iptm_vpn_guard_scopes($source,6);
+        if(count($sources)!==1||!in_array($proto,['tcp','udp'],true)||$ports===''||!v_ok('ports',$ports))throw new RuntimeException('ACL IPv6: sorgente, protocollo o porte non validi.');
+        $net=$sources[0];[$ip,$bits]=explode('/',$net,2);$bits=(int)$bits;
+        if(!(($bits>=3&&iptm_prefix_contains_host('2000::/3',$ip))||($bits>=7&&iptm_prefix_contains_host('fc00::/7',$ip))))throw new RuntimeException('ACL IPv6: sorgente non unicast globale/ULA.');
+        $inside=false;foreach($prefixes as $p){$len=(int)explode('/',$p,2)[1];if($bits>=$len&&iptm_prefix_contains_host($p,$ip)){$inside=true;break;}}
+        if(!$inside)throw new RuntimeException('ACL IPv6: sorgente fuori dai prefissi LAN configurati.');
+        if($days!=='*'&&$days==='')throw new RuntimeException('ACL IPv6: indicare giorni oppure *.');
+        $times=acl_time(['time_basis'=>'utc','days'=>$days==='*'?[]:explode(',',$days),'from'=>$from,'to'=>$to,'active_from'=>$start,'active_until'=>$end]);
+        $port=port_opt($ports);
+        foreach($times as $time){
+            $rule=implode(' ',array_filter(["-A FORWARD -i $lan -s $net -p $proto",$port,$time,'-j DROP'],static fn($x)=>$x!==''));
+            $out[$rule]=$rule;
+        }
+    }
+    if(count($out)>256)throw new RuntimeException('ACL IPv6: espansione eccessiva.');
+    return array_values($out);
+}
+/** Refuse missing rules and potential bypass before the final scheduled DROP.
+ * This intentionally compares draft syntax, not arbitrary kernel normalization.
+ */
+function iptm_acl6_integrity(string $text,array $S): string {
+    try{
+        $V=array_replace(v6_def(),is_array($S['v6']??null)?$S['v6']:[]);
+        $rules=iptm_acl6_plan($V);if(!$rules)return '';
+        $filter=iptm46_index($text)['filter'];$pending=array_fill_keys($rules,true);$counts=array_fill_keys($rules,0);
+        foreach($filter['FORWARD']['rules']??[] as $r){
+            if(isset($counts[$r])){$counts[$r]++;unset($pending[$r]);continue;}
+            if(!$pending)continue;
+            if(!preg_match('/^-A FORWARD (.+)$/D',$r,$m)||!iptm_antispoof_is_jump($m[1]))throw new RuntimeException('precedenza non verificabile');
+            $target=iptm_shadow_target($m[1]);
+            if(in_array($target,['DROP','REJECT','LOG','NFLOG','ULOG'],true))continue;
+            if($target!==null&&iptm_antispoof_deny_chain($target,$filter))continue;
+            throw new RuntimeException('possibile bypass prima della restrizione');
+        }
+        if($pending||array_filter($counts,static fn($n)=>$n!==1))throw new RuntimeException('regola mancante o duplicata');
+        return '';
+    }catch(Throwable $e){return 'ACL IPv6 temporali: '.$e->getMessage().'. Rigenera e verifica la bozza.';}
+}
+
 function v6_gen(array $V,array $iotPolicies=[],array $iotExceptions=[],array $protocolExceptions=[]): string {
     $V = array_replace(v6_def(),$V);
     foreach (['on','icmp','dhcp6','ssh','log','crowdsec','bogon','ssh_rl','invalid','rpfilter','dot_block','quic_block','wg_on','wg_input','wg_lan','wg_internet','wg_profiles6_enabled','wg_lan_to_vpn'] as $flag)
@@ -1106,6 +1166,7 @@ function v6_gen(array $V,array $iotPolicies=[],array $iotExceptions=[],array $pr
         foreach($counts as $id=>$count)if(!empty($V[$id.'_block'])&&!$count)throw new RuntimeException('Eccezioni IPv6: blocco '.$id.' completamente rimosso; disattivarlo esplicitamente.');
     }
     array_push($L,...iptm_iot_v6_restrictions($V,$iotPolicies,$iotExceptions));
+    array_push($L,...iptm_acl6_plan($V));
     foreach ($core as $rules) array_push($L,...$rules['spi']);
     foreach ($core as $rules) array_push($L,...$rules['control']);
     // NDP/RA and DHCPv6 are control exceptions; do not require NEW.
