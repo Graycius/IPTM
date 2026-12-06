@@ -885,6 +885,7 @@ function pg_devices() {
     $classLabels = ['unknown' => 'Da riconoscere', 'iot' => 'IoT', 'trusted' => 'Fidato', 'guest' => 'Ospite'];
     $selectable = 0;
     if($admin){
+        iptm_device_history_panel();
         $findings=iptm_device_conflicts($rows);
         iptm_view_start('Verifica dispositivi','Riscontri sulle osservazioni ARP, DHCP e inventario MAC: non sono prove di spoofing. Nessuna quarantena automatica.');
         echo '<p>'.(int)$findings['total'].' indirizzi associati a MAC differenti nel campione; verificare lease obsoleti e segmenti sovrapposti.</p>';
@@ -1046,13 +1047,15 @@ function pg_ips() {
         [$c, $o] = priv('su-alerts', null, ['120']);
         $a = $c===0?ips_parse($o):[];
         if(($_SESSION['role']??'viewer')==='admin'){
-            iptm_view_start('Riscontri CrowdSec / Suricata','Corrispondenze esatte dell’IPv4 sorgente negli ultimi avvisi letti e nelle decisioni CrowdSec restituite. Non dimostrano causalità, contemporaneità o applicazione effettiva del ban.');
+            iptm_view_start('Riscontri CrowdSec / Suricata','Corrispondenze IPv4/IPv6, inclusi intervalli CIDR, fra le sorgenti degli avvisi e le decisioni restituite. Non dimostrano causalità, contemporaneità o applicazione effettiva del ban.');
             [$csRc,$csRaw]=priv('cs-decisions');
             if($c!==0||$csRc!==0)iptm_view_error('Almeno una fonte non disponibile: confronto non eseguito.');
             else{
-                $overlap=iptm_security_overlap($a,iptm_cs_decision_rows($csRaw));
-                echo '<p>'.(int)$overlap['total'].' indirizzi in comune nel campione. Sono esclusi CIDR e IPv6; nessuna decisione viene creata.</p>';
-                if($overlap['rows'])iptm_view_table(['IPv4 sorgente','Avvisi Suricata','Decisioni CrowdSec'],$overlap['rows'],'Riscontri osservati (massimo 50)');
+                try{
+                    $overlap=iptm_security_overlap_dual($a,iptm_cs_decision_rows($csRaw));
+                    echo '<p>'.(int)$overlap['total'].' indirizzi in comune; '.(int)$overlap['excluded'].' decisioni non interpretabili come IP/CIDR. Nessuna decisione viene creata.</p>';
+                    if($overlap['rows'])iptm_view_table(['IP sorgente','Avvisi Suricata','Decisioni corrispondenti'],$overlap['rows'],'Riscontri osservati (massimo 50)');
+                }catch(Throwable $e){iptm_view_error('Confronto non disponibile: campione non valido o troppo grande.');}
             }
             iptm_view_end();
         }
@@ -1752,5 +1755,25 @@ function iptm_counter_history_panel(): void {
         }
         echo '<p class=mut>Impronta SHA-256 del testo e tabella + occorrenza duplicato: non è un UUID persistente dopo una modifica. Occupazione conntrack non equivale a flussi storici.</p>';
     }catch(Throwable $e){iptm_view_error('Storico non leggibile o non valido. L’archivio non viene sostituito automaticamente.');}
+    iptm_view_end();
+}
+
+function iptm_device_history_panel(): void {
+    if(($_SESSION['role']??'viewer')!=='admin')return;
+    iptm_view_start('Storico associazioni IP/MAC','Acquisizione manuale dall’inventario MAC; massimo 12 campioni, 7 giorni al nuovo salvataggio, intervallo minimo 5 minuti. Cache e lease possono essere obsoleti. Nessuna quarantena automatica.');
+    iptm_view_form('devices','device_history_capture');iptm_view_submit('Registra osservazione');
+    iptm_view_form('devices','device_history_clear');
+    echo '<label><input type="checkbox" name="confirm_clear" value="1" required> Confermo la cancellazione dello storico locale</label>';
+    iptm_view_submit('Cancella storico','d');
+    try{
+        $h=iptm_device_history_read();$rows=[];
+        foreach($h as $s)$rows[]=[date('Y-m-d H:i:s',$s['at']),count($s['items'])];
+        iptm_view_table(['Ora locale','MAC associati a IP'],array_reverse($rows),'Campioni salvati');
+        if(count($h)>=2){
+            $d=iptm_device_changes($h[count($h)-2],$h[count($h)-1]);
+            echo '<p>'.(int)$d['total'].' variazioni fra gli ultimi due campioni. Non osservato non significa disconnesso.</p>';
+            if($d['rows'])iptm_view_table(['MAC','IP precedenti','IP successivi','Riscontro'],$d['rows'],'Variazioni (massimo 100)');
+        }
+    }catch(Throwable $e){iptm_view_error('Storico non disponibile o non valido.');}
     iptm_view_end();
 }

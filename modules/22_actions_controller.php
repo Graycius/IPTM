@@ -141,6 +141,8 @@ function iptm_action_registry(): array {
   'diag_manage' => 'diagnostics',
   'counter_capture' => 'diagnostics',
   'counter_clear' => 'diagnostics',
+  'device_history_capture' => 'diagnostics',
+  'device_history_clear' => 'diagnostics',
   'dns_pihole_export' => 'dns',
   'dns_pihole_import' => 'dns',
   'harden_apply' => 'system',

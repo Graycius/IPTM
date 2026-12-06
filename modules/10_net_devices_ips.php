@@ -95,3 +95,111 @@ function iptm_security_overlap(array $alerts,array $decisions): array {
     $rows=[];foreach(array_slice($results,0,50,true) as $ip=>$v)$rows[]=[$ip,$v['alerts'],$v['decisions']];
     return ['total'=>count($results),'rows'=>$rows];
 }
+
+/** Bounded dual-stack comparison. Decision ranges are indexed by prefix length;
+ * a match is only an overlap with a returned decision, not a confirmed ban. */
+function iptm_security_network(string $raw): ?array {
+    if(strlen($raw)>80)return null;
+    [$ip,$bits]=array_pad(explode('/',$raw,2),2,null);
+    if(!filter_var($ip,FILTER_VALIDATE_IP))return null;
+    $bin=inet_pton($ip);$width=strlen($bin)*8;
+    if($bits!==null&&(!preg_match('/^(?:0|[1-9][0-9]{0,2})$/D',$bits)||(int)$bits>$width))return null;
+    return [$bin,$bits===null?$width:(int)$bits];
+}
+function iptm_security_prefix_key(string $bin,int $bits): string {
+    $whole=intdiv($bits,8);$rem=$bits%8;
+    return bin2hex(substr($bin,0,$whole).($rem?chr(ord($bin[$whole])&(255<<(8-$rem))):''));
+}
+function iptm_security_overlap_dual(array $alerts,array $decisions): array {
+    if(count($alerts)>10000||count($decisions)>20000)throw new RuntimeException('Campione sicurezza oltre il limite.');
+    $idx=[];$excluded=0;
+    foreach($decisions as $d){
+        $n=is_string($d['ip']??null)?iptm_security_network($d['ip']):null;
+        if(!$n){$excluded++;continue;}
+        [$bin,$bits]=$n;$width=strlen($bin)*8;
+        $key=iptm_security_prefix_key($bin,$bits);
+        $idx[$width][$bits][$key]=($idx[$width][$bits][$key]??0)+1;
+    }
+    $counts=[];
+    foreach($alerts as $a){
+        $ip=$a['src']??null;
+        if(!is_string($ip)||!filter_var($ip,FILTER_VALIDATE_IP))continue;
+        $ip=inet_ntop(inet_pton($ip));$counts[$ip]=($counts[$ip]??0)+1;
+    }
+    $rows=[];
+    foreach($counts as $ip=>$count){
+        $bin=inet_pton($ip);$width=strlen($bin)*8;$matches=0;
+        foreach($idx[$width]??[] as $bits=>$keys)$matches+=$keys[iptm_security_prefix_key($bin,(int)$bits)]??0;
+        if($matches)$rows[]=[$ip,$count,$matches];
+    }
+    usort($rows,static fn($a,$b)=>($b[1]<=>$a[1])?:($b[2]<=>$a[2])?:strcmp($a[0],$b[0]));
+    return ['total'=>count($rows),'rows'=>array_slice($rows,0,50),'excluded'=>$excluded];
+}
+
+/** User-triggered observations, not proof of device presence or identity.
+ * No names, vendor strings, or payloads are persisted. */
+function iptm_device_observation(array $rows,int $at): array {
+    if($at<1||count($rows)>1000)throw new RuntimeException('Campione dispositivi oltre il limite.');
+    $items=[];
+    foreach($rows as $r){
+        $mac=$r['mac']??null;
+        if(!is_string($mac)||!preg_match('/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/D',$mac)||$mac==='00:00:00:00:00:00'||(hexdec(substr($mac,0,2))&1))continue;
+        $ips=$r['ips']??[];
+        if(!is_array($ips)||count($ips)>64)throw new RuntimeException('Troppi indirizzi per dispositivo.');
+        foreach($ips as $ip){
+            if(!is_string($ip)||!filter_var($ip,FILTER_VALIDATE_IP))continue;
+            $bin=inet_pton($ip);
+            // Link-local IPv6 cannot be compared without an interface scope.
+            if(strlen($bin)===16&&ord($bin[0])===0xfe&&(ord($bin[1])&0xc0)===0x80)continue;
+            $items[$mac][inet_ntop($bin)]=true;
+        }
+    }
+    $out=[];ksort($items,SORT_STRING);
+    foreach($items as $mac=>$set){$ips=array_keys($set);sort($ips,SORT_STRING);$out[$mac]=$ips;}
+    return ['at'=>$at,'items'=>$out];
+}
+function iptm_device_history_decode(string $raw): array {
+    if(strlen($raw)>2097152)throw new RuntimeException('Storico troppo grande.');
+    $h=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
+    if(!is_array($h)||!array_is_list($h)||count($h)>12)throw new RuntimeException('Storico non valido.');
+    $last=0;
+    foreach($h as $s){
+        if(!is_array($s)||!is_int($s['at']??null)||$s['at']<=$last||!is_array($s['items']??null)||count($s['items'])>1000)throw new RuntimeException('Campione non valido.');
+        $rows=[];foreach($s['items'] as $mac=>$ips){if(!is_array($ips)||!array_is_list($ips)||!$ips)throw new RuntimeException('Indirizzi non validi.');$rows[]=['mac'=>$mac,'ips'=>$ips];}
+        if(iptm_device_observation($rows,$s['at'])!==$s)throw new RuntimeException('Campione non canonico.');
+        $last=$s['at'];
+    }
+    return $h;
+}
+function iptm_device_changes(array $a,array $b): array {
+    if($a['at']>=$b['at'])throw new RuntimeException('Ordine campioni non valido.');
+    $rows=[];$keys=array_unique(array_merge(array_keys($a['items']),array_keys($b['items'])));sort($keys,SORT_STRING);
+    foreach($keys as $mac){
+        $old=$a['items'][$mac]??[];$new=$b['items'][$mac]??[];
+        if($old===$new)continue;
+        $rows[]=[$mac,implode(', ',$old),implode(', ',$new),!$old?'Nuova osservazione':(!$new?'Non osservato nel secondo campione':'Indirizzi variati')];
+    }
+    return ['total'=>count($rows),'rows'=>array_slice($rows,0,100)];
+}
+function iptm_device_history_read(): array {
+    return iptm_device_history_decode(iptm_read_local_state(DATA_DIR.'/device-observations.json',2097152)??'[]');
+}
+function iptm_device_history_write(bool $clear=false): void {
+    $lock=iptm_identity_lock(DATA_DIR.'/device-observations.lock');
+    try{
+        $h=[];
+        if(!$clear){
+            $h=iptm_device_history_read();$now=time();$last=$h?end($h):null;
+            if($last&&$now-$last['at']<300)throw new RuntimeException('Intervallo minimo 5 minuti.');
+            $inventory=iptm_security_read('mac-inventory');
+            if(($inventory['ok']??false)!==true||!is_array($inventory['devices']??null))throw new RuntimeException('Inventario non disponibile.');
+            $rows=iptm_devices_unified($inventory['devices'],[],[]);
+            $sample=iptm_device_observation($rows,$now);
+            if(!$sample['items'])throw new RuntimeException('Nessuna associazione IP/MAC valida: campione non registrato.');
+            $h=array_values(array_filter($h,static fn($s)=>$s['at']>$now-604800));
+            $h[]=$sample;$h=array_slice($h,-12);
+        }
+        $json=json_encode($h,JSON_THROW_ON_ERROR);
+        if(strlen($json)>2097152||!atomic_data_write(DATA_DIR.'/device-observations.json',$json,0600))throw new RuntimeException('Archivio non aggiornato.');
+    }finally{flock($lock,LOCK_UN);fclose($lock);}
+}

@@ -33,3 +33,14 @@ if(in_array($a,['counter_capture','counter_clear'],true)){
         }catch(Throwable $e){flash('Operazione sui campioni non riuscita. Verifica spazio, permessi, orologio e disponibilità dei contatori.','err');}
     }
 }
+
+if(in_array($a,['device_history_capture','device_history_clear'],true)){
+    $back='p=devices';
+    if(($_SESSION['role']??'viewer')!=='admin')flash('Operazione riservata agli amministratori.','err');
+    elseif($a==='device_history_clear'&&($_POST['confirm_clear']??null)!=='1')flash('Conferma cancellazione mancante.','err');
+    elseif(!audit('intento '.$a))flash('Registro audit non disponibile.','err');
+    else{
+        try{iptm_device_history_write($a==='device_history_clear');flash($a==='device_history_clear'?'Storico cancellato.':'Osservazione salvata.');}
+        catch(Throwable $e){flash('Operazione non riuscita: verificare inventario, archivio e intervallo minimo.','err');}
+    }
+}
