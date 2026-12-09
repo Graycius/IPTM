@@ -11,7 +11,13 @@ flock -n 9 || die 'Migrazione gia in corso'
 UNIT=suricata.service
 CFG=/etc/suricata/suricata/suricata.yaml
 OLD=$(dpkg-query -W -f='${Version}' suricata) || die 'Suricata non installata tramite DPKG'
-[[ $(dpkg-query -W -f='${Status}' suricata) = 'install ok installed' ]] || die 'Pacchetto precedente non integro'
+STATUS=$(dpkg-query -W -f='${Status}' suricata)
+case "$STATUS" in
+  'install ok installed') HELD=no ;;
+  'hold ok installed') HELD=yes ;;
+  *) die "Stato DPKG non valido: $STATUS" ;;
+esac
+printf 'Stato DPKG: %s (hold: %s)\n' "$STATUS" "$HELD"
 NEW='1:8.0.8-1~bpo13+2+atom3'
 printf 'Versione precedente: %s\nVersione target: %s\n' "$OLD" "$NEW"
 [[ $OLD != "$NEW" ]] || { echo 'Build Atom gia installata'; exit 0; }
@@ -91,12 +97,20 @@ mkdir old-extract
 cmp -s old-extract/usr/bin/suricata /usr/bin/suricata || die 'Il DEB atom2 non corrisponde al binario installato'
 rm -rf old-extract
 A=(--no-remove --no-install-recommends -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=60)
+if [[ $HELD = yes ]]; then A+=(--allow-change-held-packages); fi
 apt-get -s "${A[@]}" install "$RUN/new.deb" | tee plan.txt
-if grep -q '^Remv ' plan.txt || awk '/^Inst / && $2 !~ /^suricata(:amd64)?$/ {bad=1} END {exit !bad}' plan.txt; then die 'Piano modifica altri pacchetti installati: interrotto'; fi
+if grep -q '^Remv ' plan.txt || awk '/^(Inst|Conf) / && $2 !~ /^suricata(:amd64)?$/ {bad=1} END {exit !bad}' plan.txt; then die 'Piano modifica altri pacchetti installati: interrotto'; fi
 apt-get "${A[@]}" -y --download-only install "$RUN/new.deb"
 apt-get -s "${A[@]}" install "$RUN/new.deb" > plan-final.txt
 diff -u <(grep -E '^(Inst|Conf|Remv) ' plan.txt) <(grep -E '^(Inst|Conf|Remv) ' plan-final.txt) || die 'Piano cambiato'
 [[ $(dpkg-query -W -f='${Version}' suricata) = "$OLD" ]] || die 'Versione cambiata'
+restore_selection(){
+  if [[ $HELD = yes ]]; then
+    apt-mark hold suricata
+  else
+    apt-mark unhold suricata
+  fi
+}
 restore(){ tar --acls --xattrs --numeric-owner -C / -xzf "$RUN/config.tar.gz"; }
 rollback(){
   rc=$?; trap - EXIT INT TERM
@@ -106,9 +120,10 @@ rollback(){
   systemctl stop "$UNIT"
   apt-get "${A[@]}" --allow-downgrades -y install "$RUN/old/old.deb"; a=$?
   restore; b=$?
+  restore_selection; h=$?
   systemctl daemon-reload
   if [[ $ACTIVE = yes ]]; then systemctl start "$UNIT"; c=$?; else systemctl stop "$UNIT"; c=$?; fi
-  (( a == 0 && b == 0 && c == 0 )) || echo "ROLLBACK INCOMPLETO: $a/$b/$c"
+  (( a == 0 && b == 0 && c == 0 && h == 0 )) || echo "ROLLBACK INCOMPLETO: $a/$b/$c/$h"
   echo "Backup: $RUN"
   exit "$rc"
 }
@@ -143,6 +158,8 @@ if [[ $ACTIVE = yes ]]; then
 fi
 [[ -z $(dpkg --audit) ]]
 apt-get check
+[[ $(dpkg-query -W -f='${Version}' suricata) = "$NEW" ]] || die 'Versione finale inattesa'
+restore_selection
 trap - EXIT INT TERM
 echo "Aggiornamento completato. Backup: $RUN"
 echo 'Verificare traffico, log EVE e CrowdSec per almeno 48 ore. Nessuna modifica diretta a IPTM.'
