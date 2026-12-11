@@ -1,0 +1,35 @@
+name: Universal PDF Sign Windows
+on:
+  push:
+    branches: [universal-pdf-sign]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install Inno Setup if missing
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+      - name: Build and unit tests
+        shell: pwsh
+        run: ./build/Build-Windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UniversalPDFSign-0.2.0-Windows-x64-UNVALIDATED
+          path: |
+            dist/*Setup.exe
+            dist/SHA256SUMS.txt
+            package/
+          if-no-files-found: error

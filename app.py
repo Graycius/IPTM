@@ -1,0 +1,187 @@
+import json,os,queue,subprocess,sys,threading,tkinter as tk
+from pathlib import Path
+from tkinter import ttk,filedialog,messagebox,simpledialog
+import middleware as mw
+def worker(req):
+    cmd=[str(Path(sys.executable).parent.parent/'UniversalMiddleware'/'UniversalMiddleware.exe')] if getattr(sys,'frozen',False) else [sys.executable,str(Path(__file__).with_name('worker.py'))]
+    try:
+        p=subprocess.run(cmd,input=json.dumps(req).encode()+b'\n',stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=240,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    except subprocess.TimeoutExpired: raise RuntimeError('Tempo scaduto. Nessun nuovo tentativo automatico.') from None
+    if p.returncode: raise RuntimeError('Processo middleware arrestato.')
+    r=json.loads(p.stdout)
+    if not r['ok']: raise RuntimeError(r['error']+' — nessun tentativo automatico.')
+    return r['result']
+class App:
+    def __init__(self,root):
+        self.root=root; root.title('Universal PDF Sign 0.2.0'); root.geometry('1100x800'); root.minsize(800,650)
+        self.files=[]; self.rows=[]; self.roots=[]; self.buttons=[]; self.busy=False; self.q=queue.Queue()
+        self.status=tk.StringVar(value='Registrare un driver ufficiale e rilevare i certificati.')
+        self.profile=tk.StringVar(value='B-B'); self.tsa=tk.StringVar(); self.online=tk.BooleanVar(); self.protected=tk.BooleanVar(); self.visible=tk.BooleanVar(); self.position=tk.StringVar(value='1,36,36,236,96')
+        outer=ttk.Frame(root,padding=16); outer.pack(fill='both',expand=True)
+        ttk.Label(outer,text='Universal PDF Sign',font=('Segoe UI',22,'bold')).pack(anchor='w')
+        ttk.Label(outer,text='Firma locale • PKCS#11 • ATe Difesa • Anteprima tecnica non certificata').pack(anchor='w')
+        tabs=ttk.Notebook(outer); tabs.pack(fill='both',expand=True,pady=10)
+        sign=ttk.Frame(tabs,padding=12); dev=ttk.Frame(tabs,padding=12); val=ttk.Frame(tabs,padding=12)
+        for f,n in [(sign,'Firma PDF'),(dev,'Dispositivi e driver'),(val,'Verifica e fiducia')]: tabs.add(f,text=n)
+        self.btn(sign,'Seleziona PDF (anche multipli)',self.pick).pack(anchor='w')
+        self.docs=tk.Listbox(sign,height=4); self.docs.pack(fill='x',pady=5)
+        self.btn(sign,'Apri PDF selezionato',self.preview).pack(anchor='w')
+        self.tree=ttk.Treeview(sign,columns=('token','owner','issuer','expiry'),show='headings',selectmode='browse',height=6)
+        for c,n,w in [('token','Dispositivo',155),('owner','Titolare',260),('issuer','Emittente',260),('expiry','Scadenza',145)]: self.tree.heading(c,text=n); self.tree.column(c,width=w)
+        self.tree.pack(fill='both',expand=True,pady=6); self.btn(sign,'Rileva certificati',self.scan).pack(anchor='w')
+        opts=ttk.Frame(sign); opts.pack(fill='x',pady=5); opts.columnconfigure(1,weight=1)
+        ttk.Label(opts,text='Profilo').grid(row=0,column=0,sticky='w'); ttk.Combobox(opts,textvariable=self.profile,values=('B-B','B-T','B-LT','B-LTA'),state='readonly',width=12).grid(row=0,column=1,sticky='w')
+        ttk.Label(opts,text='TSA HTTPS').grid(row=1,column=0,sticky='w'); ttk.Entry(opts,textvariable=self.tsa).grid(row=1,column=1,sticky='ew')
+        ttk.Checkbutton(opts,text='Firma visibile',variable=self.visible).grid(row=2,column=0,sticky='w')
+        ttk.Entry(opts,textvariable=self.position).grid(row=2,column=1,sticky='ew')
+        ttk.Label(opts,text='Pagina (da 1), x1, y1, x2, y2 in punti PDF').grid(row=3,column=1,sticky='w')
+        ttk.Checkbutton(sign,text='PIN su lettore (se supportato)',variable=self.protected).pack(anchor='w')
+        ttk.Label(sign,text='Un PIN e una conferma per documento. Originali mai sovrascritti.').pack(anchor='w')
+        self.btn(sign,'Firma documenti…',self.start_sign).pack(anchor='e')
+        ttk.Label(dev,text='Autorizzare solo DLL ufficiali e verificate.').pack(anchor='w')
+        bar=ttk.Frame(dev); bar.pack(fill='x')
+        for n,f in [('Cerca driver',self.find),('Registra DLL',self.add),('Rimuovi driver',self.remove),('Rileva certificati',self.scan)]: self.btn(bar,n,f).pack(side='left',padx=3)
+        self.log=tk.Text(dev,state='disabled',wrap='word'); self.log.pack(fill='both',expand=True,pady=8)
+        self.btn(val,'Seleziona ancore PEM/DER (fiducia manuale)',self.pick_roots).pack(anchor='w')
+        self.rootlabel=ttk.Label(val,text='Nessuna ancora selezionata'); self.rootlabel.pack(anchor='w')
+        ttk.Checkbutton(val,text='Autorizzo rete per revoca e validazione (LT/LTA)',variable=self.online).pack(anchor='w')
+        self.btn(val,'Verifica PDF…',self.start_verify).pack(anchor='w')
+        self.report=tk.Text(val,state='disabled',wrap='word'); self.report.pack(fill='both',expand=True,pady=8)
+        ttk.Label(outer,textvariable=self.status,wraplength=950).pack(anchor='w')
+        root.after(100,self.poll); root.protocol('WM_DELETE_WINDOW',self.close); self.refresh()
+        if len(sys.argv)>1 and Path(sys.argv[1]).is_file() and Path(sys.argv[1]).suffix.lower()=='.pdf': self.set_files([sys.argv[1]])
+    def btn(self,p,n,f):
+        b=ttk.Button(p,text=n,command=f); self.buttons.append(b); return b
+    def write(self,w,t):
+        w.configure(state='normal'); w.delete('1.0','end'); w.insert('1.0',t); w.configure(state='disabled')
+    def refresh(self,extra=''):
+        try: s='\n\n'.join(x['name']+'\n'+x['path']+'\nSHA256: '+x['sha256'] for x in mw.approved())
+        except Exception as e: s=str(e)
+        self.write(self.log,s+'\n\n'+extra)
+    def close(self):
+        if self.busy: messagebox.showwarning('Operazione in corso','Attendere il termine dell’operazione.'); return
+        self.root.destroy()
+    def run(self,fn,done):
+        if self.busy: return
+        self.busy=True
+        for b in self.buttons: b.configure(state='disabled')
+        self.status.set('Operazione in corso')
+        def task():
+            try: self.q.put((done,fn(),None))
+            except Exception as e: self.q.put((done,None,str(e)))
+        threading.Thread(target=task,daemon=True).start()
+    def poll(self):
+        try: done,r,e=self.q.get_nowait()
+        except queue.Empty: pass
+        else:
+            self.busy=False
+            for b in self.buttons: b.configure(state='normal')
+            self.status.set('Pronto' if not e else 'Operazione non riuscita')
+            if e: messagebox.showerror('Universal PDF Sign',e)
+            else:
+                try: done(r)
+                except Exception as ex: messagebox.showerror('Universal PDF Sign',str(ex))
+        self.root.after(100,self.poll)
+    def dialog_select(self,rows,title,callback):
+        if not rows: messagebox.showinfo(title,'Nessun elemento'); return
+        d=tk.Toplevel(self.root); d.title(title); d.geometry('850x400'); d.transient(self.root); d.grab_set()
+        lb=tk.Listbox(d); lb.pack(fill='both',expand=True,padx=10,pady=10)
+        for x in rows: lb.insert('end',x.get('name','')+'  '+x['path'])
+        def ok():
+            if lb.curselection():
+                row=rows[lb.curselection()[0]]; d.destroy(); callback(row['path'])
+        ttk.Button(d,text='Seleziona',command=ok).pack(pady=5)
+    def find(self): self.run(mw.candidates,lambda rows:self.dialog_select(rows,'Driver rilevati',self.approve))
+    def add(self):
+        p=filedialog.askopenfilename(filetypes=[('Modulo PKCS#11','*.dll')])
+        if p: self.approve(p)
+    def approve(self,p):
+        if not messagebox.askyesno('Driver','Verificare origine e firma Authenticode. Il driver esegue codice con i vostri privilegi.\n\n'+p+'\n\nAutorizzare?'): return
+        try: mw.approve(p); self.refresh(); self.clear()
+        except Exception as e: messagebox.showerror('Driver',str(e))
+    def remove(self):
+        def do(p):
+            if messagebox.askyesno('Rimuovi','Rimuovere il driver dal registro?'): mw.remove(p); self.refresh(); self.clear()
+        self.dialog_select(mw.approved(),'Driver registrati',do)
+    def clear(self): self.rows=[]; self.tree.delete(*self.tree.get_children())
+    def scan(self):
+        self.clear()
+        def task():
+            rows=[]; notes=[]
+            for p in mw.approved():
+                try:
+                    for t in worker({'command':'scan','module':p['path']}):
+                        if t['note']: notes.append(p['name']+': '+t['note'])
+                        for c in t['certs']:
+                            if c['eligible']: rows.append({'module':p['path'],'token':t['token'],'cert':c})
+                            else: notes.append(p['name']+': '+', '.join(c['reasons']))
+                except Exception as e: notes.append(p['name']+': '+str(e))
+            return rows,notes
+        def done(r):
+            self.rows,notes=r
+            for i,x in enumerate(self.rows):
+                c=x['cert']; t=x['token']; self.tree.insert('', 'end',iid=str(i),values=(t['model'] or t['label'],c['subject'],c['issuer'],c['expires'][:10]))
+            self.refresh('\n'.join(notes)); self.status.set(str(len(self.rows))+' certificati candidati, qualifica non attestata')
+        self.run(task,done)
+    def set_files(self,files):
+        self.files=list(files); self.docs.delete(0,'end')
+        for f in self.files: self.docs.insert('end',f)
+    def pick(self):
+        p=filedialog.askopenfilenames(filetypes=[('PDF','*.pdf')])
+        if p: self.set_files(p)
+    def preview(self):
+        s=self.docs.curselection()
+        if s and os.name=='nt': os.startfile(self.files[s[0]])
+    def pick_roots(self):
+        p=filedialog.askopenfilenames(filetypes=[('Certificati','*.pem *.cer *.crt *.der'),('Tutti','*.*')])
+        if p and messagebox.askyesno('Fiducia manuale','Autorizzare questi certificati come ancore di fiducia? Non equivale alla lista eIDAS.'):
+            self.roots=list(p); self.rootlabel.configure(text=str(len(p))+' file di fiducia selezionati')
+    def start_sign(self):
+        if not self.files or not self.tree.selection(): messagebox.showwarning('Firma','Selezionare PDF e certificato.'); return
+        r=self.rows[int(self.tree.selection()[0])]
+        profile=self.profile.get(); tsa=self.tsa.get().strip(); roots=list(self.roots); online=self.online.get()
+        try:
+            from pdf_engine import tsa_url
+            if profile!='B-B': tsa_url(tsa)
+            if profile in ('B-LT','B-LTA') and (not roots or not online): raise ValueError('LT/LTA richiede ancore e autorizzazione alla rete')
+            pos=None
+            if self.visible.get():
+                pos=[int(x.strip()) for x in self.position.get().split(',')]
+                if len(pos)!=5 or pos[0]<1 or min(pos[1:])<0 or pos[3]<=pos[1] or pos[4]<=pos[2]: raise ValueError('Posizione non valida')
+                pos[0]-=1
+        except Exception as e: messagebox.showerror('Firma',str(e)); return
+        files=list(self.files); folder=filedialog.askdirectory(title='Cartella PDF firmati')
+        if not folder: return
+        protected=self.protected.get()
+        def next_file(i=0):
+            if i>=len(files): messagebox.showinfo('Firma','Batch terminato'); return
+            src=files[i]; dest=str(Path(folder)/(Path(src).stem+'_firmato.pdf'))
+            try:
+                from pdf_engine import MAX_PDF
+                if Path(dest).exists(): raise ValueError('Destinazione esistente: '+dest)
+                if Path(src).stat().st_size>MAX_PDF: raise ValueError('PDF troppo grande')
+                digest=mw.sha256(src)
+            except Exception as e: messagebox.showerror('Firma',str(e)); return
+            if not messagebox.askyesno('Conferma firma',f'{i+1}/{len(files)}\n{src}\nSHA256: {digest}\nCertificato: {r["cert"]["subject"]}\nProfilo: {profile}\nQualifica non attestata. Firmare?'): return
+            pin=None if protected else simpledialog.askstring('PIN firma','PIN (un solo tentativo):',show='*',parent=self.root)
+            if not protected and not pin: return
+            req=dict(r,command='sign',source=src,dest=dest,sha256=digest,profile=profile,tsa=tsa,protected=protected,pin=pin,position=pos,roots=roots,online=online)
+            def task():
+                try: return worker(req)
+                finally: req.pop('pin',None)
+            def done(result):
+                self.status.set('Salvato: '+result['path']); next_file(i+1)
+            self.run(task,done)
+        next_file()
+    def start_verify(self):
+        p=filedialog.askopenfilename(filetypes=[('PDF','*.pdf')])
+        if not p: return
+        roots=list(self.roots); online=self.online.get()
+        def done(rows):
+            parts=[p,'Verifica tecnica, non rapporto qualificato.']
+            if not rows: parts.append('Nessuna firma incorporata.')
+            for r in rows: parts.append(r['field']+'\n'+(r['error'] if 'error' in r else f"Integrità: {r['intact']} | Firma: {r['valid']} | Fiducia: {r['trusted']} | DocMDP: {r['docmdp_ok']}")+'\n'+r['details'])
+            self.write(self.report,'\n\n'.join(parts))
+        self.run(lambda:worker({'command':'verify','source':p,'roots':roots,'online':online}),done)
+if __name__=='__main__':
+    root=tk.Tk(); App(root); root.mainloop()
