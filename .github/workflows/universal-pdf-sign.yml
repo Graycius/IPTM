@@ -41,6 +41,7 @@ jobs:
           softhsm2-util --import "$tmp/key8.pem" --token UNIVERSAL-CI --label TEST-KEY --id 01 --pin "$TEST_TOKEN_PIN"
           pkcs11-tool --module "$TEST_PKCS11_MODULE" --token-label UNIVERSAL-CI --login --pin "$TEST_TOKEN_PIN" --write-object "$tmp/cert.der" --type cert --id 01 --label TEST-CERT
           PYTHONPATH=. python tests/integration_pkcs11.py
+          PYTHONPATH=. python -m unittest discover -s tests -p test_preview.py -v
   build:
     needs: integration
     runs-on: windows-2022
@@ -70,7 +71,7 @@ jobs:
         run: ./build/Build-Windows.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: UniversalPDFSign-0.5.0-Windows-x64-UNVALIDATED
+          name: UniversalPDFSign-0.6.0-Windows-x64-UNVALIDATED
           path: |
             dist/*Setup.exe
             dist/SHA256SUMS.txt
@@ -81,13 +82,34 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'universal-pdf-sign-v0.5.0'
+          $tag = 'universal-pdf-sign-v0.6.0'
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -eq 0) { Write-Host 'Release already exists'; exit 0 }
-          $exe = 'dist/UniversalPDFSign-0.5.0-Setup.exe'
+          $exe = 'dist/UniversalPDFSign-0.6.0-Setup.exe'
           $sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-          "$sha  UniversalPDFSign-0.5.0-Setup.exe" | Set-Content -Encoding ascii 'dist/UniversalPDFSign-0.5.0-Setup.exe.sha256'
-          gh release create $tag $exe 'dist/UniversalPDFSign-0.5.0-Setup.exe.sha256' 'package/drivers/manifest.json' --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --latest=false --title 'Universal PDF Sign 0.5.0 - Windows x64' --notes 'Anteprima tecnica. Worker PKCS#11 x86 e x64; OpenSC Full e Light offline; Yubico PIV se verificato; test SoftHSM e rilevamento PC/SC. Driver proprietari non inclusi. Installer non firmato; hardware reale non collaudato.'
+          "$sha  UniversalPDFSign-0.6.0-Setup.exe" | Set-Content -Encoding ascii 'dist/UniversalPDFSign-0.6.0-Setup.exe.sha256'
+          gh release create $tag $exe 'dist/UniversalPDFSign-0.6.0-Setup.exe.sha256' 'package/drivers/manifest.json' --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --latest=false --title 'Universal PDF Sign 0.6.0 - Windows x64' --notes 'Anteprima tecnica. Worker PKCS#11 x86/x64; anteprima PDF e posizionamento con mouse; OpenSC e Yubico secondo manifest; test SoftHSM e PC/SC. Driver proprietari non inclusi. Installer non firmato; hardware reale non collaudato.'
           if ($LASTEXITCODE -ne 0) { throw 'Release non pubblicata' }
           if ($LASTEXITCODE -ne 0) { throw 'Release non pubblicata' }
           gh release view $tag --repo $env:GITHUB_REPOSITORY --json url,assets,isPrerelease
+
+      - name: Save exact installer in build folder
+        shell: pwsh
+        run: |
+          $exe = 'UniversalPDFSign-0.6.0-Setup.exe'
+          if ((Get-Item "dist/$exe").Length -ge 100MB) { throw 'Installer exceeds GitHub repository limit' }
+          git fetch origin universal-pdf-sign
+          if ($LASTEXITCODE -ne 0) { throw 'Fetch failed' }
+          $head = (git rev-parse origin/universal-pdf-sign).Trim()
+          if ($head -ne $env:GITHUB_SHA) { throw 'Branch changed; refusing stale installer commit' }
+          git checkout -B universal-pdf-sign $head
+          if ($LASTEXITCODE -ne 0) { throw 'Checkout failed' }
+          Copy-Item "dist/$exe" "build/$exe" -Force
+          Copy-Item "dist/$exe.sha256" "build/$exe.sha256" -Force
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add "build/$exe" "build/$exe.sha256"
+          git commit -m 'Add verified Universal PDF Sign 0.6.0 installer to build'
+          if ($LASTEXITCODE -ne 0) { throw 'Installer commit failed' }
+          git push origin HEAD:universal-pdf-sign
+          if ($LASTEXITCODE -ne 0) { throw 'Installer push failed' }

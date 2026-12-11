@@ -4,6 +4,7 @@ from tkinter import ttk,filedialog,messagebox,simpledialog
 import middleware as mw
 import driver_manager as dm
 import card_detection as cd
+import preview as pv
 import webbrowser
 def worker(req):
     cmd=[str(Path(sys.executable).parent.parent/'UniversalMiddleware'/'UniversalMiddleware.exe')] if getattr(sys,'frozen',False) else [sys.executable,str(Path(__file__).with_name('worker.py'))]
@@ -16,9 +17,13 @@ def worker(req):
     return r['result']
 class App:
     def __init__(self,root):
-        self.root=root; root.title('Universal PDF Sign 0.5.0'); root.geometry('1100x800'); root.minsize(800,650)
+        self.root=root; root.title('Universal PDF Sign 0.6.0'); root.geometry('1100x800'); root.minsize(800,650)
         self.files=[]; self.rows=[]; self.roots=[]; self.buttons=[]; self.busy=False; self.q=queue.Queue(); self.card_state=None; self.card_inventory={'readers':[]}; self.card_status=tk.StringVar(value='Ricerca lettori PC/SC…'); self.card_job=False; self.card_q=queue.Queue()
         self.status=tk.StringVar(value='Ricerca automatica dei middleware installati.')
+        style=ttk.Style(root)
+        if 'vista' in style.theme_names(): style.theme_use('vista')
+        style.configure('TButton',padding=(10,6)); style.configure('Treeview',rowheight=27); style.configure('TNotebook.Tab',padding=(15,9))
+        style.configure('Primary.TButton',font=('Segoe UI',11,'bold'),padding=(16,9))
         self.profile=tk.StringVar(value='B-B'); self.tsa=tk.StringVar(); self.online=tk.BooleanVar(); self.protected=tk.BooleanVar(); self.visible=tk.BooleanVar(); self.position=tk.StringVar(value='1,36,36,236,96')
         outer=ttk.Frame(root,padding=16); outer.pack(fill='both',expand=True)
         ttk.Label(outer,text='Universal PDF Sign',font=('Segoe UI',22,'bold')).pack(anchor='w')
@@ -26,21 +31,24 @@ class App:
         tabs=ttk.Notebook(outer); tabs.pack(fill='both',expand=True,pady=10)
         sign=ttk.Frame(tabs,padding=12); dev=ttk.Frame(tabs,padding=12); val=ttk.Frame(tabs,padding=12)
         for f,n in [(sign,'Firma PDF'),(dev,'Dispositivi e driver'),(val,'Verifica e fiducia')]: tabs.add(f,text=n)
-        self.btn(sign,'Seleziona PDF (anche multipli)',self.pick).pack(anchor='w')
+        ttk.Label(sign,text='1. Scegli i documenti',font=('Segoe UI',12,'bold')).pack(anchor='w')
+        self.btn(sign,'Aggiungi documenti PDF…',self.pick).pack(anchor='w',pady=3)
         self.docs=tk.Listbox(sign,height=4); self.docs.pack(fill='x',pady=5)
         self.btn(sign,'Apri PDF selezionato',self.preview).pack(anchor='w')
+        ttk.Label(sign,text='2. Scegli il certificato di firma',font=('Segoe UI',12,'bold')).pack(anchor='w',pady=(10,0))
         self.tree=ttk.Treeview(sign,columns=('token','provider','owner','issuer','expiry'),show='headings',selectmode='browse',height=6)
         for c,n,w in [('token','Dispositivo',160),('provider','Middleware',150),('owner','Titolare',230),('issuer','Emittente',230),('expiry','Scadenza',100)]: self.tree.heading(c,text=n); self.tree.column(c,width=w)
         self.tree.pack(fill='both',expand=True,pady=6); self.btn(sign,'Rileva certificati',self.scan).pack(anchor='w')
+        ttk.Label(sign,text='3. Imposta la firma',font=('Segoe UI',12,'bold')).pack(anchor='w',pady=(8,0))
         opts=ttk.Frame(sign); opts.pack(fill='x',pady=5); opts.columnconfigure(1,weight=1)
         ttk.Label(opts,text='Profilo').grid(row=0,column=0,sticky='w'); ttk.Combobox(opts,textvariable=self.profile,values=('B-B','B-T','B-LT','B-LTA'),state='readonly',width=12).grid(row=0,column=1,sticky='w')
         ttk.Label(opts,text='TSA HTTPS').grid(row=1,column=0,sticky='w'); ttk.Entry(opts,textvariable=self.tsa).grid(row=1,column=1,sticky='ew')
         ttk.Checkbutton(opts,text='Firma visibile',variable=self.visible).grid(row=2,column=0,sticky='w')
-        ttk.Entry(opts,textvariable=self.position).grid(row=2,column=1,sticky='ew')
-        ttk.Label(opts,text='Pagina (da 1), x1, y1, x2, y2 in punti PDF').grid(row=3,column=1,sticky='w')
+        ttk.Label(opts,text='Con firma visibile, scegli la posizione direttamente sul PDF.').grid(row=2,column=1,sticky='w')
         ttk.Checkbutton(sign,text='PIN su lettore (se supportato)',variable=self.protected).pack(anchor='w')
         ttk.Label(sign,text='Un PIN e una conferma per documento. Originali mai sovrascritti.').pack(anchor='w')
-        self.btn(sign,'Firma documenti…',self.start_sign).pack(anchor='e')
+        self.btn(sign,'4. Continua e firma…',self.start_sign).pack(anchor='e',pady=8)
+        self.buttons[-1].configure(style='Primary.TButton')
         ttk.Label(dev,text='Autorizzare solo DLL ufficiali e verificate.').pack(anchor='w')
         ttk.Label(dev,textvariable=self.card_status,wraplength=950).pack(anchor='w',pady=4)
         bar=ttk.Frame(dev); bar.pack(fill='x')
@@ -243,11 +251,7 @@ class App:
             from pdf_engine import tsa_url
             if profile!='B-B': tsa_url(tsa)
             if profile in ('B-LT','B-LTA') and (not roots or not online): raise ValueError('LT/LTA richiede ancore e autorizzazione alla rete')
-            pos=None
-            if self.visible.get():
-                pos=[int(x.strip()) for x in self.position.get().split(',')]
-                if len(pos)!=5 or pos[0]<1 or min(pos[1:])<0 or pos[3]<=pos[1] or pos[4]<=pos[2]: raise ValueError('Posizione non valida')
-                pos[0]-=1
+            visible=self.visible.get()
         except Exception as e: messagebox.showerror('Firma',str(e)); return
         files=list(self.files); folder=filedialog.askdirectory(title='Cartella PDF firmati')
         if not folder: return
@@ -260,8 +264,10 @@ class App:
                 if Path(dest).exists(): raise ValueError('Destinazione esistente: '+dest)
                 if Path(src).stat().st_size>MAX_PDF: raise ValueError('PDF troppo grande')
                 digest=mw.sha256(src)
+                pos=pv.select_position(self.root,src,digest) if visible else None
+                if visible and pos is None: return
             except Exception as e: messagebox.showerror('Firma',str(e)); return
-            if not messagebox.askyesno('Conferma firma',f'{i+1}/{len(files)}\n{src}\nSHA256: {digest}\nCertificato: {r["cert"]["subject"]}\nProfilo: {profile}\nQualifica non attestata. Firmare?'): return
+            if not messagebox.askyesno('Conferma firma',f'{i+1}/{len(files)}\n{src}\nSHA256: {digest}\nCertificato: {r["cert"]["subject"]}\nProfilo: {profile}\nPosizione: {'pagina '+str(pos[0]+1) if pos else 'invisibile'}\nQualifica non attestata. Firmare?'): return
             pin=None if protected else simpledialog.askstring('PIN firma','PIN (un solo tentativo):',show='*',parent=self.root)
             if not protected and not pin: return
             req=dict(r,command='sign',source=src,dest=dest,sha256=digest,profile=profile,tsa=tsa,protected=protected,pin=pin,position=pos,roots=roots,online=online)

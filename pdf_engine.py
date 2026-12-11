@@ -59,12 +59,23 @@ def field_spec(name,reader,position=None):
     if min(x1,y1)<0 or x2<=x1 or y2<=y1: raise ValueError('Rettangolo non valido')
     page_ref,_=reader.find_page_for_modification(page)
     obj=page_ref.get_object()
-    # Restrict to explicit MediaBox on page; inherited boxes are intentionally rejected.
-    if '/MediaBox' not in obj: raise ValueError('MediaBox ereditata: usare firma invisibile')
-    bounds=[float(x) for x in obj['/MediaBox']]
+    def inherited(key):
+        node=obj; seen=set()
+        for _ in range(64):
+            if key in node: return node[key]
+            parent=node.raw_get('/Parent') if '/Parent' in node else None
+            if parent is None: return None
+            ident=(getattr(parent,'idnum',None),getattr(parent,'generation',None))
+            if ident in seen: raise ValueError('Albero pagine ciclico')
+            seen.add(ident); node=parent.get_object()
+        raise ValueError('Albero pagine troppo profondo')
+    media=inherited('/MediaBox')
+    if media is None: raise ValueError('MediaBox assente')
+    bounds=[float(x) for x in media]
     if x1<bounds[0] or y1<bounds[1] or x2>bounds[2] or y2>bounds[3]: raise ValueError('Posizione fuori pagina')
-    if '/CropBox' in obj:
-        crop=[float(x) for x in obj['/CropBox']]
+    cropbox=inherited('/CropBox')
+    if cropbox is not None:
+        crop=[float(x) for x in cropbox]
         if x1<crop[0] or y1<crop[1] or x2>crop[2] or y2>crop[3]: raise ValueError('Posizione fuori area visibile')
     return SigFieldSpec(sig_field_name=name,on_page=page,box=tuple(box))
 def sign_pdf(req):

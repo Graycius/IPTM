@@ -1,2 +1,4 @@
 pyHanko[pkcs11]==0.38.2
 python-pkcs11~=0.9.3
+pypdfium2>=4.30,<6
+Pillow>=11,<14
