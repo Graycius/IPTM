@@ -3,6 +3,7 @@ from pathlib import Path
 from tkinter import ttk,filedialog,messagebox,simpledialog
 import middleware as mw
 import driver_manager as dm
+import card_detection as cd
 import webbrowser
 def worker(req):
     cmd=[str(Path(sys.executable).parent.parent/'UniversalMiddleware'/'UniversalMiddleware.exe')] if getattr(sys,'frozen',False) else [sys.executable,str(Path(__file__).with_name('worker.py'))]
@@ -15,8 +16,8 @@ def worker(req):
     return r['result']
 class App:
     def __init__(self,root):
-        self.root=root; root.title('Universal PDF Sign 0.3.0'); root.geometry('1100x800'); root.minsize(800,650)
-        self.files=[]; self.rows=[]; self.roots=[]; self.buttons=[]; self.busy=False; self.q=queue.Queue()
+        self.root=root; root.title('Universal PDF Sign 0.4.0'); root.geometry('1100x800'); root.minsize(800,650)
+        self.files=[]; self.rows=[]; self.roots=[]; self.buttons=[]; self.busy=False; self.q=queue.Queue(); self.card_state=None; self.card_inventory={'readers':[]}; self.card_status=tk.StringVar(value='Ricerca lettori PC/SC…'); self.card_job=False; self.card_q=queue.Queue()
         self.status=tk.StringVar(value='Ricerca automatica dei middleware installati.')
         self.profile=tk.StringVar(value='B-B'); self.tsa=tk.StringVar(); self.online=tk.BooleanVar(); self.protected=tk.BooleanVar(); self.visible=tk.BooleanVar(); self.position=tk.StringVar(value='1,36,36,236,96')
         outer=ttk.Frame(root,padding=16); outer.pack(fill='both',expand=True)
@@ -28,8 +29,8 @@ class App:
         self.btn(sign,'Seleziona PDF (anche multipli)',self.pick).pack(anchor='w')
         self.docs=tk.Listbox(sign,height=4); self.docs.pack(fill='x',pady=5)
         self.btn(sign,'Apri PDF selezionato',self.preview).pack(anchor='w')
-        self.tree=ttk.Treeview(sign,columns=('token','owner','issuer','expiry'),show='headings',selectmode='browse',height=6)
-        for c,n,w in [('token','Dispositivo',155),('owner','Titolare',260),('issuer','Emittente',260),('expiry','Scadenza',145)]: self.tree.heading(c,text=n); self.tree.column(c,width=w)
+        self.tree=ttk.Treeview(sign,columns=('token','provider','owner','issuer','expiry'),show='headings',selectmode='browse',height=6)
+        for c,n,w in [('token','Dispositivo',160),('provider','Middleware',150),('owner','Titolare',230),('issuer','Emittente',230),('expiry','Scadenza',100)]: self.tree.heading(c,text=n); self.tree.column(c,width=w)
         self.tree.pack(fill='both',expand=True,pady=6); self.btn(sign,'Rileva certificati',self.scan).pack(anchor='w')
         opts=ttk.Frame(sign); opts.pack(fill='x',pady=5); opts.columnconfigure(1,weight=1)
         ttk.Label(opts,text='Profilo').grid(row=0,column=0,sticky='w'); ttk.Combobox(opts,textvariable=self.profile,values=('B-B','B-T','B-LT','B-LTA'),state='readonly',width=12).grid(row=0,column=1,sticky='w')
@@ -41,11 +42,13 @@ class App:
         ttk.Label(sign,text='Un PIN e una conferma per documento. Originali mai sovrascritti.').pack(anchor='w')
         self.btn(sign,'Firma documenti…',self.start_sign).pack(anchor='e')
         ttk.Label(dev,text='Autorizzare solo DLL ufficiali e verificate.').pack(anchor='w')
+        ttk.Label(dev,textvariable=self.card_status,wraplength=950).pack(anchor='w',pady=4)
         bar=ttk.Frame(dev); bar.pack(fill='x')
         for n,f in [('Importa tutti i driver',self.auto_import),('Registra DLL',self.add),('Rimuovi driver',self.remove),('Rileva certificati',self.scan)]: self.btn(bar,n,f).pack(side='left',padx=3)
         bar2=ttk.Frame(dev); bar2.pack(fill='x',pady=4)
-        self.btn(bar2,'Installa OpenSC ufficiale',self.install_opensc).pack(side='left',padx=3)
+        self.btn(bar2,'Middleware inclusi offline',self.install_bundled).pack(side='left',padx=3)
         self.btn(bar2,'Driver mancanti / siti ufficiali',self.portals).pack(side='left',padx=3)
+        self.btn(bar2,'Installa pacchetto ufficiale locale',self.install_local).pack(side='left',padx=3)
         self.log=tk.Text(dev,state='disabled',wrap='word'); self.log.pack(fill='both',expand=True,pady=8)
         self.btn(val,'Seleziona ancore PEM/DER (fiducia manuale)',self.pick_roots).pack(anchor='w')
         self.rootlabel=ttk.Label(val,text='Nessuna ancora selezionata'); self.rootlabel.pack(anchor='w')
@@ -56,6 +59,7 @@ class App:
         root.after(100,self.poll); root.protocol('WM_DELETE_WINDOW',self.close); self.refresh()
         if len(sys.argv)>1 and Path(sys.argv[1]).is_file() and Path(sys.argv[1]).suffix.lower()=='.pdf': self.set_files([sys.argv[1]])
         root.after(350,self.auto_import)
+        root.after(1000,self.watch_cards)
     def btn(self,p,n,f):
         b=ttk.Button(p,text=n,command=f); self.buttons.append(b); return b
     def write(self,w,t):
@@ -129,6 +133,48 @@ class App:
         ttk.Label(d,text='Installare il pacchetto ufficiale del modello; poi Importa tutti i driver.',wraplength=610).pack(anchor='w',padx=10,pady=10)
         for name,url in dm.PORTALS.items():
             ttk.Button(d,text=name,command=lambda u=url:webbrowser.open(u)).pack(fill='x',padx=12,pady=3)
+    def install_bundled(self):
+        try: rows=dm.bundled_packages()
+        except Exception as e: messagebox.showerror('Pacchetti inclusi',str(e)); return
+        if not rows: messagebox.showinfo('Pacchetti inclusi','Nessun pacchetto offline disponibile.'); return
+        def select(p):
+            row=next(x for x in rows if x['path']==p)
+            self.confirm_installer(p,row['sha256'])
+        self.dialog_select(rows,'Middleware inclusi (installare solo quello necessario)',select)
+    def install_local(self):
+        p=filedialog.askopenfilename(filetypes=[('Installer ufficiale','*.msi *.exe')])
+        if p: self.confirm_installer(p)
+    def confirm_installer(self,p,expected=None):
+        def ready(row):
+            if not messagebox.askyesno('Installer ufficiale','Firmatario: '+row['signer']+'\nSHA256: '+row['sha256']+'\n'+row['path']+'\nInstallare questo pacchetto?'): return
+            def done(code):
+                if code is None: messagebox.showinfo('Installer','Completare il setup del produttore, poi Importa tutti i driver.')
+                elif code in (1641,3010): messagebox.showinfo('Installer','Riavvio richiesto dal produttore.')
+                else: self.auto_import()
+            self.run(lambda:dm.install_verified(row),done)
+        self.run(lambda:dm.verify_installer(p,expected),ready)
+    def watch_cards(self):
+        # Poll off UI thread, never authenticate. Pause while signing or dialogs are active.
+        self.root.after(2000,self.watch_cards)
+        if self.busy or self.root.grab_current() is not None: return
+        try: inventory=self.card_q.get_nowait()
+        except queue.Empty: pass
+        else: self.card_update(inventory)
+        if self.busy or self.card_job: return
+        self.card_job=True
+        def task():
+            try: self.card_q.put(cd.readers())
+            except Exception: self.card_q.put({'readers':[],'note':'PC/SC non disponibile'})
+        threading.Thread(target=task,daemon=True).start()
+    def card_update(self,inv):
+        self.card_job=False
+        signature=tuple((r['reader'],r['present'],r['atr']) for r in inv['readers'])
+        changed=signature!=self.card_state
+        self.card_state=signature; self.card_inventory=inv
+        self.card_status.set('\n'.join(r['reader']+(' — Carta presente | ATR '+r['atr'] if r['present'] else ' — vuoto') for r in inv['readers']) or inv['note'])
+        if changed and not self.busy and self.root.grab_current() is None:
+            self.clear()
+            if mw.approved(): self.scan()
     def install_opensc(self):
         if not messagebox.askyesno('OpenSC','Scaricare il pacchetto ufficiale OpenSC x64 0.27.1? Verranno verificati checksum e firma Authenticode. L’installazione richiede consenso e può richiedere privilegi amministrativi.'): return
         def ready(result):
@@ -164,15 +210,17 @@ class App:
                     for t in worker({'command':'scan','module':p['path']}):
                         if t['note']: notes.append(p['name']+': '+t['note'])
                         for c in t['certs']:
-                            if c['eligible']: rows.append({'module':p['path'],'token':t['token'],'cert':c})
+                            if c['eligible']: rows.append({'module':p['path'],'provider':p['name'],'reader':t.get('reader',''),'token':t['token'],'cert':c})
                             else: notes.append(p['name']+': '+', '.join(c['reasons']))
                 except Exception as e: notes.append(p['name']+': '+str(e))
-            return rows,notes
+            return cd.recommend(rows,cd.readers()),notes
         def done(r):
             self.rows,notes=r
             for i,x in enumerate(self.rows):
-                c=x['cert']; t=x['token']; self.tree.insert('', 'end',iid=str(i),values=(t['model'] or t['label'],c['subject'],c['issuer'],c['expires'][:10]))
-            self.refresh('\n'.join(notes)); self.status.set(str(len(self.rows))+' certificati candidati, qualifica non attestata')
+                c=x['cert']; t=x['token']; self.tree.insert('', 'end',iid=str(i),values=(x['matched_reader'] or t['model'] or t['label'],x['provider'],c['subject'],c['issuer'],c['expires'][:10]))
+            if len(self.rows)==1: self.tree.selection_set('0'); self.tree.focus('0')
+            self.refresh('\n'.join(notes) or ('Carta rilevata ma nessun certificato di firma leggibile: verificare driver ufficiale e compatibilità.' if not self.rows else 'Middleware individuati tramite certificati realmente enumerati.'))
+            self.status.set(str(len(self.rows))+' opzioni di firma; scegliere il driver se più di uno. Qualifica non attestata')
         self.run(task,done)
     def set_files(self,files):
         self.files=list(files); self.docs.delete(0,'end')

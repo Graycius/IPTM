@@ -10,7 +10,9 @@ PORTALS={
 'InfoCert':'https://www.infocert.it/firma-digitale/driver-installazione',
 'Aruba':'https://guide.aruba.it/trust-services/firma/firma-digitale/as-windows-mac/installazione-certificati-windows/installare-driver-smart-card',
 'Namirial':'https://www.firmacerta.it/download.php',
-'OpenSC':'https://github.com/OpenSC/OpenSC/releases'
+'OpenSC':'https://github.com/OpenSC/OpenSC/releases',
+'PosteCert':'https://postecert.poste.it/firma/cosa_installalibrerie.shtml',
+'Yubico PIV':'https://developers.yubico.com/yubico-piv-tool/Releases/'
 }
 def signature_inventory(paths):
     if not paths or os.name!='nt': return {}
@@ -97,3 +99,35 @@ def launch_msi(path):
     p=subprocess.run([str(exe),'/i',path],timeout=1800)
     if p.returncode not in (0,1641,3010): raise RuntimeError('Installazione OpenSC: codice '+str(p.returncode))
     return p.returncode
+
+def bundled_dir():
+    import sys
+    return (Path(sys.executable).parent.parent if getattr(sys,'frozen',False) else Path(__file__).parent/'package')/'drivers'
+def bundled_packages():
+    root=bundled_dir()
+    manifest=root/'manifest.json'
+    if not manifest.is_file(): return []
+    entries=json.loads(manifest.read_text(encoding='utf-8-sig'))
+    if not isinstance(entries,list): entries=[entries]
+    return [dict(e,path=str(root/e['file'])) for e in entries if e.get('file') in ('OpenSC-0.27.1-Light_x64.msi','yubico-piv-tool-2.7.3-win64.msi')]
+def verify_installer(path,expected=None):
+    p=Path(path).resolve(strict=True)
+    if p.suffix.lower() not in ('.msi','.exe'): raise ValueError('Selezionare un installer ufficiale MSI o EXE')
+    digest=mw.sha256(p)
+    if expected and expected.lower()!=digest: raise ValueError('Checksum installer non corrispondente')
+    sig=signature_inventory([str(p)]).get(str(p),{})
+    if sig.get('status')!='Valid' or not sig.get('signer'): raise ValueError('Firma Authenticode non verificabile')
+    if mw.sha256(p)!=digest: raise ValueError('Installer modificato')
+    return {'path':str(p),'sha256':digest,'signer':sig['signer']}
+def install_verified(row):
+    check=verify_installer(row['path'],row['sha256'])
+    if check!=row: raise ValueError('Installer modificato')
+    p=Path(row['path'])
+    # Execute only explicitly approved signed package; official UI and UAC remain active.
+    if p.suffix.lower()=='.msi':
+        cmd=[str(Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32'/'msiexec.exe'),'/i',str(p)]
+        result=subprocess.run(cmd,timeout=1800).returncode
+        if result not in (0,1641,3010): raise RuntimeError('Installer: '+str(result))
+        return result
+    os.startfile(str(p))
+    return None
