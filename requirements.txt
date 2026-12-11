@@ -1,2 +1,2 @@
 pyHanko[pkcs11]==0.38.2
-python-pkcs11==0.10.1
+python-pkcs11~=0.9.3
