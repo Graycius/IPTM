@@ -1,0 +1,49 @@
+name: Recover 0.8.0 installer in build
+on:
+  push:
+    branches: [universal-pdf-sign]
+    paths: ['.github/workflows/recover-installer-080.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/universal-pdf-sign'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - name: Recover published installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          exe=UniversalPDFSign-0.8.0-Setup.exe
+          tag=universal-pdf-sign-v0.8.0
+          expected=9f7ccca276d80e6a842fec2fe027d879380125697feca2f11b7316fdf17f5201
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$exe" --pattern "$exe.sha256" --dir "$tmp"
+          test "$(sha256sum "$tmp/$exe" | cut -d' ' -f1)" = "$expected"
+          test "$(awk 'NR==1 {print tolower($1)}' "$tmp/$exe.sha256")" = "$expected"
+          git fetch origin universal-pdf-sign
+          test "$(git rev-parse origin/universal-pdf-sign)" = "$GITHUB_SHA"
+          git lfs install --local
+          git lfs fetch origin "$GITHUB_SHA"
+          git lfs fsck
+          mkdir -p build
+          cp "$tmp/$exe" "build/$exe"
+          cp "$tmp/$exe.sha256" "build/$exe.sha256"
+          git lfs track "build/$exe"
+          git add .gitattributes "build/$exe" "build/$exe.sha256"
+          git show ":build/$exe" | grep -Fx "oid sha256:$expected"
+          test "$(sha256sum "build/$exe" | cut -d' ' -f1)" = "$expected"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Add verified Universal PDF Sign 0.8.0 installer to build'
+          git lfs fsck
+          git push origin HEAD:universal-pdf-sign
+          test "$(git ls-remote origin refs/heads/universal-pdf-sign | cut -f1)" = "$(git rev-parse HEAD)"
+          echo "Verified installer commit $(git rev-parse HEAD) SHA256 $expected"
