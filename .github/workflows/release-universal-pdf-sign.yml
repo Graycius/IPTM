@@ -1,0 +1,50 @@
+name: Release Universal PDF Sign 0.2.0
+on:
+  push:
+    branches: [universal-pdf-sign]
+    paths: ['.github/workflows/release-universal-pdf-sign.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: universal-pdf-sign-release-0.2.0
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/universal-pdf-sign'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify and publish existing installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=universal-pdf-sign-v0.2.0
+          target=$(git rev-parse '6174de3^{commit}')
+          git checkout --detach "$target"
+          cd build
+          sha256sum -c UniversalPDFSign-0.2.0-Setup.exe.sha256
+          actual=$(sha256sum UniversalPDFSign-0.2.0-Setup.exe | cut -d' ' -f1)
+          test "$actual" = '0b91c9c4fb44943a8ea4c354abfa02ade4fd800e5b3e9f88707f9340d8cc47f9'
+          cd ..
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite assets.'
+            exit 1
+          fi
+          cat > /tmp/release-notes.md <<'EOF'
+          Universal PDF Sign 0.2.0 — anteprima tecnica Windows 10/11 x64.
+
+          Scaricare il file Setup.exe e, facoltativamente, verificare il checksum SHA-256 allegato.
+          Il pacchetto contiene il programma desktop e il broker PKCS#11. Per i dispositivi fisici occorrono i middleware ufficiali compatibili a 64 bit, inclusa la CMD API per le ATe della Difesa.
+
+          Compilazione Windows riuscita; 7 test unitari superati. Installer non firmato; compatibilità con hardware reale e validazione qualificata eIDAS non ancora collaudate. Non utilizzare per documenti istituzionali o operativi prima dei necessari collaudi. Nessun driver proprietario incluso.
+
+          Sorgenti e guida: https://github.com/Graycius/IPTM/tree/universal-pdf-sign
+          Build originale: https://github.com/Graycius/IPTM/actions/runs/48770180912
+          EOF
+          gh release create "$tag" build/UniversalPDFSign-0.2.0-Setup.exe build/UniversalPDFSign-0.2.0-Setup.exe.sha256 --repo "$GITHUB_REPOSITORY" --target "$target" --title 'Universal PDF Sign 0.2.0 — Windows x64 (anteprima)' --notes-file /tmp/release-notes.md --prerelease --latest=false
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,tagName,isPrerelease,assets
