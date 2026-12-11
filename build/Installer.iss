@@ -1,11 +1,11 @@
 [Setup]
 AppId=UniversalPDFSign
 AppName=Universal PDF Sign
-AppVersion=0.2.0
+AppVersion=0.3.0
 DefaultDirName={localappdata}\Programs\UniversalPDFSign
 DefaultGroupName=Universal PDF Sign
 OutputDir=..\dist
-OutputBaseFilename=UniversalPDFSign-0.2.0-Setup
+OutputBaseFilename=UniversalPDFSign-0.3.0-Setup
 Compression=lzma2
 SolidCompression=yes
 PrivilegesRequired=lowest
@@ -20,3 +20,6 @@ Name: "{group}\Universal PDF Sign"; Filename: "{app}\UniversalPDFSign\UniversalP
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\UniversalPDFSign"; ValueType: string; ValueData: "Firma con Universal PDF Sign"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\UniversalPDFSign\command"; ValueType: string; ValueData: """{app}\UniversalPDFSign\UniversalPDFSign.exe"" ""%1"""
+
+[Run]
+Filename: "{app}\UniversalPDFSign\UniversalPDFSign.exe"; Description: "Avvia Universal PDF Sign e importa automaticamente i middleware"; Flags: nowait postinstall skipifsilent runasoriginaluser

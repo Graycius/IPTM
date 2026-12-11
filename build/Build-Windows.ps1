@@ -6,7 +6,7 @@ Run-Python -m venv .venv
 $script:Python = (Resolve-Path '.venv\Scripts\python.exe').Path
 Run-Python -m pip install -r requirements.txt 'pyinstaller>=6,<7'
 Run-Python -m pip check
-Run-Python -m compileall -q app.py worker.py middleware.py pdf_engine.py
+Run-Python -m compileall -q app.py worker.py middleware.py pdf_engine.py driver_manager.py
 Run-Python -m unittest discover -s tests -v
 Run-Python -m PyInstaller --noconfirm --clean --onedir --console --name UniversalMiddleware --collect-all pyhanko --collect-all pyhanko_certvalidator --collect-all pkcs11 worker.py
 Run-Python -m PyInstaller --noconfirm --clean --onedir --windowed --name UniversalPDFSign app.py

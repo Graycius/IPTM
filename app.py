@@ -2,6 +2,8 @@ import json,os,queue,subprocess,sys,threading,tkinter as tk
 from pathlib import Path
 from tkinter import ttk,filedialog,messagebox,simpledialog
 import middleware as mw
+import driver_manager as dm
+import webbrowser
 def worker(req):
     cmd=[str(Path(sys.executable).parent.parent/'UniversalMiddleware'/'UniversalMiddleware.exe')] if getattr(sys,'frozen',False) else [sys.executable,str(Path(__file__).with_name('worker.py'))]
     try:
@@ -13,9 +15,9 @@ def worker(req):
     return r['result']
 class App:
     def __init__(self,root):
-        self.root=root; root.title('Universal PDF Sign 0.2.0'); root.geometry('1100x800'); root.minsize(800,650)
+        self.root=root; root.title('Universal PDF Sign 0.3.0'); root.geometry('1100x800'); root.minsize(800,650)
         self.files=[]; self.rows=[]; self.roots=[]; self.buttons=[]; self.busy=False; self.q=queue.Queue()
-        self.status=tk.StringVar(value='Registrare un driver ufficiale e rilevare i certificati.')
+        self.status=tk.StringVar(value='Ricerca automatica dei middleware installati.')
         self.profile=tk.StringVar(value='B-B'); self.tsa=tk.StringVar(); self.online=tk.BooleanVar(); self.protected=tk.BooleanVar(); self.visible=tk.BooleanVar(); self.position=tk.StringVar(value='1,36,36,236,96')
         outer=ttk.Frame(root,padding=16); outer.pack(fill='both',expand=True)
         ttk.Label(outer,text='Universal PDF Sign',font=('Segoe UI',22,'bold')).pack(anchor='w')
@@ -40,7 +42,10 @@ class App:
         self.btn(sign,'Firma documenti…',self.start_sign).pack(anchor='e')
         ttk.Label(dev,text='Autorizzare solo DLL ufficiali e verificate.').pack(anchor='w')
         bar=ttk.Frame(dev); bar.pack(fill='x')
-        for n,f in [('Cerca driver',self.find),('Registra DLL',self.add),('Rimuovi driver',self.remove),('Rileva certificati',self.scan)]: self.btn(bar,n,f).pack(side='left',padx=3)
+        for n,f in [('Importa tutti i driver',self.auto_import),('Registra DLL',self.add),('Rimuovi driver',self.remove),('Rileva certificati',self.scan)]: self.btn(bar,n,f).pack(side='left',padx=3)
+        bar2=ttk.Frame(dev); bar2.pack(fill='x',pady=4)
+        self.btn(bar2,'Installa OpenSC ufficiale',self.install_opensc).pack(side='left',padx=3)
+        self.btn(bar2,'Driver mancanti / siti ufficiali',self.portals).pack(side='left',padx=3)
         self.log=tk.Text(dev,state='disabled',wrap='word'); self.log.pack(fill='both',expand=True,pady=8)
         self.btn(val,'Seleziona ancore PEM/DER (fiducia manuale)',self.pick_roots).pack(anchor='w')
         self.rootlabel=ttk.Label(val,text='Nessuna ancora selezionata'); self.rootlabel.pack(anchor='w')
@@ -50,6 +55,7 @@ class App:
         ttk.Label(outer,textvariable=self.status,wraplength=950).pack(anchor='w')
         root.after(100,self.poll); root.protocol('WM_DELETE_WINDOW',self.close); self.refresh()
         if len(sys.argv)>1 and Path(sys.argv[1]).is_file() and Path(sys.argv[1]).suffix.lower()=='.pdf': self.set_files([sys.argv[1]])
+        root.after(350,self.auto_import)
     def btn(self,p,n,f):
         b=ttk.Button(p,text=n,command=f); self.buttons.append(b); return b
     def write(self,w,t):
@@ -91,7 +97,52 @@ class App:
             if lb.curselection():
                 row=rows[lb.curselection()[0]]; d.destroy(); callback(row['path'])
         ttk.Button(d,text='Seleziona',command=ok).pack(pady=5)
-    def find(self): self.run(mw.candidates,lambda rows:self.dialog_select(rows,'Driver rilevati',self.approve))
+    def auto_import(self):
+        def done(rows):
+            lines=[]
+            for r in rows:
+                state='Già registrato' if r['registered'] else ('Importabile' if r['eligible'] else ('Solo x86 / architettura incompatibile' if r['bits']!=64 else 'Firma non verificata'))
+                lines.append(r['name']+' | '+str(r['bits'])+' bit | '+state+'\n'+r['path']+'\n'+r['signer'])
+            self.refresh('\n\n'.join(lines) or 'Nessun middleware noto rilevato. Usare i siti ufficiali o OpenSC.')
+            new=[r for r in rows if r['eligible'] and not r['registered']]
+            if not new:
+                self.status.set('Nessun nuovo driver verificato; disponibili '+str(len(mw.approved()))+' driver registrati')
+                if mw.approved(): self.scan()
+                return
+            d=tk.Toplevel(self.root); d.title('Importazione automatica middleware'); d.geometry('960x490'); d.transient(self.root); d.grab_set()
+            ttk.Label(d,text='Autorizzare in blocco i driver firmati rilevati? Controllare nomi e firmatari.').pack(anchor='w',padx=12,pady=8)
+            log=tk.Text(d,wrap='word'); log.pack(fill='both',expand=True,padx=12)
+            log.insert('1.0','\n\n'.join(x['name']+'\n'+x['path']+'\nFirmatario: '+x['signer'] for x in new)); log.configure(state='disabled')
+            bar=ttk.Frame(d); bar.pack(fill='x',padx=12,pady=10)
+            def accept():
+                d.destroy()
+                def imported(result):
+                    added,skipped=result
+                    self.refresh('Importati: '+str(len(added))+'\n'+'\n'.join(skipped))
+                    self.scan()
+                self.run(lambda:dm.import_batch(new),imported)
+            ttk.Button(bar,text='Importa tutti i driver verificati',command=accept).pack(side='right')
+            ttk.Button(bar,text='Non importare',command=d.destroy).pack(side='right',padx=8)
+        self.run(dm.inspect_candidates,done)
+    def portals(self):
+        d=tk.Toplevel(self.root); d.title('Middleware ufficiali'); d.geometry('650x420'); d.transient(self.root)
+        ttk.Label(d,text='Installare il pacchetto ufficiale del modello; poi Importa tutti i driver.',wraplength=610).pack(anchor='w',padx=10,pady=10)
+        for name,url in dm.PORTALS.items():
+            ttk.Button(d,text=name,command=lambda u=url:webbrowser.open(u)).pack(fill='x',padx=12,pady=3)
+    def install_opensc(self):
+        if not messagebox.askyesno('OpenSC','Scaricare il pacchetto ufficiale OpenSC x64 0.27.1? Verranno verificati checksum e firma Authenticode. L’installazione richiede consenso e può richiedere privilegi amministrativi.'): return
+        def ready(result):
+            path,signer=result
+            if not messagebox.askyesno('OpenSC','Pacchetto verificato.\nFirmatario: '+signer+'\nAvviare il programma di installazione ufficiale?'):
+                Path(path).unlink(missing_ok=True); return
+            def install():
+                try: return dm.launch_msi(path)
+                finally: Path(path).unlink(missing_ok=True)
+            def installed(code):
+                if code in (1641,3010): messagebox.showinfo('OpenSC','Riavvio richiesto dal produttore.')
+                self.auto_import()
+            self.run(install,installed)
+        self.run(dm.download_opensc,ready)
     def add(self):
         p=filedialog.askopenfilename(filetypes=[('Modulo PKCS#11','*.dll')])
         if p: self.approve(p)

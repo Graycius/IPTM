@@ -1,14 +1,14 @@
 """Broker locale, autorizzazione esplicita del codice dei driver."""
 import hashlib, json, os, struct, tempfile
 from pathlib import Path
-VERSION='0.2.0'
+VERSION='0.3.0'
 BASE=Path(os.environ.get('LOCALAPPDATA', str(Path.home()/'.local/share')))/'UniversalPDFSign'
 CONFIG=BASE/'providers.json'
 KNOWN={
 'atosscapipkcs11.dll':'Difesa ATe/CMD','opensc-pkcs11.dll':'OpenSC',
 'bit4xpki.dll':'Bit4id','bit4ipki.dll':'Bit4id','bit4opki.dll':'Bit4id',
 'bit4p11.dll':'Bit4id','idprimepkcs11.dll':'Thales','etpkcs11.dll':'SafeNet',
-'asepkcs.dll':'Athena','incryptoki2.dll':'ST/Incard','cvp11.dll':'PKCS#11'}
+'asepkcs.dll':'Athena','incryptoki2.dll':'ST/Incard','cvp11.dll':'PKCS#11','aetpkss1.dll':'SafeSign','aetpkss1_64.dll':'SafeSign','asepkcs64.dll':'Athena','bit4xpki64.dll':'Bit4id','bit4ipki64.dll':'Bit4id','bit4opki64.dll':'Bit4id','stpkcs11.dll':'ST/Incard','siecap11.dll':'Siemens','gclib.dll':'Gemalto','wdpkcs.dll':'Watchdata','ykcs11.dll':'Yubico','libykcs11.dll':'Yubico'}
 def sha256(path):
     with open(path,'rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
 def pe_bits(path):
@@ -27,9 +27,27 @@ def candidates():
     roots=[win/'System32',win/'SysWOW64']
     for k in ('ProgramFiles','ProgramFiles(x86)','ProgramW6432'):
         if os.environ.get(k):
-            roots += [Path(os.environ[k])/n for n in ('OpenSC Project','OpenSC','Bit4id','Aruba','InfoCert','Namirial','SafeNet','Thales','Gemalto','Athena','IDEMIA','Oberthur','STMicroelectronics','Atos','Poste Italiane','InfoCamere','Intesi Group','Actalis')]
+            roots += [Path(os.environ[k])/n for n in ('OpenSC Project','OpenSC','Bit4id','Aruba','InfoCert','Namirial','SafeNet','Thales','Gemalto','Athena','IDEMIA','Oberthur','STMicroelectronics','Atos','Atos Worldline','Eviden','Ministero della Difesa','Ministero Della Difesa - S.M.D.','Poste Italiane','InfoCamere','Intesi Group','Actalis','AET Europe','SafeSign','Uanataca','Yubico','Watchdata','Feitian','Giesecke+Devrient','Tinexta InfoCert')]
+    try:
+        import winreg
+        brands=('opensc','bit4id','atos','cmd api','smart card api','smartcard','smart card','aruba','infocert','namirial','safenet','thales','gemalto','athena','idemia','oberthur','incard','actalis','infocamere','intesi','safesign','uanataca','yubico','watchdata','feitian','giesecke')
+        for view in (winreg.KEY_WOW64_64KEY,winreg.KEY_WOW64_32KEY):
+            try:
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,r'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',0,winreg.KEY_READ|view) as key:
+                    for i in range(winreg.QueryInfoKey(key)[0]):
+                        try:
+                            with winreg.OpenKey(key,winreg.EnumKey(key,i)) as sub:
+                                name=str(winreg.QueryValueEx(sub,'DisplayName')[0]).lower()
+                                if not any(b in name for b in brands): continue
+                                loc=str(winreg.QueryValueEx(sub,'InstallLocation')[0]).strip('" ')
+                                if loc:
+                                    p=Path(loc)
+                                    if p.is_absolute() and p.drive and p.parent!=p: roots.append(p)
+                        except OSError: continue
+            except OSError: continue
+    except ImportError: pass
     rows={}
-    for root in roots:
+    for root in dict.fromkeys(roots):
         if not root.is_dir(): continue
         for folder,dirs,files in os.walk(root,followlinks=False):
             if root.parent==win or len(Path(folder).relative_to(root).parts)>=5: dirs[:]=[]

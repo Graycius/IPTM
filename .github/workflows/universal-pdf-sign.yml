@@ -2,9 +2,10 @@ name: Universal PDF Sign Windows
 on:
   push:
     branches: [universal-pdf-sign]
+    paths: ['*.py', 'requirements.txt', 'tests/**', 'build/*.ps1', 'build/*.iss', 'README.md', '.github/workflows/universal-pdf-sign.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: windows-2022
@@ -27,9 +28,23 @@ jobs:
         run: ./build/Build-Windows.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: UniversalPDFSign-0.2.0-Windows-x64-UNVALIDATED
+          name: UniversalPDFSign-0.3.0-Windows-x64-UNVALIDATED
           path: |
             dist/*Setup.exe
             dist/SHA256SUMS.txt
             package/
           if-no-files-found: error
+      - name: Publish prerelease on successful build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = 'universal-pdf-sign-v0.3.0'
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host 'Release already exists'; exit 0 }
+          $exe = 'dist/UniversalPDFSign-0.3.0-Setup.exe'
+          $sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "$sha  UniversalPDFSign-0.3.0-Setup.exe" | Set-Content -Encoding ascii 'dist/UniversalPDFSign-0.3.0-Setup.exe.sha256'
+          gh release create $tag $exe 'dist/UniversalPDFSign-0.3.0-Setup.exe.sha256' --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --latest=false --title 'Universal PDF Sign 0.3.0 - Windows x64' --notes 'Anteprima tecnica. Importazione in blocco dei middleware x64 firmati e gia installati; rilevamento x86; OpenSC ufficiale scaricabile con verifica hash e firma. Driver proprietari non inclusi. Installer non firmato; hardware reale non collaudato.'
+          if ($LASTEXITCODE -ne 0) { throw 'Release non pubblicata' }
+          gh release view $tag --repo $env:GITHUB_REPOSITORY --json url,assets,isPrerelease
