@@ -1,4 +1,4 @@
-# Universal PDF Sign 0.8.0 — anteprima tecnica
+# Universal PDF Sign 0.9.0 — anteprima tecnica
 
 Applicazione Windows autonoma, nessun WordPress, server o database. Firma locale tramite middleware PKCS#11 (incluso AtosSCAPIPKCS11.dll della Difesa, se installato e compatibile), OpenSC, Bit4id e altri moduli ufficiali. Il broker usa un processo separato per ogni operazione, non un sandbox di sicurezza. Registrare esclusivamente driver ufficiali verificati; non vengono ridistribuiti driver proprietari. Non è un software certificato.
 
@@ -33,3 +33,6 @@ La firma visibile è selezionata inizialmente (disattivabile). Dopo Continua e f
 
 ## 0.8.0 — schermi piccoli
 Finestra iniziale limitata all'area utilizzabile dello schermo, senza il precedente minimo di 800×650. Scorrimento verticale a destra e orizzontale in basso per tutta la finestra principale, per l'anteprima di posizionamento e i dialoghi dei middleware. Rotella del mouse e Shift+rotella; i controlli testuali mantengono lo scorrimento nativo. Tabelle, lista PDF e report hanno barre dedicate. Il focus da tastiera porta in vista i controlli compatibili. Il motore di firma e la selezione multipagina non cambiano. Le prove GUI automatizzate verificano ridimensionamento e raggiungibilità del pulsante di firma, scorrimento e selezione nella finestra di anteprima; non equivalgono a collaudo di tutti i monitor/DPI o smart card reali.
+
+## 0.9.0 — robustezza operativa
+Registro provider limitato e verificato; applicazione desktop a istanza singola; stato batch separato dalle operazioni in background; controllo di collisioni e destinazioni prima dell'avvio; preflight del documento, delle policy DocMDP e del certificato prima della richiesta PIN, ripetuto nella firma; nessun tentativo automatico. TSA HTTP e HTTPS con consenso esplicito, HTTP non cifrato; la validazione della risposta resta crittografica. Errori IPC redatti e timeout con tentativo di terminazione dei processi figli. La separazione dei processi non è un sandbox. Dipendenze esistenti mantenute. La verifica offline non attesta revoca o qualifica eIDAS. Per la produzione restano necessari test con hardware reale, firma dell'installer, audit di dipendenze e licenze, verifica di PAdES avanzati, CAPI/CNG e firma remota. Il progetto non contiene LDAP; nessuna modifica a IPTM principale. Il workflow pubblica il pacchetto sorgente senza i vecchi installer e carica preventivamente gli oggetti LFS esistenti.

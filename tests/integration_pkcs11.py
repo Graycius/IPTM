@@ -34,6 +34,7 @@ class Integration(unittest.TestCase):
                         finally: bm.close(); pg.close(); doc.close()
                         req=dict(module=module,token=token,cert=cert,source=str(source),dest=str(dest),sha256=mw.sha256(source),profile='B-B',pin=pin,position=pos,roots=[],online=False)
                         with patch.object(bridge,'uses_bridge',return_value=use_bridge):
+                            self.assertIn('pin_warning',pdf.preflight(req))
                             result=pdf.sign_pdf(req)
                         self.assertEqual(Path(result['path']).read_bytes()[:source.stat().st_size],source.read_bytes())
                         self.assertNotIn('pin',req)

@@ -7,19 +7,14 @@ import card_detection as cd
 import preview as pv
 from scroll_ui import ScrollArea,fit_window,with_scroll
 import webbrowser
+import runtime_guard as rg
 def worker(req):
     cmd=[str(Path(sys.executable).parent.parent/'UniversalMiddleware'/'UniversalMiddleware.exe')] if getattr(sys,'frozen',False) else [sys.executable,str(Path(__file__).with_name('worker.py'))]
-    try:
-        p=subprocess.run(cmd,input=json.dumps(req).encode()+b'\n',stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=240,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-    except subprocess.TimeoutExpired: raise RuntimeError('Tempo scaduto. Nessun nuovo tentativo automatico.') from None
-    if p.returncode: raise RuntimeError('Processo middleware arrestato.')
-    r=json.loads(p.stdout)
-    if not r['ok']: raise RuntimeError(r['error']+' — nessun tentativo automatico.')
-    return r['result']
+    return rg.request(cmd,req,timeout=240)
 class App:
     def __init__(self,root):
-        self.root=root; root.title('Universal PDF Sign 0.8.0'); fit_window(root,1100,800)
-        self.files=[]; self.rows=[]; self.roots=[]; self.buttons=[]; self.busy=False; self.q=queue.Queue(); self.card_state=None; self.card_inventory={'readers':[]}; self.card_status=tk.StringVar(value='Ricerca lettori PC/SC…'); self.card_job=False; self.card_q=queue.Queue()
+        self.root=root; root.title('Universal PDF Sign 0.9.0'); fit_window(root,1100,800)
+        self.files=[]; self.rows=[]; self.roots=[]; self.buttons=[]; self.busy=False; self.batch_active=False; self.q=queue.Queue(); self.card_state=None; self.card_inventory={'readers':[]}; self.card_status=tk.StringVar(value='Ricerca lettori PC/SC…'); self.card_job=False; self.card_q=queue.Queue()
         self.status=tk.StringVar(value='Ricerca automatica dei middleware installati.')
         style=ttk.Style(root)
         if 'vista' in style.theme_names(): style.theme_use('vista')
@@ -44,7 +39,7 @@ class App:
         ttk.Label(sign,text='3. Imposta la firma',font=('Segoe UI',12,'bold')).pack(anchor='w',pady=(8,0))
         opts=ttk.Frame(sign); opts.pack(fill='x',pady=5); opts.columnconfigure(1,weight=1)
         ttk.Label(opts,text='Profilo').grid(row=0,column=0,sticky='w'); ttk.Combobox(opts,textvariable=self.profile,values=('B-B','B-T','B-LT','B-LTA'),state='readonly',width=12).grid(row=0,column=1,sticky='w')
-        ttk.Label(opts,text='TSA HTTPS').grid(row=1,column=0,sticky='w'); ttk.Entry(opts,textvariable=self.tsa).grid(row=1,column=1,sticky='ew')
+        ttk.Label(opts,text='TSA HTTP/HTTPS').grid(row=1,column=0,sticky='w'); ttk.Entry(opts,textvariable=self.tsa).grid(row=1,column=1,sticky='ew')
         ttk.Checkbutton(opts,text='Firma visibile',variable=self.visible).grid(row=2,column=0,sticky='w')
         ttk.Label(opts,text='Scegli una pagina qualsiasi e posiziona la firma sull’anteprima PDF.').grid(row=2,column=1,sticky='w')
         ttk.Checkbutton(sign,text='PIN su lettore (se supportato)',variable=self.protected).pack(anchor='w')
@@ -79,12 +74,16 @@ class App:
         except Exception as e: s=str(e)
         self.write(self.log,s+'\n\n'+extra)
     def close(self):
-        if self.busy: messagebox.showwarning('Operazione in corso','Attendere il termine dell’operazione.'); return
+        if self.busy or self.batch_active: messagebox.showwarning('Operazione in corso','Attendere il termine dell’operazione.'); return
         self.root.destroy()
+    def set_buttons(self):
+        for b in self.buttons: b.configure(state='disabled' if self.busy or self.batch_active else 'normal')
+    def finish_batch(self,summary):
+        self.batch_active=False; self.set_buttons(); self.status.set(summary)
     def run(self,fn,done):
         if self.busy: return
         self.busy=True
-        for b in self.buttons: b.configure(state='disabled')
+        self.set_buttons()
         self.status.set('Operazione in corso')
         def task():
             try: self.q.put((done,fn(),None))
@@ -95,12 +94,16 @@ class App:
         except queue.Empty: pass
         else:
             self.busy=False
-            for b in self.buttons: b.configure(state='normal')
+            self.set_buttons()
             self.status.set('Pronto' if not e else 'Operazione non riuscita')
-            if e: messagebox.showerror('Universal PDF Sign',e)
+            if e:
+                if self.batch_active: self.finish_batch('Firma interrotta; i PDF già completati sono conservati.')
+                messagebox.showerror('Universal PDF Sign',e,parent=self.root)
             else:
                 try: done(r)
-                except Exception as ex: messagebox.showerror('Universal PDF Sign',str(ex))
+                except Exception as ex:
+                    if self.batch_active: self.finish_batch('Firma interrotta.')
+                    messagebox.showerror('Universal PDF Sign',str(ex),parent=self.root)
         self.root.after(100,self.poll)
     def dialog_select(self,rows,title,callback):
         if not rows: messagebox.showinfo(title,'Nessun elemento'); return
@@ -169,7 +172,7 @@ class App:
     def watch_cards(self):
         # Poll off UI thread, never authenticate. Pause while signing or dialogs are active.
         self.root.after(2000,self.watch_cards)
-        if self.busy or self.root.grab_current() is not None: return
+        if self.busy or self.batch_active or self.root.grab_current() is not None: return
         try: inventory=self.card_q.get_nowait()
         except queue.Empty: pass
         else: self.card_update(inventory)
@@ -185,7 +188,7 @@ class App:
         changed=signature!=self.card_state
         self.card_state=signature; self.card_inventory=inv
         self.card_status.set('\n'.join(r['reader']+(' — Carta presente | ATR '+r['atr'] if r['present'] else ' — vuoto') for r in inv['readers']) or inv['note'])
-        if changed and not self.busy and self.root.grab_current() is None:
+        if changed and not self.busy and not self.batch_active and self.root.grab_current() is None:
             self.clear()
             if mw.approved(): self.scan()
     def install_opensc(self):
@@ -215,6 +218,7 @@ class App:
         self.dialog_select(mw.approved(),'Driver registrati',do)
     def clear(self): self.rows=[]; self.tree.delete(*self.tree.get_children())
     def scan(self):
+        if self.busy or self.batch_active: return
         self.clear()
         def task():
             rows=[]; notes=[]
@@ -249,39 +253,59 @@ class App:
         if p and messagebox.askyesno('Fiducia manuale','Autorizzare questi certificati come ancore di fiducia? Non equivale alla lista eIDAS.'):
             self.roots=list(p); self.rootlabel.configure(text=str(len(p))+' file di fiducia selezionati')
     def start_sign(self):
-        if not self.files or not self.tree.selection(): messagebox.showwarning('Firma','Selezionare PDF e certificato.'); return
+        if self.busy or self.batch_active: return
+        if not self.files or not self.tree.selection():
+            messagebox.showwarning('Firma','Selezionare PDF e certificato.',parent=self.root); return
         r=self.rows[int(self.tree.selection()[0])]
         profile=self.profile.get(); tsa=self.tsa.get().strip(); roots=list(self.roots); online=self.online.get()
+        visible=self.visible.get(); protected=self.protected.get()
+        self.batch_active=True; self.set_buttons()
         try:
             from pdf_engine import tsa_url
-            if profile!='B-B': tsa_url(tsa)
-            if profile in ('B-LT','B-LTA') and (not roots or not online): raise ValueError('LT/LTA richiede ancore e autorizzazione alla rete')
-            visible=self.visible.get()
-        except Exception as e: messagebox.showerror('Firma',str(e)); return
-        files=list(self.files); folder=filedialog.askdirectory(title='Cartella PDF firmati')
-        if not folder: return
-        protected=self.protected.get()
+            if profile!='B-B':
+                tsa_url(tsa)
+                if not messagebox.askyesno('Marca temporale','Il servizio TSA riceverà l’impronta della firma, non il documento. '+('HTTP non cifra il traffico; la risposta sarà verificata crittograficamente. ' if tsa.lower().startswith('http://') else '')+'Autorizzare la richiesta di rete?',parent=self.root):
+                    self.finish_batch('Firma annullata'); return
+            if profile in ('B-LT','B-LTA') and (not roots or not online):
+                raise ValueError('LT/LTA richiede ancore di fiducia e autorizzazione alla rete')
+            folder=filedialog.askdirectory(title='Cartella PDF firmati',parent=self.root)
+            if not folder: self.finish_batch('Firma annullata'); return
+            plan=rg.output_plan(list(self.files),folder)
+        except Exception as e:
+            self.finish_batch('Firma non avviata'); messagebox.showerror('Firma',str(e),parent=self.root); return
+        completed=[]
+        def stop(reason):
+            self.finish_batch(f'{reason} — {len(completed)}/{len(plan)} PDF salvati')
         def next_file(i=0):
-            if i>=len(files): messagebox.showinfo('Firma','Batch terminato'); return
-            src=files[i]; dest=str(Path(folder)/(Path(src).stem+'_firmato.pdf'))
+            if i>=len(plan):
+                stop('Firma completata'); messagebox.showinfo('Firma',f'{len(completed)} PDF firmati e verificati. Originali conservati.',parent=self.root); return
+            src,dest=plan[i]
             try:
                 from pdf_engine import MAX_PDF
-                if Path(dest).exists(): raise ValueError('Destinazione esistente: '+dest)
+                if Path(dest).exists() or Path(dest).is_symlink(): raise FileExistsError('Destinazione esistente: '+dest)
                 if Path(src).stat().st_size>MAX_PDF: raise ValueError('PDF troppo grande')
                 digest=mw.sha256(src)
                 pos=pv.select_position(self.root,src,digest) if visible else None
-                if visible and pos is None: return
-            except Exception as e: messagebox.showerror('Firma',str(e)); return
-            if not messagebox.askyesno('Conferma firma',f'{i+1}/{len(files)}\n{src}\nSHA256: {digest}\nCertificato: {r["cert"]["subject"]}\nProfilo: {profile}\nPosizione: {'pagina '+str(pos[0]+1) if pos else 'invisibile'}\nQualifica non attestata. Firmare?'): return
-            pin=None if protected else simpledialog.askstring('PIN firma','PIN (un solo tentativo):',show='*',parent=self.root)
-            if not protected and not pin: return
-            req=dict(r,command='sign',source=src,dest=dest,sha256=digest,profile=profile,tsa=tsa,protected=protected,pin=pin,position=pos,roots=roots,online=online)
-            def task():
-                try: return worker(req)
-                finally: req.pop('pin',None)
-            def done(result):
-                self.status.set('Salvato: '+result['path']); next_file(i+1)
-            self.run(task,done)
+                if visible and pos is None: stop('Firma annullata'); return
+                req=dict(r,command='preflight',source=src,dest=dest,sha256=digest,profile=profile,tsa=tsa,protected=protected,position=pos,roots=roots,online=online)
+            except Exception as e:
+                stop('Firma interrotta'); messagebox.showerror('Firma',str(e),parent=self.root); return
+            def ready(result):
+                warning=result.get('pin_warning','')
+                if not messagebox.askyesno('Conferma firma',f'{i+1}/{len(plan)}\n{src}\nSHA256: {digest}\nCertificato: {r["cert"]["subject"]}\nProfilo: {profile}\nPosizione: {"pagina "+str(pos[0]+1) if pos else "invisibile"}\n{warning}\nQualifica non attestata. Firmare?',parent=self.root):
+                    stop('Firma annullata'); return
+                pin=None if protected else simpledialog.askstring('PIN firma','PIN (un solo tentativo):',show='*',parent=self.root)
+                if not protected and not pin: stop('Firma annullata'); return
+                req.update(command='sign',pin=pin)
+                def task():
+                    try: return worker(req)
+                    finally: req.pop('pin',None)
+                def done(result):
+                    completed.append(result['path'])
+                    self.status.set('Salvato: '+result['path'])
+                    next_file(i+1)
+                self.run(task,done)
+            self.run(lambda:worker(req),ready)
         next_file()
     def start_verify(self):
         p=filedialog.askopenfilename(filetypes=[('PDF','*.pdf')])
@@ -290,8 +314,15 @@ class App:
         def done(rows):
             parts=[p,'Verifica tecnica, non rapporto qualificato.']
             if not rows: parts.append('Nessuna firma incorporata.')
-            for r in rows: parts.append(r['field']+'\n'+(r['error'] if 'error' in r else f"Integrità: {r['intact']} | Firma: {r['valid']} | Fiducia: {r['trusted']} | DocMDP: {r['docmdp_ok']}")+'\n'+r['details'])
+            for r in rows: parts.append(r['field']+'\n'+(r['error'] if 'error' in r else f"Integrità: {r['intact']} | Firma: {r['valid']} | Fiducia: {('non conclusiva' if r['trusted'] is None else 'attendibile' if r['trusted'] else 'non attendibile')} | DocMDP: {r['docmdp_ok']}")+'\n'+r['details'])
             self.write(self.report,'\n\n'.join(parts))
         self.run(lambda:worker({'command':'verify','source':p,'roots':roots,'online':online}),done)
 if __name__=='__main__':
-    root=tk.Tk(); App(root); root.mainloop()
+    root=tk.Tk(); root.withdraw()
+    try:
+        with rg.instance_lock(mw.BASE):
+            App(root); root.deiconify(); root.mainloop()
+    except RuntimeError as exc:
+        messagebox.showerror('Universal PDF Sign',str(exc),parent=root)
+        try: root.destroy()
+        except tk.TclError: pass

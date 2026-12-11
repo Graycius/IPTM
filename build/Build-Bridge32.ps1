@@ -15,7 +15,7 @@ $r = '{"command":"ping"}' | & '.\dist32\UniversalMiddleware32\UniversalMiddlewar
 if ($LASTEXITCODE -ne 0 -or -not $r.ok -or $r.result.bits -ne 32) { throw 'x86 executable smoke test failed' }
 Write-Host 'PASS: compiled x86 worker loads PyKCS11'
 & $py -m pip freeze | Out-File -Encoding utf8 'dist32\UniversalMiddleware32\DEPENDENCIES-x86.txt'
-# Include the original source archive and license of the redistributable LGPL wrapper.
+# Include the original PyKCS11 GPL source archive and license; legal review remains necessary.
 $meta = Invoke-RestMethod 'https://pypi.org/pypi/PyKCS11/1.5.21/json'
 $sdist = @($meta.urls | Where-Object { $_.packagetype -eq 'sdist' })
 if ($sdist.Count -ne 1) { throw 'PyKCS11 source archive not found' }

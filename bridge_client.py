@@ -11,11 +11,8 @@ def bridge_cmd():
         return [str(exe)]
     return [sys.executable,str(Path(__file__).with_name('raw_bridge.py'))]
 def request(req):
-    p=subprocess.run(bridge_cmd(),input=json.dumps(req).encode()+b'\n',stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=180,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-    if p.returncode: raise RuntimeError('Worker x86 arrestato; nessun tentativo automatico')
-    result=json.loads(p.stdout)
-    if not result.get('ok'): raise RuntimeError('Worker x86: '+result.get('error','Errore')+'; nessun tentativo automatico')
-    return result['result']
+    from runtime_guard import request as call
+    return call(bridge_cmd(),req,timeout=180,nested=True)
 def decode(s): return base64.b64decode(s,validate=True)
 def scan(path):
     rows=request({'command':'scan','module':path})

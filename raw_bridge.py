@@ -3,6 +3,7 @@ import base64, hashlib, json, os, struct, sys
 from pathlib import Path
 import middleware as mw
 import PyKCS11 as P
+from runtime_guard import read_request,error_code
 
 def b64(data): return base64.b64encode(bytes(data)).decode('ascii')
 def unb64(s): return base64.b64decode(s,validate=True)
@@ -88,7 +89,7 @@ def raw_sign(lib,req):
         s.closeSession()
 def main():
     try:
-        req=json.loads(sys.stdin.buffer.readline(1024*1024))
+        req=read_request(sys.stdin.buffer)
         cmd=req['command']
         if cmd=='ping': result={'bits':struct.calcsize('P')*8,'backend':'PyKCS11'}
         elif cmd in ('scan','sign'):
@@ -96,6 +97,6 @@ def main():
             result=scan(lib) if cmd=='scan' else raw_sign(lib,req)
         else: raise ValueError('Unknown command')
         out={'ok':True,'result':result}
-    except Exception as e: out={'ok':False,'error':type(e).__name__}
+    except Exception as e: out={'ok':False,'error':error_code(e)}
     sys.stdout.write(json.dumps(out,ensure_ascii=True)+'\n'); sys.stdout.flush()
 if __name__=='__main__': main()

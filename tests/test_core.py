@@ -17,7 +17,8 @@ class Core(unittest.TestCase):
             self.assertEqual(b.read_bytes(),b'b'); b.unlink(); p.publish(a,b); self.assertEqual(b.read_bytes(),b'a')
     def test_tsa(self):
         self.assertEqual(p.tsa_url('https://example.org/tsa'),'https://example.org/tsa')
-        for u in ('http://example.org','https://user:pass@example.org','file:///tmp/x','https://'):
+        self.assertEqual(p.tsa_url('http://example.org/tsa'),'http://example.org/tsa')
+        for u in ('https://user:pass@example.org','file:///tmp/x','https://','http://example.org:bad','http://example.org/x#f'):
             with self.assertRaises(ValueError): p.tsa_url(u)
     def test_provider_hash(self):
         with tempfile.TemporaryDirectory() as d:

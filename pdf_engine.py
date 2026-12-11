@@ -14,11 +14,13 @@ def publish(tmp,dest):
     else: os.link(tmp,dest); os.unlink(tmp)
 def tsa_url(url):
     u=urlparse(url)
-    if u.scheme!='https' or not u.hostname or u.username or u.password or u.fragment: raise ValueError('TSA HTTPS senza credenziali obbligatoria')
+    if u.scheme not in ('http','https') or not u.hostname or u.username or u.password or u.fragment or any(ord(c)<33 for c in url): raise ValueError('TSA HTTP/HTTPS senza credenziali o frammenti')
+    _=u.port  # reject malformed ports
     return url
 def validation_context(roots=(),online=False,strict=False):
     from pyhanko_certvalidator import ValidationContext
     from pyhanko.keys import load_certs_from_pemder
+    if len(roots)>128 or any(not Path(p).is_file() or Path(p).stat().st_size>4*1024*1024 for p in roots): raise ValueError('Ancore di fiducia non valide o troppo grandi')
     anchors=list(load_certs_from_pemder(list(roots))) if roots else []
     return ValidationContext(trust_roots=anchors,allow_fetching=online,revocation_mode='hard-fail' if strict else 'soft-fail')
 def status(sig,ctx):
@@ -78,6 +80,52 @@ def field_spec(name,reader,position=None):
         crop=[float(x) for x in cropbox]
         if x1<crop[0] or y1<crop[1] or x2>crop[2] or y2>crop[3]: raise ValueError('Posizione fuori area visibile')
     return SigFieldSpec(sig_field_name=name,on_page=page,box=tuple(box))
+def validate_document(req):
+    """Check policy and geometry before touching the card; repeat at actual signing."""
+    from pyhanko.pdf_utils.reader import PdfFileReader
+    from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
+    source=Path(req['source']).resolve(strict=True)
+    dest=Path(req['dest']).absolute()
+    if not source.is_file() or source.suffix.lower()!='.pdf': raise ValueError('Sorgente PDF non valida')
+    if dest.exists() or dest.is_symlink(): raise FileExistsError('Destinazione esistente')
+    if dest.resolve()==source or dest.suffix.lower()!='.pdf' or not dest.parent.is_dir(): raise ValueError('Destinazione non valida')
+    profile=req['profile']; roots=req.get('roots',[])
+    if profile not in ('B-B','B-T','B-LT','B-LTA'): raise ValueError('Profilo sconosciuto')
+    if profile!='B-B': tsa_url(req['tsa'])
+    if profile in ('B-LT','B-LTA') and (not roots or not req.get('online')): raise ValueError('Fiducia o consenso rete assente')
+    data=source_bytes(source,req['sha256'])
+    reader=PdfFileReader(io.BytesIO(data),strict=True)
+    if reader.security_handler is not None: raise ValueError('PDF cifrato non supportato')
+    for sig in reader.embedded_signatures:
+        level=getattr(sig,'docmdp_level',None)
+        if getattr(level,'value',level)==1: raise ValueError('Documento certificato senza modifiche consentite')
+    check_signatures(reader,validation_context(roots))
+    name='UniversalSig_'+uuid.uuid4().hex
+    writer=IncrementalPdfFileWriter(io.BytesIO(data),strict=True)
+    spec=field_spec(name,writer,req.get('position'))
+    return source,dest,data,reader,writer,spec,name
+
+def native_token(req):
+    from pkcs11 import TokenFlag
+    token=choose_token(load_module(req['module']),req['token'])
+    if token.flags & TokenFlag.USER_PIN_LOCKED: raise ValueError('PIN bloccato')
+    if req.get('protected') and not token.flags & TokenFlag.PROTECTED_AUTHENTICATION_PATH: raise ValueError('PIN protetto non supportato')
+    with token.open() as session:
+        found=[c for c in certificates(session) if c['id']==req['cert']['id'] and c['fingerprint']==req['cert']['fingerprint'] and c['eligible']]
+        if len(found)!=1: raise ValueError('Certificato assente, cambiato o ambiguo')
+    warning='ATTENZIONE: ultimo tentativo PIN segnalato dal token.' if token.flags & TokenFlag.USER_PIN_FINAL_TRY else ''
+    return token,warning
+
+def preflight(req):
+    validate_document(req)
+    import bridge_client
+    if bridge_client.uses_bridge(req['module']):
+        bridge_client.signer(req)
+        warning='Controllare i tentativi PIN disponibili sul dispositivo.'
+    else:
+        _,warning=native_token(req)
+    return {'pin_warning':warning}
+
 def sign_pdf(req):
     from pkcs11 import Attribute,ObjectClass,PROTECTED_AUTH
     from asn1crypto import x509
@@ -86,20 +134,12 @@ def sign_pdf(req):
     from pyhanko.sign import signers,fields
     from pyhanko.sign.pkcs11 import PKCS11Signer
     from pyhanko.sign.timestamps import HTTPTimeStamper
-    source=Path(req['source']).resolve(strict=True); dest=Path(req['dest']).absolute()
-    if dest.exists() or dest.resolve()==source or dest.suffix.lower()!='.pdf': raise ValueError('Destinazione non valida o esistente')
-    data=source_bytes(source,req['sha256']); profile=req['profile']; roots=req.get('roots',[])
-    if profile not in ('B-B','B-T','B-LT','B-LTA'): raise ValueError('Profilo sconosciuto')
+    source,dest,data,reader,writer,spec,name=validate_document(req)
+    profile=req['profile']; roots=req.get('roots',[])
     longterm=profile in ('B-LT','B-LTA')
-    if longterm and (not roots or not req.get('online')): raise ValueError('LT/LTA richiede ancore di fiducia e autorizzazione alla rete')
-    tsa=HTTPTimeStamper(tsa_url(req['tsa']),timeout=25) if profile!='B-B' else None
+    tsa=HTTPTimeStamper(tsa_url(req['tsa']),https=req['tsa'].lower().startswith('https://'),timeout=25) if profile!='B-B' else None
     ctx=validation_context(roots,req.get('online',False),True) if longterm else None
-    reader=PdfFileReader(io.BytesIO(data),strict=True)
-    if reader.security_handler is not None: raise ValueError('PDF cifrato non supportato')
-    check_signatures(reader,validation_context(roots))
-    prior=len(reader.embedded_signatures); name='UniversalSig_'+uuid.uuid4().hex
-    writer=IncrementalPdfFileWriter(io.BytesIO(data),strict=True)
-    spec=field_spec(name,writer,req.get('position'))
+    prior=len(reader.embedded_signatures)
     from contextlib import contextmanager
     import bridge_client
     @contextmanager
@@ -107,7 +147,7 @@ def sign_pdf(req):
         if bridge_client.uses_bridge(req['module']):
             yield bridge_client.signer(req)
             return
-        token=choose_token(load_module(req['module']),req['token'])
+        token,_=native_token(req)
         pin=PROTECTED_AUTH if req.get('protected') else req.pop('pin',None)
         if pin is None or pin=='': raise ValueError('PIN assente')
         with token.open(user_pin=pin) as session:
@@ -132,10 +172,11 @@ def sign_pdf(req):
             yield PKCS11Signer(session,signing_cert=leaf,key_id=cid,ca_chain=chain,other_certs_to_pull=(),embed_roots=False)
     tmp=None
     try:
+        fd,tmp=tempfile.mkstemp(prefix='.universal-',suffix='.pdf',dir=str(dest.parent))
+        os.close(fd)
         with signer_context() as signer:
             meta=signers.PdfSignatureMetadata(field_name=name,md_algorithm='sha256',subfilter=fields.SigSeedSubFilter.PADES,embed_validation_info=longterm,use_pades_lta=profile=='B-LTA',validation_context=ctx,signer_key_usage={'non_repudiation'})
-            fd,tmp=tempfile.mkstemp(prefix='.universal-',suffix='.pdf',dir=str(dest.parent))
-            with os.fdopen(fd,'w+b') as out:
+            with open(tmp,'w+b') as out:
                 signers.PdfSigner(meta,signer,timestamper=tsa,new_field_spec=spec).sign_pdf(writer,output=out)
                 out.flush(); os.fsync(out.fileno())
         with open(tmp,'rb') as f:
@@ -149,8 +190,9 @@ def sign_pdf(req):
                 if sig.field_name==name and profile!='B-B':
                     ts=st.timestamp_validity
                     if ts is None or not ts.valid or not ts.intact: raise ValueError('Marca temporale non integra')
+        with open(tmp,'rb') as signed_file: digest=hashlib.file_digest(signed_file,'sha256').hexdigest()
         publish(tmp,dest); tmp=None
-        return {'path':str(dest),'sha256':hashlib.sha256(dest.read_bytes()).hexdigest(),'note':'Integrità controllata. Qualifica eIDAS non attestata.'}
+        return {'path':str(dest),'sha256':digest,'note':'Integrità controllata. Qualifica eIDAS non attestata.'}
     finally:
         req.pop('pin',None)
         if tmp is not None:

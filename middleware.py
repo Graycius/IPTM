@@ -1,7 +1,7 @@
 """Broker locale, autorizzazione esplicita del codice dei driver."""
 import hashlib, json, os, struct, tempfile
 from pathlib import Path
-VERSION='0.8.0'
+VERSION='0.9.0'
 BASE=Path(os.environ.get('LOCALAPPDATA', str(Path.home()/'.local/share')))/'UniversalPDFSign'
 CONFIG=BASE/'providers.json'
 KNOWN={
@@ -60,10 +60,14 @@ def candidates():
     return sorted(rows.values(),key=lambda x:(x['name'],x['path']))
 def approved():
     if not CONFIG.exists(): return []
+    if CONFIG.stat().st_size>2*1024*1024: raise ValueError('Registro provider troppo grande')
     rows=json.loads(CONFIG.read_text(encoding='utf-8'))
     if not isinstance(rows,list) or any(not isinstance(x,dict) or not all(isinstance(x.get(k),str) for k in ('path','sha256','name')) for x in rows): raise ValueError('Registro provider non valido')
+    if len(rows)>256 or len({x['path'].casefold() for x in rows})!=len(rows): raise ValueError('Registro provider duplicato o troppo grande')
+    if any(len(x['sha256'])!=64 or any(c not in '0123456789abcdef' for c in x['sha256']) for x in rows): raise ValueError('Digest provider non valido')
     return rows
 def save(rows):
+    if len(rows)>256: raise ValueError('Limite di 256 middleware registrati')
     BASE.mkdir(parents=True,exist_ok=True)
     fd,tmp=tempfile.mkstemp(dir=BASE,prefix='providers-',suffix='.tmp')
     try:
@@ -126,7 +130,9 @@ def certificates(session):
     rows=[]
     for obj in session.get_objects({Attribute.CLASS:ObjectClass.CERTIFICATE}):
         try:
-            cid=bytes(obj[Attribute.ID]); info=cert_info(bytes(obj[Attribute.VALUE]))
+            cid=bytes(obj[Attribute.ID]); der=bytes(obj[Attribute.VALUE])
+            if len(der)>128*1024 or len(cid)>4096: continue
+            info=cert_info(der)
             if not cid: info['eligible']=False; info['reasons'].append('ID assente')
             rows.append(dict(info,id=cid.hex(),label=str(obj[Attribute.LABEL])))
         except Exception: continue

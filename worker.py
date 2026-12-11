@@ -1,8 +1,9 @@
 """Un processo per operazione. Nessun PIN in argv, log o file."""
 import json,sys
+from runtime_guard import read_request,error_code
 def main():
     try:
-        req=json.loads(sys.stdin.buffer.readline(1024*1024))
+        req=read_request(sys.stdin.buffer)
         cmd=req['command']
         if cmd=='scan':
             import bridge_client
@@ -11,6 +12,9 @@ def main():
         elif cmd=='ping':
             import struct
             result={'bits':struct.calcsize('P')*8}
+        elif cmd=='preflight':
+            from pdf_engine import preflight
+            result=preflight(req)
         elif cmd=='sign':
             from pdf_engine import sign_pdf
             result=sign_pdf(req)
@@ -20,6 +24,6 @@ def main():
         else: raise ValueError('Operazione sconosciuta')
         response={'ok':True,'result':result}
     except Exception as e:
-        response={'ok':False,'error':type(e).__name__}
+        response={'ok':False,'error':error_code(e)}
     sys.stdout.write(json.dumps(response,ensure_ascii=True)+'\n'); sys.stdout.flush()
 if __name__=='__main__': main()

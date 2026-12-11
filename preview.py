@@ -103,13 +103,14 @@ def select_position(parent,source,digest):
         a,b=state['start']; c,f=point(e); x,y=state['offset']
         cv.coords(state['rect'],a+x,b+y,c+x,f+y)
     def release(e):
-        if state['start'] is None: return
+        if state['start'] is None or not can_select():
+            state['start']=None; return
         drag(e); a,b=state['start']; c,f=point(e); state['start']=None
         try:
             bm=state['bitmap']; pg=state['page']
             state['selection']=position_from_pixels(bm.get_posconv(pg),state['index'],(a,b,c,f),bm.width,bm.height)
             page_changed(); status.set(f'Firma sulla pagina {state["index"]+1}/{len(doc)}. Conferma per continuare.')
-        except ValueError as exc: status.set(str(exc))
+        except ValueError as exc: state['selection']=None; ok.configure(state='disabled'); status.set(str(exc))
     def preset():
         if not state['image'] or not can_select(): return
         im=state['image']; x,y=state['offset']; w,h=im.width(),im.height()
