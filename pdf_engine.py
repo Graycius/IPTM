@@ -38,9 +38,17 @@ def verify(path,roots=(),online=False):
         reader=PdfFileReader(f,strict=True)
         for sig in reader.embedded_signatures:
             try:
-                st=status(sig,validation_context(roots,online,True))
-                reports.append({'field':sig.field_name,'intact':st.intact,'valid':st.valid,'trusted':st.trusted,'docmdp_ok':getattr(st,'docmdp_ok',None),'details':st.pretty_print_details()})
-            except Exception as e: reports.append({'field':sig.field_name,'error':type(e).__name__,'details':'Verifica non conclusiva'})
+                # The cryptographic result is independent from trust/revocation availability.
+                st=status(sig,validation_context(roots,False,False))
+                row={'field':sig.field_name,'intact':st.intact,'valid':st.valid,'trusted':None,'docmdp_ok':getattr(st,'docmdp_ok',None),'details':'Integrità crittografica. Fiducia non conclusiva offline: revoche non verificate.'}
+                if online:
+                    try:
+                        verified=status(sig,validation_context(roots,True,True))
+                        row.update(trusted=bool(verified.trusted),details=verified.pretty_print_details())
+                    except Exception as e:
+                        row['details']='Fiducia non conclusiva: '+type(e).__name__
+                reports.append(row)
+            except Exception as e: reports.append({'field':sig.field_name,'error':type(e).__name__,'details':'Verifica crittografica non conclusiva'})
     return reports
 def field_spec(name,reader,position=None):
     from pyhanko.sign.fields import SigFieldSpec
