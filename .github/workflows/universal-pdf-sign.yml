@@ -20,7 +20,7 @@ jobs:
       - name: Software token and test dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y softhsm2 opensc
+          sudo apt-get install -y softhsm2 opensc xvfb xauth
           python -m pip install -r requirements.txt PyKCS11==1.5.21 reportlab
       - name: End-to-end PKCS11 and sequential PDF signatures
         shell: bash
@@ -42,6 +42,7 @@ jobs:
           pkcs11-tool --module "$TEST_PKCS11_MODULE" --token-label UNIVERSAL-CI --login --pin "$TEST_TOKEN_PIN" --write-object "$tmp/cert.der" --type cert --id 01 --label TEST-CERT
           PYTHONPATH=. python tests/integration_pkcs11.py
           PYTHONPATH=. python -m unittest discover -s tests -p test_preview.py -v
+          PYTHONPATH=. xvfb-run -a -s '-screen 0 1024x768x24' python tests/ui_scroll_smoke.py
   build:
     needs: integration
     runs-on: windows-2022
@@ -71,7 +72,7 @@ jobs:
         run: ./build/Build-Windows.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: UniversalPDFSign-0.7.0-Windows-x64-UNVALIDATED
+          name: UniversalPDFSign-0.8.0-Windows-x64-UNVALIDATED
           path: |
             dist/*Setup.exe
             dist/SHA256SUMS.txt
@@ -82,13 +83,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'universal-pdf-sign-v0.7.0'
+          $tag = 'universal-pdf-sign-v0.8.0'
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -eq 0) { Write-Host 'Release already exists'; exit 0 }
-          $exe = 'dist/UniversalPDFSign-0.7.0-Setup.exe'
+          $exe = 'dist/UniversalPDFSign-0.8.0-Setup.exe'
           $sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-          "$sha  UniversalPDFSign-0.7.0-Setup.exe" | Set-Content -Encoding ascii 'dist/UniversalPDFSign-0.7.0-Setup.exe.sha256'
-          gh release create $tag $exe 'dist/UniversalPDFSign-0.7.0-Setup.exe.sha256' 'package/drivers/manifest.json' --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --latest=false --title 'Universal PDF Sign 0.7.0 - Windows x64' --notes 'Anteprima tecnica. Worker PKCS#11 x86/x64; anteprima PDF multipagina, salto diretto e posizionamento con mouse; OpenSC e Yubico secondo manifest; test SoftHSM e PC/SC. Driver proprietari non inclusi. Installer non firmato; hardware reale non collaudato.'
+          "$sha  UniversalPDFSign-0.8.0-Setup.exe" | Set-Content -Encoding ascii 'dist/UniversalPDFSign-0.8.0-Setup.exe.sha256'
+          gh release create $tag $exe 'dist/UniversalPDFSign-0.8.0-Setup.exe.sha256' 'package/drivers/manifest.json' --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --latest=false --title 'Universal PDF Sign 0.8.0 - Windows x64' --notes 'Anteprima tecnica. Worker PKCS#11 x86/x64; interfaccia scorrevole per schermi piccoli, anteprima PDF multipagina e posizionamento con mouse; OpenSC e Yubico secondo manifest; test SoftHSM e PC/SC. Driver proprietari non inclusi. Installer non firmato; hardware reale non collaudato.'
           if ($LASTEXITCODE -ne 0) { throw 'Release non pubblicata' }
           if ($LASTEXITCODE -ne 0) { throw 'Release non pubblicata' }
           gh release view $tag --repo $env:GITHUB_REPOSITORY --json url,assets,isPrerelease
@@ -96,7 +97,7 @@ jobs:
       - name: Save exact installer in build folder
         shell: pwsh
         run: |
-          $exe = 'UniversalPDFSign-0.7.0-Setup.exe'
+          $exe = 'UniversalPDFSign-0.8.0-Setup.exe'
           git fetch origin universal-pdf-sign
           if ($LASTEXITCODE -ne 0) { throw 'Fetch failed' }
           $head = (git rev-parse origin/universal-pdf-sign).Trim()
@@ -127,7 +128,7 @@ jobs:
             git lfs fsck
             if ($LASTEXITCODE -ne 0) { throw 'LFS integrity check failed' }
           }
-          git commit -m 'Add verified Universal PDF Sign 0.7.0 installer to build'
+          git commit -m 'Add verified Universal PDF Sign 0.8.0 installer to build'
           if ($LASTEXITCODE -ne 0) { throw 'Installer commit failed' }
           git push origin HEAD:universal-pdf-sign
           if ($LASTEXITCODE -ne 0) { throw 'Installer push failed (check LFS quota if applicable)' }

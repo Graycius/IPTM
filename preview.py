@@ -2,6 +2,7 @@
 import hashlib,io,math,tkinter as tk
 from tkinter import ttk,messagebox
 from pathlib import Path
+from scroll_ui import ScrollArea,fit_window
 LIMIT=128*1024*1024
 def position_from_pixels(conv,page,rect,width,height):
     x1,y1,x2,y2=rect
@@ -30,14 +31,15 @@ def select_position(parent,source,digest):
     doc=pdfium.PdfDocument(data)
     if not len(doc): doc.close(); raise ValueError('PDF senza pagine')
     d=tk.Toplevel(parent); d.title('Posizione della firma — '+Path(source).name)
-    d.geometry('960x800'); d.minsize(640,520); d.transient(parent); d.grab_set()
-    top=ttk.Frame(d,padding=10); top.pack(fill='x')
+    dw,dh=fit_window(d,960,800); d.transient(parent); d.grab_set()
+    area=ScrollArea(d); area.pack(fill='both',expand=True); body=area.content
+    top=ttk.Frame(body,padding=10); top.pack(fill='x')
     ttk.Label(top,text='Trascina un rettangolo nel punto in cui vuoi mostrare la firma.',font=('Segoe UI',11,'bold')).pack(anchor='w')
     nav=ttk.Frame(top); nav.pack(fill='x',pady=6)
     page_number=tk.StringVar(value='1'); count=tk.StringVar(value=f'di {len(doc)} pagine')
     status=tk.StringVar(value='Seleziona la pagina e disegna il riquadro.')
-    cv=tk.Canvas(d,background='#e2e8f0',highlightthickness=0); cv.pack(fill='both',expand=True,padx=10,pady=4)
-    bar=ttk.Frame(d,padding=10); bar.pack(fill='x')
+    cv=tk.Canvas(body,width=max(320,min(880,dw-60)),height=max(240,min(620,dh-180)),background='#e2e8f0',highlightthickness=0); cv.pack(fill='both',expand=True,padx=10,pady=4)
+    bar=ttk.Frame(body,padding=10); bar.pack(fill='x')
     ttk.Label(bar,textvariable=status,wraplength=550).pack(side='left')
     result={'value':None}; state={'page':None,'bitmap':None,'image':None,'offset':(0,0),'rect':None,'start':None,'selection':None,'index':0}
     def clear_render():
@@ -140,7 +142,7 @@ def select_position(parent,source,digest):
     ok=ttk.Button(bar,text='Conferma posizione',command=accept,state='disabled'); ok.pack(side='right')
     cv.bind('<ButtonPress-1>',press); cv.bind('<B1-Motion>',drag); cv.bind('<ButtonRelease-1>',release)
     page_number.trace_add('write',page_changed)
-    d.update_idletasks(); safe_render()
+    d.update_idletasks(); area.refresh(); d.update_idletasks(); safe_render()
     try: parent.wait_window(d)
     finally:
         clear_render(); doc.close()

@@ -1,4 +1,4 @@
-# Universal PDF Sign 0.7.0 — anteprima tecnica
+# Universal PDF Sign 0.8.0 — anteprima tecnica
 
 Applicazione Windows autonoma, nessun WordPress, server o database. Firma locale tramite middleware PKCS#11 (incluso AtosSCAPIPKCS11.dll della Difesa, se installato e compatibile), OpenSC, Bit4id e altri moduli ufficiali. Il broker usa un processo separato per ogni operazione, non un sandbox di sicurezza. Registrare esclusivamente driver ufficiali verificati; non vengono ridistribuiti driver proprietari. Non è un software certificato.
 
@@ -30,3 +30,6 @@ Interfaccia organizzata in quattro passaggi; firma visibile: dopo Continua e fir
 
 ## 0.7.0 — PDF multipagina
 La firma visibile è selezionata inizialmente (disattivabile). Dopo Continua e firma si apre l'anteprima locale per ogni documento. Prima/ultima pagina, precedente/successiva e numero di pagina con pulsante Vai consentono di raggiungere qualsiasi pagina. Disegnare il riquadro e confermare la pagina indicata. Cambiando pagina si annulla il riquadro precedente; la conferma è disabilitata finché il numero digitato non coincide con la pagina visualizzata. Il pulsante Adatta pagina ricalcola l'anteprima e azzera il riquadro. Il PIN viene richiesto dopo la conferma. Una sola firma grafica per operazione, non una firma su ogni pagina. CI prova due firme visibili sulle pagine 2 e 3 di un PDF di tre pagine e verifica le coordinate effettive. L'installer resta nelle Releases e in build; se superiore a 100 MiB il file in build è gestito da Git LFS (quota del repository applicabile). Non modificare la configurazione di fatturazione. Release sperimentale, nessuna garanzia di compatibilità hardware.
+
+## 0.8.0 — schermi piccoli
+Finestra iniziale limitata all'area utilizzabile dello schermo, senza il precedente minimo di 800×650. Scorrimento verticale a destra e orizzontale in basso per tutta la finestra principale, per l'anteprima di posizionamento e i dialoghi dei middleware. Rotella del mouse e Shift+rotella; i controlli testuali mantengono lo scorrimento nativo. Tabelle, lista PDF e report hanno barre dedicate. Il focus da tastiera porta in vista i controlli compatibili. Il motore di firma e la selezione multipagina non cambiano. Le prove GUI automatizzate verificano ridimensionamento e raggiungibilità del pulsante di firma, scorrimento e selezione nella finestra di anteprima; non equivalgono a collaudo di tutti i monitor/DPI o smart card reali.

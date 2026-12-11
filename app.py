@@ -5,6 +5,7 @@ import middleware as mw
 import driver_manager as dm
 import card_detection as cd
 import preview as pv
+from scroll_ui import ScrollArea,fit_window,with_scroll
 import webbrowser
 def worker(req):
     cmd=[str(Path(sys.executable).parent.parent/'UniversalMiddleware'/'UniversalMiddleware.exe')] if getattr(sys,'frozen',False) else [sys.executable,str(Path(__file__).with_name('worker.py'))]
@@ -17,7 +18,7 @@ def worker(req):
     return r['result']
 class App:
     def __init__(self,root):
-        self.root=root; root.title('Universal PDF Sign 0.7.0'); root.geometry('1100x800'); root.minsize(800,650)
+        self.root=root; root.title('Universal PDF Sign 0.8.0'); fit_window(root,1100,800)
         self.files=[]; self.rows=[]; self.roots=[]; self.buttons=[]; self.busy=False; self.q=queue.Queue(); self.card_state=None; self.card_inventory={'readers':[]}; self.card_status=tk.StringVar(value='Ricerca lettori PC/SC…'); self.card_job=False; self.card_q=queue.Queue()
         self.status=tk.StringVar(value='Ricerca automatica dei middleware installati.')
         style=ttk.Style(root)
@@ -25,7 +26,8 @@ class App:
         style.configure('TButton',padding=(10,6)); style.configure('Treeview',rowheight=27); style.configure('TNotebook.Tab',padding=(15,9))
         style.configure('Primary.TButton',font=('Segoe UI',11,'bold'),padding=(16,9))
         self.profile=tk.StringVar(value='B-B'); self.tsa=tk.StringVar(); self.online=tk.BooleanVar(); self.protected=tk.BooleanVar(); self.visible=tk.BooleanVar(value=True)
-        outer=ttk.Frame(root,padding=16); outer.pack(fill='both',expand=True)
+        self.scroll=ScrollArea(root,padding=16); self.scroll.pack(fill='both',expand=True)
+        outer=self.scroll.content
         ttk.Label(outer,text='Universal PDF Sign',font=('Segoe UI',22,'bold')).pack(anchor='w')
         ttk.Label(outer,text='Firma locale • PKCS#11 • ATe Difesa • Anteprima tecnica non certificata').pack(anchor='w')
         tabs=ttk.Notebook(outer); tabs.pack(fill='both',expand=True,pady=10)
@@ -33,12 +35,12 @@ class App:
         for f,n in [(sign,'Firma PDF'),(dev,'Dispositivi e driver'),(val,'Verifica e fiducia')]: tabs.add(f,text=n)
         ttk.Label(sign,text='1. Scegli i documenti',font=('Segoe UI',12,'bold')).pack(anchor='w')
         self.btn(sign,'Aggiungi documenti PDF…',self.pick).pack(anchor='w',pady=3)
-        self.docs=tk.Listbox(sign,height=4); self.docs.pack(fill='x',pady=5)
+        doc_frame,self.docs=with_scroll(sign,tk.Listbox,height=4); doc_frame.pack(fill='x',pady=5)
         self.btn(sign,'Apri PDF selezionato',self.preview).pack(anchor='w')
         ttk.Label(sign,text='2. Scegli il certificato di firma',font=('Segoe UI',12,'bold')).pack(anchor='w',pady=(10,0))
-        self.tree=ttk.Treeview(sign,columns=('token','provider','owner','issuer','expiry'),show='headings',selectmode='browse',height=6)
+        tree_frame,self.tree=with_scroll(sign,ttk.Treeview,columns=('token','provider','owner','issuer','expiry'),show='headings',selectmode='browse',height=6)
         for c,n,w in [('token','Dispositivo',160),('provider','Middleware',150),('owner','Titolare',230),('issuer','Emittente',230),('expiry','Scadenza',100)]: self.tree.heading(c,text=n); self.tree.column(c,width=w)
-        self.tree.pack(fill='both',expand=True,pady=6); self.btn(sign,'Rileva certificati',self.scan).pack(anchor='w')
+        tree_frame.pack(fill='both',expand=True,pady=6); self.btn(sign,'Rileva certificati',self.scan).pack(anchor='w')
         ttk.Label(sign,text='3. Imposta la firma',font=('Segoe UI',12,'bold')).pack(anchor='w',pady=(8,0))
         opts=ttk.Frame(sign); opts.pack(fill='x',pady=5); opts.columnconfigure(1,weight=1)
         ttk.Label(opts,text='Profilo').grid(row=0,column=0,sticky='w'); ttk.Combobox(opts,textvariable=self.profile,values=('B-B','B-T','B-LT','B-LTA'),state='readonly',width=12).grid(row=0,column=1,sticky='w')
@@ -57,12 +59,12 @@ class App:
         self.btn(bar2,'Middleware inclusi offline',self.install_bundled).pack(side='left',padx=3)
         self.btn(bar2,'Driver mancanti / siti ufficiali',self.portals).pack(side='left',padx=3)
         self.btn(bar2,'Installa pacchetto ufficiale locale',self.install_local).pack(side='left',padx=3)
-        self.log=tk.Text(dev,state='disabled',wrap='word'); self.log.pack(fill='both',expand=True,pady=8)
+        log_frame,self.log=with_scroll(dev,tk.Text,state='disabled',wrap='word',height=12,width=70); log_frame.pack(fill='both',expand=True,pady=8)
         self.btn(val,'Seleziona ancore PEM/DER (fiducia manuale)',self.pick_roots).pack(anchor='w')
         self.rootlabel=ttk.Label(val,text='Nessuna ancora selezionata'); self.rootlabel.pack(anchor='w')
         ttk.Checkbutton(val,text='Autorizzo rete per revoca e validazione (LT/LTA)',variable=self.online).pack(anchor='w')
         self.btn(val,'Verifica PDF…',self.start_verify).pack(anchor='w')
-        self.report=tk.Text(val,state='disabled',wrap='word'); self.report.pack(fill='both',expand=True,pady=8)
+        report_frame,self.report=with_scroll(val,tk.Text,state='disabled',wrap='word',height=12,width=70); report_frame.pack(fill='both',expand=True,pady=8)
         ttk.Label(outer,textvariable=self.status,wraplength=950).pack(anchor='w')
         root.after(100,self.poll); root.protocol('WM_DELETE_WINDOW',self.close); self.refresh()
         if len(sys.argv)>1 and Path(sys.argv[1]).is_file() and Path(sys.argv[1]).suffix.lower()=='.pdf': self.set_files([sys.argv[1]])
@@ -102,13 +104,14 @@ class App:
         self.root.after(100,self.poll)
     def dialog_select(self,rows,title,callback):
         if not rows: messagebox.showinfo(title,'Nessun elemento'); return
-        d=tk.Toplevel(self.root); d.title(title); d.geometry('850x400'); d.transient(self.root); d.grab_set()
-        lb=tk.Listbox(d); lb.pack(fill='both',expand=True,padx=10,pady=10)
+        d=tk.Toplevel(self.root); d.title(title); fit_window(d,850,400); d.transient(self.root); d.grab_set()
+        area=ScrollArea(d,padding=10); area.pack(fill='both',expand=True)
+        frame,lb=with_scroll(area.content,tk.Listbox,height=9,width=55); frame.pack(fill='both',expand=True,pady=5)
         for x in rows: lb.insert('end',x.get('name','')+'  '+x['path'])
         def ok():
             if lb.curselection():
                 row=rows[lb.curselection()[0]]; d.destroy(); callback(row['path'])
-        ttk.Button(d,text='Seleziona',command=ok).pack(pady=5)
+        ttk.Button(area.content,text='Seleziona',command=ok).pack(pady=5)
     def auto_import(self):
         def done(rows):
             lines=[]
@@ -121,11 +124,12 @@ class App:
                 self.status.set('Nessun nuovo driver verificato; disponibili '+str(len(mw.approved()))+' driver registrati')
                 if mw.approved(): self.scan()
                 return
-            d=tk.Toplevel(self.root); d.title('Importazione automatica middleware'); d.geometry('960x490'); d.transient(self.root); d.grab_set()
-            ttk.Label(d,text='Autorizzare in blocco i driver firmati rilevati? Controllare nomi e firmatari.').pack(anchor='w',padx=12,pady=8)
-            log=tk.Text(d,wrap='word'); log.pack(fill='both',expand=True,padx=12)
+            d=tk.Toplevel(self.root); d.title('Importazione automatica middleware'); fit_window(d,960,490); d.transient(self.root); d.grab_set()
+            area=ScrollArea(d,padding=12); area.pack(fill='both',expand=True); body=area.content
+            ttk.Label(body,text='Autorizzare in blocco i driver firmati rilevati? Controllare nomi e firmatari.').pack(anchor='w',padx=12,pady=8)
+            frame,log=with_scroll(body,tk.Text,wrap='word',height=10,width=60); frame.pack(fill='both',expand=True,padx=12)
             log.insert('1.0','\n\n'.join(x['name']+'\n'+x['path']+'\nFirmatario: '+x['signer'] for x in new)); log.configure(state='disabled')
-            bar=ttk.Frame(d); bar.pack(fill='x',padx=12,pady=10)
+            bar=ttk.Frame(body); bar.pack(fill='x',padx=12,pady=10)
             def accept():
                 d.destroy()
                 def imported(result):
@@ -137,10 +141,11 @@ class App:
             ttk.Button(bar,text='Non importare',command=d.destroy).pack(side='right',padx=8)
         self.run(dm.inspect_candidates,done)
     def portals(self):
-        d=tk.Toplevel(self.root); d.title('Middleware ufficiali'); d.geometry('650x420'); d.transient(self.root)
-        ttk.Label(d,text='Installare il pacchetto ufficiale del modello; poi Importa tutti i driver.',wraplength=610).pack(anchor='w',padx=10,pady=10)
+        d=tk.Toplevel(self.root); d.title('Middleware ufficiali'); fit_window(d,650,420); d.transient(self.root)
+        area=ScrollArea(d,padding=10); area.pack(fill='both',expand=True); body=area.content
+        ttk.Label(body,text='Installare il pacchetto ufficiale del modello; poi Importa tutti i driver.',wraplength=610).pack(anchor='w',padx=10,pady=10)
         for name,url in dm.PORTALS.items():
-            ttk.Button(d,text=name,command=lambda u=url:webbrowser.open(u)).pack(fill='x',padx=12,pady=3)
+            ttk.Button(body,text=name,command=lambda u=url:webbrowser.open(u)).pack(fill='x',padx=12,pady=3)
     def install_bundled(self):
         try: rows=dm.bundled_packages()
         except Exception as e: messagebox.showerror('Pacchetti inclusi',str(e)); return
