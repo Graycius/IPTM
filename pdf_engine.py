@@ -81,11 +81,16 @@ def sign_pdf(req):
     prior=len(reader.embedded_signatures); name='UniversalSig_'+uuid.uuid4().hex
     writer=IncrementalPdfFileWriter(io.BytesIO(data),strict=True)
     spec=field_spec(name,writer,req.get('position'))
-    token=choose_token(load_module(req['module']),req['token'])
-    pin=PROTECTED_AUTH if req.get('protected') else req.pop('pin',None)
-    if pin is None or pin=='': raise ValueError('PIN assente')
-    tmp=None
-    try:
+    from contextlib import contextmanager
+    import bridge_client
+    @contextmanager
+    def signer_context():
+        if bridge_client.uses_bridge(req['module']):
+            yield bridge_client.signer(req)
+            return
+        token=choose_token(load_module(req['module']),req['token'])
+        pin=PROTECTED_AUTH if req.get('protected') else req.pop('pin',None)
+        if pin is None or pin=='': raise ValueError('PIN assente')
         with token.open(user_pin=pin) as session:
             selected=[c for c in certificates(session) if c['id']==req['cert']['id'] and c['fingerprint']==req['cert']['fingerprint'] and c['eligible']]
             if len(selected)!=1: raise ValueError('Certificato ambiguo o non idoneo')
@@ -105,7 +110,10 @@ def sign_pdf(req):
                 if len(candidates)!=1: break
                 current=candidates[0]; chain.append(current)
                 if current.subject==current.issuer: break
-            signer=PKCS11Signer(session,signing_cert=leaf,key_id=cid,ca_chain=chain,other_certs_to_pull=(),embed_roots=False)
+            yield PKCS11Signer(session,signing_cert=leaf,key_id=cid,ca_chain=chain,other_certs_to_pull=(),embed_roots=False)
+    tmp=None
+    try:
+        with signer_context() as signer:
             meta=signers.PdfSignatureMetadata(field_name=name,md_algorithm='sha256',subfilter=fields.SigSeedSubFilter.PADES,embed_validation_info=longterm,use_pades_lta=profile=='B-LTA',validation_context=ctx,signer_key_usage={'non_repudiation'})
             fd,tmp=tempfile.mkstemp(prefix='.universal-',suffix='.pdf',dir=str(dest.parent))
             with os.fdopen(fd,'w+b') as out:
@@ -125,7 +133,7 @@ def sign_pdf(req):
         publish(tmp,dest); tmp=None
         return {'path':str(dest),'sha256':hashlib.sha256(dest.read_bytes()).hexdigest(),'note':'Integrità controllata. Qualifica eIDAS non attestata.'}
     finally:
-        pin=None
+        req.pop('pin',None)
         if tmp is not None:
             try: os.unlink(tmp)
             except FileNotFoundError: pass

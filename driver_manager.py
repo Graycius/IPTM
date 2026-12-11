@@ -43,13 +43,13 @@ def inspect_candidates():
     for r in rows:
         try: r['sha256']=mw.sha256(r['path'])
         except OSError: r['sha256']=''
-    signatures=signature_inventory([r['path'] for r in rows if r['bits']==struct.calcsize('P')*8])
+    signatures=signature_inventory([r['path'] for r in rows if r['bits'] in (32,64)])
     old={x['path'].casefold():x for x in mw.approved()}
     for r in rows:
         r.update({k:v for k,v in signatures.get(r['path'],{}).items() if k in ('status','signer')})
         r.setdefault('status','Unknown'); r.setdefault('signer','')
         r['registered']=bool(r['sha256'] and old.get(r['path'].casefold(),{}).get('sha256')==r['sha256'])
-        r['eligible']=bool(r['bits']==struct.calcsize('P')*8 and r['status']=='Valid' and r['signer'] and r['sha256'])
+        r['eligible']=bool(r['bits'] in (32,64) and r['status']=='Valid' and r['signer'] and r['sha256'])
     return rows
 def import_batch(rows):
     # User has approved the displayed set; pin exact bytes and recheck all signatures.
@@ -62,7 +62,7 @@ def import_batch(rows):
             p=Path(r['path']).resolve(strict=True)
             s=current.get(r['path'],{})
             if (str(p)!=r['path'] or p.name.lower() not in mw.KNOWN or
-                mw.pe_bits(p)!=struct.calcsize('P')*8 or s.get('status')!='Valid' or
+                mw.pe_bits(p) not in (32,64) or s.get('status')!='Valid' or
                 not s.get('signer') or s['signer']!=r['signer'] or mw.sha256(p)!=r['sha256']):
                 raise ValueError('File, architettura o firma modificati')
             row={'path':str(p),'sha256':r['sha256'],'name':mw.KNOWN[p.name.lower()],'signer':r['signer']}
@@ -109,7 +109,7 @@ def bundled_packages():
     if not manifest.is_file(): return []
     entries=json.loads(manifest.read_text(encoding='utf-8-sig'))
     if not isinstance(entries,list): entries=[entries]
-    return [dict(e,path=str(root/e['file'])) for e in entries if e.get('file') in ('OpenSC-0.27.1-Light_x64.msi','yubico-piv-tool-2.7.3-win64.msi')]
+    return [dict(e,path=str(root/e['file'])) for e in entries if e.get('file') in ('OpenSC-0.27.1-Light_x64.msi','OpenSC-0.27.1_x64.msi','OpenSC-0.27.1_x86.msi','yubico-piv-tool-2.7.3-win64.msi')]
 def verify_installer(path,expected=None):
     p=Path(path).resolve(strict=True)
     if p.suffix.lower() not in ('.msi','.exe'): raise ValueError('Selezionare un installer ufficiale MSI o EXE')

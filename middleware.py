@@ -1,7 +1,7 @@
 """Broker locale, autorizzazione esplicita del codice dei driver."""
 import hashlib, json, os, struct, tempfile
 from pathlib import Path
-VERSION='0.4.0'
+VERSION='0.5.0'
 BASE=Path(os.environ.get('LOCALAPPDATA', str(Path.home()/'.local/share')))/'UniversalPDFSign'
 CONFIG=BASE/'providers.json'
 KNOWN={
@@ -74,7 +74,7 @@ def save(rows):
 def approve(path):
     p=Path(path).resolve(strict=True)
     if p.suffix.lower() not in ('.dll','.so','.dylib'): raise ValueError('Modulo PKCS#11 non valido')
-    if os.name=='nt' and pe_bits(p)!=struct.calcsize('P')*8: raise ValueError('Architettura driver non compatibile con questa build')
+    if os.name=='nt': pe_bits(p)  # x86 and x64 are routed to matching workers
     row={'path':str(p),'sha256':sha256(p),'name':KNOWN.get(p.name.lower(),p.name)}
     save([x for x in approved() if x['path'].casefold()!=str(p).casefold()]+[row])
     return row

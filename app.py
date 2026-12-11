@@ -16,7 +16,7 @@ def worker(req):
     return r['result']
 class App:
     def __init__(self,root):
-        self.root=root; root.title('Universal PDF Sign 0.4.0'); root.geometry('1100x800'); root.minsize(800,650)
+        self.root=root; root.title('Universal PDF Sign 0.5.0'); root.geometry('1100x800'); root.minsize(800,650)
         self.files=[]; self.rows=[]; self.roots=[]; self.buttons=[]; self.busy=False; self.q=queue.Queue(); self.card_state=None; self.card_inventory={'readers':[]}; self.card_status=tk.StringVar(value='Ricerca lettori PC/SC…'); self.card_job=False; self.card_q=queue.Queue()
         self.status=tk.StringVar(value='Ricerca automatica dei middleware installati.')
         self.profile=tk.StringVar(value='B-B'); self.tsa=tk.StringVar(); self.online=tk.BooleanVar(); self.protected=tk.BooleanVar(); self.visible=tk.BooleanVar(); self.position=tk.StringVar(value='1,36,36,236,96')
@@ -105,7 +105,7 @@ class App:
         def done(rows):
             lines=[]
             for r in rows:
-                state='Già registrato' if r['registered'] else ('Importabile' if r['eligible'] else ('Solo x86 / architettura incompatibile' if r['bits']!=64 else 'Firma non verificata'))
+                state='Già registrato' if r['registered'] else ('Importabile' if r['eligible'] else 'Firma non verificata')
                 lines.append(r['name']+' | '+str(r['bits'])+' bit | '+state+'\n'+r['path']+'\n'+r['signer'])
             self.refresh('\n\n'.join(lines) or 'Nessun middleware noto rilevato. Usare i siti ufficiali o OpenSC.')
             new=[r for r in rows if r['eligible'] and not r['registered']]
@@ -210,16 +210,16 @@ class App:
                     for t in worker({'command':'scan','module':p['path']}):
                         if t['note']: notes.append(p['name']+': '+t['note'])
                         for c in t['certs']:
-                            if c['eligible']: rows.append({'module':p['path'],'provider':p['name'],'reader':t.get('reader',''),'token':t['token'],'cert':c})
+                            if c['eligible']: rows.append({'module':p['path'],'provider':p['name'],'bits':mw.pe_bits(p['path']),'reader':t.get('reader',''),'token':t['token'],'cert':c})
                             else: notes.append(p['name']+': '+', '.join(c['reasons']))
                 except Exception as e: notes.append(p['name']+': '+str(e))
             return cd.recommend(rows,cd.readers()),notes
         def done(r):
             self.rows,notes=r
             for i,x in enumerate(self.rows):
-                c=x['cert']; t=x['token']; self.tree.insert('', 'end',iid=str(i),values=(x['matched_reader'] or t['model'] or t['label'],x['provider'],c['subject'],c['issuer'],c['expires'][:10]))
+                c=x['cert']; t=x['token']; self.tree.insert('', 'end',iid=str(i),values=(x['matched_reader'] or t['model'] or t['label'],x['provider']+' ('+str(x['bits'])+' bit)',c['subject'],c['issuer'],c['expires'][:10]))
             if len(self.rows)==1: self.tree.selection_set('0'); self.tree.focus('0')
-            self.refresh('\n'.join(notes) or ('Carta rilevata ma nessun certificato di firma leggibile: verificare driver ufficiale e compatibilità.' if not self.rows else 'Middleware individuati tramite certificati realmente enumerati.'))
+            self.refresh('\n'.join(notes) or ('Carta rilevata ma nessun certificato di firma leggibile: verificare driver ufficiale e compatibilità.' if not self.rows else 'Middleware individuati tramite certificati realmente enumerati; x86 e x64 supportati.'))
             self.status.set(str(len(self.rows))+' opzioni di firma; scegliere il driver se più di uno. Qualifica non attestata')
         self.run(task,done)
     def set_files(self,files):

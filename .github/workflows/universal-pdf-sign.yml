@@ -7,11 +7,53 @@ on:
 permissions:
   contents: write
 jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Software token and test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y softhsm2 opensc
+          python -m pip install -r requirements.txt PyKCS11==1.5.21 reportlab
+      - name: End-to-end PKCS11 and sequential PDF signatures
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          mkdir "$tmp/tokens"
+          export SOFTHSM2_CONF="$tmp/softhsm2.conf"
+          printf 'directories.tokendir = %s\nobjectstore.backend = file\n' "$tmp/tokens" > "$SOFTHSM2_CONF"
+          export TEST_TOKEN_PIN=123456
+          export TEST_PKCS11_MODULE=$(find /usr/lib -name libsofthsm2.so -print -quit)
+          test -f "$TEST_PKCS11_MODULE"
+          softhsm2-util --init-token --free --label UNIVERSAL-CI --so-pin 654321 --pin "$TEST_TOKEN_PIN"
+          openssl req -new -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=DISPOSABLE CI TEST CERTIFICATE' -addext 'keyUsage=critical,nonRepudiation' -addext 'basicConstraints=critical,CA:FALSE' -keyout "$tmp/key.pem" -out "$tmp/cert.pem"
+          openssl pkcs8 -topk8 -nocrypt -in "$tmp/key.pem" -out "$tmp/key8.pem"
+          openssl x509 -in "$tmp/cert.pem" -outform DER -out "$tmp/cert.der"
+          softhsm2-util --import "$tmp/key8.pem" --token UNIVERSAL-CI --label TEST-KEY --id 01 --pin "$TEST_TOKEN_PIN"
+          pkcs11-tool --module "$TEST_PKCS11_MODULE" --token-label UNIVERSAL-CI --login --pin "$TEST_TOKEN_PIN" --write-object "$tmp/cert.der" --type cert --id 01 --label TEST-CERT
+          PYTHONPATH=. python tests/integration_pkcs11.py
   build:
+    needs: integration
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x86
+      - name: Build and smoke-test x86 PKCS11 worker
+        shell: pwsh
+        run: ./build/Build-Bridge32.ps1
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -28,7 +70,7 @@ jobs:
         run: ./build/Build-Windows.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: UniversalPDFSign-0.4.0-Windows-x64-UNVALIDATED
+          name: UniversalPDFSign-0.5.0-Windows-x64-UNVALIDATED
           path: |
             dist/*Setup.exe
             dist/SHA256SUMS.txt
@@ -39,13 +81,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'universal-pdf-sign-v0.4.0'
+          $tag = 'universal-pdf-sign-v0.5.0'
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -eq 0) { Write-Host 'Release already exists'; exit 0 }
-          $exe = 'dist/UniversalPDFSign-0.4.0-Setup.exe'
+          $exe = 'dist/UniversalPDFSign-0.5.0-Setup.exe'
           $sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-          "$sha  UniversalPDFSign-0.4.0-Setup.exe" | Set-Content -Encoding ascii 'dist/UniversalPDFSign-0.4.0-Setup.exe.sha256'
-          gh release create $tag $exe 'dist/UniversalPDFSign-0.4.0-Setup.exe.sha256' 'package/drivers/manifest.json' --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --latest=false --title 'Universal PDF Sign 0.4.0 - Windows x64' --notes 'Anteprima tecnica. OpenSC offline e sorgenti inclusi; Yubico PIV se verificato; rilevamento PC/SC e selezione middleware tramite certificati. Driver proprietari non inclusi. Installer non firmato; hardware reale non collaudato.'
+          "$sha  UniversalPDFSign-0.5.0-Setup.exe" | Set-Content -Encoding ascii 'dist/UniversalPDFSign-0.5.0-Setup.exe.sha256'
+          gh release create $tag $exe 'dist/UniversalPDFSign-0.5.0-Setup.exe.sha256' 'package/drivers/manifest.json' --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --latest=false --title 'Universal PDF Sign 0.5.0 - Windows x64' --notes 'Anteprima tecnica. Worker PKCS#11 x86 e x64; OpenSC Full e Light offline; Yubico PIV se verificato; test SoftHSM e rilevamento PC/SC. Driver proprietari non inclusi. Installer non firmato; hardware reale non collaudato.'
           if ($LASTEXITCODE -ne 0) { throw 'Release non pubblicata' }
           if ($LASTEXITCODE -ne 0) { throw 'Release non pubblicata' }
           gh release view $tag --repo $env:GITHUB_REPOSITORY --json url,assets,isPrerelease

@@ -6,7 +6,7 @@ Run-Python -m venv .venv
 $script:Python = (Resolve-Path '.venv\Scripts\python.exe').Path
 Run-Python -m pip install -r requirements.txt 'pyinstaller>=6,<7'
 Run-Python -m pip check
-Run-Python -m compileall -q app.py worker.py middleware.py pdf_engine.py driver_manager.py card_detection.py
+Run-Python -m compileall -q app.py worker.py middleware.py pdf_engine.py driver_manager.py card_detection.py bridge_client.py raw_bridge.py
 Run-Python -m unittest discover -s tests -v
 Run-Python -m PyInstaller --noconfirm --clean --onedir --console --name UniversalMiddleware --collect-all pyhanko --collect-all pyhanko_certvalidator --collect-all pkcs11 worker.py
 Run-Python -m PyInstaller --noconfirm --clean --onedir --windowed --name UniversalPDFSign app.py
@@ -14,6 +14,11 @@ Run-Python -m PyInstaller --noconfirm --clean --onedir --windowed --name Univers
 New-Item -ItemType Directory -Force package | Out-Null
 Copy-Item dist\UniversalPDFSign package\UniversalPDFSign -Recurse -Force
 Copy-Item dist\UniversalMiddleware package\UniversalMiddleware -Recurse -Force
+if (-not (Test-Path 'dist32\UniversalMiddleware32\UniversalMiddleware32.exe')) { throw 'Run Build-Bridge32.ps1 with x86 Python first' }
+Copy-Item dist32\UniversalMiddleware32 package\UniversalMiddleware32 -Recurse -Force
+$r = '{"command":"ping"}' | & '.\package\UniversalMiddleware\UniversalMiddleware.exe' | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or -not $r.ok -or $r.result.bits -ne 64) { throw 'x64 executable smoke test failed' }
+Write-Host 'PASS: compiled x64 worker'
 Copy-Item README.md package\README.md -Force
 & "$PSScriptRoot\Bundle-Drivers.ps1"
 Run-Python -m pip freeze | Out-File -Encoding utf8 package\DEPENDENCIES.txt

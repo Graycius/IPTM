@@ -5,8 +5,12 @@ def main():
         req=json.loads(sys.stdin.buffer.readline(1024*1024))
         cmd=req['command']
         if cmd=='scan':
+            import bridge_client
             from middleware import scan
-            result=scan(req['module'])
+            result=(bridge_client.scan if bridge_client.uses_bridge(req['module']) else scan)(req['module'])
+        elif cmd=='ping':
+            import struct
+            result={'bits':struct.calcsize('P')*8}
         elif cmd=='sign':
             from pdf_engine import sign_pdf
             result=sign_pdf(req)
