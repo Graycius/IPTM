@@ -1,0 +1,102 @@
+name: Publish portable 0.9.0 ZIP
+on:
+  push:
+    branches: [universal-pdf-sign]
+    paths: ['.github/workflows/publish-portable-090.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  portable:
+    if: github.ref == 'refs/heads/universal-pdf-sign'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48790073880
+          name: UniversalPDFSign-0.9.0-Windows-x64-UNVALIDATED
+          path: /tmp/portable-original
+      - name: Validate original build and create portable ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          original=/tmp/portable-original
+          expected=166864a29db682d83fdfd524c32cb93225d52d6845fbd73afc38feb8c29be41f
+          echo "$expected  $original/dist/UniversalPDFSign-0.9.0-Setup.exe" | sha256sum -c
+          test -f "$original/package/UniversalPDFSign/UniversalPDFSign.exe"
+          test -f "$original/package/UniversalMiddleware/UniversalMiddleware.exe"
+          test -f "$original/package/UniversalMiddleware32/UniversalMiddleware32.exe"
+          test -f "$original/package/drivers/manifest.json"
+          python - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path('/tmp/portable-original/package/drivers')
+          rows=json.loads((p/'manifest.json').read_text(encoding='utf-8-sig'))
+          if isinstance(rows,dict): rows=[rows]
+          for r in rows:
+              name=r['file']; assert pathlib.Path(name).name==name
+              assert hashlib.sha256((p/name).read_bytes()).hexdigest()==r['sha256'].lower()
+          print('Driver manifest hashes verified')
+          PY
+          mkdir -p /tmp/portable-stage/UniversalPDFSign-0.9.0-Portable
+          cp -a "$original/package/." /tmp/portable-stage/UniversalPDFSign-0.9.0-Portable/
+          cd /tmp/portable-stage/UniversalPDFSign-0.9.0-Portable
+          printf '@echo off\r\nstart "" "%%~dp0UniversalPDFSign\\UniversalPDFSign.exe" %%*\r\n' > Avvia.cmd
+          cat > LEGGIMI.txt <<'EOF'
+          Universal PDF Sign 0.9.0 - Windows x64 - versione senza Setup
+
+          Estrarre completamente lo ZIP in una cartella scrivibile.
+          Aprire Avvia.cmd oppure UniversalPDFSign/UniversalPDFSign.exe.
+          Non spostare i singoli EXE: i worker e le librerie devono restare nelle rispettive cartelle.
+          Non occorre installare Universal PDF Sign, ma i middleware e driver della smart card possono richiedere la loro installazione ufficiale.
+          Le preferenze sono salvate nella cartella utente LocalAppData/UniversalPDFSign.
+          I middleware offline redistribuibili sono conservati in drivers; i driver proprietari non sono inclusi.
+          Versione sperimentale, eseguibili non firmati Authenticode, hardware reale non collaudato.
+          EOF
+          if find . -iname 'UniversalPDFSign-*-Setup.exe' | grep -q .; then echo 'Unexpected Setup file'; exit 1; fi
+          cd /tmp/portable-stage
+          zip -q -r -9 /tmp/UniversalPDFSign-0.9.0-Portable.zip UniversalPDFSign-0.9.0-Portable
+          unzip -tq /tmp/UniversalPDFSign-0.9.0-Portable.zip
+          cd /tmp
+          sha256sum UniversalPDFSign-0.9.0-Portable.zip > UniversalPDFSign-0.9.0-Portable.zip.sha256
+      - name: Publish ZIP in build and releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip=UniversalPDFSign-0.9.0-Portable.zip
+          tag=universal-pdf-sign-v0.9.0
+          cd /tmp
+          sha256sum -c "$zip.sha256"
+          hash=$(cut -d' ' -f1 "$zip.sha256")
+          cd "$GITHUB_WORKSPACE"
+          git fetch origin universal-pdf-sign
+          test "$(git rev-parse origin/universal-pdf-sign)" = "$GITHUB_SHA"
+          git lfs install --local
+          git lfs fetch origin "$GITHUB_SHA"
+          git lfs fsck
+          cp "/tmp/$zip" "build/$zip"
+          cp "/tmp/$zip.sha256" "build/$zip.sha256"
+          if [ "$(stat -c %s "build/$zip")" -ge 104857600 ]; then
+            git lfs track "build/$zip"
+            git add .gitattributes
+          fi
+          git add "build/$zip" "build/$zip.sha256"
+          if [ "$(stat -c %s "build/$zip")" -ge 104857600 ]; then
+            git show ":build/$zip" | grep -Fx "oid sha256:$hash"
+          fi
+          test "$(sha256sum "build/$zip" | cut -d' ' -f1)" = "$hash"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Add verified portable 0.9.0 ZIP without Setup in build'
+          git lfs fsck
+          git push origin HEAD:universal-pdf-sign
+          test "$(git ls-remote origin refs/heads/universal-pdf-sign | cut -f1)" = "$(git rev-parse HEAD)"
+          echo "Verified portable commit $(git rev-parse HEAD) SHA256 $hash"
+          gh release upload "$tag" "/tmp/$zip" "/tmp/$zip.sha256" --repo "$GITHUB_REPOSITORY"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,url
