@@ -56,7 +56,7 @@ def field_spec(name,reader,position=None):
     page,*box=position
     if not isinstance(page,int) or page<0 or len(box)!=4 or not all(isinstance(x,int) for x in box): raise ValueError('Posizione non valida')
     x1,y1,x2,y2=box
-    if min(x1,y1)<0 or x2<=x1 or y2<=y1: raise ValueError('Rettangolo non valido')
+    if x2<=x1 or y2<=y1: raise ValueError('Rettangolo non valido')
     page_ref,_=reader.find_page_for_modification(page)
     obj=page_ref.get_object()
     def inherited(key):

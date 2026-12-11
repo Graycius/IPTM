@@ -17,14 +17,14 @@ def worker(req):
     return r['result']
 class App:
     def __init__(self,root):
-        self.root=root; root.title('Universal PDF Sign 0.6.0'); root.geometry('1100x800'); root.minsize(800,650)
+        self.root=root; root.title('Universal PDF Sign 0.7.0'); root.geometry('1100x800'); root.minsize(800,650)
         self.files=[]; self.rows=[]; self.roots=[]; self.buttons=[]; self.busy=False; self.q=queue.Queue(); self.card_state=None; self.card_inventory={'readers':[]}; self.card_status=tk.StringVar(value='Ricerca lettori PC/SC…'); self.card_job=False; self.card_q=queue.Queue()
         self.status=tk.StringVar(value='Ricerca automatica dei middleware installati.')
         style=ttk.Style(root)
         if 'vista' in style.theme_names(): style.theme_use('vista')
         style.configure('TButton',padding=(10,6)); style.configure('Treeview',rowheight=27); style.configure('TNotebook.Tab',padding=(15,9))
         style.configure('Primary.TButton',font=('Segoe UI',11,'bold'),padding=(16,9))
-        self.profile=tk.StringVar(value='B-B'); self.tsa=tk.StringVar(); self.online=tk.BooleanVar(); self.protected=tk.BooleanVar(); self.visible=tk.BooleanVar(); self.position=tk.StringVar(value='1,36,36,236,96')
+        self.profile=tk.StringVar(value='B-B'); self.tsa=tk.StringVar(); self.online=tk.BooleanVar(); self.protected=tk.BooleanVar(); self.visible=tk.BooleanVar(value=True)
         outer=ttk.Frame(root,padding=16); outer.pack(fill='both',expand=True)
         ttk.Label(outer,text='Universal PDF Sign',font=('Segoe UI',22,'bold')).pack(anchor='w')
         ttk.Label(outer,text='Firma locale • PKCS#11 • ATe Difesa • Anteprima tecnica non certificata').pack(anchor='w')
@@ -44,7 +44,7 @@ class App:
         ttk.Label(opts,text='Profilo').grid(row=0,column=0,sticky='w'); ttk.Combobox(opts,textvariable=self.profile,values=('B-B','B-T','B-LT','B-LTA'),state='readonly',width=12).grid(row=0,column=1,sticky='w')
         ttk.Label(opts,text='TSA HTTPS').grid(row=1,column=0,sticky='w'); ttk.Entry(opts,textvariable=self.tsa).grid(row=1,column=1,sticky='ew')
         ttk.Checkbutton(opts,text='Firma visibile',variable=self.visible).grid(row=2,column=0,sticky='w')
-        ttk.Label(opts,text='Con firma visibile, scegli la posizione direttamente sul PDF.').grid(row=2,column=1,sticky='w')
+        ttk.Label(opts,text='Scegli una pagina qualsiasi e posiziona la firma sull’anteprima PDF.').grid(row=2,column=1,sticky='w')
         ttk.Checkbutton(sign,text='PIN su lettore (se supportato)',variable=self.protected).pack(anchor='w')
         ttk.Label(sign,text='Un PIN e una conferma per documento. Originali mai sovrascritti.').pack(anchor='w')
         self.btn(sign,'4. Continua e firma…',self.start_sign).pack(anchor='e',pady=8)

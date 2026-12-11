@@ -71,7 +71,7 @@ jobs:
         run: ./build/Build-Windows.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: UniversalPDFSign-0.6.0-Windows-x64-UNVALIDATED
+          name: UniversalPDFSign-0.7.0-Windows-x64-UNVALIDATED
           path: |
             dist/*Setup.exe
             dist/SHA256SUMS.txt
@@ -82,13 +82,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'universal-pdf-sign-v0.6.0'
+          $tag = 'universal-pdf-sign-v0.7.0'
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -eq 0) { Write-Host 'Release already exists'; exit 0 }
-          $exe = 'dist/UniversalPDFSign-0.6.0-Setup.exe'
+          $exe = 'dist/UniversalPDFSign-0.7.0-Setup.exe'
           $sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-          "$sha  UniversalPDFSign-0.6.0-Setup.exe" | Set-Content -Encoding ascii 'dist/UniversalPDFSign-0.6.0-Setup.exe.sha256'
-          gh release create $tag $exe 'dist/UniversalPDFSign-0.6.0-Setup.exe.sha256' 'package/drivers/manifest.json' --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --latest=false --title 'Universal PDF Sign 0.6.0 - Windows x64' --notes 'Anteprima tecnica. Worker PKCS#11 x86/x64; anteprima PDF e posizionamento con mouse; OpenSC e Yubico secondo manifest; test SoftHSM e PC/SC. Driver proprietari non inclusi. Installer non firmato; hardware reale non collaudato.'
+          "$sha  UniversalPDFSign-0.7.0-Setup.exe" | Set-Content -Encoding ascii 'dist/UniversalPDFSign-0.7.0-Setup.exe.sha256'
+          gh release create $tag $exe 'dist/UniversalPDFSign-0.7.0-Setup.exe.sha256' 'package/drivers/manifest.json' --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --latest=false --title 'Universal PDF Sign 0.7.0 - Windows x64' --notes 'Anteprima tecnica. Worker PKCS#11 x86/x64; anteprima PDF multipagina, salto diretto e posizionamento con mouse; OpenSC e Yubico secondo manifest; test SoftHSM e PC/SC. Driver proprietari non inclusi. Installer non firmato; hardware reale non collaudato.'
           if ($LASTEXITCODE -ne 0) { throw 'Release non pubblicata' }
           if ($LASTEXITCODE -ne 0) { throw 'Release non pubblicata' }
           gh release view $tag --repo $env:GITHUB_REPOSITORY --json url,assets,isPrerelease
@@ -96,8 +96,7 @@ jobs:
       - name: Save exact installer in build folder
         shell: pwsh
         run: |
-          $exe = 'UniversalPDFSign-0.6.0-Setup.exe'
-          if ((Get-Item "dist/$exe").Length -ge 100MB) { throw 'Installer exceeds GitHub repository limit' }
+          $exe = 'UniversalPDFSign-0.7.0-Setup.exe'
           git fetch origin universal-pdf-sign
           if ($LASTEXITCODE -ne 0) { throw 'Fetch failed' }
           $head = (git rev-parse origin/universal-pdf-sign).Trim()
@@ -108,8 +107,31 @@ jobs:
           Copy-Item "dist/$exe.sha256" "build/$exe.sha256" -Force
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add "build/$exe" "build/$exe.sha256"
-          git commit -m 'Add verified Universal PDF Sign 0.6.0 installer to build'
+          $file = "build/$exe"
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+          $expected = ((Get-Content "build/$exe.sha256" -Raw).Trim() -split '\s+')[0].ToLower()
+          if ($hash -ne $expected) { throw 'Installer copy hash mismatch' }
+          if ((Get-Item $file).Length -ge 100MB) {
+            git lfs install --local
+            if ($LASTEXITCODE -ne 0) { throw 'Git LFS unavailable' }
+            git lfs track $file
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot track installer with LFS' }
+            git add .gitattributes
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot stage LFS attributes' }
+          }
+          git add $file "build/$exe.sha256"
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot stage installer' }
+          if ((Get-Item $file).Length -ge 100MB) {
+            $pointer = (git show ":$file") -join "\n"
+            if ($LASTEXITCODE -ne 0 -or $pointer -notmatch [regex]::Escape("oid sha256:$hash")) { throw 'LFS pointer digest mismatch' }
+            git lfs fsck
+            if ($LASTEXITCODE -ne 0) { throw 'LFS integrity check failed' }
+          }
+          git commit -m 'Add verified Universal PDF Sign 0.7.0 installer to build'
           if ($LASTEXITCODE -ne 0) { throw 'Installer commit failed' }
           git push origin HEAD:universal-pdf-sign
-          if ($LASTEXITCODE -ne 0) { throw 'Installer push failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Installer push failed (check LFS quota if applicable)' }
+          $local = (git rev-parse HEAD).Trim()
+          $remote = (git ls-remote origin refs/heads/universal-pdf-sign)
+          if ($LASTEXITCODE -ne 0 -or $remote -notmatch $local) { throw 'Remote commit not confirmed' }
+          Write-Host "Verified installer commit $local SHA256 $hash"
