@@ -138,44 +138,7 @@ def entry(cfg,kernel,cmdline):
     if any(t.startswith("iomem=") for t in tokens) or "\\" in line or "recovery" in tokens or "single" in tokens:
         raise ValueError("Parametri esistenti non compatibili")
     if any(re.match(r"\s*(configfile|chainloader|source|menuentry|submenu)\b",l) for l in lines): raise ValueError("Voce complessa non supportata")
-    lines[i:i+1]=['\tif [ " return input(s+": ").strip()
-def menu():
-    while True:
-        print("\nEEE PC 1001PX BIOS WORKBENCH 2.2\n1 Diagnosi DMI (sicura)\n2 Backup SPI interno (RISCHIO, opzionale)\n3 Analizza ROM\n4 Verifica due backup\n5 Modifica copia ROM\n6 Confronta ROM e crea patch\n7 Applica patch\n8 Crea patch inversa\n9 Autotest\n10 Prepara avvio GRUB iomem una tantum\n11 Annulla/rimuovi avvio temporaneo\n0 Esci")
-        try:
-            c=ask("Scelta")
-            if c=="0": return
-            if c=="1": show(audit())
-            elif c=="2": backup(ask("Nuova cartella backup"))
-            elif c=="3": show(inspect(read(ask("ROM"))))
-            elif c=="4": print("SHA256:",sha(pair(ask("Dump 1"),ask("Dump 2"))))
-            elif c=="5":
-                a=read(ask("ROM originale")); i=int(ask("Offset es. 0x1234"),0); old=bytes.fromhex(ask("Byte originali hex")); new=bytes.fromhex(ask("Byte nuovi hex")); b=edit(a,i,old,new); p=patch(a,b)
-                out=Path(ask("Nuova ROM")); pj=Path(ask("Nuova patch JSON"))
-                if out.resolve()==pj.resolve() or out.exists() or pj.exists(): raise ValueError("Destinazioni non distinte o esistenti")
-                save(out,apply(a,p)); js(pj,p); print("Candidato sperimentale, NON pronto per flash.")
-            elif c in ("6","8"):
-                a=read(ask("ROM originale")); b=read(ask("ROM modificata"))
-                p=patch(a,b) if c=="6" else patch(b,a)
-                show({"base":p["base"],"target":p["target"],"intervalli":len(p["edits"]),"byte":sum(len(e["old"])//2 for e in p["edits"])})
-                js(ask("Nuova patch JSON"),p)
-            elif c=="7":
-                a=read(ask("ROM originale")); p=loadpatch(ask("Patch JSON")); save(ask("Nuova ROM"),apply(a,p)); print("Candidato sperimentale, NON pronto per flash.")
-            elif c=="9": selftest(); boot_selftest()
-            elif c=="10": prepare_iomem()
-            elif c=="11": cleanup_iomem()
-        except (ValueError,OSError,TypeError,KeyError,AttributeError,subprocess.CalledProcessError) as e: print("STOP:",e,file=sys.stderr)
-def main():
-    os.umask(0o077)
-    if len(sys.argv)==2 and sys.argv[1]=="--self-test": selftest(); boot_selftest()
-    elif len(sys.argv)==2 and sys.argv[1]=="--audit": show(audit())
-    elif len(sys.argv)==3 and sys.argv[1]=="--backup": backup(sys.argv[2])
-    elif len(sys.argv)==1: show(audit()); menu()
-    else: raise ValueError("Uso: python3 workbench.py [--self-test | --audit | --backup CARTELLA]")
-if __name__=="__main__":
-    try: main()
-    except (ValueError,OSError,TypeError,KeyError,AttributeError,subprocess.CalledProcessError,EOFError,KeyboardInterrupt) as e: print("STOP:",e,file=sys.stderr); sys.exit(1)
-+'{boot_once}" = true ]; then',line+" iomem=relaxed",'\telse',line,'\tfi']
+    lines[i:i+1]=['\tif [ "'+chr(36)+'{boot_once}" = true ]; then',line+" iomem=relaxed",'\telse',line,'\tfi']
     lines=[l for l in lines if l.strip()!="savedefault"]
     return "menuentry 'EEE PC BIOS - iomem (una tantum)' --id "+BOOT_ID+" {\n"+"\n".join(lines)+"\n}\n"
 def owned(data):
@@ -235,7 +198,7 @@ def boot_selftest():
 def ask(s): return input(s+": ").strip()
 def menu():
     while True:
-        print("\nEEE PC 1001PX BIOS WORKBENCH 2.2\n1 Diagnosi DMI (sicura)\n2 Backup SPI interno (RISCHIO, opzionale)\n3 Analizza ROM\n4 Verifica due backup\n5 Modifica copia ROM\n6 Confronta ROM e crea patch\n7 Applica patch\n8 Crea patch inversa\n9 Autotest\n0 Esci")
+        print("\nEEE PC 1001PX BIOS WORKBENCH 2.2\n1 Diagnosi DMI (sicura)\n2 Backup SPI interno (RISCHIO, opzionale)\n3 Analizza ROM\n4 Verifica due backup\n5 Modifica copia ROM\n6 Confronta ROM e crea patch\n7 Applica patch\n8 Crea patch inversa\n9 Autotest\n10 Prepara avvio GRUB iomem una tantum\n11 Annulla/rimuovi avvio temporaneo\n0 Esci")
         try:
             c=ask("Scelta")
             if c=="0": return
@@ -255,15 +218,17 @@ def menu():
                 js(ask("Nuova patch JSON"),p)
             elif c=="7":
                 a=read(ask("ROM originale")); p=loadpatch(ask("Patch JSON")); save(ask("Nuova ROM"),apply(a,p)); print("Candidato sperimentale, NON pronto per flash.")
-            elif c=="9": selftest()
-        except (ValueError,OSError,TypeError,KeyError,AttributeError) as e: print("STOP:",e,file=sys.stderr)
+            elif c=="9": selftest(); boot_selftest()
+            elif c=="10": prepare_iomem()
+            elif c=="11": cleanup_iomem()
+        except (ValueError,OSError,TypeError,KeyError,AttributeError,subprocess.CalledProcessError) as e: print("STOP:",e,file=sys.stderr)
 def main():
     os.umask(0o077)
-    if len(sys.argv)==2 and sys.argv[1]=="--self-test": selftest()
+    if len(sys.argv)==2 and sys.argv[1]=="--self-test": selftest(); boot_selftest()
     elif len(sys.argv)==2 and sys.argv[1]=="--audit": show(audit())
     elif len(sys.argv)==3 and sys.argv[1]=="--backup": backup(sys.argv[2])
     elif len(sys.argv)==1: show(audit()); menu()
     else: raise ValueError("Uso: python3 workbench.py [--self-test | --audit | --backup CARTELLA]")
 if __name__=="__main__":
     try: main()
-    except (ValueError,OSError,TypeError,KeyError,AttributeError,EOFError,KeyboardInterrupt) as e: print("STOP:",e,file=sys.stderr); sys.exit(1)
+    except (ValueError,OSError,TypeError,KeyError,AttributeError,subprocess.CalledProcessError,EOFError,KeyboardInterrupt) as e: print("STOP:",e,file=sys.stderr); sys.exit(1)
