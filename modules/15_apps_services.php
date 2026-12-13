@@ -95,6 +95,11 @@ function app_catalog(): array {
             ['/usr/bin/transmission-daemon'], ['transmission-daemon.service'], ['transmission-daemon'], 'lan'),
         'qbittorrent' => $e('qBittorrent', 'Download', 'tcp:8080,6881 udp:6881',
             ['/usr/bin/qbittorrent-nox'], ['qbittorrent-nox.service'], ['qbittorrent-nox'], 'lan'),
+        // --- Sicurezza / posta ---
+        'mailguard' => $e('IPTM MailGuard (Antispam)', 'Sicurezza', 'tcp:8443',
+            ['/usr/local/sbin/mailguardctl', '/usr/local/bin/mailguardctl'],
+            ['iptm-mailguard-web.service', 'iptm-mailguard.service'], [], 'lan',
+            'Pannello HTTPS. Solo reti autorizzate; per WireGuard usare le regole VPN dedicate. Nessuna apertura automatica.'),
         // --- DB / app ---
         'postgresql' => $e('PostgreSQL', 'Database', 'tcp:5432',
             ['/usr/lib/postgresql'], ['postgresql.service'], ['postgresql'], 'lan'),
@@ -289,7 +294,7 @@ function apps_rules(array $S): array {
         $app=$cat[$id];
         if($app['scope']!=='any'&&!$nets)continue;
         $srcList=$app['scope']==='any'?['']:$nets;
-        if(in_array($id,['mysql','redis','wg_easy','webmin','cockpit','portainer'],true) && trim((string)($S['mgmt_nets']??''))!=='')$srcList=iptm_management_nets($S);
+        if(in_array($id,['mysql','redis','wg_easy','webmin','cockpit','portainer','mailguard'],true) && trim((string)($S['mgmt_nets']??''))!=='')$srcList=iptm_management_nets($S);
         foreach(apps_parse_ports($app['ports']) as [$proto,$ports]){
             foreach($srcList as $src){
                 $key=$proto.'|'.$src;
