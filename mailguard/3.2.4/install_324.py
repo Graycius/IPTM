@@ -1107,7 +1107,7 @@ def main():
         say('SHA-256 sorgenti:',sha(source))
         if args.out:
             args.out.mkdir(parents=True,exist_ok=True)
-            un='MailGuard_Rspamd_3.2.4_UPDATE_SSH.zip';sn='MailGuard_Rspamd_3.2.3_SOURCE.zip'
+            un='MailGuard_Rspamd_3.2.4_UPDATE_SSH.zip';sn='MailGuard_Rspamd_3.2.4_SOURCE.zip'
             (args.out/un).write_bytes(update);(args.out/sn).write_bytes(source)
             (args.out/'SHA256SUMS.txt').write_text(PACKAGE_SHA+'  '+un+'\n'+sha(source)+'  '+sn+'\n')
         if args.apply:apply(payload)
