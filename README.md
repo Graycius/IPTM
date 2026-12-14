@@ -143,3 +143,7 @@ Integra R6, recupero UID Gmail, riuso IMAP con verifica della revisione della ca
 ### MailGuard 3.1.9 — recupero sicuro e blocco selettivo delle caselle
 
 [Installer SSH, pacchetti, verifica e istruzioni di recupero](mailguard/3.1.9/README.md). Candidata cumulativa: mantiene in attesa le operazioni delle caselle con intenti incerti; recupera, su conferma esplicita, i soli rifiuti preventivi compatibili senza cancellare lo storico. Le operazioni realmente incerte non vengono ripetute automaticamente. Nessuna modifica IPTM.
+
+### MailGuard 3.2.0 — scansione adattiva e Gmail
+
+[Installer SSH, pacchetti e verifica](mailguard/3.2.0/README.md). Candidata cumulativa: profilo di risorse adattivo, riuso cache Gmail in sola lettura, recupero UID dopo MOVE automatico, ripristini a blocchi anche con filtro già sospeso e revisione assistita dello storico. Nessuna modifica IPTM. Test automatici con IMAP simulato superati; collaudo operativo DietPi ancora richiesto.
