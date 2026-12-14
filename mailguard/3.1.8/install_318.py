@@ -73,9 +73,9 @@ def patch_quarantine(s,c):
         a=f"if dest and protection and resume and (not {c}move_blocked(c, a['id'])) and (not {c}restricted_account(a)):"
         return line(b,a,f"""if batch318:
     if dest and protection and resume and not {c}move_blocked(c, a['id']) and not {c}restricted_account(a) and not {c}batch_uncertain_v318(c, a['id']):
-        c.execute("UPDATE accounts SET status=? WHERE id=?", ({c}BATCH_STATUS_V318,a['id']))
-        {c}batch_mark_v318(c,a['id'])
-        return 'Ripristino confermato e protezione salvata; filtro sospeso fino alla fine del blocco.'
+        if c.execute("UPDATE accounts SET status=? WHERE id=? AND rev=? AND enabled=0 AND active=0", ({c}BATCH_STATUS_V318,a['id'],a['rev'])).rowcount == 1:
+            {c}batch_mark_v318(c,a['id'])
+            return 'Ripristino confermato e protezione salvata; filtro sospeso fino alla fine del blocco.'
     {c}batch_review_v318(c,a['id'],{c}BATCH_V318.get()[1],'UID o protezione non confermati')
     return 'Ripristino da verificare: filtro della casella sospeso; blocco interrotto.'
 """+a)
