@@ -30,3 +30,6 @@ Gli esiti storici incerti e gli UID di destinazione non noti non vengono ripetut
 - `smoke_317.py`: avvio isolato del runtime, prova HTTP e controlli CSRF/Host/pause/resume senza collegarsi alla posta reale.
 - `audit_queue.py`: inventario in sola lettura degli esiti incerti e dei ripristini con UID non noto; nessun retry o MOVE.
 - L'installer sospende e riattiva il timer watchdog durante la sostituzione del runtime per evitare restart concorrenti.
+
+## Esito CI
+[Run 49390751931](https://github.com/Graycius/IPTM/actions/runs/49390751931): riproduzione esatta SHA-256 di entrambi gli ZIP, 25 sorgenti compilati, 96 casi sintetici (48 per modalità) e 28 controlli del runtime/HTTP isolato (14 per modalità) superati. Non è un test contro caselle reali né una prova di systemd su DietPi.
