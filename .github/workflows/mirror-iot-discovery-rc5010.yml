@@ -1,0 +1,28 @@
+name: Mirror verified IoT Discovery assets to original RC50.10 release
+on:
+  push:
+    branches: [integration/rc50.10-iot-discovery]
+    paths: ['.github/workflows/mirror-iot-discovery-rc5010.yml']
+permissions:
+  contents: write
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Graycius/IPTM
+    steps:
+      - name: Verify and mirror optional assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          gh release download v7.0.0-RC50.10-full --pattern 'IPTM_IOT_DISCOVERY_1.0.0*'
+          printf '%s  %s\n' \
+            ec8da40f992f32096365be320f3135682d12549f03f6a1be85d38b9a9e461c32 IPTM_IOT_DISCOVERY_1.0.0.run \
+            db4926dc38b1eb06f4ec910aa290e4300f45173169f0a179c1baa85d17905295 IPTM_IOT_DISCOVERY_1.0.0.zip \
+            4dda5a24e0666613681f984793c8f716533af6bcf6d7e0deff40ac002da08c4e IPTM_IOT_DISCOVERY_1.0.0_SHA256SUMS.txt | sha256sum -c -
+          unzip -tq IPTM_IOT_DISCOVERY_1.0.0.zip
+          gh release upload v7.0.0-RC50.10 IPTM_IOT_DISCOVERY_1.0.0.run IPTM_IOT_DISCOVERY_1.0.0.zip IPTM_IOT_DISCOVERY_1.0.0_SHA256SUMS.txt
+          gh release view v7.0.0-RC50.10 --json assets,url
