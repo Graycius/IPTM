@@ -2240,12 +2240,30 @@ def otp_page(session,message=''):
     else: body='<p>Inserisci il codice temporaneo generato dalla tua app Authenticator.</p>'
     return auth_page('Configura il secondo fattore' if session['stage']=='enroll' else 'Verifica a due fattori',body+'<form method="post" action="/otp">'+csrf()+'<label>Codice a 6 cifre<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label><button>Verifica</button></form>',message)
 
+def safe_location_v324(value):
+    if not isinstance(value,str) or not 1<=len(value)<=2048 or not value.isascii():
+        raise ValueError('Destinazione HTTP non valida')
+    if any(ord(ch)<33 or ord(ch)==127 or ch in '\\#' for ch in value):
+        raise ValueError('Destinazione HTTP non valida')
+    path,sep,query=value.partition('?')
+    if path not in ('/','/folders','/optimization','/operations','/policies','/maintenance','/analyzer','/notifications','/antivirus','/diagnostics','/quarantine'):
+        raise ValueError('Destinazione HTTP non valida')
+    # Re-encode the query rather than putting raw request text in a header.
+    return path+('?' + urllib.parse.urlencode(urllib.parse.parse_qsl(query,keep_blank_values=True,max_num_fields=16)) if sep else '')
+
+def safe_session_cookie_v324(value):
+    if not isinstance(value,str) or len(value)>256 or any(ch not in 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_' for ch in value):
+        raise ValueError('Cookie non valido')
+    return value
+
 class Handler(BaseHTTPRequestHandler):
     server_version='MailGuard'; sys_version=''; protocol_version='HTTP/1.0'
     def setup(self):
         super().setup(); self.connection.settimeout(10)
     def log_message(self,*args): pass
     def reply(self,code,body=b'',location=None,cookie=None):
+        if location is not None: location = safe_location_v324(location)
+        if cookie is not None: cookie = safe_session_cookie_v324(cookie)
         self.send_response(code)
         if location: self.send_header('Location',location)
         if cookie is not None:
@@ -3105,6 +3123,13 @@ def save_oauth(flow,result):
     d['choose_folders']=['1']
     mutate(d)
 
+def valid_email_address_v324(value):
+    # The original grammar accepts exactly one @, non-empty sides and no
+    # whitespace. Bound the total length and scan once; no backtracking.
+    return (isinstance(value,str) and 3<=len(value)<=254 and value.count('@')==1
+            and not value.startswith('@') and not value.endswith('@')
+            and not any(ch.isspace() or ord(ch)<32 or ord(ch)==127 for ch in value))
+
 def oauth_action(session,d,web,host):
     action=field(d,'action',20)
     if action=='start':
@@ -3112,7 +3137,7 @@ def oauth_action(session,d,web,host):
         if provider not in OAUTH_SCOPE: raise ValueError('Provider non valido')
         f={k:field(d,k,n,k!='client_secret') for k,n in [('label',80),('username',254),('client_id',512),('client_secret',1024),('folder',200)]}
         if not f['folder'].isascii() or f['folder'].upper()=='INBOX': raise ValueError('Cartella non valida')
-        if not re.fullmatch(r'[^\s@]+@[^\s@]+',f['username']): raise ValueError('Indirizzo non valido')
+        if not valid_email_address_v324(f['username']): raise ValueError('Indirizzo non valido')
         f.update(provider=provider,expires=time.monotonic()+600)
         if provider=='microsoft':
             if f['client_secret']: raise ValueError('Per codice dispositivo Microsoft lasciare vuoto il client secret')
@@ -3188,7 +3213,7 @@ def wizard_host(value):
     return value
 
 def wizard_address(value):
-    if not value.isascii() or not re.fullmatch(r'[^\s@]+@[^\s@]+',value): raise ValueError('Indirizzo email non valido.')
+    if not value.isascii() or not valid_email_address_v324(value): raise ValueError('Indirizzo email non valido.')
     local,domain=value.rsplit('@',1)
     return local+'@'+wizard_host(domain)
 

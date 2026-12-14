@@ -40,6 +40,7 @@ def healthy(v):
     host=cfg['hosts'][0]; name=host.rsplit(':',1)[0]; port=cfg['port']
     tls=cfg.get('scheme','https')=='https'
     ctx=ssl.create_default_context(cafile='/etc/iptm-mailguard/web-ca.crt' if cfg['local_ca'] else None) if tls else None
+    if ctx is not None: ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     for _ in range(10):
         try:
             with socket.create_connection(('127.0.0.1',port),timeout=3) as raw:

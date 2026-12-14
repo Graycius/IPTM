@@ -19,7 +19,14 @@ class Isolation(unittest.TestCase):
     def test_listener_preserves_multicast(self):
         s=Mock();s.getsockopt.return_value=b'wg0\0'
         with patch.object(r.socket,'socket',return_value=s):self.assertIs(r.listener('wg0',5353,'224.0.0.251',1),s)
-        s.bind.assert_called_once_with(('',5353))
+        s.bind.assert_called_once_with(('224.0.0.251',5353))
+    def test_explicit_destinations(self):
+        for addr,group in [('10.8.0.1','224.0.0.251'),('255.255.255.255',None),('192.168.1.255',None)]:
+            s=Mock();s.getsockopt.return_value=b'wg0\0'
+            with patch.object(r.socket,'socket',return_value=s):
+                self.assertIs(r.listener('wg0',5353,group,7,addr),s)
+            s.bind.assert_called_once_with((addr,5353))
+        with self.assertRaises(ValueError):r.listener('wg0',5353,None,7,'0.0.0.0')
     def test_reject_wrong_interface_peer_or_destination(self):
         relay=object.__new__(r.Relay);relay.wg_idx=7;relay.peers={'10.8.0.2'}
         relay.cfg={'wg_ip':'10.8.0.1'};s=object()

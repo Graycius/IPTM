@@ -91,6 +91,7 @@ def controller(password=None,unix=False,proxy=False):
         if not host or any(ord(x)<33 or ord(x)>126 for x in host): raise ValueError('Host proxy non valido')
         headers['Host']=host+':11334'
         ctx=ssl.create_default_context(cafile=str(CFG/'web-ca.crt') if cfg.get('local_ca') else None) if cfg.get('scheme')=='https' else None
+        if ctx is not None: ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         with socket.create_connection(('127.0.0.1',11334),timeout=10) as raw:
             with (ctx.wrap_socket(raw,server_hostname=host) if ctx else contextlib.nullcontext(raw)) as sock:
                 request='GET /stat HTTP/1.1\r\n'+''.join(k+': '+v+'\r\n' for k,v in headers.items())+'\r\n'

@@ -168,14 +168,28 @@ def public_status(result):
     # Explicit output allowlist; never forward secrets or arbitrary fields.
     if type(result) is not dict or result.get('ok') is not True or type(result.get('stored')) is not bool:
         raise SecretError('Risposta credenziali non valida')
-    safe = {'ok': True, 'stored': result['stored']}
+    # Reconstruct only public constants, not values obtained from a secret.
+    safe = {'ok': True, 'stored': True} if result['stored'] is True else {'ok': True, 'stored': False}
     if safe['stored'] and type(result.get('updated_at')) is int and result['updated_at'] >= 0:
         safe['updated_at'] = result['updated_at']
     return safe
 
 if __name__=='__main__':
     try:
-        print(json.dumps(public_status(coordinated_main())))
+        action = sys.argv[1] if len(sys.argv)==2 else ''
+        result = coordinated_main()
+        public = public_status(result)
+        if action == 'save':
+            if public['stored'] is not True: raise SecretError('Salvataggio non confermato')
+            print('{"ok":true,"stored":true}')
+        elif action == 'clear':
+            if public['stored'] is not False: raise SecretError('Rimozione non confermata')
+            print('{"ok":true,"stored":false}')
+        elif action == 'status':
+            # Timestamp is filesystem metadata only; no decrypted content.
+            print(json.dumps(public))
+        else:
+            raise SecretError('Azione non valida')
     except (SecretError,ValueError,OSError,subprocess.TimeoutExpired):
         # No exception text or process output in the public response.
         print(json.dumps({'ok':False,'error':'Operazione credenziali Pi-hole non completata'}));sys.exit(1)

@@ -170,10 +170,18 @@ def preflight_web():
     if not nets or not all(ipaddress.ip_network(n).version==4 and any(ipaddress.ip_network(n).subnet_of(ipaddress.ip_network(p)) for p in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')) for n in nets): die('ACL LAN/VPN non valida')
     conf=root_read(CFG/'lighttpd.conf').decode()
     if '$HTTP["remoteip"]' not in conf or 'url.access-deny' not in conf or '127.0.0.1' not in conf: die('ACL Lighttpd assente: non espongo Rspamd')
-    for port in (11334,11335):
-        with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as sock:
-            try: sock.bind(('0.0.0.0',port))
-            except OSError: die('Porta già utilizzata: '+str(port))
+    # Probe every assigned IPv4 address without a wildcard socket. Hold all
+    # probes simultaneously; a wildcard listener already running conflicts.
+    interfaces=json.loads(get('/usr/sbin/ip','-j','-4','address','show'))
+    addresses={str(ipaddress.IPv4Address(x['local'])) for item in interfaces for x in item.get('addr_info',[]) if x.get('family')=='inet'}
+    addresses.add('127.0.0.1')
+    if len(addresses)>256 or '0.0.0.0' in addresses: die('Indirizzi locali non validi')
+    with contextlib.ExitStack() as stack:
+        for port in (11334,11335):
+            for address in sorted(addresses):
+                sock=stack.enter_context(socket.socket(socket.AF_INET,socket.SOCK_STREAM))
+                try: sock.bind((address,port))
+                except OSError: die('Porta già utilizzata o indirizzo non disponibile: '+str(port))
     return cfg
 
 def configure_native_web():
@@ -223,6 +231,7 @@ def verify_controller(password):
 def webui_healthy(verbose=False):
     cfg=json.loads(root_read(CFG/'web.json')); host=cfg['hosts'][0].rsplit(':',1)[0]; tls=cfg['scheme']=='https'
     ctx=ssl.create_default_context(cafile=str(CFG/'web-ca.crt') if cfg.get('local_ca') else None) if tls else None
+    if ctx is not None: ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     try:
         password=root_read(PW).decode().strip()
         checks=[('/',None,(200,),''),('/stat',None,(401,403),''),('/stat',password,(200,),'')]
@@ -464,6 +473,7 @@ def web_healthy():
     cfg=json.loads(root_read(CFG/'web.json')); host=cfg['hosts'][0]; name=host.rsplit(':',1)[0]; port=cfg['port']
     tls=cfg.get('scheme','https')=='https'
     ctx=ssl.create_default_context(cafile=str(CFG/'web-ca.crt') if cfg.get('local_ca') else None) if tls else None
+    if ctx is not None: ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     try:
         with socket.create_connection(('127.0.0.1',port),timeout=3) as raw:
             with (ctx.wrap_socket(raw,server_hostname=name) if tls else contextlib.nullcontext(raw)) as sock:
