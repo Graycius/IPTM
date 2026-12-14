@@ -48,7 +48,11 @@ def add_logic(s,c,logic):
         block=line(block,label,"safe_messages.update({'Lotto ripristino: stato casella modificato','Registro lotto non coerente','Identita lotto non valida'})\n"+label)
         return textwrap.indent(native,' '*i)+'\n'+block
     s=edit(s,'manual_step',patch)
-    if c:s=once(s,c+'manual_step = manual_step\n',c+'manual_step_one_v318 = manual_step_one_v318\n')
+    if c:
+        anchor=c+'manual_step = manual_step\n'
+        req(s.count(anchor)==2,'Binding manuale inatteso')
+        head,tail=s.rsplit(anchor,1)
+        s=head+c+'manual_step_one_v318 = manual_step_one_v318\n'+tail
     return s
 
 def patch_storage(s,c):
@@ -103,10 +107,10 @@ def patch_ui_page(b,i,c):
     return line(b,a,f"""if blocks318:
     body += '<section><h2>Ripristino per blocchi</h2>'
     for block318 in blocks318:
-    aid318 = int(block318['account'])
-    body += '<p><strong>' + {c}e(labels.get(aid318,'Casella '+str(aid318))) + '</strong> · ' + str(block318['done']) + '/' + str(block318['target']) + (' · Filtro temporaneamente sospeso' if block318['phase']=='active' else ' · Verifica necessaria') + '</p>'
-    if block318['phase']=='review':
-        body += '<p class="warning">' + {c}e(block318['reason']) + '</p><form method="post" action="/operations">' + {c}csrf() + '<input type="hidden" name="account" value="' + str(aid318) + '"><label><input type="checkbox" name="confirm" value="1" required> Ho verificato INBOX, Spam e Diagnostica. Il filtro rimarrà in pausa.</label>' + {c}btn('batch-release','Chiudi verifica lotto') + '</form>'
+        aid318 = int(block318['account'])
+        body += '<p><strong>' + {c}e(labels.get(aid318,'Casella '+str(aid318))) + '</strong> · ' + str(block318['done']) + '/' + str(block318['target']) + (' · Filtro temporaneamente sospeso' if block318['phase']=='active' else ' · Verifica necessaria') + '</p>'
+        if block318['phase']=='review':
+            body += '<p class="warning">' + {c}e(block318['reason']) + '</p><form method="post" action="/operations">' + {c}csrf() + '<input type="hidden" name="account" value="' + str(aid318) + '"><label><input type="checkbox" name="confirm" value="1" required> Ho verificato INBOX, Spam e Diagnostica. Il filtro rimarrà in pausa.</label>' + {c}btn('batch-release','Chiudi verifica lotto') + '</form>'
     body += '</section>'
 """+a)
 
@@ -116,21 +120,21 @@ def patch_ui_post(b,i,c):
     return line(b,a,f"""action = {c}field(d, 'action', 20)
 if action == 'batch-release':
     if {c}maintenance() or ({c}STATE/'update-request.json').exists() or d.get('confirm') != ['1']:
-    raise ValueError('Conferma richiesta o manutenzione in corso')
+        raise ValueError('Conferma richiesta o manutenzione in corso')
     aid318 = int({c}field(d, 'account', 20))
     if not 1 <= aid318 <= 2**63-1:
-    raise ValueError('Casella non valida')
+        raise ValueError('Casella non valida')
     {c}batch_release_v318(aid318)
     self.reply(303, location='/operations')
     return""","if action in ('pause', 'resume'):")
 
 def stored_zip(entries):
     stream=io.BytesIO()
-    with zipfile.ZipFile(stream,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+    with zipfile.ZipFile(stream,'w',compression=zipfile.ZIP_STORED) as z:
         for k,v in sorted(entries.items()):
             i=zipfile.ZipInfo(k,(2026,12,14,0,0,0))
-            i.compress_type=zipfile.ZIP_DEFLATED;i.create_system=3;i.external_attr=0o100644<<16
-            z.writestr(i,v,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
+            i.compress_type=zipfile.ZIP_STORED;i.create_system=3;i.external_attr=0o100644<<16
+            z.writestr(i,v,compress_type=zipfile.ZIP_STORED)
     return stream.getvalue()
 def build(base, logic):
     req(sha(base)==BASE_SHA,'Digest base 3.1.7 non valido')

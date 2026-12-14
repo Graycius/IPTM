@@ -26,6 +26,8 @@ def batch_uncertain_v318(c, aid):
         or c.execute('SELECT 1 FROM professional_learn_uncertain WHERE account=? AND acknowledged=0 LIMIT 1', (aid,)).fetchone())
 
 def batch_guarded_v318(c, aid):
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='restore_batch_v318'").fetchone():
+        return False
     row = c.execute('SELECT token,phase FROM restore_batch_v318 WHERE account=?', (aid,)).fetchone()
     if not row:
         return False
