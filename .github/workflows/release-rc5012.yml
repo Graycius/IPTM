@@ -1,0 +1,64 @@
+name: Build and publish IPTM RC50.12
+on:
+  push:
+    branches: [iptm-rc50.12, main]
+    paths:
+      - 'security/build_rc5012.py'
+      - '.github/workflows/release-rc5012.yml'
+      - 'releases/IPTM_RC50.12_SHA256SUMS.txt'
+permissions:
+  contents: write
+concurrency:
+  group: iptm-rc5012-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/iptm-rc50.12'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build and verify packages
+        run: sudo python3 -B security/build_rc5012.py
+      - name: Commit verified source and release archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo chown -R "$(id -u):$(id -g)" .
+          git add -- CHANGELOG.md README.md native-manifest.json actions assets extensions loader modules runtime installer discovery releases mailguard/3.2.4
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git diff --cached --quiet && exit 1
+          git commit -m "Build verified IPTM RC50.12 native update, clean setup and optional add-ons"
+          git push origin HEAD:iptm-rc50.12
+      - name: Upload packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: IPTM-RC50.12-release
+          path: |
+            releases/IPTM_RC50.12*
+            releases/IPTM_7.0.0_RC50.12*
+            releases/IPTM_IOT_DISCOVERY_1.0.2*
+            releases/MailGuard_Rspamd_3.2.4*
+          if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Publish immutable release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd releases
+          sha256sum -c IPTM_RC50.12_SHA256SUMS.txt
+          tag=v7.0.0-RC50.12
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite"; exit 1
+          fi
+          mapfile -t assets < <(awk '{print $2}' IPTM_RC50.12_SHA256SUMS.txt)
+          gh release create "$tag" "${assets[@]}" IPTM_RC50.12_SHA256SUMS.txt --target "$GITHUB_SHA" --title "IPTM 7.0.0 RC50.12 — CodeQL remediation" --prerelease --notes "Native update from RC50.11; clean setup; sources; optional discovery 1.0.2 and MailGuard 3.2.4 update. HTTP retained; no automatic firewall policy or add-on activation. CI checks passed; operational DietPi and CodeQL alert closure not certified."
+          gh release view "$tag" --json url,assets --jq '{url,assets:[.assets[].name]}'
