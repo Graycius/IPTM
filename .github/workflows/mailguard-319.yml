@@ -26,7 +26,7 @@ jobs:
       - name: Test native batch and recovery behavior
         run: python3 mailguard/3.1.9/test_recovery_319.py --package /tmp/mg319/MailGuard_Rspamd_3.1.9_UPDATE_SSH.zip
       - name: Include installer and tests
-        run: cp mailguard/3.1.9/{install_319.py,recovery.template.py,test_recovery_319.py} /tmp/mg319/
+        run: cp mailguard/3.1.9/{install_319.py,recovery.template.py,test_recovery_319.py,README.md} /tmp/mg319/
       - name: Publish CI packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

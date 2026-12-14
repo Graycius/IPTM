@@ -609,7 +609,7 @@ def main():
         require(base.stat().st_size<2*1024*1024,'Dimensione base non valida')
         update,source,EXPECTED=build_319(base.read_bytes(),LOGIC_318)
         PACKAGE_SHA=sha(update)
-        # Final 3.1.9 digests are pinned after CI validation.
+        require(PACKAGE_SHA=='7cb3aca115974514f2ee4d58c4fefbde2703df7be960af3628bc32781ace0a8d' and sha(source)=='b146558030a6bcab604037e3d8b8e60e696899f7bc04ceb72706176713babadd','Build diversa dai pacchetti collaudati: aggiornamento rifiutato')
         package=work/'update318.zip'
         package.write_bytes(update)
         if args.package:
