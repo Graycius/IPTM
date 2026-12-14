@@ -46,6 +46,18 @@ class CodeQLRemediation(unittest.TestCase):
         self.assertEqual(f({'ok':True,'stored':True,'password':'SECRET','updated_at':42}),{'ok':True,'stored':True,'updated_at':42})
         self.assertEqual(f({'ok':True,'stored':False,'updated_at':42}),{'ok':True,'stored':False})
         with self.assertRaises(ValueError):f({'ok':True,'stored':'SECRET'})
+    def test_pihole_cli_independent_status(self):
+        import contextlib, io, json
+        save=Mock(return_value={'password':'NEVER OUTPUT'})
+        status=Mock(return_value={'ok':True,'stored':True,'updated_at':42})
+        f=extract('extensions/pihole_credentials.py',['public_status','cli'],{'SecretError':ValueError,'json':json,'coordinated_main':save,'coordinated_status':status})['cli']
+        for action,wanted in [('save',{'ok':True,'stored':True}),('clear',{'ok':True,'stored':False}),('status',{'ok':True,'stored':True,'updated_at':42})]:
+            buf=io.StringIO()
+            with contextlib.redirect_stdout(buf):f(action)
+            self.assertEqual(json.loads(buf.getvalue()),wanted)
+            self.assertNotIn('NEVER OUTPUT',buf.getvalue())
+        self.assertEqual(save.call_count,2)
+        status.assert_called_once_with()
     def test_root_report_redaction(self):
         f=extract('extensions/root_privileges.py',['public_audit_report'],{'HELPER':'/usr/local/sbin/iptm-helper','MAX_RULES':500,'MAX_WARNINGS':50,'AuditError':ValueError,'re':re})['public_audit_report']
         report={'ok':True,'readonly':True,'scan_complete':True,'effective_privileges_verified':False,'ready_for_replacement':False,'files_scanned':1,'rules_found':1,'warning_count':1,'syntax':'valid','warnings':['SECRET TEXT'],'rules':[{'source':'sudoers','line':1,'has_nopasswd':True,'mentions_helper':True,'needs_review':True,'command':'SECRET COMMAND'}],'password':'SECRET'}
