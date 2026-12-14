@@ -769,11 +769,18 @@ def patch_legacy321(s,c):
     return edit(s,'legacy_review_v320',lambda b,i:' '*i+'def legacy_review_v320(ident,stamp):\n'+' '*(i+4)+c+'legacy_review_many_v321([(ident,stamp)])\n'+' '*(i+4)+"return 'Verifica manuale registrata. Nessun MOVE, apprendimento, associazione UID o cambio filtro.'\n")
 def patch_diag321(s,c):
     return edit(s,'diagnostic_action',lambda b,i:line(b,"if action == 'legacy-review':","if action == 'legacy-review-bulk':\n    return "+c+"legacy_bulk_action_v321(d)\nif action == 'legacy-review':"))
+def patch_form321(s,c):
+    def patch(b,i):
+        b=once(b,'def parse_form(body):','def parse_form(body,max_fields=64):')
+        return once(b,'max_num_fields=64','max_num_fields=max_fields')
+    return edit(s,'parse_form',patch)
 def patch_http321(s,c):
     import base64
     key=base64.b64encode(hashlib.sha256(SCRIPT_321.encode()).digest()).decode()
     old="script-src 'sha256-QzjGcEYpNb51eEB1vFJMMuOHpsh8HHxbVQ+ZQHR38R0=';"
-    return once(s,old,old[:-1]+" 'sha256-"+key+"';")
+    s=once(s,old,old[:-1]+" 'sha256-"+key+"';")
+    a='d = '+c+'parse_form(body)'
+    return line(s,a,"d = "+c+"parse_form(body,103 if self.path=='/diagnostics' else 64)\nif len(d)>64 and (self.path!='/diagnostics' or d.get('action')!=['legacy-review-bulk']):\n    raise ValueError('Troppi campi')")
 def build_321(base,logic):
     global VERSION,BASE320_MANIFEST
     oldversion=VERSION
@@ -787,7 +794,7 @@ def build_321(base,logic):
         mods={n:z.read(n).decode() for n in z.namelist()}
     main=outer['mailguard.py'].decode()
     c='_mg_context316.';prefix='mailguard_modules316/'
-    for unit,fn in [('u19_training.py',patch_legacy321),('u20_diagnostics.py',patch_diag321),('u15_http.py',patch_http321)]:
+    for unit,fn in [('u01_runtime.py',patch_form321),('u19_training.py',patch_legacy321),('u20_diagnostics.py',patch_diag321),('u15_http.py',patch_http321)]:
         mods[prefix+unit]=fn(mods[prefix+unit],c);main=fn(main,'')
     mods[prefix+'u01_runtime.py']=once(mods[prefix+'u01_runtime.py'],c+"VERSION = '3.2.0'",c+"VERSION = '3.2.1'")
     main=once(main,'VERSION = "3.2.0"','VERSION = "3.2.1"')
