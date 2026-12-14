@@ -4,7 +4,7 @@ from pathlib import Path as _mg_Path
 VERSION = "3.1.7"
 _mg_package=_mg_Path(__file__).with_name('mailguard_modules316.zip')
 if _mg_package.exists():
-    if _mg_hash.sha256(_mg_package.read_bytes()).hexdigest() != '35a1e403b421ea1b7a13f7c96433afa86318784a8a341ec83d57006ad2c3a4a8':
+    if _mg_hash.sha256(_mg_package.read_bytes()).hexdigest() != 'fdf06941557fe096f9d35d78ece2afaf6efc71046fc1f4c288c02fd390099142':
         raise RuntimeError('Pacchetto runtime non integro')
     _mg_sys.path.insert(0,str(_mg_package))
     try:
@@ -1640,7 +1640,7 @@ else:
         return result[1]
 
     def maintenance():
-        return BACKUP_GUARD.exists() or (UPDATE_ROOT / 'maintenance').exists() or (UPDATE_ROOT / 'pending.json').exists()
+        return (STATE / 'maintenance-v317').exists() or BACKUP_GUARD.exists() or (UPDATE_ROOT / 'maintenance').exists() or (UPDATE_ROOT / 'pending.json').exists()
 
     def current(c, a):
         return c.execute('SELECT * FROM accounts WHERE id=? AND rev=? AND enabled=1', (a['id'], a['rev'])).fetchone()

@@ -11,7 +11,7 @@ def bind(_mg_context316):
     _mg_context316.ok = ok
 
     def maintenance():
-        return _mg_context316.BACKUP_GUARD.exists() or (_mg_context316.UPDATE_ROOT / 'maintenance').exists() or (_mg_context316.UPDATE_ROOT / 'pending.json').exists()
+        return (_mg_context316.STATE / 'maintenance-v317').exists() or _mg_context316.BACKUP_GUARD.exists() or (_mg_context316.UPDATE_ROOT / 'maintenance').exists() or (_mg_context316.UPDATE_ROOT / 'pending.json').exists()
     _mg_context316.maintenance = maintenance
 
     def current(c, a):
