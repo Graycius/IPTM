@@ -397,6 +397,7 @@ jobs:
           print(log)
           PY
           (cd releases && sha256sum -c "$SUMS")
+          git restore --source="$BASE" -- .github/workflows
           git add -A -- CHANGELOG.md native-manifest.json actions assets extensions loader modules runtime installer discovery README.md docs/security .github/workflows/import-iptm-native.yml .github/workflows/import-iptm-6020.yml .github/workflows/publish-iptm-6040.yml .github/workflows/publish-iptm-6041.yml "releases/$UPDATE" "releases/$SETUP" "releases/$SOURCE" "releases/$RELAY.run" "releases/$RELAY.zip" "releases/$SUMS"
           test -z "$(git diff --cached --name-only -- mailguard)"
           git diff --cached --stat
