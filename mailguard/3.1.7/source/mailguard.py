@@ -3447,7 +3447,7 @@ else:
             if cookie is not None: cookie = safe_session_cookie_v324(cookie)
             self.send_response(code)
             if location:
-                self.send_header('Location', location)
+                self.send_header('Location', urllib.parse.quote(location, safe='/?=&%+'))
             if cookie is not None:
                 secure = self.server.web.get('scheme', 'https') == 'https'
                 self.send_header('Set-Cookie', ('__Host-mailguard=' if secure else 'mailguard-http=') + cookie + '; Path=/; ' + ('Secure; ' if secure else '') + 'HttpOnly; SameSite=Lax' + ('; Max-Age=0' if not cookie else ''))
