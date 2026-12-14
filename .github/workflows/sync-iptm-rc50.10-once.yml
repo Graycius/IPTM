@@ -1,0 +1,191 @@
+name: Synchronize IPTM RC50.10 complete distribution
+on:
+  push:
+    branches: [automation/sync-rc50.10-full]
+    paths: ['.github/workflows/sync-iptm-rc50.10-once.yml']
+permissions:
+  contents: write
+concurrency:
+  group: iptm-rc50-10-complete
+  cancel-in-progress: false
+jobs:
+  synchronize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Validate, rebuild, test and publish all RC50.10 components
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Graycius/IPTM
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 0f92b73394ea6091f959c3b99d484b57b7b61b4d
+          export WORK="$(mktemp -d)"
+          export ZIP=IPTM_RC50.10_UPDATE_DA_RC50.9.zip
+          export SETUP=IPTM_7.0.0_RC50.10_SETUP_COMPLETO.zip
+          export SOURCE=IPTM_7.0.0_RC50.10_SORGENTI.zip
+          export SUMS=IPTM_RC50.10_COMPLETO_SHA256SUMS.txt
+          export EXPECTED=5ff9e20027a73a4adb59492f4231297af551821d6ca6cdf7ac44d5d2db969091
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,re,stat,subprocess,shutil,zipfile
+          P=pathlib.Path
+          root=P.cwd(); work=P(os.environ['WORK']); stage=work/'setup-stage'
+          version='6.99.50.10'; digest=os.environ['EXPECTED']
+          native=root/'releases'/os.environ['ZIP']
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          def check(ok,msg):
+              if not ok: raise SystemExit(msg)
+          def unique(pairs):
+              d={}
+              for k,v in pairs:
+                  check(k not in d,'Duplicate JSON key '+k); d[k]=v
+              return d
+          rx=re.compile(r'(?:modules/[0-9]{2}_[a-z0-9_]+\.php|actions/[a-z_]+\.php|assets/[a-z]+\.(?:css|js)|extensions/[a-z0-9_]+\.py|runtime/iptm-[a-z-]+(?:\.py)?|loader/iptables-manager\.php|CHANGELOG\.md)\Z')
+          def read_manifest(raw,expected):
+              m=json.loads(raw,object_pairs_hook=unique)
+              check(set(m)=={'format','schema','sha256','version'} and m['format']=='iptm-native' and m['schema']==1 and m['version']==expected,'Wrong manifest')
+              check(all(rx.fullmatch(k) and re.fullmatch('[a-f0-9]{64}',v) for k,v in m['sha256'].items()),'Invalid manifest member')
+              return m
+          check(sha(native.read_bytes())==digest,'Wrong original ZIP digest')
+          old=read_manifest((root/'native-manifest.json').read_bytes(),'6.99.25')
+          with zipfile.ZipFile(native) as z:
+              infos=z.infolist(); names=[i.filename for i in infos]
+              check(len(names)==128 and len(set(names))==128 and z.testzip() is None,'ZIP CRC/member mismatch')
+              check(sum(i.file_size for i in infos)<=18*1024*1024,'Expansion limit')
+              for i in infos:
+                  check(not i.is_dir() and not i.flag_bits&1 and stat.S_IFMT(i.external_attr>>16) in (0,stat.S_IFREG),'Invalid ZIP entry')
+              raw=z.read('native-manifest.json'); m=read_manifest(raw,version)
+              check(len(m['sha256'])==127 and set(names)==set(m['sha256'])|{'native-manifest.json'},'Incomplete native ZIP')
+              data={k:z.read(k) for k in m['sha256']}
+              check(all(sha(b)==m['sha256'][k] for k,b in data.items()),'Native hash mismatch')
+          for k in set(old['sha256'])|set(data):
+              p=root/k
+              check(not p.is_symlink() and all(not a.is_symlink() for a in p.parents),'Symlink '+k)
+              if k in old['sha256']:
+                  check(p.is_file() and sha(p.read_bytes())==old['sha256'][k],'Managed source drift '+k)
+              else:
+                  check(not p.exists(),'Unmanaged collision '+k)
+          for k in set(old['sha256'])-set(data): (root/k).unlink()
+          for k,b in data.items():
+              p=root/k; p.parent.mkdir(parents=True,exist_ok=True); p.write_bytes(b)
+          (root/'native-manifest.json').write_bytes(raw)
+          check(len([k for k in data if k.startswith('modules/')])==43,'Incomplete PHP modules')
+          counts={}
+          for k,b in data.items():
+              p=root/k
+              if k.endswith('.py'): compile(b,k,'exec'); typ='Python'
+              elif k.endswith('.php'): subprocess.run(['php','-l',str(p)],check=True,stdout=subprocess.DEVNULL); typ='PHP'
+              elif k.endswith('.js'): subprocess.run(['node','--check',str(p)],check=True); typ='JS'
+              elif k=='runtime/iptm-helper': subprocess.run(['bash','-n',str(p)],check=True); typ='Bash'
+              else: continue
+              counts[typ]=counts.get(typ,0)+1
+          print('Syntax checks:',counts)
+          ins=root/'installer'; sp=ins/'setup'
+          p=sp/'install.py'; s=p.read_text()
+          check("VERSION='6.99.25'" in s and re.search(r"(?m)^SHA='[0-9a-f]{64}'$",s),'Unknown installer base')
+          s=s.replace('6.99.25',version)
+          s=re.sub(r"(?m)^SHA='[0-9a-f]{64}'$",f"SHA='{digest}'",s)
+          p.write_text(s)
+          p=sp/'test_setup.py'; s=p.read_text()
+          s=s.replace('6.99.25',version).replace('class RC25(', 'class RC5010(').replace('len(data),118','len(data),127')
+          s=s.replace("(BASE.parent/'sorgenti'/k)", "((BASE.parent/'sorgenti' if (BASE.parent/'sorgenti').is_dir() else BASE.parents[1])/k)")
+          check('len(data),127' in s,'Test adaptation missing')
+          p.write_text(s)
+          shutil.copyfile(native,sp/'native.zip')
+          p=ins/'LEGGIMI.txt'; s=p.read_text().replace('RC25','RC50.10').replace('6.99.25',version)
+          s=s.replace('setup/TEST_RC50.10.log\n  conserva il precedente rapporto di regressione della release applicativa.','il manifest nativo contiene le impronte dei sorgenti.')
+          s=s.split('Esito dei nuovi controlli:')[0].rstrip()+'\n\nEsiti effettivi: setup/TEST_SETUP.log. Non include il relay IoT separato.\n'
+          p.write_text(s)
+          for name in ('TEST_RC25.log','TEST_SETUP.log'):
+              (sp/name).unlink(missing_ok=True)
+          # README: preserve architecture and general security sections, replace obsolete release information.
+          p=root/'README.md'; s=p.read_text()
+          start=s.index('[Scarica RC25'); end=s.index('![Schema',start)
+          links='[Setup completo RC50.10](releases/'+os.environ['SETUP']+') · [Aggiornamento RC50.9 → RC50.10](releases/'+os.environ['ZIP']+') · [Sorgenti RC50.10](releases/'+os.environ['SOURCE']+') · [SHA-256](releases/'+os.environ['SUMS']+') · [Cronologia](CHANGELOG.md)\n\n'
+          s=s[:start]+links+s[end:]
+          start=s.index('## Versione corrente'); end=s.index('## Funzionalità',start)
+          s=s[:start]+'''## Versione corrente — 7.0.0 RC50.10 (6.99.50.10)
+
+          Release candidata del 14 dicembre 2026. Sorgenti e manifest allineati byte per byte alla distribuzione nativa verificata. Include i profili WireGuard per peer, il wizard semplificato, le correzioni di retention e rollback e il supporto opzionale alla discovery IPv4; il relay separato non è incluso. Le policy attive non sono applicate automaticamente dall'aggiornamento. Consultare il CHANGELOG per i limiti e le modifiche.
+
+          '''+s[end:]
+          s=s.replace('7.0.0 RC25 (6.99.25)','7.0.0 RC50.10 (6.99.50.10)').replace('IPTM_7.0.0_RC25_SETUP_COMPLETO.zip',os.environ['SETUP']).replace('IPTM_7.0.0_RC25_SHA256.txt',os.environ['SUMS'])
+          start=s.index('## Aggiornamenti'); end=s.index('### Diagnostica dopo',start)
+          s=s[:start]+'''## Aggiornamenti
+
+          I tre ZIP hanno scopi distinti: aggiornamento nativo da RC50.9, setup completo per host pulito e sorgenti. I link in apertura puntano ai pacchetti RC50.10. Non caricare il setup come aggiornamento web. Salvare la configurazione e risolvere eventuali transazioni pendenti prima dell'update. SHA-256 verifica integrità, non autenticità.
+
+          '''+s[end:]
+          s=s.replace('Archivi RC25 e impronte SHA256','Archivi RC50.10 e impronte SHA256')
+          p.write_text(s)
+          # Installer layout mirrors the existing complete installer.
+          stage.mkdir()
+          shutil.copytree(ins,stage,dirs_exist_ok=True)
+          for k in list(data)+['native-manifest.json']:
+              q=stage/'sorgenti'/k; q.parent.mkdir(parents=True,exist_ok=True); shutil.copyfile(root/k,q)
+          for k in ('install.sh','uninstall.sh'):
+              subprocess.run(['bash','-n',str(stage/k)],check=True)
+          for p in (stage/'setup').glob('*.py'): compile(p.read_bytes(),str(p),'exec')
+          (work/'syntax.txt').write_text('Syntax checks: '+json.dumps(counts,sort_keys=True)+'\nNative manifest: 127/127, CRC and SHA-256 OK\n')
+          PY
+          cd "$WORK/setup-stage"
+          bash install.sh --verify-only | tee "$WORK/verify.log"
+          sudo python3 -B setup/test_setup.py 2>&1 | tee "$WORK/tests.log"
+          cd "$GITHUB_WORKSPACE"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,shutil,zipfile
+          P=pathlib.Path; root=P.cwd(); w=P(os.environ['WORK']); stage=w/'setup-stage'
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          log=(w/'syntax.txt').read_text()+(w/'verify.log').read_text()+(w/'tests.log').read_text()
+          log+='\nOffline/simulated staging only: no real DietPi installation or runtime network test.\n'
+          (stage/'setup/TEST_SETUP.log').write_text(log)
+          (root/'installer/setup/TEST_SETUP.log').write_text(log)
+          def make_zip(dest,entries,manifest=False):
+              files={n:p.read_bytes() for n,p in entries}
+              if manifest:
+                  files['SETUP_SHA256.json']=(json.dumps({'format':'iptm-setup','schema':1,'version':'6.99.50.10','sha256':{k:sha(b) for k,b in sorted(files.items())}},sort_keys=True,indent=2)+'\n').encode()
+              with zipfile.ZipFile(dest,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+                  for k,b in sorted(files.items()):
+                      info=zipfile.ZipInfo(k,(2026,12,14,0,0,0)); info.create_system=3
+                      info.external_attr=(0o100755 if k.endswith('.sh') or k.endswith('/iptm-helper') else 0o100644)<<16
+                      z.writestr(info,b,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
+              with zipfile.ZipFile(dest) as z:
+                  assert z.testzip() is None and set(z.namelist())==set(files)
+                  assert all(z.read(k)==b for k,b in files.items())
+          release=root/'releases'; native=release/os.environ['ZIP']
+          setup=release/os.environ['SETUP']; source=release/os.environ['SOURCE']
+          make_zip(setup,[(p.relative_to(stage).as_posix(),p) for p in stage.rglob('*') if p.is_file() and '__pycache__' not in p.parts],True)
+          m=json.loads((root/'native-manifest.json').read_text())
+          paths=list(m['sha256'])+['native-manifest.json','README.md']
+          for folder in ('installer','docs'):
+              paths.extend(p.relative_to(root).as_posix() for p in (root/folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts)
+          make_zip(source,[(k,root/k) for k in sorted(set(paths))])
+          with zipfile.ZipFile(setup) as z:
+              assert z.read('setup/native.zip')==native.read_bytes()
+              manifest=json.loads(z.read('SETUP_SHA256.json'))
+              assert all(sha(z.read(k))==v for k,v in manifest['sha256'].items())
+          with zipfile.ZipFile(source) as z:
+              assert all(sha(z.read(k))==v for k,v in m['sha256'].items())
+              assert z.read('installer/setup/native.zip')==native.read_bytes()
+          (release/os.environ['SUMS']).write_text(''.join(f'{sha(p.read_bytes())}  {p.name}\n' for p in (native,setup,source)))
+          print(log)
+          PY
+          (cd releases && sha256sum -c "$SUMS")
+          git add -A -- CHANGELOG.md actions assets extensions loader modules runtime native-manifest.json README.md installer "releases/$SETUP" "releases/$SOURCE" "releases/$SUMS"
+          git diff --cached --stat
+          git config user.name 'IPTM Release Automation'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Synchronize IPTM RC50.10 sources, installer and verified distribution"
+          git push origin HEAD:refs/heads/main
+          commit="$(git rev-parse HEAD)"
+          tag=v7.0.0-RC50.10-full
+          test -z "$(git ls-remote --tags origin "refs/tags/$tag")"
+          gh release create "$tag" "releases/$ZIP" "releases/$SETUP" "releases/$SOURCE" "releases/$SUMS" --target "$commit" --title "IPTM 7.0.0 RC50.10 — distribuzione completa" --prerelease --notes "Sorgenti, installer e aggiornamento nativo sincronizzati. Installer per host pulito; aggiornamento da RC50.9. Verifica manifest e test offline; nessun collaudo DietPi reale. Relay IoT separato non incluso."
+          # Preserve the already-published original release/tag, add new assets without overwriting.
+          gh release upload v7.0.0-RC50.10 "releases/$SETUP" "releases/$SOURCE" "releases/$SUMS"
+          gh release view "$tag" --json url,tagName,isPrerelease,assets
