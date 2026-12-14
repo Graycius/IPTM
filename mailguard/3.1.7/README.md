@@ -24,3 +24,9 @@ Senza `--package` l'installer scarica da un commit immutabile e controlla il dig
 
 ## Limiti
 Gli esiti storici incerti e gli UID di destinazione non noti non vengono ripetuti o associati in base a oggetto/mittente. Occorre riconciliazione verificata in Diagnostica o nel client. Nessuna rimozione indiscriminata dei lock di sicurezza. Prestazioni reali, scansione storica, funzionamento OAuth, interfaccia su DietPi e regressioni IMAP complete richiedono collaudo operativo. L'installer non è un installatore per server vuoto; gli altri componenti della 3.1.6 rimangono in uso. Non presentare come rilascio stabile prima dei risultati.
+
+## Verifiche aggiuntive
+- `build_317.py --out /tmp/mg317-build`: riproduzione deterministica degli ZIP.
+- `smoke_317.py`: avvio isolato del runtime, prova HTTP e controlli CSRF/Host/pause/resume senza collegarsi alla posta reale.
+- `audit_queue.py`: inventario in sola lettura degli esiti incerti e dei ripristini con UID non noto; nessun retry o MOVE.
+- L'installer sospende e riattiva il timer watchdog durante la sostituzione del runtime per evitare restart concorrenti.

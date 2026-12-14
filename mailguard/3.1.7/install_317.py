@@ -18,6 +18,8 @@ WEB=Path('/etc/iptm-mailguard/web.json')
 BACKUP_GUARD=Path('/run/iptm-mailguard-backup-v311.json')
 CORE='iptm-mailguard.service'
 PROXY='iptm-mailguard-web.service'
+WATCHDOG_TIMER='iptm-mailguard-watchdog.timer'
+WATCHDOG_SERVICE='iptm-mailguard-watchdog.service'
 NAMES={'__init__.py','u01_runtime.py','u02_storage.py','u03_rspamd.py','u04_local_rules.py','u05_antivirus.py','u06_scoring.py','u07_oauth_transport.py','u08_imap_protocol.py','u09_scan_inbox.py','u10_scan_extra.py','u11_scheduler.py','u12_dashboard.py','u13_accounts.py','u14_security_updates.py','u15_http.py','u16_imap_pool.py','u17_quarantine.py','u18_oauth_wizard.py','u19_training.py','u20_diagnostics.py','u21_professional.py','u22_reconciliation.py','u23_entrypoint.py'}
 
 def require(value, message):
@@ -264,6 +266,8 @@ def apply(payload):
     success=False
     rollback_ok=True
     backup=None
+    watchdog_on=active(WATCHDOG_TIMER)
+    watchdog_stopped=False
     def release():
         for path,identity in reversed(markers):
             try:
@@ -277,6 +281,10 @@ def apply(payload):
                 os.fchmod(fd,0o644)
                 st=os.fstat(fd);markers.append((path,(st.st_dev,st.st_ino)))
             finally:os.close(fd)
+        if watchdog_on:
+            watchdog_stopped=True
+            cmd('systemctl','stop',WATCHDOG_TIMER)
+        if active(WATCHDOG_SERVICE):cmd('systemctl','stop',WATCHDOG_SERVICE)
         say('Manutenzione: drenaggio limitato, nessun MOVE ripetuto.')
         until=time.monotonic()+45
         while True:
@@ -323,6 +331,9 @@ def apply(payload):
             if stopped_attempt and not success:
                 try:start_both()
                 except Exception as e:say('Verificare manualmente i due servizi:',str(e))
+            if watchdog_stopped:
+                try:cmd('systemctl','start',WATCHDOG_TIMER)
+                except Exception as e:say('ATTENZIONE: riavviare il timer watchdog:',str(e))
     say('Aggiornamento concluso. Coda e credenziali mantenute; eventuali esiti interrotti richiedono verifica.')
 
 def main():
