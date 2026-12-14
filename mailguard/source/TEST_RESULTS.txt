@@ -27,14 +27,25 @@ zbar-tools: assente
 .Analisi account 1 INBOX UID 10 tentativo 1/3: Messaggio incompleto
 Analisi account 1 INBOX UID 10 tentativo 2/3: Messaggio incompleto
 Analisi account 1 INBOX UID 10 tentativo 3/3: Messaggio incompleto
-........................................Rspamd: account 1: socket 111
+.......................Recovery casella 1: DNS temporaneamente indisponibile
+Recovery casella 1: DNS temporaneamente indisponibile
+Recovery casella 1: DNS temporaneamente indisponibile
+Recovery casella 1: DNS temporaneamente indisponibile
+Recovery casella 1: DNS temporaneamente indisponibile
+Recovery casella 1: DNS temporaneamente indisponibile
+..Recovery casella 1: DNS temporaneamente indisponibile
+..Recovery casella 1: DNS temporaneamente indisponibile
+.Recovery casella 1: DNS temporaneamente indisponibile
+.Recovery casella 1: Connessione IMAP interrotta o timeout
+.Recovery casella 1: DNS temporaneamente indisponibile
+..................Rspamd: account 1: socket 111
 .Rspamd: account 1: HTTP 503
 ..Rspamd: account 1: timeout
 .................Pulizia APT saltata: dipendenze esterne o piano ambiguo.
 Ripresa verificata: riutilizzo Rspamd e Redis già installati; nessuna modifica APT.
 .
 ----------------------------------------------------------------------
-Ran 190 tests in 8.665s
+Ran 198 tests in 9.360s
 
 OK
 

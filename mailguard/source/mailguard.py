@@ -2,8 +2,8 @@
 import urllib.error, contextvars, struct, io, http.cookies, ipaddress, tempfile, email, email.policy, email.parser, zipfile
 from cryptography.fernet import Fernet
 from update_format import parse as parse_update, MAX_ZIP, version as update_version
-VERSION = "3.0.7"
-import csv, shutil
+VERSION = "3.0.8"
+import csv, shutil, errno
 import array, bisect, collections, math, selectors, sys, concurrent.futures, unicodedata, socket, stat, pwd
 from email.utils import getaddresses
 from html.parser import HTMLParser
@@ -230,6 +230,11 @@ def init():
             c.execute('ALTER TABLE scan_progress ADD COLUMN last_success INTEGER')
     migrate_secrets()
     with db() as c:
+        if not c.execute("SELECT 1 FROM engine_settings WHERE key='recovery_v308'").fetchone():
+            c.execute("DELETE FROM account_retry WHERE account IN (SELECT id FROM accounts WHERE enabled=1 AND status LIKE 'Errore: gaierror%')")
+            c.execute("UPDATE accounts SET status='Errore DNS precedente · recovery automatico in attesa' WHERE enabled=1 AND status LIKE 'Errore: gaierror%'")
+            c.execute("INSERT INTO engine_settings VALUES('recovery_v308','1')")
+    with db() as c:
         c.execute('DELETE FROM score_cache_v290 WHERE expires<=?',(int(time.time()),))
         c.execute('DELETE FROM professional_scan WHERE account NOT IN (SELECT id FROM accounts)')
         if not c.execute("SELECT 1 FROM engine_settings WHERE key='professional_score_v301'").fetchone():
@@ -296,6 +301,47 @@ def backoff(a):
         prev=c.execute('SELECT failures FROM account_retry WHERE account=? AND rev=?',(a['id'],a['rev'])).fetchone()
         count=min(8,(prev[0] if prev else 0)+1)
         c.execute('INSERT OR REPLACE INTO account_retry VALUES(?,?,?,?)',(a['id'],a['rev'],count,int(time.time())+min(900,30*2**count)))
+
+class IMAPAuthError(Exception):
+    """Authentication explicitly rejected; never log the provider response."""
+
+
+def recovery_kind(exc):
+    # urllib wraps socket failures during OAuth token retrieval.
+    if isinstance(exc,urllib.error.HTTPError):
+        if exc.code in (400,401,403): return ('OAuth rifiutato',300,900)
+        if exc.code==429 or 500<=exc.code<600: return ('OAuth temporaneamente indisponibile',60,300)
+        return None
+    if isinstance(exc,urllib.error.URLError): exc=exc.reason
+    if isinstance(exc,socket.gaierror):
+        if exc.errno==socket.EAI_AGAIN: return ('DNS temporaneamente indisponibile',10,120)
+        return ('DNS: nome non risolto',30,300)
+    if isinstance(exc,ssl.SSLCertVerificationError): return ('TLS: certificato non verificabile',300,900)
+    if isinstance(exc,IMAPAuthError): return ('Autenticazione IMAP rifiutata',300,900)
+    if isinstance(exc,ssl.SSLError): return ('TLS: connessione interrotta o non valida',30,300)
+    if isinstance(exc,(TimeoutError,ConnectionError,imaplib.IMAP4.abort,EOFError)): return ('Connessione IMAP interrotta o timeout',10,120)
+    if isinstance(exc,OSError) and exc.errno in (errno.ENETUNREACH,errno.ETIMEDOUT,errno.ECONNREFUSED,errno.EHOSTUNREACH,errno.ECONNRESET,errno.EPIPE,errno.ENETDOWN): return ('Rete o server IMAP indisponibile',10,120)
+    return None
+
+
+def recovery_backoff(a,exc,folder=None):
+    kind=recovery_kind(exc)
+    if kind is None: return False
+    label,base,cap=kind
+    with LOCK,db() as c:
+        row=current(c,a)
+        if not row or move_blocked(c,a['id']): return True
+        prev=c.execute('SELECT failures FROM account_retry WHERE account=? AND rev=?',(a['id'],a['rev'])).fetchone()
+        count=min(8,(prev[0] if prev else 0)+1)
+        delay=min(cap,base*2**(count-1)); now=int(time.time())
+        msg=f'Errore {label} · recovery automatico: livello {count}/8, attesa {delay} s'
+        c.execute('INSERT OR REPLACE INTO account_retry VALUES(?,?,?,?)',(a['id'],a['rev'],count,now+delay))
+        c.execute('UPDATE accounts SET status=? WHERE id=? AND rev=?',(msg,a['id'],a['rev']))
+        if folder is not None:
+            c.execute('UPDATE scan_folders SET status=? WHERE account=? AND folder=?',(msg,a['id'],folder))
+    LOG.warning('Recovery casella %s: %s',a['id'],label)
+    return True
+
 
 def retry_allowed(a):
     with db() as c:
@@ -1446,9 +1492,10 @@ def scan(a):
     except Exception as exc:
         error=sys.exc_info()
         # Do not log provider replies, credentials or message contents.
-        status(a,'Errore: '+type(exc).__name__+' · verificare connessione, credenziali, cartella e log')
-        LOG.warning('Account %s: %s',a['id'],type(exc).__name__)
-        backoff(a)
+        if not recovery_backoff(a,exc):
+            status(a,'Errore: '+type(exc).__name__+' · verificare connessione, credenziali, cartella e log')
+            LOG.warning('Account %s: %s',a['id'],type(exc).__name__)
+            backoff(a)
     finally:
         if client and lease:
             with contextlib.suppress(Exception): lease.__exit__(*error)
@@ -1518,7 +1565,7 @@ def scan_extra(a):
                         progress_snapshot(c,aid,name,total,0)
                         c.execute("UPDATE scan_folders SET status='In pari · nessun nuovo UID' WHERE account=? AND folder=?",(aid,name))
                         c.execute('DELETE FROM account_retry WHERE account=? AND rev=?',(aid,a['rev']))
-                        c.execute("UPDATE accounts SET status='Cartella aggiuntiva in pari' WHERE id=? AND status LIKE 'Errore motore Rspamd:%'",(aid,))
+                        c.execute("UPDATE accounts SET status='Cartella aggiuntiva in pari' WHERE id=? AND (status LIKE 'Errore motore Rspamd:%' OR status LIKE 'Errore % · recovery automatico:%')",(aid,))
                 return
             uids,end,pending=scan_search(client,a,name,validity,cursor,upper,total,True)
             with LOCK,db() as c:
@@ -1574,18 +1621,22 @@ def scan_extra(a):
                     c.execute("UPDATE scan_folders SET cursor=?,checked=checked+?,suspect=suspect+?,partial=partial+?,status='Analisi in corso' WHERE account=? AND folder=?",(uid,int(not partial),int(score>=a['threshold']),int(partial),aid,name))
                     progress_done(c,aid,name,checked=int(not partial),suspect=int(score>=a['threshold']),partial=int(partial))
                     c.execute('DELETE FROM account_retry WHERE account=? AND rev=?',(aid,a['rev']))
-                    c.execute("UPDATE accounts SET status='Analisi cartella aggiuntiva in corso' WHERE id=? AND status LIKE 'Errore motore Rspamd:%'",(aid,))
+                    c.execute("UPDATE accounts SET status='Analisi cartella aggiuntiva in corso' WHERE id=? AND (status LIKE 'Errore motore Rspamd:%' OR status LIKE 'Errore % · recovery automatico:%')",(aid,))
                     event(c,aid,uid,score,'Cartella '+name+' · '+('Analisi parziale' if partial else 'Sospetto' if score>=a['threshold'] else 'Legittimo')+(' (cache Gmail, sola lettura)' if hit is not None else ' (sola lettura)'))
                     c.execute('DELETE FROM failed_messages WHERE account=? AND folder=? AND validity=? AND uid=?',(aid,name,validity,uid))
                     c.execute('DELETE FROM folder_failures WHERE account=? AND folder=? AND validity=? AND uid=?',(aid,name,validity,uid))
             if len(uids)<=limit:
                 with LOCK,db() as c:
-                    if valid(c): c.execute('UPDATE scan_folders SET cursor=?,status=? WHERE account=? AND folder=?',(end,'In pari' if end==upper else 'Ricerca in corso',aid,name))
+                    if valid(c):
+                        c.execute('UPDATE scan_folders SET cursor=?,status=? WHERE account=? AND folder=?',(end,'In pari' if end==upper else 'Ricerca in corso',aid,name))
+                        c.execute('DELETE FROM account_retry WHERE account=? AND rev=?',(aid,a['rev']))
+                        c.execute("UPDATE accounts SET status='Cartella aggiuntiva: connessione ripristinata' WHERE id=? AND status LIKE 'Errore % · recovery automatico:%'",(aid,))
     except RspamdUnavailable as exc:
         engine_backoff(a,exc,name)
     except Exception as exc:
-        with LOCK,db() as c:
-            if valid(c): c.execute('UPDATE scan_folders SET status=? WHERE account=? AND folder=?',('Errore connessione/cartella: '+type(exc).__name__,aid,name))
+        if not recovery_backoff(a,exc,name):
+            with LOCK,db() as c:
+                if valid(c): c.execute('UPDATE scan_folders SET status=? WHERE account=? AND folder=?',('Errore connessione/cartella: '+type(exc).__name__,aid,name))
 
 def inbox_due(a):
     if 'in pari' not in a['status'].lower(): return True
@@ -1603,7 +1654,8 @@ def account_round(a,force_scan=False):
             if retry_allowed(a):
                 with db() as c: fresh=current(c,a)
                 if fresh: scan_extra(fresh)
-        if not maintenance(): junk_sync_step(a['id'])
+        # Do not bypass an account transport retry with a second spam sync connection.
+        if not maintenance() and retry_allowed(a): junk_sync_step(a['id'])
         if queued and not maintenance() and not (STATE/'update-request.json').exists() and retry_allowed(a):
             with db() as c:
                 fresh=current(c,a)
@@ -1625,7 +1677,7 @@ def account_delay(aid):
         retry=c.execute('SELECT next_try FROM account_retry WHERE account=? AND rev=?',(aid,a['rev'])).fetchone()
         sync=c.execute('SELECT next_try FROM junk_sync_v290 WHERE account=?',(aid,)).fetchone()
         if retry and retry[0]>now:
-            return 1 if sync and sync[0]<=now else max(1,min(30,retry[0]-now))
+            return max(1,min(30,retry[0]-now))
         busy=any(v in a['status'].lower() for v in ('ricerca in corso','analisi in corso','errore analisi'))
         busy=busy or c.execute("SELECT 1 FROM scan_folders WHERE account=? AND (status IN ('Ricerca in corso','Analisi in corso','In attesa','Connessione') OR status LIKE 'Errore analisi:%') LIMIT 1",(aid,)).fetchone()
         if busy or (sync and sync[0]<=now): return BUSY_DELAY
@@ -1866,7 +1918,7 @@ def page(message='',session=None):
         state_class='state-muted' if not a['enabled'] else ('state-good' if state=='Attivo INBOX' else 'state-warn')
         moved=moves.get(a['id'],{'automatic':0,'manual':0,'unknown_uid':0})
         movement=f'<p class="muted">MOVE accettati dal server dalla 2.8.4: automatici <strong>{moved["automatic"]}</strong> · manuali <strong>{moved["manual"]}</strong> · UID destinazione non noto {moved["unknown_uid"]}. <a href="/quarantine?kind=suspect&amp;account={a["id"]}">Sospetti ancora in INBOX</a></p>'
-        out.append(f'<article><div class="account-title"><h3>{e(a["label"])}</h3><span class="state {state_class}">{e(state)}</span></div><p class="muted">{e(a["username"])} · {e(a["host"])}</p><div class="account-facts"><div><span>Cartella spam</span><strong>{e(a["folder"])}</strong></div><div><span>Soglia spam</span><strong>{e(a["threshold"])}</strong></div><div><span>Modalità</span><strong>{e(state)}</strong></div></div><p class="account-status {"needs-action" if any(w in a["status"].lower() for w in ("errore","incerto","sospesa")) else ""}" role="status">{e(a["status"])}</p>{movement}{folder_summary(a,folder_counts[a["id"]],{},progress[a["id"]])}<p><a class="btn" href="/folders?id={a["id"]}">Scegli cartelle da controllare</a> <a class="btn" href="/training?id={a["id"]}">Sfoglia e addestra</a></p><form class="action-panel" method="post">{csrf()}<input type="hidden" name="id" value="{a["id"]}"><input type="hidden" name="revision" value="{a["rev"]}">{btn("scan_now","Analizza adesso") if a["enabled"] else ""}{btn("pause","Metti in pausa") if a["enabled"] else btn("resume","Riprendi in simulazione")}{btn("simulate","Solo simulazione") if a["active"] else ""}<details><summary>Attiva lo spostamento spam · altre azioni</summary><p class="muted tiny">La simulazione non sposta. Attiva dal cursore attuale conserva l’avanzamento; Riesamina INBOX riparte dall’inizio della posta in arrivo e sposta solo i messaggi completi sopra soglia. Rileva cartella verifica la destinazione senza spostare.</p><label><input type="checkbox" name="confirm" value="1"> Confermo l’azione scelta (attivazione, riesame, rilevamento cartella o rimozione)</label>{btn("activate","Attiva dal cursore attuale") if not a["active"] else ""}{btn("activate_history","Riesamina INBOX e sposta lo spam")}{btn("detect_junk","Rileva cartella spam del provider")}{btn("rescan","Nuova scansione in simulazione")}{btn("delete","Rimuovi account")}</details></form><details><summary>Aggiorna password o refresh token</summary><form method="post">{csrf()}<input type="hidden" name="id" value="{a["id"]}"><input type="hidden" name="revision" value="{a["rev"]}"><label>Nuova credenziale<input type="password" name="secret" maxlength="8192" required autocomplete="new-password"></label>{btn("credentials","Salva e torna in simulazione")}</form></details></article><hr>')
+        out.append(f'<article><div class="account-title"><h3>{e(a["label"])}</h3><span class="state {state_class}">{e(state)}</span></div><p class="muted">{e(a["username"])} · {e(a["host"])}</p><div class="account-facts"><div><span>Cartella spam</span><strong>{e(a["folder"])}</strong></div><div><span>Soglia spam</span><strong>{e(a["threshold"])}</strong></div><div><span>Modalità</span><strong>{e(state)}</strong></div></div><p class="account-status {"needs-action" if any(w in a["status"].lower() for w in ("errore","incerto","sospesa")) else ""}" role="status">{e(a["status"])}</p>{movement}{folder_summary(a,folder_counts[a["id"]],{},progress[a["id"]])}<p><a class="btn" href="/folders?id={a["id"]}">Scegli cartelle da controllare</a> <a class="btn" href="/training?id={a["id"]}">Sfoglia e addestra</a></p><form class="action-panel" method="post">{csrf()}<input type="hidden" name="id" value="{a["id"]}"><input type="hidden" name="revision" value="{a["rev"]}">{btn("scan_now","Analizza adesso") if a["enabled"] else ""}{btn("recover","Riprova connessione ora") if a["enabled"] and "recovery automatico:" in a["status"] else ""}{btn("pause","Metti in pausa") if a["enabled"] else btn("resume","Riprendi in simulazione")}{btn("simulate","Solo simulazione") if a["active"] else ""}<details><summary>Attiva lo spostamento spam · altre azioni</summary><p class="muted tiny">La simulazione non sposta. Attiva dal cursore attuale conserva l’avanzamento; Riesamina INBOX riparte dall’inizio della posta in arrivo e sposta solo i messaggi completi sopra soglia. Rileva cartella verifica la destinazione senza spostare.</p><label><input type="checkbox" name="confirm" value="1"> Confermo l’azione scelta (attivazione, riesame, rilevamento cartella o rimozione)</label>{btn("activate","Attiva dal cursore attuale") if not a["active"] else ""}{btn("activate_history","Riesamina INBOX e sposta lo spam")}{btn("detect_junk","Rileva cartella spam del provider")}{btn("rescan","Nuova scansione in simulazione")}{btn("delete","Rimuovi account")}</details></form><details><summary>Aggiorna password o refresh token</summary><form method="post">{csrf()}<input type="hidden" name="id" value="{a["id"]}"><input type="hidden" name="revision" value="{a["rev"]}"><label>Nuova credenziale<input type="password" name="secret" maxlength="8192" required autocomplete="new-password"></label>{btn("credentials","Salva e torna in simulazione")}</form></details></article><hr>')
     out.append('</section><section id="add"><h2>Aggiungi una casella</h2><p>Configurazione guidata in quattro passaggi. Inserisci il tuo indirizzo: MailGuard propone i parametri, verifica l’accesso e ti fa scegliere le cartelle prima della simulazione.</p><p><a class="btn" href="/wizard">Avvia configurazione guidata</a></p></section>')
     out.append('<section id="activity"><div class="section-head"><h2>Ultime attività</h2><a class="btn secondary" href="/activity">Apri registro e filtri</a></div><div class="scroll"><table><thead><tr><th>UTC</th><th>Account</th><th>UID</th><th>Score</th><th>Esito</th></tr></thead><tbody>')
     for r in events: out.append('<tr>'+''.join('<td>'+e(r[k] if r[k] is not None else '—')+'</td>' for k in ('created','label','uid','score','action'))+'</tr>')
@@ -1912,6 +1964,16 @@ def mutate(d,require_revision=False):
         row=c.execute('SELECT rev FROM accounts WHERE id=?',(i,)).fetchone() if 1<=i<=2**63-1 else None
         if not row: raise ValueError('Casella non trovata')
         if require_revision and field(d,'revision',20)!=str(row['rev']): raise ValueError('Casella modificata: ricarica la dashboard')
+        if action=='recover':
+            if maintenance() or (STATE/'update-request.json').exists(): raise ValueError('Aggiornamento in corso')
+            a=c.execute('SELECT * FROM accounts WHERE id=? AND enabled=1',(i,)).fetchone()
+            if not a or restricted_account(a) or move_blocked(c,i): raise ValueError('Casella in pausa o operazione MOVE da verificare')
+            pending=c.execute('SELECT next_try FROM account_retry WHERE account=? AND rev=?',(i,row['rev'])).fetchone()
+            if not pending or pending[0]<=int(time.time()): raise ValueError('Nessuna attesa di recovery: usa Analizza adesso')
+            # Keep failures to retain exponential backoff; only bring the deadline forward.
+            c.execute('UPDATE account_retry SET next_try=? WHERE account=? AND rev=?',(int(time.time()),i,row['rev']))
+            c.execute('INSERT OR REPLACE INTO professional_scan VALUES(?,?,?)',(i,time.time_ns(),row['rev']))
+            request_scan(i); return
         if action=='scan_now':
             if not c.execute('SELECT 1 FROM accounts WHERE id=? AND enabled=1',(i,)).fetchone(): raise ValueError('Casella in pausa o assente')
             c.execute('INSERT OR REPLACE INTO professional_scan VALUES(?,?,?)',(i,time.time_ns(),row['rev']))
@@ -2453,7 +2515,10 @@ def authenticated_mailbox(a,access=None,dedicated_idle=False):
             a=dict(a); a['secret']=decrypt(a['secret']); a['client_secret']=decrypt(a['client_secret'])
             if a['auth']!='password' and access is None: access=token(a)
             client=BoundedIMAP(a['host'],993,ssl_context=TLS,timeout=25)
-            if a['auth']=='password': ok(client.login(quote(a['username']),a['secret']))
+            if a['auth']=='password':
+                try: ok(client.login(quote(a['username']),a['secret']))
+                except imaplib.IMAP4.abort: raise
+                except (imaplib.IMAP4.error,RuntimeError) as exc: raise IMAPAuthError() from exc
             else:
                 data=('user='+a['username']+'\x01auth=Bearer '+access+'\x01\x01').encode(); sent=False
                 def cb(_):
@@ -2461,6 +2526,10 @@ def authenticated_mailbox(a,access=None,dedicated_idle=False):
                     if sent: return b''
                     sent=True; return data
                 try: ok(client.authenticate('XOAUTH2',cb))
+                except imaplib.IMAP4.abort:
+                    invalidate_token(a); raise
+                except (imaplib.IMAP4.error,RuntimeError) as exc:
+                    invalidate_token(a); raise IMAPAuthError() from exc
                 except Exception:
                     invalidate_token(a); raise
             if pooled: perf_add(imap_opened=1)
@@ -2819,6 +2888,7 @@ def junk_sync_step(aid):
         if j['validity'] is not None: invalidate_search(search_account,a['folder'],j['validity'])
         with LOCK,db() as c:
             c.execute('UPDATE junk_sync_v290 SET state=?,next_try=?,updated=? WHERE account=? AND generation=?',('Errore: '+type(exc).__name__,now+60,now,aid,gen))
+        recovery_backoff(a,exc)
         LOG.warning('Sincronizzazione spam account %s: %s',aid,type(exc).__name__)
 
 def move_selected_spam(ident,identity=None,revision=None):
@@ -3787,7 +3857,7 @@ def diagnostics_page(live=False,page=1):
     with db() as c:
         rows=c.execute('SELECT f.*,a.label FROM failed_messages f JOIN accounts a ON a.id=f.account ORDER BY f.created,f.account,f.folder,f.validity,f.uid LIMIT 20 OFFSET ?',((page-1)*20,)).fetchall()
         total=c.execute('SELECT count(*) FROM failed_messages').fetchone()[0]
-        accounts=c.execute('SELECT label,status,enabled,active FROM accounts ORDER BY id').fetchall()
+        accounts=c.execute('SELECT a.label,a.status,a.enabled,a.active,r.failures,r.next_try FROM accounts a LEFT JOIN account_retry r ON r.account=a.id AND r.rev=a.rev ORDER BY a.id').fetchall()
         restricted=c.execute('SELECT count(*) FROM institutional_accounts').fetchone()[0]
         intents=c.execute('SELECT * FROM move_intent ORDER BY account').fetchall()
         evidence_accounts={r[0] for r in c.execute('SELECT account FROM professional_move_evidence')}
@@ -3798,7 +3868,9 @@ def diagnostics_page(live=False,page=1):
         sync_jobs=c.execute('SELECT COUNT(*) FROM junk_sync_v290').fetchone()[0]
         campaigns=c.execute('SELECT COUNT(*) FROM campaign_v292 WHERE created>=?',(int(time.time())-CAMPAIGN_TTL,)).fetchone()[0]
     body=performance_panel()+'<section><h2>Stato risorse</h2><p>Quota CPU del servizio controllata da systemd. Il pannello non modifica direttamente i privilegi di sistema.</p><p>RAM disponibile: '+e(available_kib()//1024)+' MiB. Cgroup: '+e(f'{used//1024**2} MiB / '+(str(limit//1024**2)+' MiB' if limit is not None else 'nessuna quota locale') if used is not None else 'non rilevabile')+'.</p><p>Quota CPU: '+e(quota)+' · periodi limitati: '+e(throttled if throttled is not None else '—')+' · tempo cumulativo di throttling: '+e(f'{throttle_seconds:.1f} s' if throttle_seconds is not None else '—')+'.</p><p><a class="btn" href="/diagnostics'+('' if live else '?live=1')+'">'+('Ferma aggiornamento automatico' if live else 'Aggiornamento automatico (15 s)')+'</a></p>'
-    for a in accounts: body+='<p><strong>'+e(a['label'])+'</strong> · '+e(a['status'])+'</p>'
+    body+='<h3>Recovery automatico connessioni</h3><p>Ripresa dalla posizione salvata; nessun cambio DNS o credenziali, nessuna ripetizione di MOVE incerti. I retry usano attese progressive. I conteggi precedenti restano disponibili.</p>'
+    for a in accounts:
+        body+='<p><strong>'+e(a['label'])+'</strong> · '+e(a['status'])+(' · prossimo tentativo tra '+e(max(0,a['next_try']-int(time.time())))+' s' if a['enabled'] and a['next_try'] is not None else '')+'</p>'
     body+='</section><section><h2>Operazioni da verificare</h2><p>Gli spostamenti incerti non vengono ripetuti. Controlla il client di posta prima di confermare. La conferma non sposta messaggi e lascia la casella in pausa.</p>'
     if not intents: body+='<p>Nessuno spostamento incerto registrato.</p>'
     for r in intents:
