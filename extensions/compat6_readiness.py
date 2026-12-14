@@ -16,7 +16,7 @@ import struct
 import subprocess
 import sys
 
-SERVICES=(('pihole-FTL','Pi-hole FTL'),('unbound','Unbound'),('crowdsec','CrowdSec'),('suricata','Suricata'))
+SERVICES=(('pihole-FTL','Pi-hole FTL'),('unbound','Unbound'),('crowdsec','CrowdSec'),('suricata','Suricata'),('iptm-mailguard','MailGuard'),('iptm-mailguard-web','MailGuard web'),('iptm-rspamd','Rspamd dedicato'),('iptm-rspamd-redis','Redis MailGuard'),('iptm-iot-discovery','Discovery IoT'))
 TX_PATHS=(('/var/lib/iptm-network-runtime/transaction.json','Rete'),
           ('/var/lib/iptm-qos-engine/active.json','QoS'),
           ('/var/lib/iptm-sqm-uplink/state.json','SQM uplink'),
@@ -101,6 +101,38 @@ def udp_dns(port):
     except OSError:return False
     finally:sock.close()
 
+def host_resource_report(proc=pathlib.Path('/proc')):
+    values={}
+    try:
+        with (proc/'meminfo').open() as f:
+            for line in f.read(16384).splitlines():
+                key,sep,raw=line.partition(':')
+                if key in ('MemTotal','MemAvailable','SwapTotal','SwapFree'):
+                    fields=raw.split()
+                    if len(fields)==2 and fields[0].isdigit() and fields[1]=='kB':
+                        values[key]=int(fields[0])
+    except OSError:pass
+    def pressure(kind,mode):
+        try:
+            with (proc/'pressure'/kind).open() as f:
+                rows=f.read(4096).splitlines()
+            row=next(x for x in rows if x.startswith(mode+' '))
+            v=float(next(x[6:] for x in row.split() if x.startswith('avg10=')))
+            return v if 0<=v<=100 else None
+        except (OSError,ValueError,StopIteration):return None
+    available=values.get('MemAvailable')
+    total=values.get('MemTotal')
+    swap_total=values.get('SwapTotal');swap_free=values.get('SwapFree')
+    swap_used=max(0,swap_total-swap_free) if swap_total is not None and swap_free is not None else None
+    cpu=pressure('cpu','some');memory=pressure('memory','full');io=pressure('io','full')
+    flags=[]
+    if available is not None and available<131072:flags.append('RAM critica')
+    elif available is not None and available<524288:flags.append('RAM ridotta')
+    if memory is not None and memory>=2:flags.append('Pressione memoria')
+    if cpu is not None and cpu>=25:flags.append('Contesa CPU')
+    if io is not None and io>=5:flags.append('Attesa I/O')
+    return {'available_kib':available,'total_kib':total,'swap_used_kib':swap_used,'cpu_psi':cpu,'memory_psi':memory,'io_psi':io,'warnings':flags}
+
 def report():
     checks=[]
     def add(group,title,state,detail):
@@ -111,6 +143,13 @@ def report():
         # Stopped is not necessarily an error: all components are optional.
         add('Servizi',title,'ok' if on else 'info' if on is False else 'warn',
             'Servizio attivo' if on else 'Non attivo (può essere intenzionale)' if on is False else 'Stato non leggibile')
+    resources=host_resource_report()
+    def mib(k):return str(resources[k]//1024)+' MiB' if resources[k] is not None else 'non disponibile'
+    def psi(k):return format(resources[k],'.2f')+'%' if resources[k] is not None else 'non disponibile'
+    add('Risorse host','RAM e swap','warn' if resources['warnings'] else 'info',
+        'RAM disponibile: '+mib('available_kib')+' / '+mib('total_kib')+'; swap utilizzato: '+mib('swap_used_kib'))
+    add('Risorse host','Pressione CPU, memoria e I/O','warn' if resources['warnings'] else 'info',
+        'PSI avg10: CPU some '+psi('cpu_psi')+', memoria full '+psi('memory_psi')+', I/O full '+psi('io_psi')+'. '+('; '.join(resources['warnings']) or 'Nessuna soglia osservata')+'. Nessun servizio arrestato.')
     ipt=shutil.which('iptables-save')
     hooks=None
     filter_rules=[]
