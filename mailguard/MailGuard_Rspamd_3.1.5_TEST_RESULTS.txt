@@ -1,0 +1,22 @@
+Runtime modulare:
+.................Pulizia APT saltata: dipendenze esterne o piano ambiguo.
+Ripresa verificata: riutilizzo Rspamd e Redis già installati; nessuna modifica APT.
+.
+----------------------------------------------------------------------
+Ran 260 tests in 27.415s
+
+OK
+
+Fallback autonomo:
+.................Pulizia APT saltata: dipendenze esterne o piano ambiguo.
+Ripresa verificata: riutilizzo Rspamd e Redis già installati; nessuna modifica APT.
+.
+----------------------------------------------------------------------
+Ran 260 tests in 26.806s
+
+OK
+
+Verifiche responsive: 72
+Verifiche focus da tastiera: 5
+Pagine controllate per nomi accessibili: 18
+Possibili difetti nomi accessibili: []
