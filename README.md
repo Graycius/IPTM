@@ -151,3 +151,7 @@ Integra R6, recupero UID Gmail, riuso IMAP con verifica della revisione della ca
 ### MailGuard 3.2.1 — tabella ripristini storici
 
 [Installer SSH, pacchetti e test](mailguard/3.2.1/README.md). Selezione multipla fino a 100 righe per registrare la verifica manuale dei ripristini con UID ignoto. Nessuna modifica remota alla posta o ai filtri.
+
+### MailGuard 3.2.2 — audit cumulativo
+
+[Progetto, installatore SSH, sorgenti, test e audit](mailguard/3.2.2/README.md). Revisione delle transizioni, intenti di apprendimento, recupero, verifiche storiche, policy di spostamento e rollback. Supporto HTTP conservato; nessun cambio LDAP, IPTM o dipendenze. Candidata al collaudo operativo.

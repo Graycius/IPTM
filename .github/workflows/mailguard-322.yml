@@ -28,7 +28,10 @@ jobs:
       - name: Test installer and rollback fault injection
         run: python3 mailguard/3.2.2/test_deployment_322.py mailguard/3.1.7/MailGuard_Rspamd_3.1.7_UPDATE_SSH.zip
       - name: Include installer and tests
-        run: cp mailguard/3.2.2/{install_322.py,test_runtime_322.py,test_deployment_322.py} /tmp/mg322/
+        run: |
+          cp mailguard/3.2.2/{install_322.py,test_runtime_322.py,test_deployment_322.py,README.md,AUDIT.md,INSTALLA.sh} /tmp/mg322/
+          cp mailguard/3.1.7/MailGuard_Rspamd_3.1.7_UPDATE_SSH.zip /tmp/mg322/BASE_317.zip
+          bash -n /tmp/mg322/INSTALLA.sh
       - name: Publish CI packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
