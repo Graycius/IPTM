@@ -2,26 +2,29 @@
 
 Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/VLAN, DNS e QoS CAKE/IFB.
 
-## Download — 7.0.0 RC50.12 (6.99.50.12)
+## Download — IPTM 7.0.0 / MailGuard 4.0.0
 
-Release candidata: remediation CodeQL. MailGuard e relay sono add-on separati, non attivati automaticamente.
+Versioni numeriche finali, pubblicate come candidate al collaudo operativo. Add-on separati, non attivati automaticamente. [Perimetro e criteri per il rilascio stabile](docs/releases/7.0.0.md).
 
 | Pacchetto | Download |
 |---|---|
-| Installer completo per host pulito | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/IPTM_7.0.0_RC50.12_SETUP_COMPLETO.zip) |
-| Aggiornamento nativo da RC50.11 | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/IPTM_RC50.12_UPDATE_DA_RC50.11.zip) |
-| Sorgenti e add-on | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/IPTM_7.0.0_RC50.12_SORGENTI.zip) |
-| Relay IoT Discovery 1.0.2 | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/IPTM_IOT_DISCOVERY_1.0.2.run) |
-| Relay IoT Discovery 1.0.2 ZIP | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/IPTM_IOT_DISCOVERY_1.0.2.zip) |
-| MailGuard 3.2.4 aggiornamento completo | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/MailGuard_Rspamd_3.2.4_AGGIORNAMENTO_COMPLETO.zip) |
-| MailGuard 3.2.4 runtime SSH | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/MailGuard_Rspamd_3.2.4_UPDATE_SSH.zip) |
-| Impronte SHA-256 | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/IPTM_RC50.12_SHA256SUMS.txt) |
+| Installer completo IPTM per host pulito | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_SETUP_COMPLETO.zip) |
+| Aggiornamento nativo da RC50.12 | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_UPDATE_DA_RC50.12.zip) |
+| Sorgenti e add-on | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_SORGENTI.zip) |
+| MailGuard 4.0.0 aggiornamento completo | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/MailGuard_Rspamd_4.0.0_AGGIORNAMENTO_COMPLETO.zip) |
+| MailGuard 4.0.0 runtime SSH | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/MailGuard_Rspamd_4.0.0_UPDATE_SSH.zip) |
+| Relay IoT Discovery 1.0.2 | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_IOT_DISCOVERY_1.0.2.run) |
+| Relay IoT Discovery ZIP | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_IOT_DISCOVERY_1.0.2.zip) |
+| Impronte SHA-256 | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_SHA256SUMS.txt) |
 
-[Release](https://github.com/Graycius/IPTM/releases/tag/v7.0.0-RC50.12) · [Rapporto sicurezza](security/CODEQL-REMEDIATION.md)
+[Release](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) · [Rapporto sicurezza](security/CODEQL-REMEDIATION.md)
 
 ![Architettura](docs/images/architecture.svg)
 
 ## Novità e sicurezza
+
+- Integrità di rete e servizi: rilevazione delle unità MailGuard, Rspamd, Redis dedicato e Discovery; RAM, swap e PSI CPU/memoria/I/O. Nessuna modifica ai servizi.
+- MailGuard 4.0.0 limita le nuove scansioni in caso di contesa CPU o I/O, senza interrompere mutazioni IMAP già avviate.
 
 - TLS 1.2 minimo esplicito nei download HTTPS dei feed, senza indebolire la verifica dei certificati.
 - Risposta pubblica credenziali Pi-hole con campi consentiti e messaggi d'errore fissi; audit sudoers con solo metadati.
@@ -52,8 +55,8 @@ DietPi/Debian 12 o 13 x86_64, systemd, Python 3.11+, Apache/mod_php, PHP 8.1+, a
 Scaricare setup e file checksum nella stessa cartella; verificare prima di estrarre:
 
 ~~~bash
-grep '  IPTM_7.0.0_RC50.12_SETUP_COMPLETO.zip$' IPTM_RC50.12_SHA256SUMS.txt | sha256sum -c - &&
-unzip IPTM_7.0.0_RC50.12_SETUP_COMPLETO.zip -d iptm-setup &&
+grep '  IPTM_7.0.0_SETUP_COMPLETO.zip$' IPTM_7.0.0_SHA256SUMS.txt | sha256sum -c - &&
+unzip IPTM_7.0.0_SETUP_COMPLETO.zip -d iptm-setup &&
 cd iptm-setup &&
 bash install.sh --verify-only &&
 sudo bash install.sh
@@ -67,12 +70,12 @@ Aprire http://127.0.0.1:8080/iptables-manager.php. Per accesso LAN scegliere esp
 Il codice iniziale si legge con sudo cat /var/lib/iptables-manager/setup-token.txt.
 HTTP non cifra credenziali o sessioni: non esporre IPTM su Internet. Il setup non applica nuove policy firewall o shaping; le integrazioni esterne richiedono configurazione.
 
-## Aggiornamento da RC50.11
+## Aggiornamento da RC50.12
 
-Verificare che sia installata 6.99.50.11, salvare backup e completare eventuali prove o update pendenti. Scaricare il Native Update e verificare:
+Verificare che sia installata 6.99.50.12, salvare backup e completare eventuali prove o update pendenti. Scaricare il Native Update e verificare:
 
 ~~~bash
-printf '%s  %s\n' 'c9edcc2cd2eb42cbe33ccdff69e89665f44cadf34ca281184fc3f7870854ec6b' 'IPTM_RC50.12_UPDATE_DA_RC50.11.zip' | sha256sum -c -
+printf '%s  %s\n' '1c2ae7194e3886b798ed724dfcf64b9b038be0d3ed63d41401e73896ff60e4b5' 'IPTM_7.0.0_UPDATE_DA_RC50.12.zip' | sha256sum -c -
 ~~~
 
 Caricare lo ZIP nella pagina aggiornamenti IPTM. Non usare il setup completo. Verificare versione, SSH, DHCP, DNS, LAN, VPN, IoT, QoS e CrowdSec prima di applicare nuove policy. Nessun aggiornamento diretto da altre basi è dichiarato collaudato. SHA-256 verifica integrità, non autenticità dell'autore.
@@ -90,7 +93,7 @@ Nel wizard WireGuard selezionare il peer IPv4, attivare modalità esclusiva, LAN
 ~~~bash
 umask 077
 mkdir -p ~/iptm-discovery && cd ~/iptm-discovery
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/IPTM_IOT_DISCOVERY_1.0.2.run' -o IPTM_IOT_DISCOVERY_1.0.2.run &&
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_IOT_DISCOVERY_1.0.2.run' -o IPTM_IOT_DISCOVERY_1.0.2.run &&
 printf '%s  %s\n' 'd63032812be6b608c5f67d0811757fceec81e1257cb85ff07e6f71914c0ba63f' 'IPTM_IOT_DISCOVERY_1.0.2.run' | sha256sum -c - &&
 bash IPTM_IOT_DISCOVERY_1.0.2.run --verify-only
 ~~~
@@ -166,3 +169,8 @@ Integra R6, recupero UID Gmail, riuso IMAP con verifica della revisione della ca
 ### MailGuard 3.2.4 e remediation CodeQL
 
 [MailGuard 3.2.4: installazione e pacchetti](mailguard/3.2.4/README.md) · [Interventi sui 14 alert del repository](security/CODEQL-REMEDIATION.md). Validazione email lineare, header HTTP sicuri, minimo TLS 1.2 dove TLS è già in uso, bind discovery su destinazioni esplicite e output pubblici limitati. Supporto HTTP invariato. Gli alert devono essere rivalutati dalla scansione CodeQL.
+
+
+### MailGuard 4.0.0 — consolidamento candidato
+
+[Installer SSH, pacchetti e documentazione](mailguard/4.0.0/README.md). Cumulativo fino alla 3.2.4, preserva le protezioni e aggiunge il profilo risorse. Non è un setup MailGuard autonomo da zero.

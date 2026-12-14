@@ -1,3 +1,11 @@
+## 7.0.0 — candidato al collaudo operativo, 2026-12-14
+
+- Consolida RC50.12 e le relative correzioni di sicurezza.
+- Integrità di rete e servizi: stato MailGuard, Rspamd, Redis dedicato, Discovery e pressione host PSI.
+- MailGuard 4.0.0: riduzione adattiva di nuovi lotti sotto contesa CPU o I/O.
+- Nessun cambio automatico alla policy firewall, LDAP, dipendenze o HTTP.
+- Versione numerica finale; pubblicazione prerelease fino al collaudo operativo.
+
 ## 7.0.0 RC50.12 (6.99.50.12) — 2026-12-14
 
 - Security: explicit public IPC for Pi-hole and sudoers reports.
