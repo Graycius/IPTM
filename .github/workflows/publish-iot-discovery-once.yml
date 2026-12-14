@@ -56,15 +56,16 @@ jobs:
           set -euo pipefail
           commit=05809fbd7ca4523b60a4c0997f9429d81a746092
           base=b5fd6fcd884ccc6aee92004123465afca7f4b4f8
-          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$base"
+          remote="$(git ls-remote origin refs/heads/main | cut -f1)"
+          test "$remote" = "$base" || test "$remote" = "$commit"
           test "$(git rev-parse HEAD)" = "$commit"
           git diff --name-only "$base" HEAD
-          git push origin "$commit:refs/heads/main"
+          if [ "$remote" = "$base" ]; then git push origin "$commit:refs/heads/main"; fi
           cd discovery
           work="$(mktemp -d)"
           cp IPTM_IOT_DISCOVERY_1.0.0.run "$work/"
           cp SHA256SUMS.txt "$work/IPTM_IOT_DISCOVERY_1.0.0_SHA256SUMS.txt"
-          git archive --format=zip --output="$work/IPTM_IOT_DISCOVERY_1.0.0.zip" "$commit" discovery README.md
+          git -C "$GITHUB_WORKSPACE" archive --format=zip --output="$work/IPTM_IOT_DISCOVERY_1.0.0.zip" "$commit" discovery README.md
           unzip -tq "$work/IPTM_IOT_DISCOVERY_1.0.0.zip"
           gh release upload v7.0.0-RC50.10-full "$work/IPTM_IOT_DISCOVERY_1.0.0.run" "$work/IPTM_IOT_DISCOVERY_1.0.0.zip" "$work/IPTM_IOT_DISCOVERY_1.0.0_SHA256SUMS.txt"
           gh release view v7.0.0-RC50.10-full --json assets,url
