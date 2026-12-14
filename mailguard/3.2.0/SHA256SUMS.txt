@@ -1,0 +1,2 @@
+385d78276f1b48d64d3ceed49d6b8b580d663ab67897ec8c9df0b467b1665f94  MailGuard_Rspamd_3.2.0_UPDATE_SSH.zip
+17b9db0f31fad41dcae434a5968fae6cda4a781b5bb324219e312d48d8405638  MailGuard_Rspamd_3.2.0_SOURCE.zip

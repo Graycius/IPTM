@@ -26,7 +26,7 @@ jobs:
       - name: Test native batch, recovery, Gmail and resource behavior
         run: python3 mailguard/3.2.0/test_runtime_320.py --package /tmp/mg320/MailGuard_Rspamd_3.2.0_UPDATE_SSH.zip
       - name: Include installer and tests
-        run: cp mailguard/3.2.0/{install_320.py,resources.template.py,legacy_review.template.py,gmail_destination.template.py,test_runtime_320.py} /tmp/mg320/
+        run: cp mailguard/3.2.0/{install_320.py,resources.template.py,legacy_review.template.py,gmail_destination.template.py,test_runtime_320.py,README.md} /tmp/mg320/
       - name: Publish CI packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
