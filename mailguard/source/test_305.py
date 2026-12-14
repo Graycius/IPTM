@@ -17,4 +17,4 @@ class Resource305(unittest.TestCase):
   with patch.object(u,'sc',return_value=r),contextlib.redirect_stdout(io.StringIO()) as out:u.resource_report('iptm-mailguard.service')
   self.assertIn('EffectiveMemoryMax=12345; verificare',out.getvalue())
  def test_version_base(self):
-  self.assertEqual(m.VERSION,'3.0.6'); self.assertEqual(u.BASES['34e82b07263a7a2e6a18043d5c9f388495569dd7e0ec29831773eb98eb83cec5'],'3.0.4')
+  self.assertGreaterEqual(tuple(map(int,m.VERSION.split('.'))),(3,0,6)); self.assertEqual(u.BASES['34e82b07263a7a2e6a18043d5c9f388495569dd7e0ec29831773eb98eb83cec5'],'3.0.4')

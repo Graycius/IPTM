@@ -2,7 +2,7 @@
 import urllib.error, contextvars, struct, io, http.cookies, ipaddress, tempfile, email, email.policy, email.parser, zipfile
 from cryptography.fernet import Fernet
 from update_format import parse as parse_update, MAX_ZIP, version as update_version
-VERSION = "3.0.6"
+VERSION = "3.0.7"
 import csv, shutil
 import array, bisect, collections, math, selectors, sys, concurrent.futures, unicodedata, socket, stat, pwd
 from email.utils import getaddresses
@@ -335,7 +335,7 @@ def score_message(raw, online=False):
             action=value.get('action')
             SCORE_ACTION.set(action if action in ('no action','add header','rewrite subject','reject','quarantine','discard') else '')
             valid_symbols=[k for k in symbols if isinstance(k,str) and re.fullmatch(r'[A-Za-z0-9_]{1,64}',k)]
-            valid_symbols.sort(key=lambda k:(not k.startswith('PHISHING'),k))
+            valid_symbols.sort(key=lambda k:(not k.startswith(('PHISHING','MALWARE','VIRUS','CLAM','R_DKIM_REJECT','BAYES_','FUZZY_')),k))
             SCORE_SYMBOLS.set(tuple(valid_symbols[:40]))
             dkim=symbols.get('R_DKIM_ALLOW',{})
             options=dkim.get('options',[]) if isinstance(dkim,dict) else []
@@ -644,7 +644,7 @@ def score_epoch():
 
 def persistent_cache_key(raw,a):
     # The local secret prevents offline dictionary lookups of message hashes.
-    return hmac.new(KEY.read_bytes().strip(),raw,hashlib.sha256).hexdigest()
+    return hmac.new(KEY.read_bytes().strip(),b'score-v307\0'+raw,hashlib.sha256).hexdigest()
 
 def cache_read(a,fingerprint,epoch):
     with db() as c:
@@ -900,6 +900,33 @@ def classify_result(score,threshold,details):
     if 'LIST_UNSUBSCRIBE' in signals or symbols & {'MAILLIST','BULK','NEWSLETTER','LIST_UNSUB'}: return 'Possibile newsletter'
     return 'Sotto soglia'
 
+def adaptive_bonus(base,signals,symbols):
+    """Bounded local evidence fusion; never treat an engine symbol as a second score.
+    SMTP SPF/DMARC are deliberately excluded in IMAP context. No network lookups.
+    """
+    sig=set(signals); sym=set(symbols)
+    if 'INCOMPLETE' in sig or 'EXPLICIT_TRUST' in sig or 'SENDER_PRIOR_HAM' in sig or 'BAYES_HAM' in sym or 'FUZZY_WHITE' in sym:
+        return 0.0,[]
+    groups={}
+    # Correlated findings within a group are not added repeatedly.
+    if sig & {'PROTECTED_NAME','LOOKALIKE_PROTECTED','DECEPTIVE_SUBDOMAIN','BEC_INDICATOR'}:
+        groups['Impersonificazione']=1.5
+    if sig & {'LINK_MISMATCH','HTML_PASSWORD','QR_RISK'}:
+        groups['Link o modulo sospetto']=2.0 if 'HTML_PASSWORD' in sig else 1.5
+    elif sig & {'LINK_IP','LINK_USERINFO','LINK_IDN'} and len(sig & {'LINK_IP','LINK_USERINFO','LINK_IDN'})>=2:
+        groups['Link o modulo sospetto']=0.75
+    if sig & {'ATTACH_DOUBLE','ATTACH_EXEC','ARCHIVE_EXEC','ARCHIVE_RISK'}:
+        groups['Allegato a rischio']=2.0 if 'ATTACH_DOUBLE' in sig else 1.5
+    if 'LOCAL_BLOCK' in sig: groups['Lista di rischio locale']=2.0
+    # Sender From alone is spoofable; prior reports alone are not enough.
+    engine_support=base>=2 and ('BAYES_SPAM' in sym or 'FUZZY_DENIED' in sym or 'PHISHING' in sym)
+    if 'CAMPAIGN_MATCH' in sig and (('SENDER_PRIOR_SPAM' in sig and base>=1.5) or engine_support or bool(groups)):
+        groups['Campagna spam segnalata']=2.0
+    # Require corroboration; never boost a negative or neutral verdict by itself.
+    if base<1.5 or (len(groups)<2 and not (groups and engine_support)):
+        return 0.0,[]
+    return min(4.0,sum(groups.values())),list(groups)
+
 def evaluate_uncached(raw,a):
     reset=SCORE_SYMBOLS.set(())
     dkim_reset=DKIM_DOMAINS.set(())
@@ -930,9 +957,12 @@ def evaluate_uncached(raw,a):
             elif av=='heuristic': found.append('CLAMAV_HEURISTIC')
         found=sorted(set(found))
         potential=min(4.0,sum(SIGNALS[x][1] for x in found)) if 'INCOMPLETE' not in found else 0.0
-        delta=potential if policy['mode']=='enhanced' else 0.0
+        adaptive, evidence=adaptive_bonus(base,found,symbols) if policy['mode']=='adaptive' and engine=='rspamd' else (0.0,[])
+        delta=potential if policy['mode']=='enhanced' else adaptive
+        if policy['mode']=='adaptive': potential=adaptive
         score=round(base+delta,3)
         details={'base':base,'potential':potential,'adjustment':delta,'signals':found,'symbols':list(symbols),'mode':policy['mode'],'engine':engine,'engine_action':SCORE_ACTION.get(),'antivirus':av}
+        if evidence: details['adaptive_evidence']=evidence
         details['category']=classify_result(score,info.get('threshold',8),details)
         return score,details
     finally:
@@ -1117,7 +1147,7 @@ def gmail_cache_lookup(a,metadata,size):
     try:
         epoch=score_epoch()
         # Never store the raw Gmail identifier in the cache.
-        key=hmac.new(KEY.read_bytes().strip(),('gmail-id-v291:'+str(metadata[1])+':'+str(size)).encode(),hashlib.sha256).hexdigest()
+        key=hmac.new(KEY.read_bytes().strip(),('gmail-id-v307:'+str(metadata[1])+':'+str(size)).encode(),hashlib.sha256).hexdigest()
         hit=cache_read(a,key,epoch)
         if hit is not None and score_epoch()!=epoch: return None,None,None
         return key,epoch,hit
@@ -1870,6 +1900,7 @@ def mutate(d,require_revision=False):
             if not 5<=threshold<=20: raise ValueError('Soglia non valida')
             if 'pec' in host.split('.') or 'pec' in username.lower().split('@')[-1].split('.'): raise ValueError('PEC esclusa per prudenza')
             c.execute('INSERT INTO accounts(label,host,username,auth,secret,client_id,client_secret,folder,threshold,online,history) VALUES(?,?,?,?,?,?,?,?,?,?,?)',(label,host,username,auth,encrypt(secret),cid,encrypt(cs),folder,threshold,1,int('history' in d)))
+            c.execute('INSERT INTO filter_policy(account,mode,rules) SELECT id,?,? FROM accounts WHERE host=? AND username=?',('adaptive',encrypt(json.dumps({'trusted':[],'blocked':[],'protected':[]})),host,username))
             if d.get('institutional')==['1'] or institution(username) or institution(host):
                 c.execute('INSERT OR IGNORE INTO institutional_accounts(account) SELECT id FROM accounts WHERE host=? AND username=?',(host,username))
                 c.execute('UPDATE accounts SET online=0 WHERE host=? AND username=?',(host,username))
@@ -2509,10 +2540,10 @@ def analysis_details(raw):
         names=[SIGNALS[x][0] for x in d.get('signals',[]) if isinstance(x,str) and x in SIGNALS]
         if not isinstance(d.get('symbols'),list): raise ValueError('Dati non validi')
     except (ValueError,TypeError): return '<p class="muted tiny">Motivazioni non disponibili.</p>'
-    return '<details class="qdetails"><summary>Perché questo punteggio?</summary><p>Motore '+e('Rspamd' if d.get('engine')=='rspamd' else 'storico')+' · '+e(d.get('base','—'))+' · contributo locale '+e(d.get('adjustment','—'))+' · modalità '+e(d.get('mode','—'))+' · azione Rspamd '+e(d.get('engine_action') or 'non registrata')+' (informativa)</p><p><strong>Categoria:</strong> '+e(d.get('category','Non classificato'))+'</p><p><strong>Politica:</strong> '+e(d.get('decision_reason','non registrata'))+' · Antivirus: '+e(d.get('antivirus','non registrato'))+'</p><p>'+e(' · '.join(names) or 'Nessun segnale locale rilevato')+'</p><p class="muted">Regole del motore: '+e(', '.join(str(x) for x in d['symbols']) or 'non disponibili')+'</p><p class="muted tiny">I segnali sono euristici, non prove di phishing o malware.</p></details>'
+    return '<details class="qdetails"><summary>Perché questo punteggio?</summary><p>Motore '+e('Rspamd' if d.get('engine')=='rspamd' else 'storico')+' · '+e(d.get('base','—'))+' · contributo locale '+e(d.get('adjustment','—'))+' · modalità '+e(d.get('mode','—'))+' · azione Rspamd '+e(d.get('engine_action') or 'non registrata')+' (informativa)</p><p><strong>Categoria:</strong> '+e(d.get('category','Non classificato'))+'</p><p><strong>Politica:</strong> '+e(d.get('decision_reason','non registrata'))+' · Antivirus: '+e(d.get('antivirus','non registrato'))+'</p><p>'+e(' · '.join(names) or 'Nessun segnale locale rilevato')+'</p><p class="muted">Riscontri adattivi: '+e(' · '.join(str(x) for x in d.get('adaptive_evidence',[]) if isinstance(x,str)) or 'nessuno registrato')+'</p><p class="muted">Regole del motore: '+e(', '.join(str(x) for x in d['symbols']) or 'non disponibili')+'</p><p class="muted tiny">I segnali sono euristici, non prove di phishing o malware.</p></details>'
 
 def advanced_panel(accounts):
-    out='<section><h2>Protezione multilivello</h2><p>Analisi locale di link, intestazioni e nomi degli allegati. Non vengono aperti i link né eseguiti gli allegati. La lista fidata è informativa, non autorizza automaticamente un mittente: l’indirizzo From può essere contraffatto.</p><p class="muted">La modalità osservazione (predefinita) non cambia il punteggio Rspamd. La modalità combinata aggiunge al massimo 4 punti, soltanto ai messaggi completi. Le cartelle aggiuntive restano in sola lettura.</p></section>'
+    out='<section><h2>Protezione multilivello</h2><p>Analisi locale di link, intestazioni e nomi degli allegati. Non vengono aperti i link né eseguiti gli allegati. La lista fidata è informativa, non autorizza automaticamente un mittente: l’indirizzo From può essere contraffatto.</p><p class="muted">La modalità osservazione non cambia il punteggio Rspamd. La modalità adattiva (consigliata) richiede riscontri distinti, usa le campagne già segnalate e aggiunge al massimo 4 punti. La combinata conserva il comportamento precedente. Nessuna modifica automatica delle politiche esistenti. Le cartelle aggiuntive restano in sola lettura.</p></section>'
     for a in accounts:
         with db() as c:
             policy=local_policy(c,a['id'],include_temporary=False)
@@ -2521,10 +2552,10 @@ def advanced_panel(accounts):
         for row in rows:
             detail=json.loads(row[0])
             for sig in detail.get('signals',[]):counts[sig]=counts.get(sig,0)+1
-            if detail.get('mode')!='off' and 'INCOMPLETE' not in detail.get('signals',[]) and 'potential' in detail:
+            if detail.get('mode') not in ('off','adaptive') and 'INCOMPLETE' not in detail.get('signals',[]) and 'potential' in detail:
                 compared+=1; extra+=int(detail['base']<a['threshold']<=detail['base']+detail['potential'])
         summary=' · '.join(e(SIGNALS[k][0])+': '+str(v) for k,v in sorted(counts.items(),key=lambda x:-x[1])[:8] if k in SIGNALS) or 'Nessun segnale registrato'
-        out+='<section><h3>'+e(a['label'])+' · regole avanzate</h3><p class="muted">Ultimi '+str(len(rows))+' campioni: '+summary+'</p><p>Confronto storico alla soglia attuale: '+str(extra)+' su '+str(compared)+' campioni passerebbero da sotto soglia a sospetti aggiungendo i segnali locali registrati. Non è una misura dei falsi positivi.</p><form method="post" action="/optimization">'+csrf()+'<input type="hidden" name="id" value="'+str(a['id'])+'"><input type="hidden" name="revision" value="'+str(a['rev'])+'"><label>Modalità<select name="mode">'+''.join('<option value="'+v+'"'+(' selected' if v==policy['mode'] else '')+'>'+label+'</option>' for v,label in [('observe','Osservazione (solo motivazioni)'),('enhanced','Combinata (punteggio locale + Rspamd)'),('off','Solo Rspamd')])+'</select></label>'
+        out+='<section><h3>'+e(a['label'])+' · regole avanzate</h3><p class="muted">Ultimi '+str(len(rows))+' campioni: '+summary+'</p><p>Confronto storico della modalità combinata alla soglia attuale: '+str(extra)+' su '+str(compared)+' campioni passerebbero da sotto soglia a sospetti aggiungendo i segnali locali registrati. Non è una misura dei falsi positivi.</p><form method="post" action="/optimization">'+csrf()+'<input type="hidden" name="id" value="'+str(a['id'])+'"><input type="hidden" name="revision" value="'+str(a['rev'])+'"><label>Modalità<select name="mode">'+''.join('<option value="'+v+'"'+(' selected' if v==policy['mode'] else '')+'>'+label+'</option>' for v,label in [('observe','Osservazione (solo motivazioni)'),('enhanced','Combinata (punteggio locale + Rspamd)'),('adaptive','Adattiva (consigliata: segnali correlati e campagne)'),('off','Solo Rspamd')])+'</select></label>'
         for key,label in [('blocked','Mittenti e domini a rischio'),('trusted','Mittenti e domini fidati (segnalazione)'),('protected','Domini da proteggere da impersonificazione nel nome')]:
             out+='<label>'+label+'<textarea name="'+key+'" rows="3" maxlength="4000" placeholder="esempio.it">'+e('\n'.join(policy[key]))+'</textarea></label>'
         out+='<p class="muted tiny">Una voce per riga, massimo 50 per lista. Solo corrispondenze esatte; nessun wildcard. I domini protetti sono controllati nel nome visualizzato, non con una verifica DNS.</p><label><input type="checkbox" name="confirm" value="1" required> Confermo il salvataggio e il riesame in simulazione</label>'+btn('advanced','Salva protezione multilivello')+'</form></section>'
@@ -2534,7 +2565,7 @@ def advanced_save(d,require_revision=False):
     if maintenance() or (STATE/'update-request.json').exists():raise ValueError('Aggiornamento in corso')
     if d.get('confirm')!=['1']:raise ValueError('Conferma richiesta')
     aid=int(field(d,'id',20)); mode=field(d,'mode',16)
-    if not 1<=aid<=2**63-1 or mode not in ('off','observe','enhanced'):raise ValueError('Configurazione non valida')
+    if not 1<=aid<=2**63-1 or mode not in ('off','observe','enhanced','adaptive'):raise ValueError('Configurazione non valida')
     rules={}
     for key in ('trusted','blocked','protected'):
         values=d.get(key,[''])
@@ -3843,13 +3874,16 @@ def policy_decision(a,score,details,policy,protected=False):
     if not isinstance(details,dict) or details.get('engine')!='rspamd' or isinstance(score,bool) or not isinstance(score,(int,float)) or not math.isfinite(score): return False,'Analisi non confermata'
     signals=set(details.get('signals',[])); symbols=set(details.get('symbols',[]))
     if policy['malware'] and details.get('antivirus')=='found' and 'CLAMAV_FOUND' in signals: return True,'Malware confermato da antivirus'
-    if policy['require_av'] and details.get('antivirus')!='clean': return False,'Antivirus non ha confermato esito pulito'
+    if policy['require_av'] and details.get('antivirus')!='clean': return False,'Antivirus disattivato ma obbligatorio per la casella' if details.get('antivirus')=='disabled' else 'Antivirus non ha confermato esito pulito'
     if 'EXPLICIT_BLOCK' in signals: return True,'Blacklist operativa'
     threshold=float(a['threshold'])
     if policy['phishing'] is not None and 'INCOMPLETE' not in signals and (any(k.startswith('PHISHING') for k in symbols) or ('HTML_PASSWORD' in signals and bool(signals&{'LINK_MISMATCH','LOOKALIKE_PROTECTED','DECEPTIVE_SUBDOMAIN','QR_RISK'}))):
         threshold=float(policy['phishing'])
     if 'EXPLICIT_TRUST' in signals and details.get('antivirus')=='clean' and not (signals-{'EXPLICIT_TRUST','LOCAL_TRUST','LIST_UNSUBSCRIBE','SENDER_PRIOR_HAM'}) and not any(k.startswith(('PHISHING','MALWARE','VIRUS','CLAM','R_DKIM_REJECT')) for k in symbols) and details.get('engine_action') not in ('reject','quarantine','discard') and score<max(threshold+5,10): return False,'Whitelist DKIM verificata e antivirus pulito'
-    return (True,'Soglia di politica superata') if score>=threshold else (False,'Sotto soglia di politica')
+    if score>=threshold:
+        if details.get('mode')=='adaptive' and details.get('adaptive_evidence') and details.get('base',score)<threshold: return True,'Soglia superata con riscontri adattivi'
+        return True,'Soglia di politica superata'
+    return False,'Sotto soglia di politica'
 
 def content_fingerprint(a,raw):
     if not raw or len(raw)>MAX_BYTES: return None
@@ -4084,6 +4118,7 @@ def policies_page(message=''):
     for a in accounts:
         cfg=configs[a['id']];body+='<section class="pro-page"><div class="section-head"><h2>'+e(a['label'])+'</h2><span class="state">'+('Attiva' if a['active'] and a['enabled'] else 'Simulazione' if a['enabled'] else 'Pausa')+'</span></div><p>Soglia spam corrente: <strong>'+e(a['threshold'])+'</strong> · <a href="/optimization">Modifica soglia base e filtri</a></p>'
         if restricted_account(a): body+='<p class="warning">Casella istituzionale sospesa: necessario isolamento autorizzato.</p></section>';continue
+        if cfg['require_av'] and av_mode()=='off': body+='<p class="warning"><strong>Spostamenti automatici bloccati:</strong> ClamAV è spento ma questa politica esige un esito pulito. Modifica consapevolmente la politica oppure abilita il motore.</p>'
         body+='<form class="pro-form" method="post" action="/policies">'+pro_hidden(a)+'<label>Soglia phishing (vuota = soglia spam)<input name="phishing" type="number" step="0.1" min="0" max="100" value="'+e(cfg['phishing'] if cfg['phishing'] is not None else '')+'"></label>'+pro_check('malware','Sposta malware confermato da ClamAV anche sotto soglia spam',cfg['malware'])+pro_check('require_av','Richiedi esito ClamAV pulito prima di altri spostamenti automatici',cfg['require_av'])+pro_check('resume_restore','Riprendi stato precedente dopo un ripristino con COPYUID verificato e impronta protetta',cfg['resume_restore'])+'<label class="check"><input name="confirm" value="1" type="checkbox" required><span>Confermo il salvataggio e il passaggio a simulazione</span></label>'+btn('save-policy','Salva politica')+'</form><details open><summary>Whitelist e blacklist</summary><form method="post" class="pro-form" action="/policies">'+pro_hidden(a)+'<label>Tipo<select name="kind"><option value="blocked">Blacklist — blocca</option><option value="trusted">Whitelist — mittente fidato</option></select></label><label>Indirizzo o dominio esatto<input name="value" required maxlength="254"></label><label>Giorni di validità (0 = permanente)<input name="days" type="number" min="0" max="365" value="0" required></label><label class="check"><input type="checkbox" name="operational" value="1" checked> Regola operativa</label>'+btn('add-list','Aggiungi o aggiorna regola')+'</form>'
         for rule in rules:
             if rule['account']!=a['id']:continue
