@@ -1,0 +1,50 @@
+name: Build RC50.4 and MailGuard 3.1.6
+on:
+  push:
+    branches: [rc50.4-mailguard-3.1.6]
+    paths:
+      - release-tools/build_rc504_mg316.py
+      - .github/workflows/build-rc504-mg316.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: rc504-mg316
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: rc50.4-mailguard-3.1.6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Check build prerequisites
+        run: |
+          php -v
+          node -v
+          python -m pip install cryptography qrcode
+      - name: Build and verify both native releases
+        run: python release-tools/build_rc504_mg316.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPTM-RC50.4-MailGuard-3.1.6
+          path: dist-rc504/
+          if-no-files-found: error
+      - name: Publish only after successful checks
+        run: |
+          mkdir -p releases mailguard
+          cp dist-rc504/IPTM_RC50.4_UPDATE_DA_RC50.2.zip releases/
+          cp dist-rc504/IPTM_MailGuard_Rspamd_3.1.6_UPDATE_DA_2.8.4.zip dist-rc504/MailGuard_Rspamd_3.1.6_UPDATE_SSH.run dist-rc504/MailGuard_Rspamd_3.1.6_SORGENTI.zip mailguard/
+          cp dist-rc504/SHA256SUMS.txt releases/RC50.4_MAILGUARD_3.1.6_SHA256SUMS.txt
+          cp dist-rc504/INSTALLAZIONE.txt releases/RC50.4_MAILGUARD_3.1.6_INSTALLAZIONE.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add releases/IPTM_RC50.4_UPDATE_DA_RC50.2.zip releases/RC50.4_MAILGUARD_3.1.6_* mailguard/*3.1.6*
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish verified cumulative RC50.4 and MailGuard 3.1.6"
+            git push origin HEAD:rc50.4-mailguard-3.1.6
+          fi
