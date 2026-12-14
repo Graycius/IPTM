@@ -33,3 +33,5 @@ Gli esiti storici incerti e gli UID di destinazione non noti non vengono ripetut
 
 ## Esito CI
 [Run 49390751931](https://github.com/Graycius/IPTM/actions/runs/49390751931): riproduzione esatta SHA-256 di entrambi gli ZIP, 25 sorgenti compilati, 96 casi sintetici (48 per modalità) e 28 controlli del runtime/HTTP isolato (14 per modalità) superati. Non è un test contro caselle reali né una prova di systemd su DietPi.
+
+> Nota di manutenzione: i sorgenti Python presenti su `main` includono le successive correzioni CodeQL. Per ricostruire byte per byte gli archivi originali 3.1.7, usare il commit immutabile `834668bbe256b6ab0e7954ab503f3589a9669101`. Gli archivi e i digest storici non sono stati sostituiti. Per il runtime aggiornato usare la 3.2.4 o successiva.

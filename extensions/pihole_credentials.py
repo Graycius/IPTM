@@ -168,14 +168,36 @@ def public_status(result):
     # Explicit output allowlist; never forward secrets or arbitrary fields.
     if type(result) is not dict or result.get('ok') is not True or type(result.get('stored')) is not bool:
         raise SecretError('Risposta credenziali non valida')
-    safe = {'ok': True, 'stored': result['stored']}
+    # Reconstruct only public constants, not values obtained from a secret.
+    safe = {'ok': True, 'stored': True} if result['stored'] is True else {'ok': True, 'stored': False}
     if safe['stored'] and type(result.get('updated_at')) is int and result['updated_at'] >= 0:
         safe['updated_at'] = result['updated_at']
     return safe
 
+def coordinated_status():
+    # Keep the read-only public metadata path independent of secret input,
+    # encryption, decryption and the save/clear dispatcher.
+    from command_transport import driver_admission
+    with driver_admission('pihole_credentials',['status']):
+        return status()
+
+
+def cli(action):
+    if action == 'status':
+        print(json.dumps(public_status(coordinated_status())))
+    elif action == 'save':
+        coordinated_main()
+        print('{"ok":true,"stored":true}')
+    elif action == 'clear':
+        coordinated_main()
+        print('{"ok":true,"stored":false}')
+    else:
+        raise SecretError('Azione non valida')
+
+
 if __name__=='__main__':
     try:
-        print(json.dumps(public_status(coordinated_main())))
+        cli(sys.argv[1] if len(sys.argv)==2 else '')
     except (SecretError,ValueError,OSError,subprocess.TimeoutExpired):
         # No exception text or process output in the public response.
         print(json.dumps({'ok':False,'error':'Operazione credenziali Pi-hole non completata'}));sys.exit(1)

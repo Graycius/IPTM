@@ -143,9 +143,38 @@ def find_rules():
             'required_next_step': 'Verificare i privilegi effettivi per identità e comando; la scansione testuale non espande alias, gruppi o precedenze.'}
 
 
+def public_audit_report(report):
+    """IPC schema: never emit sudoers text, command arguments or subprocess output."""
+    flags=('ok','readonly','scan_complete','effective_privileges_verified','ready_for_replacement')
+    counts=('files_scanned','rules_found','warning_count')
+    out={k: True if report[k] is True else False for k in flags}
+    for k in counts:
+        value=report[k]
+        if type(value) is not int or value<0: raise AuditError('Contatore non valido')
+        out[k]=value
+    out.update(mode='audit-only',helper_path=HELPER,
+               syntax=report['syntax'] if report['syntax'] in ('valid','invalid','unavailable') else 'unavailable',
+               required_next_step='Verificare i privilegi effettivi per identità e comando; la scansione testuale non espande alias, gruppi o precedenze.')
+    warnings=('Limite enumerazione sudoers.d raggiunto','Limite file sudoers raggiunto','Directory sudoers.d non verificabile','Budget complessivo sudoers raggiunto','File sudoers non leggibile o non sicuro','Continuazione sudoers incompleta','Include sudoers non risolto dalla scansione','Dettagli candidati limitati','Sintassi sudoers non verificata come valida')
+    out['warnings']=[warning if warning in warnings else 'Dettaglio non pubblicabile' for warning in report['warnings'][:MAX_WARNINGS]]
+    out['rules']=[]
+    for rule in report['rules'][:MAX_RULES]:
+        name=rule['source']
+        # Only a bounded basename from the directory enumeration, never rule text.
+        if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,255}',name):
+            name='(nome non pubblicabile)'
+        line=rule['line']
+        if type(line) is not int or line<1: raise AuditError('Numero riga non valido')
+        out['rules'].append({'source':name,'line':line,
+                             'has_nopasswd':rule['has_nopasswd'] is True,
+                             'mentions_helper':rule['mentions_helper'] is True,
+                             'needs_review':rule['needs_review'] is True})
+    return out
+
+
 if __name__ == '__main__':
     try:
-        print(json.dumps(find_rules(), ensure_ascii=False))
+        print(json.dumps(public_audit_report(find_rules()), ensure_ascii=False))
     except (AuditError, OSError, ValueError) as exc:
         print(json.dumps({'ok': False, 'error': 'Audit sudoers non completato'}, ensure_ascii=False))
         sys.exit(1)

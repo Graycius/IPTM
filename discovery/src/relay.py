@@ -102,16 +102,18 @@ def receive(s):
             index,_,dst=struct.unpack('=I4s4s',raw[:12]);return data,addr,index,socket.inet_ntoa(dst)
     return None
 
-def listener(iface,port,group,idx):
+def listener(iface,port,group,idx,address=None):
+    address=str(ipv4(address if address is not None else group))
+    if ipv4(address).is_unspecified:raise ValueError('Indirizzo listener non valido')
     s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
     try:
         bind_device(s,iface);s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
         s.setsockopt(socket.IPPROTO_IP,IP_PKTINFO,1);s.setsockopt(socket.IPPROTO_IP,IP_MULTICAST_ALL,0)
         s.setsockopt(socket.SOL_SOCKET,socket.SO_RCVBUF,32768)
-        # Wildcard address is required for multicast/broadcast delivery, but
-        # SO_BINDTODEVICE is verified above and IP_PKTINFO/peer/destination below.
-        s.bind(('',port))
-        if group:s.setsockopt(socket.IPPROTO_IP,socket.IP_ADD_MEMBERSHIP,struct.pack('=4s4si',socket.inet_aton(group),b'\0'*4,idx))
+        # Dedicated destination sockets preserve multicast and unicast delivery.
+        # SO_BINDTODEVICE and IP_PKTINFO still restrict the interface.
+        s.bind((address,port))
+        if group and address==group:s.setsockopt(socket.IPPROTO_IP,socket.IP_ADD_MEMBERSHIP,struct.pack('=4s4si',socket.inet_aton(group),b'\0'*4,idx))
         s.setblocking(False);return s
     except BaseException:s.close();raise
 
@@ -137,7 +139,7 @@ def upstream(cfg, port, group, kind):
 class Relay:
     def __init__(self,cfg):
         self.cfg=cfg;self.net,self.peers=config(cfg);self.wg_idx=socket.if_nametoindex(cfg['wg']);self.lan_idx=socket.if_nametoindex(cfg['lan'])
-        self.sel=selectors.DefaultSelector();self.requests={};self.last={};self.listeners={}
+        self.sel=selectors.DefaultSelector();self.requests={};self.last={};self.listeners={};self.reply_sockets={}
     def close_request(self,s):
         self.sel.unregister(s);self.requests.pop(s,None);s.close()
     def close(self):
@@ -146,7 +148,12 @@ class Relay:
         self.sel.close()
     def start(self):
         for port,(kind,group,seconds) in {**STANDARD,**{p:('broadcast',None,3.0) for p in self.cfg['broadcast_ports']}}.items():
-            s=listener(self.cfg['wg'],port,group,self.wg_idx);self.listeners[s]=(port,kind,group,seconds);self.sel.register(s,selectors.EVENT_READ,False)
+            destinations=[self.cfg['wg_ip'],group] if group else [self.cfg['wg_ip'],'255.255.255.255',str(self.net.broadcast_address)]
+            for address in dict.fromkeys(destinations):
+                s=listener(self.cfg['wg'],port,group,self.wg_idx,address)
+                self.listeners[s]=(port,kind,group,seconds)
+                self.sel.register(s,selectors.EVENT_READ,False)
+                if address==self.cfg['wg_ip']:self.reply_sockets[port]=s
         # Verify the configured local addresses still exist on the expected devices.
         for iface,addr in ((self.cfg['wg'],self.cfg['wg_ip']),(self.cfg['lan'],self.cfg['lan_ip'])):
             with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as probe:
@@ -176,7 +183,7 @@ class Relay:
         payload,ctx=parsed;up=upstream(self.cfg,port,group,kind)
         try:up.sendto(payload,(target,port));self.sel.register(up,selectors.EVENT_READ,True)
         except OSError:up.close();return
-        self.requests[up]={'peer':addr,'port':port,'kind':kind,'ctx':ctx,'deadline':now+seconds,'count':0,'bytes':0,'listen':s,'seen':set()}
+        self.requests[up]={'peer':addr,'port':port,'kind':kind,'ctx':ctx,'deadline':now+seconds,'count':0,'bytes':0,'listen':self.reply_sockets[port],'seen':set()}
     def handle_reply(self,s):
         r=self.requests[s];item=receive(s)
         if not item:return

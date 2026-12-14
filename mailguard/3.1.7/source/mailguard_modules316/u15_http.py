@@ -1,5 +1,23 @@
 def bind(_mg_context316):
 
+    def safe_location_v324(value):
+        if not isinstance(value,str) or not 1<=len(value)<=2048 or not value.isascii():
+            raise ValueError('Destinazione HTTP non valida')
+        if any(ord(ch)<33 or ord(ch)==127 or ch in '\\#' for ch in value):
+            raise ValueError('Destinazione HTTP non valida')
+        path,sep,query=value.partition('?')
+        if path not in ('/','/folders','/optimization','/operations','/policies','/maintenance','/analyzer','/notifications','/antivirus','/diagnostics','/quarantine'):
+            raise ValueError('Destinazione HTTP non valida')
+        # Re-encode the query rather than putting raw request text in a header.
+        return path+('?' + _mg_context316.urllib.parse.urlencode(_mg_context316.urllib.parse.parse_qsl(query,keep_blank_values=True,max_num_fields=16)) if sep else '')
+
+    def safe_session_cookie_v324(value):
+        if not isinstance(value,str) or len(value)>256 or any(ch not in 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_' for ch in value):
+            raise ValueError('Cookie non valido')
+        return value
+    _mg_context316.safe_location_v324 = safe_location_v324
+    _mg_context316.safe_session_cookie_v324 = safe_session_cookie_v324
+
     class Handler(_mg_context316.BaseHTTPRequestHandler):
         server_version = 'MailGuard'
         sys_version = ''
@@ -51,9 +69,11 @@ def bind(_mg_context316):
                 return self.rfile.read(n)
 
         def reply(self, code, body=b'', location=None, cookie=None):
+            if location is not None: location = _mg_context316.safe_location_v324(location)
+            if cookie is not None: cookie = _mg_context316.safe_session_cookie_v324(cookie)
             self.send_response(code)
             if location:
-                self.send_header('Location', location)
+                self.send_header('Location', _mg_context316.urllib.parse.quote(location, safe='/?=&%+'))
             if cookie is not None:
                 secure = self.server.web.get('scheme', 'https') == 'https'
                 self.send_header('Set-Cookie', ('__Host-mailguard=' if secure else 'mailguard-http=') + cookie + '; Path=/; ' + ('Secure; ' if secure else '') + 'HttpOnly; SameSite=Lax' + ('; Max-Age=0' if not cookie else ''))

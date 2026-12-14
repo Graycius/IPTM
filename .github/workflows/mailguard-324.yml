@@ -1,0 +1,56 @@
+name: MailGuard 3.2.4 domain, security and reliability audit
+on:
+  push:
+    branches:
+      - security-codeql-14
+    paths:
+      - 'mailguard/3.2.4/**'
+      - '.github/workflows/mailguard-324.yml'
+      - 'extensions/**'
+      - 'discovery/**'
+      - 'mailguard/source/**'
+      - 'mailguard/3.1.7/source/**'
+      - 'security/**'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Fetch exact commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Test CodeQL source remediations
+        run: |
+          python3 security/test_codeql_fixes.py
+          sudo python3 discovery/tests/test_relay.py
+      - name: Build and verify 3.2.4
+        run: python3 mailguard/3.2.4/install_324.py --build-only --base-package mailguard/3.1.7/MailGuard_Rspamd_3.1.7_UPDATE_SSH.zip --out /tmp/mg324
+      - name: Test native batch, recovery, Gmail and resource behavior
+        run: python3 mailguard/3.2.4/test_runtime_324.py --package /tmp/mg324/MailGuard_Rspamd_3.2.4_UPDATE_SSH.zip
+      - name: Test installer and rollback fault injection
+        run: python3 mailguard/3.2.4/test_deployment_324.py mailguard/3.1.7/MailGuard_Rspamd_3.1.7_UPDATE_SSH.zip
+      - name: Include installer and tests
+        run: |
+          cp mailguard/3.2.4/{install_324.py,test_runtime_324.py,test_deployment_324.py,README.md,INSTALLA.sh} /tmp/mg324/
+          cp mailguard/3.1.7/MailGuard_Rspamd_3.1.7_UPDATE_SSH.zip /tmp/mg324/BASE_317.zip
+          mkdir -p /tmp/mg324/repository-source
+          mkdir -p /tmp/mg324/repository-source/{discovery,mailguard,security}
+          cp -a extensions /tmp/mg324/repository-source/
+          cp -a discovery/src discovery/tests /tmp/mg324/repository-source/discovery/
+          cp -a mailguard/source /tmp/mg324/repository-source/mailguard/
+          cp -a security/CODEQL-REMEDIATION.md security/test_codeql_fixes.py /tmp/mg324/repository-source/security/
+          bash -n /tmp/mg324/INSTALLA.sh
+
+      - name: Publish CI packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MailGuard-3.2.4-verified
+          path: /tmp/mg324/
+          if-no-files-found: error

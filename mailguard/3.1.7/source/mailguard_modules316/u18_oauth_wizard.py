@@ -86,6 +86,14 @@ def bind(_mg_context316):
         _mg_context316.mutate(d)
     _mg_context316.save_oauth = save_oauth
 
+    def valid_email_address_v324(value):
+        # The original grammar accepts exactly one @, non-empty sides and no
+        # whitespace. Bound the total length and scan once; no backtracking.
+        return (isinstance(value,str) and 3<=len(value)<=254 and value.count('@')==1
+                and not value.startswith('@') and not value.endswith('@')
+                and not any(ch.isspace() or ord(ch)<32 or ord(ch)==127 for ch in value))
+    _mg_context316.valid_email_address_v324 = valid_email_address_v324
+
     def oauth_action(session, d, web, host):
         action = _mg_context316.field(d, 'action', 20)
         if action == 'start':
@@ -95,7 +103,7 @@ def bind(_mg_context316):
             f = {k: _mg_context316.field(d, k, n, k != 'client_secret') for k, n in [('label', 80), ('username', 254), ('client_id', 512), ('client_secret', 1024), ('folder', 200)]}
             if not f['folder'].isascii() or f['folder'].upper() == 'INBOX':
                 raise ValueError('Cartella non valida')
-            if not _mg_context316.re.fullmatch('[^\\s@]+@[^\\s@]+', f['username']):
+            if not _mg_context316.valid_email_address_v324(f['username']):
                 raise ValueError('Indirizzo non valido')
             f.update(provider=provider, expires=_mg_context316.time.monotonic() + 600)
             if provider == 'microsoft':
@@ -180,7 +188,7 @@ def bind(_mg_context316):
     _mg_context316.wizard_host = wizard_host
 
     def wizard_address(value):
-        if not value.isascii() or not _mg_context316.re.fullmatch('[^\\s@]+@[^\\s@]+', value):
+        if not value.isascii() or not _mg_context316.valid_email_address_v324(value):
             raise ValueError('Indirizzo email non valido.')
         local, domain = value.rsplit('@', 1)
         return local + '@' + _mg_context316.wizard_host(domain)

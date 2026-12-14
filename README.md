@@ -159,3 +159,7 @@ Integra R6, recupero UID Gmail, riuso IMAP con verifica della revisione della ca
 ### MailGuard 3.2.3 — riconciliazione riferimenti IMAP
 
 [Installer SSH, pacchetti e documentazione](mailguard/3.2.3/README.md). Distingue UID assenti verificati da FETCH incoerenti, conserva lo storico, verifica i riferimenti locali in sola lettura e corregge il contatore UID ignoti. Candidato al collaudo operativo.
+
+### MailGuard 3.2.4 e remediation CodeQL
+
+[MailGuard 3.2.4: installazione e pacchetti](mailguard/3.2.4/README.md) · [Interventi sui 14 alert del repository](security/CODEQL-REMEDIATION.md). Validazione email lineare, header HTTP sicuri, minimo TLS 1.2 dove TLS è già in uso, bind discovery su destinazioni esplicite e output pubblici limitati. Supporto HTTP invariato. Gli alert devono essere rivalutati dalla scansione CodeQL.
