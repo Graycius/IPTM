@@ -147,5 +147,5 @@ if __name__ == '__main__':
     try:
         print(json.dumps(find_rules(), ensure_ascii=False))
     except (AuditError, OSError, ValueError) as exc:
-        print(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=False))
+        print(json.dumps({'ok': False, 'error': 'Audit sudoers non completato'}, ensure_ascii=False))
         sys.exit(1)

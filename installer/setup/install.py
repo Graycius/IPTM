@@ -1,10 +1,10 @@
 #!/usr/bin/python3
-"""Clean installation of IPTM 6.99.50.10. No firewall apply, no qdisc writes."""
+"""Clean installation of IPTM 6.99.50.11. No firewall apply, no qdisc writes."""
 import argparse, fcntl, hashlib, io, ipaddress, json, os, pathlib, pwd, re, secrets, shutil, socket, stat, subprocess, sys, tempfile, time, urllib.request, zipfile
 P=pathlib.Path
 BASE=P(__file__).resolve().parent
-VERSION='6.99.50.10'
-SHA='5ff9e20027a73a4adb59492f4231297af551821d6ca6cdf7ac44d5d2db969091'
+VERSION='6.99.50.11'
+SHA='d16df5051a1ee4ed93fe5cbbf2d3ab3ee5409bb2262c8783332355457d412481'
 ROOT=P('/usr/local/lib/iptables-manager'); RELEASE=ROOT/'web/releases'/VERSION
 WEB=P('/var/www/iptm'); DATA=P('/var/lib/iptables-manager'); STATE=P('/var/lib/iptm-update-recovery'); INSTALL=P('/var/lib/iptm-install')
 SITE=P('/etc/apache2/sites-available/iptm.conf'); ENABLED=P('/etc/apache2/sites-enabled/iptm.conf'); SUDO=P('/etc/sudoers.d/iptm'); RECOVER=ROOT/'iptm-update-rescue.py'
@@ -261,7 +261,7 @@ def safe_failure():
     print('Installazione incompleta: accesso IPTM disabilitato ove possibile. File e snapshot conservati. Controllare journalctl e non rieseguire alla cieca.',file=sys.stderr)
 
 def main():
-    ap=argparse.ArgumentParser(description='Prima installazione IPTM 6.99.50.10, Debian 12/13 amd64')
+    ap=argparse.ArgumentParser(description='Prima installazione IPTM 6.99.50.11, Debian 12/13 amd64')
     ap.add_argument('--bind',default='127.0.0.1');ap.add_argument('--allow',action='append',default=[]);ap.add_argument('--port',type=int,default=8080)
     ap.add_argument('--no-apt',action='store_true');ap.add_argument('--enable-firewall-boot',action='store_true');ap.add_argument('--verify-only',action='store_true');a=ap.parse_args()
     networks(a.bind,a.allow)

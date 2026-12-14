@@ -1,3 +1,9 @@
+## 7.0.0 RC50.11 (6.99.50.11)
+- Security stack: TLS 1.2 minimum explicitly set, certificate and hostname verification retained (CodeQL #3).
+- Pi-hole credentials: explicit public response allowlist and fixed failure message; no secret values or raw exceptions (CodeQL #1).
+- Sudoers audit: sanitized fixed failure message; candidate rule metadata only, never raw sudoers lines (CodeQL #2).
+- No changes to firewall generator, active rules, QoS, WireGuard permissions, discovery policy or MailGuard. Optional IoT Discovery 1.0.1 strengthens interface binding verification; no automatic installation.
+
 ## 7.0.0 RC50.10 (6.99.50.10)
 - Explicit optional 11th IPv4 peer field for discovery, no implicit activation. Dedicated mDNS/SSDP/WSD INPUT grants only for opted-in peers and multicast destinations or tunnel local address; narrow LAN response ports 62090–62097 on the directly connected authorized LAN router IP. Full private LAN scope and exclusive mode required. Separate opt-in unprivileged relay installed via SSH. No service starts or live firewall changes during native update. IPv4 only; no universal multicast support.
 

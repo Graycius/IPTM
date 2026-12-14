@@ -164,9 +164,18 @@ def coordinated_main():
     with driver_admission('pihole_credentials',sys.argv[1:]):
         return run()
 
+def public_status(result):
+    # Explicit output allowlist; never forward secrets or arbitrary fields.
+    if type(result) is not dict or result.get('ok') is not True or type(result.get('stored')) is not bool:
+        raise SecretError('Risposta credenziali non valida')
+    safe = {'ok': True, 'stored': result['stored']}
+    if safe['stored'] and type(result.get('updated_at')) is int and result['updated_at'] >= 0:
+        safe['updated_at'] = result['updated_at']
+    return safe
+
 if __name__=='__main__':
     try:
-        print(json.dumps(coordinated_main()))
-    except (SecretError,ValueError,OSError,subprocess.TimeoutExpired) as exc:
-        # Never echo credential values or raw GPG process output.
-        print(json.dumps({'ok':False,'error':str(exc)}));sys.exit(1)
+        print(json.dumps(public_status(coordinated_main())))
+    except (SecretError,ValueError,OSError,subprocess.TimeoutExpired):
+        # No exception text or process output in the public response.
+        print(json.dumps({'ok':False,'error':'Operazione credenziali Pi-hole non completata'}));sys.exit(1)

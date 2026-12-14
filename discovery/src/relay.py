@@ -86,7 +86,13 @@ def response(kind, data, port, ctx, expected_port):
     if kind=='wsd':return data if xml_id(data,'ProbeMatches','RelatesTo')==ctx else None
     return data if port==expected_port else None
 
-def bind_device(s, iface): s.setsockopt(socket.SOL_SOCKET,socket.SO_BINDTODEVICE,iface.encode()+b'\0')
+def bind_device(s, iface):
+    # Linux interface binding is mandatory for every relay socket.
+    encoded = iface.encode('ascii')
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, encoded+b'\0')
+    actual = s.getsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, 16).rstrip(b'\0')
+    if actual != encoded:
+        raise OSError('Vincolo interfaccia non verificato')
 def pktinfo(idx, source):return [(socket.IPPROTO_IP,IP_PKTINFO,struct.pack('=I4s4s',idx,socket.inet_aton(source),b'\0'*4))]
 def receive(s):
     data,anc,flags,addr=s.recvmsg(MAX_RESPONSE+1, socket.CMSG_SPACE(12))
@@ -102,6 +108,8 @@ def listener(iface,port,group,idx):
         bind_device(s,iface);s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
         s.setsockopt(socket.IPPROTO_IP,IP_PKTINFO,1);s.setsockopt(socket.IPPROTO_IP,IP_MULTICAST_ALL,0)
         s.setsockopt(socket.SOL_SOCKET,socket.SO_RCVBUF,32768)
+        # Wildcard address is required for multicast/broadcast delivery, but
+        # SO_BINDTODEVICE is verified above and IP_PKTINFO/peer/destination below.
         s.bind(('',port))
         if group:s.setsockopt(socket.IPPROTO_IP,socket.IP_ADD_MEMBERSHIP,struct.pack('=4s4si',socket.inet_aton(group),b'\0'*4,idx))
         s.setblocking(False);return s

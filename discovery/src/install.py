@@ -96,7 +96,7 @@ def main():
     secure_dir(Path('/run'));fd=os.open('/run/iptm-discovery-install.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
     try:
         st=os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode&0o077:raise RuntimeError('Lock non protetto')
+        if not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_nlink!=1 or st.st_mode&0o077:raise RuntimeError('Lock non protetto')
         fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if a.remove:
             if a.check or a.network or a.peer or a.broadcast_port:raise ValueError('Opzioni incompatibili')

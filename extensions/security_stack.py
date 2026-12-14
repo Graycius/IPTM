@@ -159,6 +159,7 @@ def remaining(deadline):
 
 def connect_feed(host, endpoints, deadline):
     context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     for family, addr in endpoints:
         sock = socket.socket(family, socket.SOCK_STREAM, socket.IPPROTO_TCP)
         try:

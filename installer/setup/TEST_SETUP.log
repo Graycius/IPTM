@@ -1,6 +1,10 @@
-Syntax checks: {"Bash": 1, "JS": 12, "PHP": 54, "Python": 58}
-Native manifest: 127/127, CRC and SHA-256 OK
-OK: 6.99.50.10, 127 file verificati, nessuna modifica al sistema
+Native syntax {"PHP": 54, "JS": 12, "Python": 58, "Bash": 1}; 127 hashes and CRC verified
+
+RC50.10 parser accepts RC50.11
+
+Credential allowlist and explicit TLS regression tests passed
+
+OK: 6.99.50.11, 127 file verificati, nessuna modifica al sistema
 test_archive (__main__.Config.test_archive) ... ok
 test_archive_symlink (__main__.Config.test_archive_symlink) ... ok
 test_archive_tamper (__main__.Config.test_archive_tamper) ... ok
@@ -37,11 +41,33 @@ test_tampered_target (__main__.Recovery.test_tampered_target) ... ok
 test_v1_compatibility (__main__.Recovery.test_v1_compatibility) ... ok
 
 ----------------------------------------------------------------------
-Ran 34 tests in 0.713s
+Ran 34 tests in 0.737s
 
 OK
-IPTM 6.99.50.10 installato: http://127.0.0.1:8080/iptables-manager.php
+IPTM 6.99.50.11 installato: http://127.0.0.1:8080/iptables-manager.php
 Codice di primo accesso: sudo cat /var/lib/iptables-manager/setup-token.txt
 Da un client: ssh -L 8080:127.0.0.1:8080 UTENTE@IP_DIETPI e aprire http://127.0.0.1:8080/iptables-manager.php
 
-Offline/simulated staging only: no real DietPi installation or runtime network test.
+IPTM_IOT_DISCOVERY_1.0.1.run: OK
+/tmp/tmp.DFyvldx9bZ/relay.py: OK
+/tmp/tmp.DFyvldx9bZ/install.py: OK
+/tmp/tmp.DFyvldx9bZ/iptm-iot-discovery.service: OK
+Payload e sintassi Python verificati; nessuna modifica.
+test_binding_mismatch_fails (__main__.Isolation.test_binding_mismatch_fails) ... ok
+test_config (__main__.Isolation.test_config) ... ok
+test_invalid_queries (__main__.Isolation.test_invalid_queries) ... ok
+test_listener_never_binds_after_failure (__main__.Isolation.test_listener_never_binds_after_failure) ... ok
+test_listener_preserves_multicast (__main__.Isolation.test_listener_preserves_multicast) ... ok
+test_real_loopback_binding (__main__.Isolation.test_real_loopback_binding) ... ok
+test_reject_wrong_interface_peer_or_destination (__main__.Isolation.test_reject_wrong_interface_peer_or_destination) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.003s
+
+OK
+/usr/lib/systemd/system/xfs_scrub_all.service:26: Support for option CPUAccounting= has been removed and it is ignored
+/usr/lib/systemd/system/system-xfs_scrub.slice:15: Support for option CPUAccounting= has been removed and it is ignored
+/usr/lib/systemd/system/walinuxagent.service:21: Support for option CPUAccounting= has been removed and it is ignored
+
+
+Offline and simulated staging only. No live DietPi installation.
