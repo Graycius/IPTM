@@ -1,0 +1,409 @@
+name: Build and verify IPTM RC50.11 and IoT Discovery 1.0.1
+on:
+  push:
+    branches: [automation/rc50.11-discovery-1.0.1]
+    paths: ['.github/workflows/build-rc5011-discovery101.yml']
+permissions:
+  contents: write
+concurrency:
+  group: iptm-rc5011-release
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Graycius/IPTM
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 05809fbd7ca4523b60a4c0997f9429d81a746092
+          fetch-depth: 0
+      - name: Patch, test, rebuild and publish
+        shell: bash
+        run: |
+          set -euo pipefail
+          export BASE=05809fbd7ca4523b60a4c0997f9429d81a746092
+          export WORK="$(mktemp -d)"
+          export UPDATE=IPTM_RC50.11_UPDATE_DA_RC50.10.zip
+          export SETUP=IPTM_7.0.0_RC50.11_SETUP_COMPLETO.zip
+          export SOURCE=IPTM_7.0.0_RC50.11_SORGENTI.zip
+          export RELAY=IPTM_IOT_DISCOVERY_1.0.1
+          export SUMS=IPTM_RC50.11_SHA256SUMS.txt
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          python3 - <<'PY'
+          import base64,hashlib,json,os,pathlib,re,shutil,stat,subprocess,textwrap,zipfile
+          P=pathlib.Path; root=P.cwd(); work=P(os.environ['WORK']); rel=root/'releases'; disc=root/'discovery'
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          def require(v,msg):
+              if not v:raise RuntimeError(msg)
+          def change(path,old,new):
+              p=root/path;s=p.read_text();require(s.count(old)==1,'Unexpected source: '+str(path));p.write_text(s.replace(old,new,1))
+          m=json.loads((root/'native-manifest.json').read_text())
+          require(m['version']=='6.99.50.10' and len(m['sha256'])==127,'Wrong base manifest')
+          require(sha((rel/'IPTM_RC50.10_UPDATE_DA_RC50.9.zip').read_bytes())=='5ff9e20027a73a4adb59492f4231297af551821d6ca6cdf7ac44d5d2db969091','Wrong base ZIP')
+          with zipfile.ZipFile(rel/'IPTM_RC50.10_UPDATE_DA_RC50.9.zip') as z:
+              require(z.testzip() is None and json.loads(z.read('native-manifest.json'))==m,'Invalid base')
+              for k,h in m['sha256'].items():
+                  p=root/k;require(p.is_file() and not p.is_symlink() and sha(p.read_bytes())==h and z.read(k)==p.read_bytes(),'Source drift '+k)
+          change('extensions/security_stack.py','    context = ssl.create_default_context()\n','    context = ssl.create_default_context()\n    context.minimum_version = ssl.TLSVersion.TLSv1_2\n')
+          change('extensions/root_privileges.py',"print(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=False))","print(json.dumps({'ok': False, 'error': 'Audit sudoers non completato'}, ensure_ascii=False))")
+          change('extensions/pihole_credentials.py',"""if __name__=='__main__':
+              try:
+                  print(json.dumps(coordinated_main()))
+              except (SecretError,ValueError,OSError,subprocess.TimeoutExpired) as exc:
+                  # Never echo credential values or raw GPG process output.
+                  print(json.dumps({'ok':False,'error':str(exc)}));sys.exit(1)
+          """, """def public_status(result):
+              # Explicit output allowlist; never forward secrets or arbitrary fields.
+              if type(result) is not dict or result.get('ok') is not True or type(result.get('stored')) is not bool:
+                  raise SecretError('Risposta credenziali non valida')
+              safe = {'ok': True, 'stored': result['stored']}
+              if safe['stored'] and type(result.get('updated_at')) is int and result['updated_at'] >= 0:
+                  safe['updated_at'] = result['updated_at']
+              return safe
+
+          if __name__=='__main__':
+              try:
+                  print(json.dumps(public_status(coordinated_main())))
+              except (SecretError,ValueError,OSError,subprocess.TimeoutExpired):
+                  # No exception text or process output in the public response.
+                  print(json.dumps({'ok':False,'error':'Operazione credenziali Pi-hole non completata'}));sys.exit(1)
+          """)
+          for k in m['sha256']:
+              if k=='CHANGELOG.md':continue
+              p=root/k;b=p.read_bytes();new=b.replace(b'6.99.50.10',b'6.99.50.11')
+              if new!=b:p.write_bytes(new)
+          p=root/'CHANGELOG.md';p.write_text("""## 7.0.0 RC50.11 (6.99.50.11)
+          - Security stack: TLS 1.2 minimum explicitly set, certificate and hostname verification retained (CodeQL #3).
+          - Pi-hole credentials: explicit public response allowlist and fixed failure message; no secret values or raw exceptions (CodeQL #1).
+          - Sudoers audit: sanitized fixed failure message; candidate rule metadata only, never raw sudoers lines (CodeQL #2).
+          - No changes to firewall generator, active rules, QoS, WireGuard permissions, discovery policy or MailGuard. Optional IoT Discovery 1.0.1 strengthens interface binding verification; no automatic installation.
+          
+          """+p.read_text())
+          # The import workflow understands four-component native versions.
+          change('.github/workflows/import-iptm-native.yml',r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}",r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(?:\.[0-9]{1,6})?")
+          for name in ('import-iptm-6020.yml','publish-iptm-6040.yml','publish-iptm-6041.yml'):
+              change('.github/workflows/'+name,'uses: actions/checkout@v4','uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683')
+          # Preserve wildcard multicast semantics, but verify kernel binding before listening.
+          change('discovery/src/relay.py',"def bind_device(s, iface): s.setsockopt(socket.SOL_SOCKET,socket.SO_BINDTODEVICE,iface.encode()+b'\\0')", """def bind_device(s, iface):
+              # Linux interface binding is mandatory for every relay socket.
+              encoded = iface.encode('ascii')
+              s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, encoded+b'\\0')
+              actual = s.getsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, 16).rstrip(b'\\0')
+              if actual != encoded:
+                  raise OSError('Vincolo interfaccia non verificato')""")
+          change('discovery/src/relay.py',"        s.bind(('',port))","        # Wildcard address is required for multicast/broadcast delivery, but\n        # SO_BINDTODEVICE is verified above and IP_PKTINFO/peer/destination below.\n        s.bind(('',port))")
+          change('discovery/src/install.py',"or st.st_uid or st.st_mode&0o077:raise RuntimeError('Lock non protetto')","or st.st_uid or st.st_nlink!=1 or st.st_mode&0o077:raise RuntimeError('Lock non protetto')")
+          # Rebuild .run from the exact published sources. Keep ownership format v1
+          # so --remove can safely remove a verified existing 1.0.0 installation.
+          oldrun=(disc/'IPTM_IOT_DISCOVERY_1.0.0.run').read_text()
+          payload_rx=re.compile(r"""base64 -d > "\$work/([^"]+)" <<'IPTM_PAYLOAD'\n([A-Za-z0-9+/=\n]+)\nIPTM_PAYLOAD\nprintf '%s  %s\\n' '([0-9a-f]{64})' "\$work/[^"]+" \| sha256sum -c -""")
+          def payload(match):
+              name=match[1];b=(disc/'src'/name).read_bytes()
+              encoded='\n'.join(textwrap.wrap(base64.b64encode(b).decode(),76))
+              return f'''base64 -d > "$work/{name}" <<'IPTM_PAYLOAD'\n{encoded}\nIPTM_PAYLOAD\nprintf '%s  %s\\n' '{sha(b)}' "$work/{name}" | sha256sum -c -'''
+          newrun,n=payload_rx.subn(payload,oldrun);require(n==3,'Relay payload count')
+          runfile=disc/(os.environ['RELAY']+'.run');runfile.write_text(newrun);runfile.chmod(0o755)
+          (disc/'IPTM_IOT_DISCOVERY_1.0.0.run').unlink()
+          (disc/'SHA256SUMS.txt').write_text(f'{sha(runfile.read_bytes())}  {runfile.name}\n')
+          (disc/'AUDIT.txt').write_text("""IPTM IoT Discovery 1.0.1 / IPTM RC50.11
+          CodeQL #12: wildcard UDP bind intentional for multicast and broadcast, after verified SO_BINDTODEVICE. The socket is not an unrestricted all-interface listener. IP_PKTINFO ingress, authorized peer and destination checks remain mandatory. No change to multicast scope, return ports, routing, firewall or QoS. Installer lock requires a single link. No automatic service activation by IPTM update.
+          The service runs with DynamicUser, no ambient capabilities and MemoryMax=48M. Only IPv4 query proxy, one private LAN, max eight peers, bounded request/response windows. No spontaneous announcements or universal discovery. On topology or peer changes stop and remove/reinstall the service; do not directly edit the protected config. No target DietPi/Android end-to-end test.
+          Tests are in tests/test_relay.py; see release test log.
+          """)
+          tests=disc/'tests';tests.mkdir(exist_ok=True)
+          (tests/'test_relay.py').write_text("""import importlib.util, pathlib, socket, unittest
+          from unittest.mock import Mock, patch
+          p=pathlib.Path(__file__).resolve().parents[1]/'src/relay.py'
+          spec=importlib.util.spec_from_file_location('relay',p)
+          r=importlib.util.module_from_spec(spec);spec.loader.exec_module(r)
+
+          class Isolation(unittest.TestCase):
+              def test_real_loopback_binding(self):
+                  with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
+                      r.bind_device(s,'lo')
+                      self.assertEqual(s.getsockopt(socket.SOL_SOCKET,socket.SO_BINDTODEVICE,16).rstrip(b'\\0'),b'lo')
+              def test_binding_mismatch_fails(self):
+                  s=Mock();s.getsockopt.return_value=b'eth0\\0'
+                  with self.assertRaises(OSError):r.bind_device(s,'wg0')
+              def test_listener_never_binds_after_failure(self):
+                  s=Mock();s.getsockopt.return_value=b''
+                  with patch.object(r.socket,'socket',return_value=s),self.assertRaises(OSError):r.listener('wg0',5353,'224.0.0.251',1)
+                  s.bind.assert_not_called();s.close.assert_called_once()
+              def test_listener_preserves_multicast(self):
+                  s=Mock();s.getsockopt.return_value=b'wg0\\0'
+                  with patch.object(r.socket,'socket',return_value=s):self.assertIs(r.listener('wg0',5353,'224.0.0.251',1),s)
+                  s.bind.assert_called_once_with(('',5353))
+              def test_reject_wrong_interface_peer_or_destination(self):
+                  relay=object.__new__(r.Relay);relay.wg_idx=7;relay.peers={'10.8.0.2'}
+                  relay.cfg={'wg_ip':'10.8.0.1'};s=object()
+                  relay.listeners={s:(5353,'mdns','224.0.0.251',2.5)}
+                  for packet in [(b'query',('10.8.0.2',10000),8,'224.0.0.251'),(b'query',('10.8.0.3',10000),7,'224.0.0.251'),(b'query',('10.8.0.2',10000),7,'192.168.1.1')]:
+                      with patch.object(r,'receive',return_value=packet),patch.object(r,'upstream') as upstream:
+                          relay.handle_query(s);upstream.assert_not_called()
+              def test_config(self):
+                  cfg={'wg':'wg0','lan':'bond0','wg_ip':'10.8.0.1','lan_ip':'192.168.1.1','network':'192.168.1.0/24','peers':['10.8.0.2'],'broadcast_ports':[]}
+                  self.assertEqual(r.config(cfg)[1],frozenset(['10.8.0.2']))
+                  for c in ({'peers':[]},{'peers':['192.168.1.2']},{'lan':'wg0'},{'network':'0.0.0.0/0'}):
+                      with self.assertRaises(ValueError):r.config(dict(cfg,**c))
+              def test_invalid_queries(self):
+                  self.assertIsNone(r.query('mdns',b''))
+                  self.assertIsNone(r.query('ssdp',b'NOTIFY * HTTP/1.1\\r\\n\\r\\n'))
+          if __name__=='__main__':unittest.main(verbosity=2)
+          """)
+          # Complete native archive, preserving the original member set.
+          m['version']='6.99.50.11';m['sha256']={k:sha((root/k).read_bytes()) for k in sorted(m['sha256'])}
+          (root/'native-manifest.json').write_text(json.dumps(m,indent=2,sort_keys=True)+'\n')
+          def zip_files(dest,files):
+              with zipfile.ZipFile(dest,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+                  for name,data in sorted(files.items()):
+                      i=zipfile.ZipInfo(name,(2026,12,14,0,0,0));i.create_system=3
+                      i.external_attr=(0o100755 if name.endswith(('.sh','.run','/iptm-helper')) else 0o100644)<<16
+                      z.writestr(i,data,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
+              with zipfile.ZipFile(dest) as z:
+                  require(z.testzip() is None and set(z.namelist())==set(files) and all(z.read(k)==b for k,b in files.items()),'ZIP integrity '+str(dest))
+          native=rel/os.environ['UPDATE'];native_paths=list(m['sha256'])+['native-manifest.json']
+          zip_files(native,{k:(root/k).read_bytes() for k in native_paths})
+          native_sha=sha(native.read_bytes())
+          sp=root/'installer/setup'
+          for path in (sp/'install.py',sp/'test_setup.py',root/'installer/LEGGIMI.txt'):
+              s=path.read_text().replace('6.99.50.10','6.99.50.11').replace('RC50.10','RC50.11')
+              if path.name=='install.py':
+                  s,n=re.subn(r"(?m)^SHA='[a-f0-9]{64}'$",f"SHA='{native_sha}'",s);require(n==1,'setup digest')
+              if path.name=='LEGGIMI.txt':s=s.replace('Non include il relay IoT separato.','Include discovery/ come add-on separato, non attivato dal setup.')
+              path.write_text(s)
+          shutil.copyfile(native,sp/'native.zip')
+          # Clean README: remove duplicated legacy tail, replace with unambiguous current distribution.
+          tag='v7.0.0-RC50.11';url='https://github.com/Graycius/IPTM/releases/download/'+tag+'/'
+          relay_sha=sha(runfile.read_bytes())
+          (root/'README.md').write_text(f"""# IPTM — Firewall & QoS Manager
+
+          Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/VLAN, DNS e QoS CAKE/IFB.
+
+          ## Download — 7.0.0 RC50.11 (6.99.50.11)
+
+          Release candidata del 14 dicembre 2026. Correzioni di sicurezza IPTM; MailGuard invariato.
+
+          | Pacchetto | Download |
+          |---|---|
+          | Installer completo per host pulito | [ZIP]({url}{os.environ['SETUP']}) |
+          | Aggiornamento nativo da RC50.10 | [ZIP]({url}{os.environ['UPDATE']}) |
+          | Sorgenti e add-on | [ZIP]({url}{os.environ['SOURCE']}) |
+          | Relay IoT Discovery 1.0.1 | [RUN]({url}{runfile.name}) · [ZIP]({url}{os.environ['RELAY']}.zip) |
+          | Impronte SHA-256 | [TXT]({url}{os.environ['SUMS']}) |
+
+          [Release](https://github.com/Graycius/IPTM/releases/tag/{tag}) · [Changelog](CHANGELOG.md) · [Segnalazioni](https://github.com/Graycius/IPTM/issues)
+
+          ![Architettura](docs/images/architecture.svg)
+
+          ## Novità e sicurezza
+
+          - TLS 1.2 minimo esplicito nei download HTTPS dei feed, senza indebolire la verifica dei certificati.
+          - Risposta pubblica credenziali Pi-hole con campi consentiti e messaggi d'errore fissi; audit sudoers con solo metadati.
+          - Relay: verifica del vincolo kernel alla specifica interfaccia prima del bind multicast; lock installer protetto anche contro hardlink.
+          - Nessuna modifica alle regole firewall attive, alla politica discovery, ai peer WireGuard, QoS o MailGuard. Il relay è facoltativo e non parte con l'aggiornamento.
+          - [Valutazione CodeQL](docs/security/RC50.11.md). Gli alert non vengono chiusi automaticamente.
+
+          ## Funzioni
+
+          | Area | Funzionalità |
+          |---|---|
+          | Firewall | Regole IPv4/IPv6, alias, IPSet, analisi precedenza, snapshot e prova con rollback |
+          | Rete | LAN, VLAN, DHCP, topologia, inventario, diagnostica |
+          | WireGuard | Wizard per peer, accesso esclusivo IPv4 Internet/LAN/router, porte per applicazione, discovery opt-in |
+          | QoS | CAKE bidirezionale, IFB, DSCP, profili e calibrazione |
+          | DNS | Pi-hole, Unbound, controlli DNS e diagnostica |
+          | Sicurezza | CrowdSec, Suricata, feed, anti-spoofing, diagnostica |
+          | Manutenzione | Backup, retention, osservatori, IPFIX e aggiornamenti nativi |
+
+          ![Prova firewall](docs/images/firewall-workflow.svg)
+
+          ![QoS](docs/images/qos.svg)
+
+          ## Installazione su sistema pulito
+
+          DietPi/Debian 12 o 13 x86_64, systemd, Python 3.11+, Apache/mod_php, PHP 8.1+, accesso root, repository APT e console/SSH. Host dedicato; non sovrascrive una precedente installazione. Le dipendenze non sono incluse offline.
+
+          Scaricare setup e file checksum nella stessa cartella; verificare prima di estrarre:
+
+          ~~~bash
+          grep '  {os.environ['SETUP']}$' {os.environ['SUMS']} | sha256sum -c - &&
+          unzip {os.environ['SETUP']} -d iptm-setup &&
+          cd iptm-setup &&
+          bash install.sh --verify-only &&
+          sudo bash install.sh
+          ~~~
+
+          Il setup usa per default HTTP su 127.0.0.1:8080. Da un client usare un tunnel SSH:
+          ~~~bash
+          ssh -L 8080:127.0.0.1:8080 UTENTE@IP_DIETPI
+          ~~~
+          Aprire http://127.0.0.1:8080/iptables-manager.php. Per accesso LAN scegliere esplicitamente bind e ACL (esempio da adattare): sudo bash install.sh --bind 192.168.1.1 --allow 192.168.1.10/32.
+          Il codice iniziale si legge con sudo cat /var/lib/iptables-manager/setup-token.txt.
+          HTTP non cifra credenziali o sessioni: non esporre IPTM su Internet. Il setup non applica nuove policy firewall o shaping; le integrazioni esterne richiedono configurazione.
+
+          ## Aggiornamento da RC50.10
+
+          Verificare che sia installata 6.99.50.10, salvare backup e completare eventuali prove o update pendenti. Scaricare il Native Update e verificare:
+
+          ~~~bash
+          printf '%s  %s\\n' '{native_sha}' '{os.environ['UPDATE']}' | sha256sum -c -
+          ~~~
+
+          Caricare lo ZIP nella pagina aggiornamenti IPTM. Non usare il setup completo. Verificare versione, SSH, DHCP, DNS, LAN, VPN, IoT, QoS e CrowdSec prima di applicare nuove policy. Nessun aggiornamento diretto da altre basi è dichiarato collaudato. SHA-256 verifica integrità, non autenticità dell'autore.
+
+          ## Relay IoT Discovery 1.0.1 — installazione e configurazione
+
+          Il relay è un proxy IPv4 di mDNS, SSDP, WS-Discovery e broadcast UDP opzionali. Una LAN privata RFC1918 direttamente connessa, massimo 8 peer, massimo 4 porte broadcast aggiuntive. Risposte unicast al solo peer richiedente; niente annunci spontanei, IPv6/Matter, L2 o AP/BLE. DynamicUser, nessuna capability, limite 48 MiB. Il wildcard bind è necessario per multicast, ma vincolato e verificato sul dispositivo WireGuard.
+
+          ### 1. Preparare il firewall
+
+          Nel wizard WireGuard selezionare il peer IPv4, attivare modalità esclusiva, LAN TCP/UDP completa e Discovery IoT. Salvare, verificare e applicare con prova protetta. Sul server il peer deve avere AllowedIPs /32 e rotta via interfaccia VPN; il client deve inviare discovery nel tunnel. Non aggiungere reti multicast agli AllowedIPs lato server. Verificare con ip -4 addr show, ip -4 route show e sudo wg show wg0 allowed-ips. Non aprire porte generiche. Il relay non aggira INPUT/OUTPUT.
+
+          ### 2. Scaricare e verificare
+
+          ~~~bash
+          umask 077
+          mkdir -p ~/iptm-discovery && cd ~/iptm-discovery
+          curl -fL --retry 3 '{url}{runfile.name}' -o {runfile.name} &&
+          printf '%s  %s\\n' '{relay_sha}' '{runfile.name}' | sha256sum -c - &&
+          bash {runfile.name} --verify-only
+          ~~~
+
+          Se è già installato il relay 1.0.0, salvare la configurazione root in una directory privata e arrestarlo/rimuoverlo prima di installare 1.0.1. Il nuovo installer riconosce il formato di ownership v1: sudo bash {runfile.name} --remove. Non sovrascrive installazioni preesistenti. Se la rimozione rifiuta file modificati, non forzarla.
+
+          ### 3. Verificare e installare
+
+          Esempio: sostituire wg0, bond0, rete e IP peer con i propri valori.
+
+          ~~~bash
+          sudo bash {runfile.name} --check --wg wg0 --lan bond0 --network 192.168.1.0/24 --peer 10.8.0.2
+          sudo bash {runfile.name} --wg wg0 --lan bond0 --network 192.168.1.0/24 --peer 10.8.0.2
+          ~~~
+
+          Eseguire il secondo comando soltanto se il primo riesce. Ripetere --peer IP per altri peer autorizzati. Per broadcast proprietari usare --broadcast-port PORTA solo con specifica autorizzazione UDP locale. L'installer verifica rotte, peer /32, indirizzi, regole IPTM attive e range UDP 62090–62097, poi avvia e abilita soltanto il servizio relay. Non modifica sysctl, DNS, routing, WireGuard, QoS o firewall.
+
+          ### 4. Diagnostica e rimozione
+
+          ~~~bash
+          systemctl status iptm-iot-discovery.service --no-pager
+          journalctl -u iptm-iot-discovery.service -n 80 --no-pager
+          sudo cat /etc/iptm-discovery/config.json
+          ~~~
+
+          Per modificare rete o peer arrestare e rimuovere il relay, aggiornare i permessi IPTM e reinstallare con nuovi parametri. Non modificare direttamente config.json. Per rimuovere:
+
+          ~~~bash
+          sudo systemctl disable --now iptm-iot-discovery.service
+          sudo bash {runfile.name} --remove
+          ~~~
+
+          Disabilitare anche il flag Discovery IoT e applicare con prova protetta. Prima di downgrade a RC50.9 o precedente rimuovere il campo discovery mentre si usa una versione compatibile. Le autorizzazioni manuali preesistenti restano separate. Android può non inviare multicast nel tunnel; le app possono rifiutare risposte proxy. Non utilizzare il relay su LAN che contengono dispositivi non autorizzati alla discovery.
+
+          ## Test e limiti
+
+          [Test installer](installer/setup/TEST_SETUP.log) · [Audit relay](discovery/AUDIT.txt). Verifica manifest, compatibilità parser, sintassi e test offline; nessuna installazione end-to-end su DietPi/Android reale. CodeQL non copre PHP/Bash; non si dichiara certificazione di sicurezza o di compatibilità. L'analisi statica non sostituisce un collaudo di routing, kernel, firewall, rollback, CAKE e servizi esterni.
+
+          ## Struttura
+
+          actions/, modules/, assets/, extensions/, runtime/, loader/: sorgenti nativi; installer/: setup e test; discovery/: relay opzionale; releases/: archivi; mailguard/: progetto indipendente invariato.
+          """.replace('\n          ','\n'))
+          report=root/'docs/security/RC50.11.md';report.parent.mkdir(parents=True,exist_ok=True)
+          report.write_text("""# RC50.11 / IoT Discovery 1.0.1 — revisione CodeQL
+          | Alert | Intervento |
+          |---|---|
+          | #3 TLS | TLS 1.2 minimo esplicito, trust store e verifica hostname conservati. |
+          | #1 Pi-hole | Lo stdout della CLI è un protocollo JSON per l'interfaccia, non una restituzione password. Allowlist dei campi, errore fisso. |
+          | #2 sudoers | Solo metadati (origine, numero riga, indicatori), nessuna riga sudoers o credenziale. Eccezioni con messaggio fisso. |
+          | #12 relay | Binding wildcard intenzionale e necessario: SO_BINDTODEVICE verificato tramite getsockopt prima del bind, IP_PKTINFO e allowlist peer/destinazione. Test positivi e negativi. Non disattivare la regola CodeQL globalmente. |
+          
+          Nessuna chiusura automatica degli alert; l'esito CodeQL successivo deve essere controllato. Gli otto alert MailGuard (#4–#11) sono fuori perimetro e non modificati.
+          """)
+          # Keep native manifest and ZIP byte-for-byte synchronized.
+          for k,h in m['sha256'].items():require(sha((root/k).read_bytes())==h,k)
+          counts={}
+          for k in m['sha256']:
+              p=root/k
+              if k.endswith('.py'):compile(p.read_bytes(),k,'exec');typ='Python'
+              elif k.endswith('.php'):subprocess.run(['php','-l',str(p)],check=True,stdout=subprocess.DEVNULL);typ='PHP'
+              elif k.endswith('.js'):subprocess.run(['node','--check',str(p)],check=True);typ='JS'
+              elif k=='runtime/iptm-helper':subprocess.run(['bash','-n',str(p)],check=True);typ='Bash'
+              else:continue
+              counts[typ]=counts.get(typ,0)+1
+          print('Syntax:',counts)
+          (work/'syntax.txt').write_text('Native syntax '+json.dumps(counts)+'; 127 hashes and CRC verified\n')
+          # Verify using the previous release parser, not just the new one.
+          with zipfile.ZipFile(rel/'IPTM_RC50.10_UPDATE_DA_RC50.9.zip') as z:
+              prev=work/'prev';prev.mkdir()
+              for k in ('extensions/native_update.py','extensions/command_transport.py'):
+                  (prev/P(k).name).write_bytes(z.read(k))
+          stage=work/'setup-stage';shutil.copytree(root/'installer',stage)
+          for k in native_paths:
+              p=stage/'sorgenti'/k;p.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(root/k,p)
+          PY
+          PYTHONPATH="$WORK/prev" python3 -B -c 'import native_update, pathlib,hashlib,os; p=pathlib.Path("releases")/os.environ["UPDATE"]; v,d=native_update.parse_package(p,hashlib.sha256(p.read_bytes()).hexdigest()); assert v=="6.99.50.11" and len(d)==127; print("RC50.10 parser accepts RC50.11")' | tee "$WORK/compat.log"
+          PYTHONPATH="$PWD/extensions" python3 -B - <<'PY' | tee "$WORK/security.log"
+          import pihole_credentials as p, security_stack as s, root_privileges as r, ssl, socket
+          from unittest.mock import patch, Mock
+          assert p.public_status({'ok':True,'stored':True,'updated_at':42,'password':'secret'})=={'ok':True,'stored':True,'updated_at':42}
+          assert p.public_status({'ok':True,'stored':False,'updated_at':'secret'})=={'ok':True,'stored':False}
+          for x in ({'ok':True,'stored':'secret'},{'ok':False,'stored':True}):
+              try:p.public_status(x)
+              except p.SecretError:pass
+              else:raise AssertionError(x)
+          context=Mock();sock=Mock()
+          with patch.object(s.ssl,'create_default_context',return_value=context),patch.object(s.socket,'socket',return_value=sock),patch.object(s,'remaining',return_value=5):
+              s.connect_feed('example.com',[(socket.AF_INET,('192.0.2.1',443))],0)
+          assert context.minimum_version==ssl.TLSVersion.TLSv1_2
+          context.wrap_socket.assert_called_once_with(sock,server_hostname='example.com')
+          print('Credential allowlist and explicit TLS regression tests passed')
+          PY
+          (cd discovery && sha256sum -c SHA256SUMS.txt && bash -n "$RELAY.run" && bash "$RELAY.run" --verify-only && python3 -B tests/test_relay.py && systemd-analyze verify src/iptm-iot-discovery.service) 2>&1 | tee "$WORK/relay.log"
+          (cd "$WORK/setup-stage" && bash install.sh --verify-only && sudo python3 -B setup/test_setup.py) 2>&1 | tee "$WORK/setup.log"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,shutil,zipfile
+          P=pathlib.Path;root=P.cwd();w=P(os.environ['WORK']);stage=w/'setup-stage';rel=root/'releases';disc=root/'discovery'
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          log=''.join((w/n).read_text()+'\n' for n in ('syntax.txt','compat.log','security.log','setup.log','relay.log'))
+          log+='\nOffline and simulated staging only. No live DietPi installation.\n'
+          (stage/'setup/TEST_SETUP.log').write_text(log)
+          (root/'installer/setup/TEST_SETUP.log').write_text(log)
+          (disc/'TEST.log').write_text((w/'relay.log').read_text())
+          shutil.copytree(disc,stage/'discovery',ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+          def files(base):
+              return {p.relative_to(base).as_posix():p.read_bytes() for p in base.rglob('*') if p.is_file() and '__pycache__' not in p.parts and not p.name.endswith('.pyc')}
+          def zip_files(dest,items,manifest=False):
+              if manifest:items['SETUP_SHA256.json']=(json.dumps({'format':'iptm-setup','schema':1,'version':'6.99.50.11','sha256':{k:sha(b) for k,b in sorted(items.items())}},sort_keys=True,indent=2)+'\n').encode()
+              with zipfile.ZipFile(dest,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+                  for k,b in sorted(items.items()):
+                      i=zipfile.ZipInfo(k,(2026,12,14,0,0,0));i.create_system=3;i.external_attr=(0o100755 if k.endswith(('.sh','.run','/iptm-helper')) else 0o100644)<<16
+                      z.writestr(i,b,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
+              with zipfile.ZipFile(dest) as z:assert z.testzip() is None and set(z.namelist())==set(items) and all(z.read(k)==b for k,b in items.items())
+          m=json.loads((root/'native-manifest.json').read_text())
+          setup=rel/os.environ['SETUP'];source=rel/os.environ['SOURCE'];native=rel/os.environ['UPDATE'];relay=rel/(os.environ['RELAY']+'.zip');runfile=rel/(os.environ['RELAY']+'.run')
+          zip_files(setup,files(stage),True)
+          src={k:(root/k).read_bytes() for k in list(m['sha256'])+['native-manifest.json','README.md']}
+          for folder in ('installer','docs','discovery'):
+              src.update({folder+'/'+k:b for k,b in files(root/folder).items()})
+          zip_files(source,src)
+          zip_files(relay,{**{'discovery/'+k:b for k,b in files(disc).items()},'README.md':(root/'README.md').read_bytes()})
+          shutil.copyfile(disc/runfile.name,runfile)
+          for p,key in ((setup,'setup/native.zip'),(source,'installer/setup/native.zip')):
+              with zipfile.ZipFile(p) as z:assert z.read(key)==native.read_bytes() and z.read('discovery/'+runfile.name)==runfile.read_bytes()
+          with zipfile.ZipFile(source) as z:assert all(sha(z.read(k))==v for k,v in m['sha256'].items())
+          (rel/os.environ['SUMS']).write_text(''.join(f'{sha(p.read_bytes())}  {p.name}\n' for p in (native,setup,source,relay,runfile)))
+          print(log)
+          PY
+          (cd releases && sha256sum -c "$SUMS")
+          git add -A -- CHANGELOG.md native-manifest.json actions assets extensions loader modules runtime installer discovery README.md docs/security .github/workflows/import-iptm-native.yml .github/workflows/import-iptm-6020.yml .github/workflows/publish-iptm-6040.yml .github/workflows/publish-iptm-6041.yml "releases/$UPDATE" "releases/$SETUP" "releases/$SOURCE" "releases/$RELAY.run" "releases/$RELAY.zip" "releases/$SUMS"
+          test -z "$(git diff --cached --name-only -- mailguard)"
+          git diff --cached --stat
+          git config user.name 'IPTM Release Automation'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Release IPTM RC50.11 and optional Discovery 1.0.1 security hardening"
+          test -z "$(git ls-remote --tags origin refs/tags/v7.0.0-RC50.11)"
+          git push origin HEAD:refs/heads/main
+          gh release create v7.0.0-RC50.11 "releases/$UPDATE" "releases/$SETUP" "releases/$SOURCE" "releases/$RELAY.run" "releases/$RELAY.zip" "releases/$SUMS" --target "$(git rev-parse HEAD)" --title "IPTM 7.0.0 RC50.11 + IoT Discovery 1.0.1" --prerelease --notes "Security hardening for IPTM and optional relay; MailGuard unchanged. Native update from RC50.10. Offline verification and setup tests; no real DietPi deployment."
+          gh release view v7.0.0-RC50.11 --json url,assets
