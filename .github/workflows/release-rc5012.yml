@@ -4,6 +4,7 @@ on:
     branches: [iptm-rc50.12, main]
     paths:
       - 'security/build_rc5012.py'
+      - 'mailguard/3.2.4/install_324.py'
       - '.github/workflows/release-rc5012.yml'
       - 'releases/IPTM_RC50.12_SHA256SUMS.txt'
 permissions:
