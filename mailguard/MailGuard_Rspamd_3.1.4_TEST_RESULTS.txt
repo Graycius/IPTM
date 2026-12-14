@@ -1,0 +1,69 @@
+Runtime modulare:
+................Digita la nuova password nel prompt nativo di Rspamd (anche se non compare il testo del prompt).
+........Sincronizzazione spam account 1: ValueError
+...................Rspamd: account 1: timeout
+....................Password Rspamd aggiornata e verificata. Usa la nuova password anche nella WebUI; accedi di nuovo.
+Bayes: due namespace Redis distinti verificati; nessun messaggio reale usato.
+.........................................Aggiornamento SSH interrotto: rieseguire lo stesso installer per il recupero.
+.Stato aggiornamento non registrato
+Inventario rollback non aggiornato
+.....................Avvio clamd richiesto esplicitamente. Attenzione al consumo di memoria.
+clamav: installato
+clamav-freshclam: installato
+clamav-daemon: installato
+clamdscan: installato
+zbar-tools: installato
+.clamav: assente
+clamav-freshclam: assente
+clamav-daemon: assente
+clamdscan: assente
+zbar-tools: assente
+.Installazione APT esplicita: clamav-freshclam
+Fallback clamscan esplicito: una scansione alla volta, controllo memoria.
+clamav: installato
+clamav-freshclam: installato
+clamav-daemon: assente
+clamdscan: assente
+zbar-tools: assente
+.Analisi account 1 INBOX UID 10 tentativo 1/3: Messaggio incompleto
+Analisi account 1 INBOX UID 10 tentativo 2/3: Messaggio incompleto
+Analisi account 1 INBOX UID 10 tentativo 3/3: Messaggio incompleto
+.......................Recovery casella 1: DNS temporaneamente indisponibile
+Recovery casella 1: DNS temporaneamente indisponibile
+Recovery casella 1: DNS temporaneamente indisponibile
+Recovery casella 1: DNS temporaneamente indisponibile
+Recovery casella 1: DNS temporaneamente indisponibile
+Recovery casella 1: DNS temporaneamente indisponibile
+..Recovery casella 1: DNS temporaneamente indisponibile
+..Recovery casella 1: DNS temporaneamente indisponibile
+.Recovery casella 1: DNS temporaneamente indisponibile
+.Recovery casella 1: Connessione IMAP interrotta o timeout
+.Recovery casella 1: DNS temporaneamente indisponibile
+...................Rspamd: account 1: risposta JSON non valida
+.....Backup legacy dopo rollback: snapshot sequenziali non coordinati
+.................................................Rspamd: account 1: socket 111
+.Rspamd: account 1: HTTP 503
+..Rspamd: account 1: timeout
+.................Pulizia APT saltata: dipendenze esterne o piano ambiguo.
+Ripresa verificata: riutilizzo Rspamd e Redis già installati; nessuna modifica APT.
+.
+----------------------------------------------------------------------
+Ran 253 tests in 27.057s
+
+OK
+
+Fallback autonomo:
+.................Pulizia APT saltata: dipendenze esterne o piano ambiguo.
+Ripresa verificata: riutilizzo Rspamd e Redis già installati; nessuna modifica APT.
+.
+----------------------------------------------------------------------
+Ran 253 tests in 26.635s
+
+OK
+
+Verifiche responsive: 72
+Verifiche focus da tastiera: 5
+Pagine controllate per nomi accessibili: 18
+Possibili difetti nomi accessibili: []
+Chromium: 4 viewport, seleziona/deseleziona 50 righe, selezione parziale, altezza compatta, CSP reale.
+HTTP autenticato: tre lotti da 50+50+10, 110 operazioni persistenti, ritorno alla stessa pagina.
