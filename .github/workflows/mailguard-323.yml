@@ -1,0 +1,40 @@
+name: MailGuard 3.2.3 domain, security and reliability audit
+on:
+  push:
+    branches:
+      - mailguard-3.2.3
+    paths:
+      - 'mailguard/3.2.3/**'
+      - '.github/workflows/mailguard-323.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Fetch exact commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Build and verify 3.2.3
+        run: python3 mailguard/3.2.3/install_323.py --build-only --base-package mailguard/3.1.7/MailGuard_Rspamd_3.1.7_UPDATE_SSH.zip --out /tmp/mg323
+      - name: Test native batch, recovery, Gmail and resource behavior
+        run: python3 mailguard/3.2.3/test_runtime_323.py --package /tmp/mg323/MailGuard_Rspamd_3.2.3_UPDATE_SSH.zip
+      - name: Test installer and rollback fault injection
+        run: python3 mailguard/3.2.3/test_deployment_323.py mailguard/3.1.7/MailGuard_Rspamd_3.1.7_UPDATE_SSH.zip
+      - name: Include installer and tests
+        run: |
+          cp mailguard/3.2.3/{install_323.py,test_runtime_323.py,test_deployment_323.py,reference.template.py} /tmp/mg323/
+          cp mailguard/3.1.7/MailGuard_Rspamd_3.1.7_UPDATE_SSH.zip /tmp/mg323/BASE_317.zip
+
+      - name: Publish CI packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MailGuard-3.2.3-verified
+          path: /tmp/mg323/
+          if-no-files-found: error
