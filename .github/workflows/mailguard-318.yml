@@ -1,0 +1,36 @@
+name: MailGuard 3.1.8 restore batches
+on:
+  push:
+    branches:
+      - mailguard-3.1.8
+    paths:
+      - 'mailguard/3.1.8/**'
+      - '.github/workflows/mailguard-318.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Fetch exact commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Build and verify 3.1.8
+        run: |
+          python3 mailguard/3.1.8/install_318.py --build-only --base-package mailguard/3.1.7/MailGuard_Rspamd_3.1.7_UPDATE_SSH.zip --out /tmp/mg318
+      - name: Exercise actual batch runtime and simulated IMAP
+        run: python3 mailguard/3.1.8/test_batch_318.py --package /tmp/mg318/MailGuard_Rspamd_3.1.8_UPDATE_SSH.zip
+      - name: Include installer and reproducible sources
+        run: cp mailguard/3.1.8/{install_318.py,build_318.py,restore_batch.template.py,test_batch_318.py,README.md} /tmp/mg318/
+      - name: Publish CI packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MailGuard-3.1.8-verified
+          path: /tmp/mg318/
+          if-no-files-found: error

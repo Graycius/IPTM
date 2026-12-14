@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Exercise the actual 3.1.8 native batch worker and real IMAP pool with simulated provider responses."""
+import argparse, contextlib, http.client, importlib.util, imaplib, json, os, sqlite3, subprocess, sys, tempfile, threading, types, urllib.parse, zipfile
+from pathlib import Path
+from install_318 import require
+
+def load(path):
+    update=types.ModuleType('update_format')
+    update.parse=lambda *a: (_ for _ in ()).throw(RuntimeError('update disabled in test'))
+    update.MAX_ZIP=262144
+    update.version=lambda v:tuple(map(int,v.split('.')))
+    sys.modules['update_format']=update
+    try:import cryptography.fernet
+    except ImportError:
+        crypto=types.ModuleType('cryptography');crypto.__path__=[]
+        fernet=types.ModuleType('cryptography.fernet')
+        fernet.Fernet=lambda *a: (_ for _ in ()).throw(RuntimeError('encryption disabled in test'))
+        crypto.fernet=fernet
+        sys.modules['cryptography']=crypto;sys.modules['cryptography.fernet']=fernet
+    root=path.parent
+    state=root/'state';state.mkdir()
+    upd=root/'update';upd.mkdir()
+    web=root/'web.json'
+    web.write_text(json.dumps({'scheme':'http','port':8443,'hosts':['192.168.1.165:8443','10.19.165.1:8443']}))
+    for k,v in {'MAILGUARD_STATE':state,'MAILGUARD_UPDATE_ROOT':upd,'MAILGUARD_WEB':web,'MAILGUARD_CONFIG':root/'admin.json','MAILGUARD_KEY':root/'key'}.items():os.environ[k]=str(v)
+    spec=importlib.util.spec_from_file_location('mg318_test',path)
+    m=importlib.util.module_from_spec(spec);sys.modules[spec.name]=m
+    spec.loader.exec_module(m)
+    require(m.VERSION=='3.1.8','Runtime version')
+    m.BACKUP_GUARD=root/'backup.guard'
+    return m
+
+SCHEMA="""
+CREATE TABLE accounts(id INTEGER PRIMARY KEY,label TEXT,host TEXT,username TEXT,auth TEXT,secret TEXT,client_secret TEXT,client_id TEXT,folder TEXT,enabled INTEGER,active INTEGER,rev INTEGER,status TEXT);
+CREATE TABLE quarantine(id INTEGER PRIMARY KEY,account INTEGER,folder TEXT,validity INTEGER,uid INTEGER,score REAL,state TEXT,trained TEXT);
+CREATE TABLE manual_tasks(id INTEGER PRIMARY KEY,batch TEXT,kind TEXT,payload TEXT,state TEXT,result TEXT,created TEXT);
+CREATE TABLE manual_retry_v315(task INTEGER PRIMARY KEY,attempts INTEGER,next_try INTEGER);
+CREATE TABLE engine_settings(key TEXT PRIMARY KEY,value TEXT);
+CREATE TABLE move_intent(account INTEGER PRIMARY KEY,folder TEXT,validity INTEGER,uid INTEGER,kind TEXT,created INTEGER);
+CREATE TABLE learn_intent(fingerprint TEXT PRIMARY KEY,account INTEGER,folder TEXT,validity INTEGER,uid INTEGER,classification TEXT,created INTEGER);
+CREATE TABLE professional_learn_uncertain(fingerprint TEXT,account INTEGER,folder TEXT,validity INTEGER,uid INTEGER,classification TEXT,created INTEGER,acknowledged INTEGER);
+CREATE TABLE restore_exceptions(account INTEGER,validity INTEGER,uid INTEGER,PRIMARY KEY(account,validity,uid));
+CREATE TABLE professional_protected(account INTEGER,fingerprint TEXT,created INTEGER,PRIMARY KEY(account,fingerprint));
+"""
+def child(path):
+    m=load(path)
+    count=0
+    def check(v,msg):
+        nonlocal count
+        require(v,msg);count+=1
+    control={}
+    history=[]
+    moves=[]
+    opens=[]
+    learned=[]
+    def sql(q,p=()):
+        with m.db() as c:return c.execute(q,p).fetchall()
+    def account(aid=1):
+        return dict(sql('SELECT * FROM accounts WHERE id=?',(aid,))[0])
+    def queue():
+        return [(r['id'],r['state']) for r in sql('SELECT id,state FROM manual_tasks ORDER BY id')]
+    def block():
+        rows=sql('SELECT * FROM restore_batch_v318 ORDER BY account')
+        return [dict(r) for r in rows]
+    def seed(n,aid=1,first=1,batch='one',enabled=1,active=1,action='restore'):
+        with m.db() as c:
+            c.execute('INSERT INTO accounts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(aid,'Account '+str(aid),'imap.example.org','u'+str(aid),'password','opaque','', '', 'Spam',enabled,active,10,'ready'))
+            for ident in range(first,first+n):
+                uid=ident+100
+                p={'identity':[ident,aid,'Spam',17,uid],'action':action,'account_identity':['imap.example.org','u'+str(aid),'password','Spam'],'revision':10}
+                c.execute('INSERT INTO quarantine VALUES(?,?,?,?,?,?,?,?)',(ident,aid,'Spam',17,uid,8.0,'Disponibile',None))
+                c.execute('INSERT INTO manual_tasks VALUES(?,?,?,?,?,?,?)',(ident,batch,'quarantine',json.dumps(p),'In attesa',None,'2026-12-14'))
+    def reset(n=0,**kw):
+        m.prune_scan_pool(force=True)
+        for p in (m.STATE/'mailguard.sqlite3',m.STATE/'mailguard.sqlite3-wal',m.STATE/'mailguard.sqlite3-shm'):
+            p.unlink(missing_ok=True)
+        with m.db() as c:c.executescript(SCHEMA)
+        m.batch_init_v318()
+        control.clear();history.clear();moves.clear();opens.clear();learned.clear()
+        if n:seed(n,**kw)
+    class Fake:
+        def __init__(self,*args,**kwargs):
+            opens.append(self)
+            self.folder='';self.pending=None;self.aid=None;self.closed=False
+        def login(self,name,secret):
+            require(secret=='opaque','credential')
+            self.aid=int(name.strip('"')[1:])
+            return ('OK',[b'logged in'])
+        def capability(self):return ('OK',[b'IMAP4rev1 MOVE UIDPLUS'])
+        def select(self,name,readonly=False):
+            self.folder=name.strip('"')
+            return ('OK',[b'20'])
+        def response(self,name):
+            if name=='UIDVALIDITY':return (name,[b'19' if self.folder=='INBOX' else b'17'])
+            if name=='UIDNEXT':return (name,[b'201'])
+            if name=='COPYUID':
+                v=self.pending;self.pending=None
+                return (name,[v])
+            return (name,[None])
+        def uid(self,command,uid,*args):
+            uid=int(uid)
+            if command=='FETCH':
+                if 'RFC822.SIZE' in args[0]:return ('OK',[('1 (UID %d RFC822.SIZE 7)'%uid).encode()])
+                return ('OK',[(('1 (UID %d BODY[] {7}'%uid).encode(),b'message'),b')'])
+            if command=='MOVE':
+                a=account(self.aid)
+                require(a['enabled']==0 and a['active']==0,'MOVE with active filter')
+                require(bool(sql('SELECT 1 FROM move_intent WHERE account=?',(self.aid,))),'MOVE without intent')
+                moves.append((self.aid,uid,a['rev']))
+                if control.get('fail_uid')==uid:raise imaplib.IMAP4.abort('synthetic timeout after MOVE')
+                if control.get('unknown_uid')!=uid:self.pending=('19 %d %d'%(uid,uid+1000)).encode()
+                return ('OK',[b'MOVE done'])
+            raise RuntimeError('Unexpected command '+command)
+        def shutdown(self):self.closed=True
+        def logout(self):self.closed=True;return ('BYE',[b'closed'])
+    def event(c,aid,uid,score,action):
+        history.append((aid,uid,action))
+        if action=='Ripristino quarantena confermato':
+            if control.get('pause_uid')==uid:
+                c.execute("INSERT OR REPLACE INTO engine_settings VALUES('manual_paused_v317','1')")
+            if control.get('change_uid')==uid:
+                c.execute('UPDATE accounts SET rev=rev+1,status=? WHERE id=?',('edited',aid))
+    m.memory_available=lambda:True
+    m.restricted_account=lambda a:False
+    m.professional_policy=lambda c,aid:{'resume_restore':not control.get('no_resume',False)}
+    m.decrypt=lambda v:v
+    m.BoundedIMAP=Fake
+    m.verify_junk=lambda client,a:17
+    m.fetch_full_verified=lambda client,uid,size=None:b'message'
+    m.clean_headers=lambda b:b
+    m.record_learning=lambda a,folder,validity,uid,raw,classification:learned.append((a['id'],uid,classification))
+    m.protect_exact=lambda c,a,raw:False if control.get('no_protection') else True
+    m.save_move_evidence=lambda *a:None
+    m.event=event
+
+    reset(7,action='restore-ham')
+    check(m.manual_step(),'first batch worked')
+    check(queue()==[(i,'Completato' if i<=5 else 'In attesa') for i in range(1,8)],'bounded block')
+    check(account()['rev']==11 and account()['enabled']==1 and account()['active']==1,'single revision and original filter')
+    check(len(opens)==1 and len(moves)==5 and len(learned)==5,'one real pool connection for 5 restore-ham operations')
+    check(all(rev==11 for _,_,rev in moves),'constant revision during block')
+    check(len(sql('SELECT * FROM restore_exceptions'))==5 and not sql('SELECT * FROM move_intent') and not block(),'all exceptions committed and journal closed')
+    check(m.manual_step() and all(s=='Completato' for _,s in queue()) and account()['rev']==12,'remaining block')
+    check(len(opens)==2 and len(moves)==7,'reuse within both blocks')
+
+    reset(3);control['unknown_uid']=102
+    check(m.manual_step(),'unknown block worked')
+    check(queue()==[(1,'Completato'),(2,'Completato'),(3,'In attesa')],'unknown leaves remaining queued')
+    check(account()['enabled']==0 and account()['active']==0 and block()[0]['phase']=='review' and block()[0]['done']==1,'unknown remains fail closed')
+    check(len(sql('SELECT * FROM restore_exceptions'))==1 and len(moves)==2 and opens[0].closed,'unknown closes pool, no fabricated exception')
+    check(not m.manual_step() and len(moves)==2,'uncertain account not replayed')
+    seed(1,aid=2,first=4,batch='other')
+    control.pop('unknown_uid')
+    check(m.manual_step() and queue()[-1]==(4,'Completato') and queue()[2]==(3,'In attesa'),'other account continues')
+    m.batch_release_v318(1)
+    check(not block() and account()['enabled']==0 and account()['active']==0,'explicit review leaves filter paused')
+
+    reset(3);control['fail_uid']=102
+    check(m.manual_step(),'timeout block worked')
+    check(queue()==[(1,'Completato'),(2,'Da verificare'),(3,'In attesa')],'timeout not retried')
+    check(len(sql('SELECT * FROM move_intent'))==1 and block()[0]['phase']=='review' and account()['enabled']==0,'durable intent on timeout')
+    try:m.batch_release_v318(1)
+    except ValueError:check(True,'release refused with pending intent')
+    else:check(False,'release erroneously allowed')
+
+    reset(3);control['pause_uid']=101
+    check(m.manual_step() and queue()==[(1,'Completato'),(2,'In attesa'),(3,'In attesa')],'pause drains one only')
+    check(account()['enabled']==1 and account()['active']==1 and not block(),'safe pause restores original filter')
+    check(not m.manual_step(),'pause persistent')
+
+    reset(3);control['change_uid']=101
+    check(m.manual_step() and block()[0]['phase']=='review','revision change stops block')
+    check(account()['rev']==12 and account()['status']=='edited' and account()['enabled']==0,'no override admin state')
+    check(len(moves)==1 and opens[0].closed,'changed revision closes pool')
+
+    reset(2);control['no_protection']=True
+    check(m.manual_step() and block()[0]['phase']=='review' and block()[0]['done']==0,'no protection stops block')
+    check(account()['enabled']==0 and len(moves)==1,'protection failure does not reactivate')
+
+    reset(2,enabled=1,active=0)
+    check(m.manual_step() and account()['enabled']==1 and account()['active']==0,'simulation restored not activated')
+    reset(2);control['no_resume']=True
+    check(m.manual_step() and len(moves)==1 and not block() and account()['enabled']==0,'resumption policy respected')
+
+    reset(2)
+    with m.db() as c:rows=c.execute(m.MANUAL_PENDING_V318+' ORDER BY id LIMIT 5',(0,)).fetchall()
+    group=m.batch_group_v318(rows)
+    with m.ACCOUNT_LEASES.hold(m.account_key(1)):
+        token=m.batch_begin_v318(group)
+    check(bool(token) and account()['enabled']==0 and block()[0]['phase']=='active','persistent pause before mutation')
+    m.batch_init_v318()
+    check(block()[0]['phase']=='review' and account()['enabled']==0 and len(moves)==0,'restart never resumes interrupted block')
+    check(not m.manual_step(),'restart does not replay')
+    m.batch_release_v318(1)
+    check(not block() and account()['enabled']==0,'manual release after restart')
+
+    # Real HTTP handler: authenticated review closure, origin and CSRF.
+    reset(2)
+    with m.db() as c:rows=c.execute(m.MANUAL_PENDING_V318+' ORDER BY id LIMIT 5',(0,)).fetchall()
+    with m.ACCOUNT_LEASES.hold(m.account_key(1)):token=m.batch_begin_v318(m.batch_group_v318(rows))
+    m.batch_init_v318()
+    cfg=json.loads(m.WEB.read_text())
+    server=m.Server(('127.0.0.1',0),m.Handler);server.cfg={};server.web=cfg
+    th=threading.Thread(target=server.serve_forever,daemon=True);th.start()
+    host=cfg['hosts'][0];origin='http://'+host
+    sid,s=m.new_session('ok');cookie='mailguard-http='+sid;csrf=s['csrf']
+    def call(method,path,fields=None,ck=None,ori=None,h=host):
+        headers={'Host':h,'Connection':'close'}
+        if ck:headers['Cookie']=ck
+        if ori:headers.update({'Origin':ori,'Sec-Fetch-Site':'same-origin'})
+        body=None
+        if fields is not None:
+            body=urllib.parse.urlencode(fields).encode()
+            headers['Content-Type']='application/x-www-form-urlencoded'
+        conn=http.client.HTTPConnection('127.0.0.1',server.server_address[1],timeout=5)
+        try:
+            conn.request(method,path,body=body,headers=headers)
+            r=conn.getresponse();return r.status,r.read().decode('utf-8','replace')
+        finally:conn.close()
+    try:
+        check(call('GET','/health-local',h='127.0.0.1:8787')==(200,'MAILGUARD 3.1.8'),'health')
+        check(call('GET','/',h='foreign.example:8443')[0]==403,'untrusted Host')
+        check(call('GET','/operations',ck=cookie)[0]==200,'authenticated operations')
+        check('Chiudi verifica lotto' in call('GET','/operations',ck=cookie)[1],'review UI')
+        fields={'action':'batch-release','account':'1','confirm':'1','csrf':csrf}
+        check(call('POST','/operations',fields,None,origin)[0]==403 and block(),'requires login')
+        check(call('POST','/operations',dict(fields,csrf='bad'),cookie,origin)[0]==403 and block(),'requires CSRF')
+        check(call('POST','/operations',fields,cookie,'http://foreign.example')[0]==403 and block(),'requires origin')
+        check(call('POST','/operations',dict(fields,confirm='0'),cookie,origin)[0]!=303 and block(),'requires explicit review confirmation')
+        check(call('POST','/operations',fields,cookie,origin)[0]==303 and not block() and account()['enabled']==0,'review endpoint safe')
+        check(call('POST','/operations',{'action':'pause','csrf':csrf},cookie,origin)[0]==303 and not m.manual_step(),'pause endpoint')
+        check(call('POST','/operations',{'action':'resume','csrf':csrf},cookie,origin)[0]==303,'resume endpoint')
+    finally:
+        server.shutdown();server.server_close();th.join(timeout=5)
+        m.prune_scan_pool(force=True)
+    print(path.parent.name+': '+str(count)+' batch/runtime/HTTP checks passed',flush=True)
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument('--child',type=Path);p.add_argument('--package',type=Path)
+    a=p.parse_args()
+    if a.child:return child(a.child)
+    require(a.package is not None,'--package required')
+    with tempfile.TemporaryDirectory(prefix='mg318-test-') as td:
+        root=Path(td)
+        with zipfile.ZipFile(a.package) as z:
+            code=z.read('mailguard.py');mods=z.read('mailguard_modules316.zip')
+        for mode in ('monolithic','modular'):
+            d=root/mode;d.mkdir();path=d/'mailguard.py';path.write_bytes(code)
+            if mode=='modular':(d/'mailguard_modules316.zip').write_bytes(mods)
+            subprocess.run([sys.executable,'-B',__file__,'--child',str(path)],check=True,timeout=90)
+if __name__=='__main__':main()
