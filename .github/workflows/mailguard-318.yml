@@ -27,9 +27,9 @@ jobs:
       - name: Exercise actual batch runtime and simulated IMAP
         run: python3 mailguard/3.1.8/test_batch_318.py --package /tmp/mg318/MailGuard_Rspamd_3.1.8_UPDATE_SSH.zip
       - name: Include installer and reproducible sources
-        run: cp mailguard/3.1.8/{install_318.py,build_318.py,restore_batch.template.py,test_batch_318.py} /tmp/mg318/
+        run: cp mailguard/3.1.8/{install_318.py,build_318.py,restore_batch.template.py,test_batch_318.py,README.md} /tmp/mg318/
       - name: Publish CI packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: MailGuard-3.1.8-verified
           path: /tmp/mg318/

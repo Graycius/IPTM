@@ -525,6 +525,7 @@ def main():
         require(base.stat().st_size<2*1024*1024,'Dimensione base non valida')
         update,source,EXPECTED=build(base.read_bytes(),LOGIC_318)
         PACKAGE_SHA=sha(update)
+        require(PACKAGE_SHA=='fadd9d968b3bb7b8b0f4d5e344f45bac86ee15181c740e892eb1b7c1b6066aa4' and sha(source)=='00ad26ffe3a2e67403cae5b977679e4f549d05ef0ab1cafec107b7544e280841','Build diversa dai pacchetti collaudati: aggiornamento rifiutato')
         package=work/'update318.zip'
         package.write_bytes(update)
         if args.package:

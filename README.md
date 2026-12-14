@@ -135,3 +135,7 @@ actions/, modules/, assets/, extensions/, runtime/, loader/: sorgenti nativi; in
 Nuovo pacchetto cumulativo del runtime MailGuard, separato dal firewall IPTM. [Sorgenti, installer, ZIP e istruzioni](mailguard/3.1.7/README.md).
 
 Integra R6, recupero UID Gmail, riuso IMAP con verifica della revisione della casella, pausa/ripresa della coda, link Rspamd LAN/VPN e ripristino del proxy web. Per installazioni 3.1.6 originali e R6: usare esclusivamente l'installer SSH con verifica di integrità, backup e controllo dei due servizi. Gli ZIP non sono compatibili con il vecchio caricamento web. [Verifica CI](https://github.com/Graycius/IPTM/actions/runs/49390751931): 96 test sintetici, 28 controlli runtime/HTTP isolati, riproducibilità degli archivi. Candidato al rilascio, collaudo operativo DietPi/Gmail ancora richiesto. Non sostituisce automaticamente gli installer precedenti né modifica IPTM.
+
+### MailGuard 3.1.8 — ripristini a blocchi
+
+[Installazione SSH, pacchetti e risultati di verifica](mailguard/3.1.8/README.md). Candidata cumulativa: sospensione e ripresa controllata della singola casella per gruppi fino a cinque messaggi, riuso IMAP, registro durevole e gestione prudente degli esiti incerti. Nessuna modifica IPTM. Test automatici superati con IMAP simulato; collaudo sul DietPi ancora richiesto.
