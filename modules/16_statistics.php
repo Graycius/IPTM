@@ -111,6 +111,7 @@ function stats_gather(): array {
 
 
 function pg_stats() {
+    iptm_aggregate_panel();
     $G = stats_gather();
     echo '<div class=card><h2>Statistiche e grafici</h2>';
     echo '<p class=mut>Vista d\'insieme su connessioni attive, contatori delle regole e traffico (vnStat se installato). I grafici sono generati in locale (SVG), senza servizi esterni. '
@@ -232,5 +233,87 @@ function pg_stats() {
         }
     } else {
         echo '<div class=card><h3>Traffico di rete (vnStat)</h3><p class=mut>vnStat non disponibile. Installalo da <a href="?p=progs">Programmi</a> per vedere i grafici giornalieri per interfaccia.</p></div>';
+    }
+}
+
+/** Local aggregate history: a snapshot gauge, not a flow collector. */
+function iptm_aggregate_panel(): void {
+    if(($_SESSION['role']??'viewer')!=='admin')return;
+    iptm_view_start('Storico automatico · rete','Campioni aggregati ogni 5 minuti, conservazione fino a 24 ore (massimo 288). Nessun indirizzo IP o payload. Le interfacce virtuali possono contare lo stesso traffico più volte.');
+    try{
+        $raw=iptm_read_local_state(DATA_DIR.'/aggregate-observations.json',2097152,true);
+        if($raw===null){echo '<p class=mut>Campioni non ancora disponibili: verificare installazione e timer iptm-aggregate.</p>';iptm_view_end();return;}
+        $data=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
+        if(!is_array($data)||!array_is_list($data)||count($data)>288)throw new RuntimeException('Archivio non valido.');
+        $rows=[];$last=null;$previous=0;
+        foreach($data as $s){
+            if(!is_array($s)||!is_int($s['at']??null)||$s['at']<=$previous||!is_string($s['boot']??null)||!preg_match('/^[0-9a-f-]{36}$/D',$s['boot']))throw new RuntimeException('Campione non valido.');
+            foreach(['ct','max'] as $k)if(!array_key_exists($k,$s)||($s[$k]!==null&&(!is_int($s[$k])||$s[$k]<0)))throw new RuntimeException('Indicatore non valido.');
+            $i=$s['interfaces']??null;
+            if($i!==null){if(!is_array($i)||count($i)>32)throw new RuntimeException('Interfacce non valide.');foreach($i as $name=>$v)if(!preg_match('/^[A-Za-z0-9_.-]{1,15}$/D',(string)$name)||!is_array($v)||!array_is_list($v)||count($v)!==2||!is_int($v[0])||!is_int($v[1])||min($v)<0)throw new RuntimeException('Contatore non valido.');}
+            $rows[]=[date('Y-m-d H:i:s',$s['at']),$s['ct']??'Non disponibile',$s['max']??'Non disponibile',($s['ct']!==null&&$s['max']>0)?round(100*$s['ct']/$s['max'],1).'%':'—'];
+            $previous=$s['at'];$last=$s;
+        }
+        if($last===null)echo '<p>Nessun campione.</p>';
+        else{
+            if(time()-$last['at']>900||$last['at']>time()+60)echo '<p class="msg warn">Campioni non aggiornati o orologio incoerente.</p>';
+            iptm_pressure_report($data);
+            iptm_view_table(['Ora locale','Conntrack','Capacità','Occupazione'],array_reverse(array_slice($rows,-48)),'Ultimi 48 campioni');
+            if(count($data)>=2){
+                $a=$data[count($data)-2];$b=$last;$delta=[];
+                if($a['boot']===$b['boot']&&is_array($a['interfaces']??null)&&is_array($b['interfaces']??null)&&$b['at']>$a['at']){
+                    $seconds=$b['at']-$a['at'];
+                    foreach($b['interfaces'] as $name=>$now){$old=$a['interfaces'][$name]??null;if(!$old||$now[0]<$old[0]||$now[1]<$old[1])continue;$delta[]=[$name,number_format(8.0*($now[0]-$old[0])/$seconds/1000000,3),' '.number_format(8.0*($now[1]-$old[1])/$seconds/1000000,3)];}
+                }
+                if($delta)iptm_view_table(['Interfaccia','RX Mbit/s','TX Mbit/s'],$delta,'Media osservata fra gli ultimi campioni');
+                echo '<p class=mut>Delta esclusi dopo riavvio, assenza o diminuzione dei contatori. Reset invisibili o riutilizzo del nome interfaccia non sono rilevabili con certezza. Non sono misure di singoli flussi.</p>';
+            }
+        }
+    }catch(Throwable $e){iptm_view_error('Storico aggregato non disponibile o non valido.');}
+    iptm_view_end();
+}
+
+/** Reconstruct observed conntrack transitions, not continuous uptime or delivery.
+ * Two consecutive >= 85% samples trigger pressure, two <= 70% clear it.
+ * A boot change, gap, missing value or capacity change resets evidence.
+ */
+function iptm_conntrack_pressure(array $samples,int $now): array {
+    if(count($samples)>288)throw new RuntimeException('Troppi campioni.');
+    $state='unknown';$high=0;$low=0;$last=null;$events=[];$valid=0;$peak=null;
+    foreach($samples as $s){
+        if(!is_array($s)||!is_int($s['at']??null)||$s['at']<1||($last!==null&&$s['at']<=$last['at'])||!is_string($s['boot']??null))throw new RuntimeException('Campione non valido.');
+        $ct=$s['ct']??null;$max=$s['max']??null;
+        $ratio=is_int($ct)&&$ct>=0&&is_int($max)&&$max>0?100.0*$ct/$max:null;
+        $gap=$last===null||$s['boot']!==$last['boot']||$s['at']-$last['at']>900||$max!==($last['max']??null);
+        if($gap||$ratio===null){
+            if($state==='pressure')$events[]=[$s['at'],'Continuità interrotta',null];
+            $state='unknown';$high=0;$low=0;
+        }
+        if($ratio!==null){
+            $valid++;$peak=$peak===null?$ratio:max($peak,$ratio);
+            if($ratio>=85.0){
+                $high++;$low=0;
+                if($high>=2&&$state!=='pressure'){$state='pressure';$events[]=[$s['at'],'Pressione osservata',$ratio];}
+            }elseif($ratio<=70.0){
+                $low++;$high=0;
+                if($low>=2&&$state!=='normal'){
+                    if($state==='pressure')$events[]=[$s['at'],'Rientro osservato',$ratio];
+                    $state='normal';
+                }
+            }else{$high=0;$low=0;}
+        }
+        $last=$s;
+    }
+    $stale=$last===null||$now-$last['at']>900||$last['at']>$now+60;
+    return ['state'=>$stale?'unknown':$state,'stale'=>$stale,'valid'=>$valid,'peak'=>$peak,'events'=>array_slice($events,-100)];
+}
+function iptm_pressure_report(array $samples): void {
+    $r=iptm_conntrack_pressure($samples,time());
+    $labels=['normal'=>'Nella soglia di rientro','pressure'=>'Pressione osservata','unknown'=>'Non determinato'];
+    echo '<h3>Segnalazioni conntrack</h3><p><strong>'.h($labels[$r['state']]).'</strong> · '.(int)$r['valid'].' misure valide · Picco '.($r['peak']===null?'non disponibile':h(number_format($r['peak'],1).'%')).'</p>';
+    echo '<p class="mut">Due campioni consecutivi da 85% attivano la segnalazione; due al massimo al 70% la chiudono. Cambio capacità, riavvio, dato assente o intervallo oltre 15 minuti interrompono la continuità. Ricostruzione dalla finestra conservata, senza azioni sul firewall. Le notifiche di pressione e rientro si attivano separatamente in Amministrazione → Notifiche.</p>';
+    if($r['events']){
+        $rows=array_map(static fn($v)=>[date('Y-m-d H:i:s',$v[0]),$v[1],$v[2]===null?'—':number_format($v[2],1).'%'],array_reverse($r['events']));
+        iptm_view_table(['Ora locale','Evento osservato','Occupazione'],$rows,'Transizioni conntrack');
     }
 }

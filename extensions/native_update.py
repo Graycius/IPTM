@@ -693,7 +693,8 @@ def _migrate(web,archive,sha,force):
         try:
             r=subprocess.run(['/usr/bin/python3','-B',str(post),'ensure'],capture_output=True,text=True,timeout=100)
             if not r.returncode:
-                migration={'state':'completed','detail':strict_loads(r.stdout)}
+                detail=strict_loads(r.stdout)
+                migration={'state': 'completed-with-warnings' if detail.get('warnings') else 'completed','detail':detail}
             else:
                 migration={'state':'pending','detail':(r.stderr or r.stdout)[-600:]}
         except (OSError,ValueError,subprocess.TimeoutExpired) as e:
@@ -996,17 +997,23 @@ def selected_release_plan(current, previous=None, *, base=RELEASE_BASE, location
         if not VERSION_RX.fullmatch(name):continue
         row={'version':name,'allowed':False,'reason':'','bytes':0}
         if name==current:row['reason']='Release attiva'
-        elif key(name)>=key(current):row['reason']='Release futura o equivalente'
         elif name in refs:
             row['reason']='Referenziata da servizio o processo'
             row['references']=sorted(evidence.get(name,()))
+        elif key(name)>key(current) and name not in archives and not any(key(v)<key(current) for v in archives):row['reason']='Release superiore: nessuno ZIP di ripristino verificato disponibile'
+        elif key(name)==key(current):row['reason']='Release equivalente'
         elif name==previous and name not in archives:row['reason']='Ripristino precedente senza ZIP verificato'
         else:
             try:
                 fingerprint,size=forced_tree_fingerprint(item)
                 try:verified=verified_retired_tree(item)
                 except (OSError,ValueError,TypeError,UpdateError):verified=False
+                # Explicit selection may remove a safe, unreferenced stale tree,
+                # even if incomplete, when another verified rollback ZIP exists.
+                if key(name)>key(current) and not verified and not any(key(v)<key(current) for v in archives):
+                    row['reason']='Release superiore non integra: manca una copia alternativa verificata';continue
                 row.update(allowed=True,reason='Integra' if verified else 'Incompleta o modificata: rimozione forzata',fingerprint=fingerprint,bytes=size,archive=name in archives)
+                if key(name)>key(current) and name not in archives:row['reason']+=' · rollback alternativo verificato conservato'
             except (OSError,ValueError,TypeError,UpdateError) as exc:row['reason']=str(exc)
         rows.append(row)
     # If previous is unknown and no rollback archive exists, preserve newest old safe tree.
@@ -1065,7 +1072,30 @@ GUARD_MIGRATIONS={
     'iptm-network-wan-health.service': ('network_runtime.py','health-check','WAN health and route selection','After=network-online.target iptm-network-runtime.service\n','','iptm-network-runtime/transaction.json'),
     'iptm-sqm-uplink-recover.service': ('sqm_uplink.py','boot-recover','SQM uplink boot recovery','After=network-online.target\n','[Install]\nWantedBy=multi-user.target\n','iptm-sqm-uplink/state.json'),
     'iptm-sqm-reconcile-recover.service': ('sqm_uplink.py','reconcile boot-recover','SQM reconcile recovery','After=local-fs.target\n','[Install]\nWantedBy=multi-user.target\n','iptm-sqm-reconcile/state.json'),
+    'iptm-qos-adaptive.service': ('qos_engine.py','adaptive-tick','QoS adaptive RTT controller','After=network-online.target\n','[Install]\nWantedBy=multi-user.target\n','iptm-qos-engine/adaptive.json'),
+    'iptm-qos-auto-calibration.service': ('qos_engine.py','auto-tick','QoS hourly independent calibration','After=network-online.target\n','[Install]\nWantedBy=multi-user.target\n','iptm-qos-engine/auto-calibration.json'),
+    'iptm-qos-policy-restore.service': ('qos_policy.py','restore-boot','QoS DSCP boot restore','Wants=network-online.target\nAfter=network-online.target\n','[Install]\nWantedBy=multi-user.target\n','iptm-qos-policy/active.json'),
 }
+
+QOS_COMPANION_NAMES = frozenset(('iptm-qos-adaptive.service','iptm-qos-auto-calibration.service','iptm-qos-policy-restore.service'))
+
+
+def guard_unit_bytes(name, script):
+    module,operation,description,ordering,install,_state=GUARD_MIGRATIONS[name]
+    if name in QOS_COMPANION_NAMES:
+        install='NoNewPrivileges=true\n'+install
+    return GUARD_TEMPLATE.format(description=description,ordering=ordering,script=str(script),operation=operation,install=install).encode()
+
+
+def guard_state_paths(name,state_root):
+    state=GUARD_MIGRATIONS[name][-1]
+    paths=[state_root/state]
+    if name in QOS_COMPANION_NAMES:
+        # The dormant path must not take ownership of an existing topology or
+        # calibration. The verified QoS handoff is a separate transaction.
+        paths += [state_root/('iptm-qos-engine/'+n) for n in ('active.json','calibration.json','unshaped-calibration.json','handoff.json')]
+    return paths
+
 
 def dns_unit_signature(raw):
     """Recognize only the generated DNS boot unit, including older formatting.
@@ -1094,7 +1124,17 @@ def dns_unit_signature(raw):
     return result
 
 
-def guard_migration_plan(current, *, base=RELEASE_BASE, unit_dir=pathlib.Path('/etc/systemd/system'), state_root=pathlib.Path('/var/lib'), run=None, only=None):
+def guard_state_reason(name,state_root,qos_state_check=None):
+    if name in QOS_COMPANION_NAMES and qos_state_check is not None:
+        return qos_state_check(name)
+    if any(x.exists() or x.is_symlink() for x in guard_state_paths(name,state_root)):
+        if name in QOS_COMPANION_NAMES:
+            return 'Stato QoS persistente presente: adozione protetta tramite postinstall, senza cancellazione'
+        return 'Stato di recupero presente: migrazione da verificare separatamente'
+    return None
+
+
+def guard_migration_plan(current, *, base=RELEASE_BASE, unit_dir=pathlib.Path('/etc/systemd/system'), state_root=pathlib.Path('/var/lib'), run=None, only=None, qos_state_check=None):
     if run is None:run=shared_transport().capture
     if not VERSION_RX.fullmatch(current) or not verified_retired_tree(base/current):raise UpdateError('Release di destinazione non verificabile')
     check_dir(unit_dir)
@@ -1113,13 +1153,13 @@ def guard_migration_plan(current, *, base=RELEASE_BASE, unit_dir=pathlib.Path('/
             if not match:continue
             old=match[1].decode();row['from']=old
             if old==current:row['reason']='Già migrata';continue
-            if tuple(map(int,old.split('.')))>=tuple(map(int,current.split('.'))):row['reason']='Release futura';continue
             old_script=str(base/old/'extensions'/module)
-            expected=GUARD_TEMPLATE.format(description=description,ordering=ordering,script=old_script,operation=operation,install=install).encode()
+            expected=guard_unit_bytes(name,old_script)
             if raw!=expected:
                 if name!='iptm-dns-boot-recover.service' or dns_unit_signature(raw)!=dns_unit_signature(expected):
                     row['reason']='Contenuto unità diverso dal modello IPTM (direttive o ExecStart non riconosciuti)';continue
-            if (state_root/state).exists() or (state_root/state).is_symlink():row['reason']='Stato di recupero presente: migrazione da verificare separatamente';continue
+            reason=guard_state_reason(name,state_root,qos_state_check)
+            if reason:row['reason']=reason;continue
             if not (base/current/'extensions'/module).is_file():row['reason']='Driver destinazione mancante';continue
             query=run(['systemctl','show',name,'--all','--property=ActiveState,SubState,Job,FragmentPath,DropInPaths,NeedDaemonReload,ExecStart','--no-pager'],timeout=10,stdout_limit=65536,stderr_limit=16384)
             props=dict(line.split('=',1) for line in query.stdout.splitlines() if '=' in line)
@@ -1127,17 +1167,18 @@ def guard_migration_plan(current, *, base=RELEASE_BASE, unit_dir=pathlib.Path('/
             failures=[reason for ok,reason in checks if not ok]
             if failures:
                 row['reason']='; '.join(failures);continue
-            row.update(allowed=True,reason='Unità IPTM inattiva migrabile',sha256=hashlib.sha256(raw).hexdigest(),mode=stat.S_IMODE(st.st_mode),gid=st.st_gid)
+            backward=tuple(map(int,old.split('.')))>tuple(map(int,current.split('.')))
+            row.update(allowed=True,reason='Rollback: unità IPTM inattiva migrabile' if backward else 'Unità IPTM inattiva migrabile',sha256=hashlib.sha256(raw).hexdigest(),mode=stat.S_IMODE(st.st_mode),gid=st.st_gid)
         except (OSError,ValueError,TypeError,UpdateError,subprocess.TimeoutExpired) as exc:row['reason']='Verifica non riuscita: '+str(exc)[:180]
     result={'current':current,'rows':rows}
     result['sha256']=hashlib.sha256(json.dumps(result,sort_keys=True,separators=(',',':')).encode()).hexdigest()
     return result
 
 
-def migrate_guard_units(current,expected, *, base=RELEASE_BASE, unit_dir=pathlib.Path('/etc/systemd/system'), state_root=pathlib.Path('/var/lib'), backup_dir=None, run=None):
+def migrate_guard_units(current,expected, *, base=RELEASE_BASE, unit_dir=pathlib.Path('/etc/systemd/system'), state_root=pathlib.Path('/var/lib'), backup_dir=None, run=None, only=None, qos_state_check=None):
     if run is None:run=shared_transport().capture
-    options=dict(base=base,unit_dir=unit_dir,state_root=state_root,run=run)
-    plan=guard_migration_plan(current,**options)
+    options=dict(base=base,unit_dir=unit_dir,state_root=state_root,run=run,qos_state_check=qos_state_check)
+    plan=guard_migration_plan(current,only=only,**options)
     if plan['sha256']!=expected:raise UpdateError('Inventario unità cambiato: ricalcolare anteprima')
     report={'migrated':[],'errors':[],'deferred':[r for r in plan['rows'] if not r['allowed']]}
     rows=[r for r in plan['rows'] if r['allowed']]
@@ -1164,19 +1205,26 @@ def migrate_guard_units(current,expected, *, base=RELEASE_BASE, unit_dir=pathlib
             published=True
             transport.durable_replace(path,new,mode=row['mode'],group=row['gid'])
             state=GUARD_MIGRATIONS[name][-1]
-            if (state_root/state).exists() or (state_root/state).is_symlink():raise UpdateError('Stato di recupero apparso durante migrazione')
+            reason=guard_state_reason(name,state_root,qos_state_check)
+            if reason:raise UpdateError(reason)
             reload=run(['systemctl','daemon-reload'],timeout=20,stdout_limit=65536,stderr_limit=16384)
             if reload.returncode:raise UpdateError('daemon-reload fallito')
-            verify=run(['systemctl','show',name,'--all','--property=ExecStart,FragmentPath,DropInPaths,NeedDaemonReload','--no-pager'],timeout=10,stdout_limit=65536,stderr_limit=16384)
+            verify=run(['systemctl','show',name,'--all','--property=ExecStart,FragmentPath,DropInPaths,NeedDaemonReload,ActiveState,SubState,Job','--no-pager'],timeout=10,stdout_limit=65536,stderr_limit=16384)
             props=dict(line.split('=',1) for line in verify.stdout.splitlines() if '=' in line)
             target=str(base/current/'extensions'/GUARD_MIGRATIONS[name][0])
             if verify.returncode or props.get('FragmentPath')!=str(path) or props.get('DropInPaths')!='' or props.get('NeedDaemonReload')!='no' or target not in props.get('ExecStart',''):raise UpdateError('Nuovo riferimento systemd non verificato')
+            if name in QOS_COMPANION_NAMES and qos_state_check is not None and (props.get('ActiveState')!='inactive' or props.get('SubState')!='dead' or props.get('Job') not in ('','0')):raise UpdateError('Unità QoS non più inattiva dopo reload')
+            if name in QOS_COMPANION_NAMES and qos_state_check is not None:
+                reason=guard_state_reason(name,state_root,qos_state_check)
+                if reason:raise UpdateError(reason)
             report['migrated'].append(name)
         except (OSError,ValueError,TypeError,UpdateError,subprocess.TimeoutExpired,StopIteration) as exc:
             report['errors'].append(name+': '+str(exc))
             if published:
                 try:
-                    shared_transport().durable_replace(path,original,mode=row['mode'],group=row['gid'])
+                    live=shared_transport().read_regular(path,owner=0,limit=16384)
+                    if live!=new and live!=original:raise UpdateError('Unità cambiata da altro agente: backup conservato')
+                    if live!=original:shared_transport().durable_replace(path,original,mode=row['mode'],group=row['gid'])
                     if run(['systemctl','daemon-reload'],timeout=20,stdout_limit=65536,stderr_limit=16384).returncode:raise UpdateError('daemon-reload rollback fallito') from exc
                 except (OSError,ValueError,UpdateError,subprocess.TimeoutExpired) as rollback:report['errors'].append('Ripristino non verificato: '+str(rollback))
             break
@@ -1278,6 +1326,12 @@ def archive_legacy_helpers(current, expected, *, folder=pathlib.Path('/usr/local
     return report
 
 
+def combined_migration_plan(current, guard, observers):
+    plan={'current':current,'rows':guard['rows']+observers['rows'],'guard_sha256':guard['sha256'],'observer_sha256':observers['sha256']}
+    plan['sha256']=hashlib.sha256(json.dumps(plan,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    return plan
+
+
 def manual_release_cleanup(mode, expected=None, versions=()):
     if os.geteuid()!=0:raise UpdateError('Root richiesto')
     if mode not in ('preview','apply','select-preview','select-apply','migrate-preview','migrate-apply','archive-preview','archive-apply'):raise UpdateError('Modalità non valida')
@@ -1301,16 +1355,35 @@ def manual_release_cleanup(mode, expected=None, versions=()):
         if mode in ('migrate-preview','migrate-apply'):
             if (STATE/'pending.json').exists() or (STATE/'pending.json').is_symlink():raise UpdateError('Aggiornamento pendente')
             preflight_network_transactions(current)
-            if mode=='migrate-preview':return guard_migration_plan(current)
-            if not isinstance(expected,str) or not re.fullmatch(r'[a-f0-9]{64}',expected):raise UpdateError('Digest migrazione non valido')
+            if mode=='migrate-apply' and (not isinstance(expected,str) or not re.fullmatch(r'[a-f0-9]{64}',expected)):raise UpdateError('Digest migrazione non valido')
             # Preserve the global -> domain lock ordering of DNS apply. Never
             # wait for the watchdog or restart a service during unit migration.
             try:fd=shared_transport().acquire_domain_lock(pathlib.Path('/run/lock/iptm-dns-guard.lock'),nonblocking=True)
             except (OSError,ValueError) as exc:raise UpdateError('DNS Guard occupato o lock non protetto: riprovare dopo il recupero') from exc
             try:
                 preflight_network_transactions(current)
-                return migrate_guard_units(current,expected)
+                from postinstall import qos_companion_checks,observer_data
+                from observation_units import observer_maintenance_plan,migrate_observer_units
+                release=RELEASE_BASE/current
+                data=observer_data()
+                with qos_companion_checks() as check:
+                    guard=guard_migration_plan(current,qos_state_check=check)
+                    observers=observer_maintenance_plan(release,data)
+                    plan=combined_migration_plan(current,guard,observers)
+                    if mode=='migrate-preview':return plan
+                    if plan['sha256']!=expected:raise UpdateError('Inventario cambiato: ricalcolare anteprima')
+                    result=migrate_guard_units(current,guard['sha256'],qos_state_check=check)
+                if result['errors']:return result
+                # The recovery/QoS locks are no longer held while pausing observers.
             finally:os.close(fd)
+            preflight_network_transactions(current)
+            try:
+                observed=migrate_observer_units(release,data,observers['sha256'])
+                for key in ('migrated','errors','deferred'):result[key].extend(observed[key])
+                result['restarted']=observed.get('restarted',[])
+                if observed.get('backup'):result['observer_backup']=observed['backup']
+            except (OSError,ValueError,TypeError,subprocess.TimeoutExpired) as exc:result['errors'].append('Migrazione osservatori: '+str(exc)[:300])
+            return result
         archives=list_local_releases(limit=1000)
         if mode=='select-preview':return selected_release_plan(current,previous,archives=archives)
         if mode=='select-apply':return remove_selected_releases(current,previous,expected,versions,archives=archives)

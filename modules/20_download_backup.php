@@ -7,6 +7,20 @@ if (isset($_GET['dl']) && is_string($_GET['dl']) && str_starts_with($_GET['dl'],
     $dlName = preg_replace('/[^A-Za-z0-9._-]/', '', $_GET['dl']);
     header('Content-Disposition: attachment; filename="'.$dlName.'"'); echo $data; exit;
 }
+if (($_GET['dl'] ?? '') === 'ipfix-snapshot') {
+    if (($_SESSION['role'] ?? '') !== 'admin') { http_response_code(403); exit('Solo admin'); }
+    try{
+        [$rc,$raw]=priv('conns');
+        if($rc!==0||!is_string($raw))throw new RuntimeException('Conntrack non disponibile.');
+        $r=iptm_ipfix_snapshot($raw,time());
+        if(!audit('esportazione snapshot IPFIX '.$r['records'].' record'))throw new RuntimeException('Audit non disponibile.');
+    }catch(Throwable $e){http_response_code(503);exit('Snapshot IPFIX non disponibile o campione incompleto.');}
+    header('Content-Type: application/octet-stream');
+    header('Content-Disposition: attachment; filename="iptm-snapshot-'.gmdate('Ymd-His').'.ipfix"');
+    header('Cache-Control: private, no-store');header('X-Content-Type-Options: nosniff');
+    header('X-IPTM-Records: '.$r['records']);header('X-IPTM-Excluded: '.$r['excluded']);header('X-IPTM-Missing-Accounting: '.$r['missing_accounting']);
+    echo $r['data'];exit;
+}
 if (($_GET['dl'] ?? '') === 'config-bundle') {
     if (($_SESSION['role'] ?? '') !== 'admin') { http_response_code(403); exit('Solo admin'); }
     header('Content-Type: application/json; charset=utf-8'); header('Content-Disposition: attachment; filename="iptm-config-' . APP_VERSION . '.json"');

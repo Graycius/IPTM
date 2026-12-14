@@ -550,6 +550,7 @@ function iptm46_expand_compact(string $text): string {
                 if($end>=$total||$lines[$end]!=='# <<< IPTM:'.$m[1])throw new RuntimeException('Marcatore IoT compatto incompleto.');
                 $macs=[];$pred=[];$phase=0;
                 foreach(array_slice($lines,$i+1,$end-$i-1) as $r){
+                    if(str_starts_with($r,'# IPTM-RULE-ID: ')&&iptm_rule_uuid_valid(substr($r,strlen('# IPTM-RULE-ID: '))))continue;
                     if(!$phase&&preg_match('/^-A '.$parent.' -m mac --mac-source ((?:[0-9a-f]{2}:){5}[0-9a-f]{2}) -j '.preg_quote($chain,'/').'$/D',$r,$mm)){
                         if(isset($macs[$mm[1]]))throw new RuntimeException('MAC compatto duplicato.');$macs[$mm[1]]=true;continue;
                     }

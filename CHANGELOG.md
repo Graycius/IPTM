@@ -1,3 +1,181 @@
+## 7.0.0 RC50.10 (6.99.50.10)
+- Explicit optional 11th IPv4 peer field for discovery, no implicit activation. Dedicated mDNS/SSDP/WSD INPUT grants only for opted-in peers and multicast destinations or tunnel local address; narrow LAN response ports 62090–62097 on the directly connected authorized LAN router IP. Full private LAN scope and exclusive mode required. Separate opt-in unprivileged relay installed via SSH. No service starts or live firewall changes during native update. IPv4 only; no universal multicast support.
+
+## 7.0.0 RC50.9 (6.99.50.9)
+- Explicit opt-in exclusive IPv4 per-device WireGuard grants after existing security guards, with generic VPN permissions cleared on save and suppressed during compilation. Existing profiles remain legacy until selected. Per-host Internet NAT when generic MASQUERADE is enabled. Compact wizard with Internet/LAN/router choices and manual/catalog exceptions. IPv6 remains separately managed with mandatory guard. No automatic live firewall change.
+
+## 7.0.0 RC50.8 (6.99.50.8)
+- Complete rollback cleanup: explicit migration of canonical observation, IPFIX, notification, backup and retention units, with protected backup, controlled pause and restoration of active observation workers/timers. Inactive exact-template migration also supports newer-to-older versions. Preserve unknown units, transactions, running oneshots and external dependencies.
+- Explicit removal of unreferenced future release when a verified alternative older rollback ZIP remains, with fingerprint/revalidation. No automatic deletion or firewall/DNS/VPN/QoS restart.
+
+## 7.0.0 RC50.7 (6.99.50.7)
+- Editor WireGuard: schede programmi con spunte TCP/UDP per destinazione, stato Porte software separato e filtro; sincronizzazione con valori reali, duplicati e intervalli, nessun accesso aggiunto automaticamente. Rimossi esempi numerici dai placeholder e preset impliciti nei nuovi peer manuali.
+
+## 7.0.0 RC50.6 (6.99.50.6)
+- Migrazione esplicita e postinstall delle unita riconosciute anche da release numericamente superiori; conservati controlli, lock, backup e rollback. Pulizia automatica invariata; rimozione manuale di release superiori solo integre, non referenziate e con ZIP verificato.
+- Editor peer: rilevamento host AllowedIPs della interfaccia configurata, scelta LAN configurate e porte dal catalogo software per ambito. Nessun permesso aggiunto automaticamente. Liste profilo suddivise in gruppi multiport, limiti globali invariati.
+
+## 7.0.0 RC50.5 (6.99.50.5) — aggiornamento da RC50.2 originale
+- Ricostruzione dalla RC50.2 allegata, SHA-256 dcc0e67c2d907676e4f99e1ecfe6295978b20ea8f6e255c0734f4abbc0ce6ca2; nessuna RC intermedia richiesta.
+- MailGuard: catalogo amministrativo LAN TCP 8443 e 11334. Nessuna apertura automatica; abilitazione esplicita e perimetro originale preservato.
+- WireGuard: limiti TCP/UDP Internet per peer IPv4/IPv6; profili legacy a 8 campi preservati, 10 campi opzionali, preset Web/Android/Android + IoT. Nessun ACCEPT aggiunto dalle guardie. Separazione reti locali mantenuta anche con WAN condivisa. Verifica preflight su HTTPS se autorizzato, altrimenti su una porta TCP/UDP dichiarata; le protezioni generali prevalgono sulle porte opzionali. Nessuna applicazione automatica delle regole; le sessioni stabilite non cambiano.
+- IPv6 con WAN/LAN condivisa resta non supportato per l’inoltro per peer (vincolo RC50.2); nessuna disattivazione automatica. Test sul gateway necessario.
+
+## 7.0.0 RC50.2 (6.99.50.2) — Login
+- Base esclusiva RC50.1; riquadro di accesso centrato, campi a larghezza piena, layout responsive, CSS isolato. Autenticazione e generazione firewall invariate.
+
+## 7.0.0 RC50.1 (6.99.50.1) — MailGuard
+- Base esclusiva RC50 (6.99.50), nessun codice delle RC successive.
+- Nuovo profilo IPTM MailGuard nel catalogo Porte software: TCP 8443, rilevamento tramite mailguardctl o unità systemd, scope amministrativo IPv4. Nessuna abilitazione automatica; accesso VPN tramite regole dedicate.
+- Adeguamento riferimenti e validatori di versione per la revisione a quattro componenti; schema e logica delle altre applicazioni invariati.
+- Il setup MailGuard è distribuito separatamente. Non modifica IPTM; il pacchetto nativo non installa MailGuard.
+
+## 7.0.0 RC50 (6.99.50) — Tuya Device ID
+- Validazione distinta, moduli separati, telemetria da inventario, UID facoltativo per lettura singola.
+
+## 7.0.0 RC49 (6.99.49) - Tuya HTTP UI
+- Admin-only configuration, explicit HTTP risk acknowledgement, atomic private storage, authentication test and removal. Cloud HTTPS unchanged.
+
+## 7.0.0 RC48 (6.99.48) — EGRESS e LOG/DROP
+
+- Riduce le esclusioni EGRESS di destinazione eliminando soltanto reti o host completamente inclusi in un'altra esclusione nello stesso blocco RETURN; nessun ampliamento degli indirizzi autorizzati. Non modifica gli ingressi, le porte o le eccezioni SMTP.
+- Con logging feed IPv4 attivo e almeno tre liste non aggregate per direzione, ogni match IPSet salta a una catena terminale dedicata: LOG con 5/min e burst 10 condivisi per direzione, quindi DROP incondizionato. Contatori dei match per lista, prefisso IPTM-BL e blacklist individuali conservati. Minore granularità di logging; nessuna modifica al bouncer CrowdSec, a LOG-DROP generale o ai log finali.
+- Verifica contenuto e riferimenti delle catene condivise, rifiuta collisioni con regole manuali, rigenerazione transazionale. Le bozze preesistenti non vengono automaticamente applicate o migrate; rigenerare e collaudare con watchdog.
+- Collaudo statico e fixture sintetiche, non certificazione del kernel o del gateway reale.
+
+## 7.0.0 RC47 (6.99.47) — Single-NIC, VPN, DHCP, IoT
+
+- DHCP IPv4 su ingressi verificati: tuple UDP 67/68 prima dei salti alle blacklist feed IPTM; controlli anti-spoof, sospensioni e blocchi espliciti conservati.
+- NAT generico per sorgente e uscita Internet autorizzata, escluso wg0; NAT per zona esplicito conservato. Eccezione al solo blocco SMTP per peer WireGuard autorizzati.
+- Rimozione conservativa ACCEPT generati ridondanti e limiti SSH senza ingresso verificato.
+- Setup: sospensione logica IPv4 di interfacce/reti secondarie (configurazione originaria conservata; nessun link down), aggregazione MAC opzionale. Validazione precedenze e membership MAC immutabile.
+- Comando web amministrativo per disabilitare ICMP Redirect IPv4 persistenti, con backup e rollback sysctl; nomi interfaccia convenzionali.
+- Conserva coesistenza CrowdSec RC46, policy IoT, watchdog e conferma con rollback. Test statici e fixture sintetiche; collaudo kernel e rete reale richiesto.
+
+## 7.0.0 RC46 (6.99.46) — coesistenza CrowdSec durante Apply
+
+- Snapshot schema 4: ammette esclusivamente aggiunte di DROP su set CrowdSec sorgente, nella catena filter/CROWDSEC_CHAIN già esistente, con bouncer iptables attivo verificato all’avvio prova e alla conferma. La baseline originale, gli agganci, tutte le altre catene e le policy restano verificati. Non accetta rimozioni, sostituzioni o target diversi; le regole dinamiche non vengono copiate nel file di avvio.
+- Conserva la correzione IoT/DHCP RC44 e il watchdog. Ripristinare ogni prova pendente e avviarne una nuova. Collaudo sintetico, non verifica del gateway reale.
+
+## 7.0.0 RC45 (6.99.45) — conferma firewall e diagnosi drift
+
+- Impronta completa invariata; diagnosi delle catene cambiate (aggiunta, rimozione, policy, numero o ordine delle regole). I nomi sono limitati e non vengono salvati contenuti delle regole nel journal diagnostico.
+- Dopo una divergenza transitoria, fino a quattro riletture a 300 ms: servono due corrispondenze consecutive con la baseline originale; nessun rinnovo della baseline o eccezione per servizi esterni. Divergenza persistente, errore di lettura o scadenza bloccano la conferma.
+- Mantiene la correzione DHCP/IoT RC44. Non modifica compilatori, regole o watchdog. Non identifica automaticamente il processo responsabile né risolve modifiche persistenti non autorizzate.
+
+## 7.0.0 RC44 (6.99.44) — continuità IoT, base 6.0.20
+
+- Cumulativo RC43; recupera il riconoscimento DHCP delle LAN con route dirette univoche, già considerato da RC26, anche con indirizzo locale /32 esterno al prefisso dei client. Le route via gateway e quelle ambigue non autorizzano nuove interfacce. Mantiene i filtri WAN/VPN e le tuple esatte INPUT/OUTPUT UDP 67/68.
+- Compilatori isolamento IPv4/IPv6 preservati; diagnostica e Tuya RC43 mantenute. Nessun ACCEPT globale, apertura WAN, disattivazione delle protezioni o Apply automatico aggiunto.
+- Compatibilità strutturale con il parser 6.0.20; non è una certificazione del gateway o del campanello. Connettività reale e migrazione runtime da collaudare prima di Apply.
+
+## 7.0.0 RC43 (6.99.43) — Tuya without repeated QR
+
+- Direct authorized device ID query without UID, filtered battery and Wi-Fi telemetry when provided; no local keys retained. Existing authorization still required for cloud access.
+- Local before/after comparison of DHCP and neighbor observations with consistent sources, no active scanning. Manual durable device ID/MAC binding in settings; never used to generate firewall rules.
+- Admin-only actions; no cloud writes or automatic firewall openings.
+
+## 7.0.0 RC42 (6.99.42) — Tuya Cloud inventory
+
+- Administrator-only, CSRF-protected manual read-only inventory of a linked Tuya/Smart Life UID. Signed HTTPS requests, fixed regional endpoints, cursor pagination, no raw response or token retention. Cloud data is stored only in the authenticated session; the API secret can be supplied over HTTPS or provisioned in the PHP service environment (IPTM_TUYA_REGION, IPTM_TUYA_CLIENT_ID, IPTM_TUYA_CLIENT_SECRET, IPTM_TUYA_UID).
+- Local MAC candidates from DHCP/ARP/NDP and existing inventory, manual diagnostic selection; no claim that cloud IP identifies the LAN device. No device commands or firewall changes. No real cloud or target-host integration test without credentials.
+
+## 7.0.0 RC41 (6.99.41) — IoT continuity and regression diagnostics
+
+- Preserve JSON boolean switches and normalized case-variant MAC local exceptions; conflicting duplicates do not widen isolation exceptions.
+- DHCP: preserve verified shared LAN/WAN even with a stale external interface entry; exclude additional distinct Internet uplinks from DHCP rules.
+- Single-device diagnostics: resolve a unique observed MAC for an IP-only query, expose ambiguity, and report cloud/IoT port configuration hints (including Tuya TLS/MQTT), without claiming a packet verdict or opening ports automatically.
+- No automatic firewall application, no WAN inbound opening, no cloud-wide allowlist. Hardware, actual cloud traffic, updater activation and runtime migration require target testing.
+
+## 7.0.0 RC40 (6.99.40) — DHCP continuity
+
+- DHCP IPv4: combine known LAN/VLAN interfaces, exclude explicit external and VPN interfaces, validate shared uplink against local subnet.
+- Generate precise INPUT and OUTPUT UDP 67/68 tuples without requiring NEW; retain existing security restrictions and settings.
+- No automatic firewall apply or change to DHCP service/pools.
+
+# RC39 (6.99.39) - diagnostica IoT globale
+
+- Rapporto unico per tutti i dispositivi configurati o osservati: MAC, IPv4/IPv6, lease, storico locale, filtri ed eccezioni.
+- Conserva diagnosi per singolo MAC/IP; acquisizione globale degli snapshot e inventario IPSet senza chiamate ripetute per dispositivo. Limiti e omissioni espliciti.
+- Solo amministratore, sola lettura. Nessuna modifica alle policy.
+
+# RC38 (6.99.38) - diagnosi regressione IoT
+
+- Rapporto diagnostico amministratore in Zone e isolamento: lease, ARP/NDP, routing, listener DNS/DHCP, servizi, IPSet e regole attive/persistenti. Nessuna mutazione dalla diagnostica.
+- Corregge lo shadowing della funzione di ricerca nel menu laterale.
+- I compilatori IoT mantengono le stesse regole dei profili comparati con RC27. La causa della regressione sul gateway non è ancora identificata.
+
+# RC37 (6.99.37) - adozione protetta servizi QoS persistenti
+
+- Completa il passaggio del watchdog con una migrazione indipendente per i servizi accessori con riferimenti a release differenti.
+- Adozione postinstall delle unità QoS inattive riconosciute, con stati stabili verificati sotto lock del motore e della policy. Nessuna cancellazione dello stato o mutazione di qdisc/firewall.
+- Rifiuto di prove, recovery, topologie non verificate e personalizzazioni; backup unità e rollback della pubblicazione.
+
+# RC36 (6.99.36) - ciclo nativo unita systemd
+
+- Riconciliazione verificata di osservatori, notifiche e retention; nessuna attivazione implicita.
+- Inventario lifecycle delle 36 unita; protezione watchdog e personalizzazioni.
+- Migrazioni attive o non riconoscibili rinviate, nessuna cancellazione cieca.
+
+# RC35 (6.99.35) — ciclo di vita dei timer helper
+
+- Modelli nativi per devices, fqdn, lists e watch: adozione verificata delle coppie esistenti, preservando byte, pianificazione e abilitazione; coppie completamente assenti installate inattive.
+- Controlli del frammento systemd effettivo, argv, drop-in e transazioni; nessun avvio, stop o riavvio dei timer helper. Ripristino delle sole nuove unità se la verifica fallisce.
+- Migrazione dei tre servizi accessori QoS ufficiali e inattivi se non esistono journal di proprietà; verifica del modello completo e dei drop-in anche durante handoff.
+- Failover WAN legacy distinto: conservato fino al passaggio verificato al nuovo runtime.
+
+# RC34 (6.99.34) — bonifica e catalogo completo
+
+- Catalogazione delle quattro coppie helper devices, fqdn, lists e watch; ruoli distinti delle 36 unità segnalate.
+- Riferimenti a release obsolete: migrazione conservativa dei guard ufficiali inattivi con backup e rollback; unità personalizzate preservate.
+- Protezione dei backup software ancora referenziati e scansione dei percorsi systemd aggiuntivi.
+
+# RC33 (6.99.33) — revisione UI condivisa e collaudo di rendering
+
+- Navigazione, ricerca multi-parola, indice sezioni, etichette e aiuti, tabelle, notifiche, schermata accesso.
+- Conversione manuale: esclusione delle opzioni non configurabili dall’analisi ipotetica e errore leggibile senza conversione quando la configurazione base non è valida.
+- Nessuna modifica alle autorizzazioni, alla conferma o al watchdog.
+
+# RC32 (6.99.32) — catalogo unità, bonifica e interfaccia
+
+- Catalogo condiviso dei servizi osservazione e inventario separato delle unità supportate.
+- Evitata riacquisizione del lock software nel postinstall nativo; bridge legacy separato.
+- Anteprima bonifica completa, conferma monouso, gestione rinvii e layout accessibile.
+- Conservate le protezioni RC30/RC31. Nessun collaudo DietPi reale.
+
+# RC31 (6.99.31) — NAT zone, riscontro kernel e backup configurazioni host
+
+- Hairpin 1:1 multizona opt-in per reti connesse esplicitamente associate; nessun ACCEPT implicito.
+- Riscontro positivo IPSet CrowdSec per IP singolo, distinto dall’effettiva applicazione del ban.
+- Contatori: rifiuto snapshot filter incompleti e normalizzazione dell’enumerazione indipendente.
+- Archivio cifrato di configurazioni host selezionate con inventario e verifica in sola lettura; CLI root, non immagine host.
+- Mantiene le correzioni Apply/Watchdog RC30; aggiornamento da RC30. Collaudo DietPi e criteri residui aperti.
+
+# RC30 (6.99.31) — correzione transazione firewall
+
+- Lock Apply/Confirm unificato e protetto, diagnostica distinta per contesa e permessi; riparazione in-place del vecchio lock root vuoto, solo se libero e senza pending. Il guard non crea più il lock come root e non lo tronca.
+- Snapshot kernel completo e stabile dopo servizi post-Apply; ordine per catena e policy preservati, contatori e ordine di enumerazione indipendente ignorati. Due letture in conferma, ultima prima della persistenza; nessun rinnovo del riferimento in conferma.
+- Finestra di preparazione protetta anche per Fail2ban e servizi/hook post-Apply configurati. Rifiuto conservativo di modifiche reali e journal legacy. Watchdog indipendente invariato.
+- Update cumulativo da RC27/RC28/RC29. Nessun collaudo DietPi reale.
+
+# RC29 (6.99.29) — candidata interoperabilità e retention
+
+- Ricevitore locale IPFIX v10/NetFlow v9 separato, template ordinari e contatori aggregati.
+- Retention remota opt-in con lettura di ritorno della nuova copia e protezione delle sette più recenti.
+- Pianificatore rinumerazione IPv6 PD con lifetime e transizione, non attivazione.
+- Nessuna applicazione automatica delle policy; collaudo DietPi e roadmap integrale ancora aperti.
+
+# RC28 (6.99.28) — candidate di consolidamento
+
+- Contatori automatici: risoluzione delle impronte verso le regole live solo quando boot e layout coincidono; indicazione dell'intervallo osservato; dati delle regole non archiviati. Conservazione storico in caso di orologio arretrato.
+- Recupero osservatori: rifiuto journal malformati e risposte systemd ambigue.
+- Centro operativo: tabella amministrativa di stato delle unità di osservazione, IPFIX, backup e recupero; nessuna azione mutante.
+- Test aggiuntivi di regressione. Nessun deploy né chiusura dei collaudi host.
+
+# RC27 (6.99.27) - cumulative development candidate
+
+See docs/releases/post-RC25-roadmap-consolidata.md. Not a stable 7.0.0 release.
+
 ## 6.99.25 — IPTM 7.0.0 RC25
 
 - IPSet: attesa monotona limitata a 90 secondi sul lock di pubblicazione per preparazione MAC/aggregati, snapshot e cache; controllo pending durante l’attesa e dopo l’acquisizione. Nessun retry di operazioni mutanti; preservati lock, watchdog e insiemi già attivi. Verifica MAC in conferma con finestra di acquisizione di 8 secondi.

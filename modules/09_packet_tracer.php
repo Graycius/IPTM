@@ -278,3 +278,28 @@ function lab46_iptm_trace_input(array $query,array $ifaces): array {
     $p['local_ip']=$p['local_ips'][0]??'';
     return $p;
 }
+
+/** Describe only the terminal decision recorded by the independent laboratory. */
+function iptm_lab_decision(array $result): array {
+    $verdict=$result['verdict']??'';
+    $steps=$result['steps']??[];
+    $last=is_array($steps)&&$steps?end($steps):null;
+    $out=['kind'=>'none','location'=>'','position'=>null,'rule'=>'','conditional'=>!empty($result['nt'])];
+    if(!in_array($verdict,['DROP','REJECT'],true)||!is_array($last)||count($last)!==4)return $out;
+    [$table,$chain,$position,$rule]=$last;
+    if(!is_string($table)||!is_string($chain)||!is_int($position)||$position<0||!is_string($rule))return $out;
+    // Only the recorded terminal row is cited, never an inferred live rule.
+    $out['kind']=$position===0?'policy':'rule';
+    $out['location']=$table.' / '.$chain;
+    $out['position']=$position;
+    $out['rule']=$rule;
+    return $out;
+}
+
+/** Same theoretical verdict is not a proof of policy equivalence. */
+function iptm_lab_compare(array $draft,array $live): string {
+    $a=$draft['verdict']??'';
+    $b=$live['verdict']??'';
+    if(!in_array($a,['ACCEPT','DROP','REJECT'],true)||!in_array($b,['ACCEPT','DROP','REJECT'],true))return 'unknown';
+    return $a===$b?'same':'different';
+}

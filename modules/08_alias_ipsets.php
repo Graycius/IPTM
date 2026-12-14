@@ -113,7 +113,7 @@ function iptm_mac_opt_transform(array &$model): array {
     $model[$ti]['items']=$out;ksort($plan,SORT_STRING);return $plan;
 }
 function iptm_mac_opt_canonical(array $S): array {
-    $model=parse_rules(zero_skeleton());$legacy=$S;$legacy['iot_ipset_mac']=0;regen($model,$legacy);
+    $model=parse_rules(zero_skeleton());$legacy=$S;$legacy['iot_ipset_mac']=0;$legacy['_iptm47_compact_for_set']=!empty($S['iot_ipset_mac']);regen($model,$legacy);
     $plan=empty($S['iot_ipset_mac'])?[]:iptm_mac_opt_transform($model);
     return [$model,$plan];
 }

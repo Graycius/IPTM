@@ -1,3 +1,6 @@
+Syntax checks: {"Bash": 1, "JS": 12, "PHP": 54, "Python": 58}
+Native manifest: 127/127, CRC and SHA-256 OK
+OK: 6.99.50.10, 127 file verificati, nessuna modifica al sistema
 test_archive (__main__.Config.test_archive) ... ok
 test_archive_symlink (__main__.Config.test_archive_symlink) ... ok
 test_archive_tamper (__main__.Config.test_archive_tamper) ... ok
@@ -10,12 +13,12 @@ test_no_public_acl (__main__.Config.test_no_public_acl) ... ok
 test_no_public_or_wildcard (__main__.Config.test_no_public_or_wildcard) ... ok
 test_vhost_acl (__main__.Config.test_vhost_acl) ... ok
 test_vhost_loopback (__main__.Config.test_vhost_loopback) ... ok
-test_insecure_ancestor (__main__.RC25.test_insecure_ancestor) ... ok
-test_install_checks_before_apt (__main__.RC25.test_install_checks_before_apt) ... ok
-test_isolated_install_staging (__main__.RC25.test_isolated_install_staging) ... ok
-test_manifest_exact_sources (__main__.RC25.test_manifest_exact_sources) ... ok
-test_notification_unprivileged (__main__.RC25.test_notification_unprivileged) ... ok
-test_symlink_ancestor (__main__.RC25.test_symlink_ancestor) ... ok
+test_insecure_ancestor (__main__.RC5010.test_insecure_ancestor) ... ok
+test_install_checks_before_apt (__main__.RC5010.test_install_checks_before_apt) ... ok
+test_isolated_install_staging (__main__.RC5010.test_isolated_install_staging) ... ok
+test_manifest_exact_sources (__main__.RC5010.test_manifest_exact_sources) ... ok
+test_notification_unprivileged (__main__.RC5010.test_notification_unprivileged) ... ok
+test_symlink_ancestor (__main__.RC5010.test_symlink_ancestor) ... ok
 test_commit (__main__.Recovery.test_commit) ... ok
 test_duplicate_json (__main__.Recovery.test_duplicate_json) ... ok
 test_hardlink_snapshot (__main__.Recovery.test_hardlink_snapshot) ... ok
@@ -34,9 +37,11 @@ test_tampered_target (__main__.Recovery.test_tampered_target) ... ok
 test_v1_compatibility (__main__.Recovery.test_v1_compatibility) ... ok
 
 ----------------------------------------------------------------------
-Ran 34 tests in 0.658s
+Ran 34 tests in 0.713s
 
 OK
-IPTM 6.99.25 installato: http://127.0.0.1:8080/iptables-manager.php
+IPTM 6.99.50.10 installato: http://127.0.0.1:8080/iptables-manager.php
 Codice di primo accesso: sudo cat /var/lib/iptables-manager/setup-token.txt
 Da un client: ssh -L 8080:127.0.0.1:8080 UTENTE@IP_DIETPI e aprire http://127.0.0.1:8080/iptables-manager.php
+
+Offline/simulated staging only: no real DietPi installation or runtime network test.

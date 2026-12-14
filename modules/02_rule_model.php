@@ -7,8 +7,101 @@ function parse_rules(string $txt): array {
     if (count($memo)>=4) array_shift($memo);
     return $memo[$mk] = parse_rules_raw($txt);
 }
+
+/** Draft metadata only; never inject matches/comments into kernel rule syntax. */
+function iptm_rule_uuid_valid(mixed $v): bool {
+    return is_string($v)&&preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D',$v)===1;
+}
+function iptm_rule_uuid_new(): string {
+    $b=random_bytes(16);$b[6]=chr((ord($b[6])&15)|64);$b[8]=chr((ord($b[8])&63)|128);
+    $h=bin2hex($b);return substr($h,0,8).'-'.substr($h,8,4).'-'.substr($h,12,4).'-'.substr($h,16,4).'-'.substr($h,20);
+}
+
+/** UUID v5 names an exact expansion, not a mutable logical policy. */
+function iptm_generated_rule_uuid(string $family,string $table,string $section,string $raw,int $occurrence): string {
+    $namespace=hex2bin('8dc28e9a1f2c4cb79d28b18ab5b9c9b0');
+    $name=json_encode([$family,$table,$section,$raw,$occurrence],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+    $bytes=substr(sha1($namespace.$name,true),0,16);
+    $bytes[6]=chr((ord($bytes[6])&15)|80);$bytes[8]=chr((ord($bytes[8])&63)|128);
+    $h=bin2hex($bytes);return substr($h,0,8).'-'.substr($h,8,4).'-'.substr($h,12,4).'-'.substr($h,16,4).'-'.substr($h,20);
+}
+function iptm_assign_generated_rule_ids(array &$model,string $family='4',bool $all=false): void {
+    $counts=[];
+    foreach($model as &$table){
+        if(($table['k']??'')!=='table')continue;
+        $section='';
+        foreach($table['items'] as &$item){
+            if($item['t']==='c'){
+                if(preg_match('/^# >>> IPTM:(\S+)/',$item['x'],$m))$section=$m[1];
+                elseif(str_starts_with($item['x'],'# <<< IPTM:'))$section='';
+                continue;
+            }
+            if($item['t']!=='rule'||(!$all&&$section===''))continue;
+            $scope=$section===''?'ipv6-generated':$section;
+            $key=hash('sha256',json_encode([$family,$table['name'],$scope,$item['r']],JSON_THROW_ON_ERROR));
+            $counts[$key]=($counts[$key]??0)+1;
+            $item['uuid']=iptm_generated_rule_uuid($family,$table['name'],$scope,$item['r'],$counts[$key]);
+        }unset($item);
+    }unset($table);
+}
+/** Preserve every non-rule line byte-for-byte; annotate only complete generated rules. */
+function iptm_ipv6_generated_metadata(string $text): string {
+    $table='';$counts=[];$out=[];
+    foreach(explode("\n",$text) as $line){
+        if(preg_match('/^\*([a-z0-9_]+)$/D',$line,$m))$table=$m[1];
+        elseif($line==='COMMIT')$table='';
+        elseif(str_starts_with($line,'# IPTM-RULE-ID:'))continue;
+        elseif($table!==''&&preg_match('/^-A [A-Za-z0-9_.:-]{1,28}(?: .+)?$/D',$line)){
+            $key=hash('sha256',$table."\0".$line);$counts[$key]=($counts[$key]??0)+1;
+            $out[]='# IPTM-RULE-ID: '.iptm_generated_rule_uuid('6',$table,'ipv6-generated',$line,$counts[$key]);
+        }
+        $out[]=$line;
+    }
+    return implode("\n",$out);
+}
+
+function iptm_assign_manual_rule_ids(array &$model): void {
+    iptm_assign_generated_rule_ids($model);
+    $used=[];
+    foreach($model as &$table){
+        if(($table['k']??'')!=='table')continue;
+        $region=false;
+        foreach($table['items'] as &$item){
+            if($item['t']==='c'){
+                if(str_starts_with($item['x'],'# >>> IPTM:'))$region=true;
+                elseif(str_starts_with($item['x'],'# <<< IPTM:'))$region=false;
+                continue;
+            }
+            if($item['t']!=='rule')continue;
+            if($region){continue;}
+            $id=$item['uuid']??null;
+            if(!iptm_rule_uuid_valid($id)||$id[14]!=='4'||isset($used[$id])){
+                do{$id=iptm_rule_uuid_new();}while(isset($used[$id]));
+                $item['uuid']=$id;
+            }
+            $used[$id]=true;
+        }unset($item);
+    }unset($table);
+}
+/** Keep valid UUID metadata only when directly adjacent to a surviving active
+ * rule. Disabled legacy rules and orphan markers are removed as before. */
+function iptm_import_without_legacy_comments(string $draft): array {
+    $removed=0;$clean=[];$seen=[];
+    $lines=preg_split('/(?<=\n)|(?<=\r)(?!\n)/',$draft);
+    if(!is_array($lines))throw new RuntimeException('Pulizia commenti importati non riuscita');
+    foreach($lines as $i=>$line){
+        if(!preg_match('/^[ \t]*#/',$line)){$clean[]=$line;continue;}
+        if(preg_match('/^[ \t]*#[ \t]*(?:>>>|<<<)[ \t]+IPTM:/',$line)){$clean[]=$line;continue;}
+        if(preg_match('/^# IPTM-RULE-ID: ([0-9a-f-]{36})[\r\n]*$/D',$line,$m)&&iptm_rule_uuid_valid($m[1])&&!isset($seen[$m[1]])&&preg_match('/^[ \t]*(?:\[\d+:\d+\][ \t]+)?-A[ \t]+/',$lines[$i+1]??'')){
+            $seen[$m[1]]=true;$clean[]=$line;continue;
+        }
+        $removed++;
+    }
+    return ['draft'=>implode('',$clean),'removed'=>$removed];
+}
+
 function parse_rules_raw(string $txt): array {
-    $out = []; $text = []; $cur = null;
+    $out = []; $text = []; $cur = null; $pendingId=null; $used=[];
     foreach (preg_split('/\r?\n/', $txt) as $ln) {
         $t = trim($ln);
         if ($cur === null) {
@@ -16,10 +109,19 @@ function parse_rules_raw(string $txt): array {
             else $text[] = $ln;
             continue;
         }
-        if ($t === 'COMMIT') { $cur['closed'] = true; $out[] = $cur; $cur = null; continue; }
+        if ($t === 'COMMIT') { $pendingId=null; $cur['closed'] = true; $out[] = $cur; $cur = null; continue; }
+        if(str_starts_with($t,'# IPTM-RULE-ID:')){
+            $candidate=trim(substr($t,strlen('# IPTM-RULE-ID:')));
+            $pendingId=iptm_rule_uuid_valid($candidate)&&!isset($used[$candidate])?$candidate:null;
+            continue;
+        }
+        $id=$pendingId;$pendingId=null;
         if (preg_match('/^:(\S+)\s+(\S+)\s+\[\d+:\d+\]$/D', $t, $m)) $cur['items'][] = ['t' => 'chain', 'n' => $m[1], 'p' => $m[2]];
-        elseif (preg_match('/^(?:\[\d+:\d+\]\s*)?(-A\s.+)$/', $t, $m)) $cur['items'][] = ['t' => 'rule', 'r' => $m[1], 'on' => true];
-        elseif (preg_match('/^#\s?(-A\s.+)$/', $t, $m)) $cur['items'][] = ['t' => 'rule', 'r' => $m[1], 'on' => false];
+        elseif (preg_match('/^(?:\[\d+:\d+\]\s*)?(-A\s.+)$/', $t, $m)||preg_match('/^#\s?(-A\s.+)$/', $t, $m)){
+            $item=['t'=>'rule','r'=>$m[1],'on'=>!str_starts_with($t,'#')];
+            if($id!==null){$item['uuid']=$id;$used[$id]=true;}
+            $cur['items'][]=$item;
+        }
         else $cur['items'][] = ['t' => 'c', 'x' => $ln];
     }
     if ($cur !== null) $out[] = $cur;
@@ -27,13 +129,18 @@ function parse_rules_raw(string $txt): array {
     return $out;
 }
 function ser(array $m): string {
-    $L = [];
+    iptm_assign_generated_rule_ids($m);
+    $L = []; $seen=[];
     foreach ($m as $b) {
         if ($b['k'] === 'text') { foreach ($b['lines'] as $l) $L[] = $l; continue; }
         $L[] = '*' . $b['name'];
         foreach ($b['items'] as $it) {
             if ($it['t'] === 'chain') $L[] = ':' . $it['n'] . ' ' . $it['p'] . ' [0:0]';
-            elseif ($it['t'] === 'rule') $L[] = ($it['on'] ? '' : '# ') . $it['r'];
+            elseif ($it['t'] === 'rule') {
+                $id=$it['uuid']??null;
+                if(iptm_rule_uuid_valid($id)&&!isset($seen[$id])){$L[]='# IPTM-RULE-ID: '.$id;$seen[$id]=true;}
+                $L[] = ($it['on'] ? '' : '# ') . $it['r'];
+            }
             else $L[] = $it['x'];
         }
         $L[] = 'COMMIT';
@@ -149,3 +256,71 @@ function ins_index_raw(array $items, string $ch, string $pos): int {
 }
 function lint_rule(string $r): bool { return (bool)preg_match('/^-A [A-Za-z0-9_.:-]{1,28}( [^\x00-\x1f]*)?$/', $r) && stripos($r, 'COMMIT') === false; }
 
+/** Structural comparison only: preserves per-chain order and duplicate rules.
+ * Counters and standalone comments are excluded, never predicates or targets.
+ * Reject unmodelled input rather than reporting false equality.
+ */
+function iptm_revision_index(string $text): array {
+    if(strlen($text)>4194304||substr_count($text,"\n")>20000)throw new RuntimeException('Configurazione oltre i limiti del confronto.');
+    $tables=[];$table=null;
+    foreach(preg_split('/\r?\n/',$text) as $line){
+        $line=trim($line);
+        if($line===''||str_starts_with($line,'#'))continue;
+        if(preg_match('/^\*([A-Za-z0-9_]+)$/D',$line,$m)){
+            if($table!==null||isset($tables[$m[1]]))throw new RuntimeException('Tabelle duplicate o incomplete.');
+            $table=$m[1];$tables[$table]=[];continue;
+        }
+        if($line==='COMMIT'){
+            if($table===null||!$tables[$table])throw new RuntimeException('COMMIT senza tabella o tabella vuota.');
+            $table=null;continue;
+        }
+        if($table===null)throw new RuntimeException('Riga fuori tabella.');
+        if(preg_match('/^:([A-Za-z0-9_.:-]+)\s+(-|ACCEPT|DROP|REJECT)\s+\[\d+:\d+\]$/D',$line,$m)){
+            if(isset($tables[$table][$m[1]]))throw new RuntimeException('Catena duplicata.');
+            $tables[$table][$m[1]]=['policy'=>$m[2],'rules'=>[]];continue;
+        }
+        if(preg_match('/^(?:\[\d+:\d+\]\s+)?(-A\s+([A-Za-z0-9_.:-]+)(?:\s+.+)?)$/D',$line,$m)){
+            if(!isset($tables[$table][$m[2]]))throw new RuntimeException('Catena non dichiarata.');
+            $tables[$table][$m[2]]['rules'][]=$m[1];continue;
+        }
+        throw new RuntimeException('Sintassi non modellata nel confronto.');
+    }
+    if($table!==null||!isset($tables['filter'])||!$tables['filter'])throw new RuntimeException('Configurazione incompleta o filter assente.');
+    foreach(['INPUT','FORWARD','OUTPUT'] as $chain)if(!isset($tables['filter'][$chain])||$tables['filter'][$chain]['policy']==='-')throw new RuntimeException('Policy filter di base mancante.');
+    return $tables;
+}
+function iptm_revision_diff(string $before,string $after): array {
+    $a=iptm_revision_index($before);$b=iptm_revision_index($after);
+    $rows=[];$changed=0;$firstRule=static fn(array $r,int $i): string=>$r[$i]??'—';
+    foreach(array_unique(array_merge(array_keys($a),array_keys($b))) as $t){
+        $ac=$a[$t]??[];$bc=$b[$t]??[];
+        foreach(array_unique(array_merge(array_keys($ac),array_keys($bc))) as $c){
+            $old=$ac[$c]??null;$new=$bc[$c]??null;
+            if($old===$new)continue;
+            $changed++;$x=$old['rules']??[];$y=$new['rules']??[];
+            $i=0;$n=min(count($x),count($y));
+            while($i<$n&&$x[$i]===$y[$i])$i++;
+            $different=$i<count($x)||$i<count($y);
+            if(count($rows)<200)$rows[]=[$t,$c,$old['policy']??'—',$new['policy']??'—',count($x),count($y),$different?$i+1:'—',$different?$firstRule($x,$i):'—',$different?$firstRule($y,$i):'—'];
+        }
+    }
+    return ['changed'=>$changed,'rows'=>$rows,'truncated'=>$changed>count($rows)];
+}
+
+/** NAT inventory lists configured rules only; never infers reachability. */
+function iptm_nat_inventory(string $text,int $limit=200): array {
+    $tables=iptm_revision_index($text);$rows=[];$total=0;$limit=max(1,min(500,$limit));
+    foreach($tables['nat']??[] as $chain=>$data){
+        foreach($data['rules'] as $i=>$raw){
+            $total++;if(count($rows)>=$limit)continue;
+            // Keep the full exact rule; target classification only for a simple
+            // unambiguous jump token outside quoted comments.
+            preg_match_all('/"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|\S+/',$raw,$tokens);
+            $target='';foreach($tokens[0] as $idx=>$token){
+                if(in_array($token,['-j','--jump','-g','--goto'],true)){$target=$tokens[0][$idx+1]??'';break;}
+            }
+            $rows[]=[$chain,$i+1,in_array($target,['DNAT','SNAT','MASQUERADE','REDIRECT','NETMAP'],true)?$target:'Altro / catena',$raw];
+        }
+    }
+    return ['total'=>$total,'rows'=>$rows,'truncated'=>$total>count($rows)];
+}

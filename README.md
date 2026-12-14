@@ -4,25 +4,15 @@
 
 IPTM riunisce in un'unica interfaccia gli strumenti di amministrazione di un gateway basato su DietPi o Debian. Permette di preparare, analizzare e applicare configurazioni firewall IPv4 e IPv6, gestire le reti locali e configurare lo shaping del traffico tramite CAKE.
 
-[Scarica RC25 — setup completo](releases/IPTM_7.0.0_RC25_SETUP_COMPLETO.zip) · [Aggiornamento RC23/RC24 → RC25](releases/IPTM_7.0.0_RC25_UPDATE_DA_RC23_RC24.zip) · [Sorgenti RC25 (ZIP GitHub)](https://github.com/Graycius/IPTM/archive/924f74d35d7206a130b0c60d104ceb4429690061.zip) · [Cronologia delle versioni](CHANGELOG.md) · [Segnala un problema](https://github.com/Graycius/IPTM/issues)
+[Setup completo RC50.10](releases/IPTM_7.0.0_RC50.10_SETUP_COMPLETO.zip) · [Aggiornamento RC50.9 → RC50.10](releases/IPTM_RC50.10_UPDATE_DA_RC50.9.zip) · [Sorgenti RC50.10](releases/IPTM_7.0.0_RC50.10_SORGENTI.zip) · [SHA-256](releases/IPTM_RC50.10_COMPLETO_SHA256SUMS.txt) · [Cronologia](CHANGELOG.md)
 
 ![Schema dell'architettura IPTM: console web, backend, helper, kernel e integrazioni](docs/images/architecture.svg)
 
 *Diagrammi funzionali illustrativi; non sono screenshot dell'interfaccia.*
 
-## Versione corrente — 7.0.0 RC25 (6.99.25)
+## Versione corrente — 7.0.0 RC50.10 (6.99.50.10)
 
-Release candidata del 6 dicembre 2026. La RC25 consolida le modifiche RC23–RC24 e corregge la gestione della contesa durante la preparazione degli IPSet.
-
-| Area | Novità |
-| --- | --- |
-| IPSet MAC e blacklist | Attesa monotona fino a 90 secondi per il lock di pubblicazione, snapshot e cache; controllo delle transazioni pendenti prima e dopo l'acquisizione. Nessun retry delle operazioni mutanti. |
-| Diagnostica e recovery | Distinzione tra esito del probe in namespace e preparazione effettiva sull'host; codice 75 per contesa persistente; timeout PHP coordinati e budget snapshot corretto. |
-| Anti-spoofing IPv4/IPv6 | Analisi delle tabelle di routing non predefinite, sovrapposizioni e multipath; verifica dei vincoli e della precedenza prima di applicazione e conferma. |
-| Analisi semantica | Copertura conservativa mediante unioni di intervalli di porte, stati conntrack e flag TCP; evidenze per riga e segnalazione dei predicati non modellati. Nessuna eliminazione automatica delle regole. |
-| Concorrenza | Lock protetti delle bozze IPv4/IPv6, controlli del journal e delle revisioni prima della conferma. |
-
-L'aggiornamento non applica automaticamente nuove policy firewall. Per la cronologia completa consultare il [CHANGELOG](CHANGELOG.md).
+Release candidata del 14 dicembre 2026. Sorgenti e manifest allineati byte per byte alla distribuzione nativa verificata. Include i profili WireGuard per peer, il wizard semplificato, le correzioni di retention e rollback e il supporto opzionale alla discovery IPv4; il relay separato non è incluso. Le policy attive non sono applicate automaticamente dall'aggiornamento. Consultare il CHANGELOG per i limiti e le modifiche.
 
 ## Funzionalità
 
@@ -61,10 +51,10 @@ Il motore QoS configura lo shaping per upload e download e consente di impostare
 
 ## Installazione su sistema pulito
 
-Versione corrente candidata: **7.0.0 RC25 (6.99.25)**. Scaricare il [pacchetto completo](releases/IPTM_7.0.0_RC25_SETUP_COMPLETO.zip) e controllare le [impronte SHA256](releases/IPTM_7.0.0_RC25_SHA256.txt). Il pacchetto è destinato alla prima installazione su un sistema pulito.
+Versione corrente candidata: **7.0.0 RC50.10 (6.99.50.10)**. Scaricare il [pacchetto completo](releases/IPTM_7.0.0_RC50.10_SETUP_COMPLETO.zip) e controllare le [impronte SHA256](releases/IPTM_RC50.10_COMPLETO_SHA256SUMS.txt). Il pacchetto è destinato alla prima installazione su un sistema pulito.
 
 ```bash
-unzip IPTM_7.0.0_RC25_SETUP_COMPLETO.zip -d iptm-setup
+unzip IPTM_7.0.0_RC50.10_SETUP_COMPLETO.zip -d iptm-setup
 cd iptm-setup
 bash install.sh --verify-only
 sudo bash install.sh
@@ -88,17 +78,7 @@ L'installatore predispone i componenti applicativi, le dipendenze via APT, i per
 
 ## Aggiornamenti
 
-La distribuzione distingue tre archivi:
-
-| Pacchetto | Utilizzo |
-| --- | --- |
-| `UPDATE_DA_*.zip` | Aggiornamento nativo tramite la console di un'installazione esistente compatibile. |
-| [Sorgenti RC25 (ZIP GitHub)](https://github.com/Graycius/IPTM/archive/924f74d35d7206a130b0c60d104ceb4429690061.zip) | Snapshot dei sorgenti e dei file tracciati del repository, fissato al commit RC25 con README aggiornato; comprende anche i pacchetti presenti nel repository. |
-| `SETUP_COMPLETO.zip` | Prima installazione su un sistema pulito. |
-
-Per la RC25 è disponibile il [Native Update cumulativo da 6.99.23/6.99.24](releases/IPTM_7.0.0_RC25_UPDATE_DA_RC23_RC24.zip). Non utilizzare il pacchetto di prima installazione come aggiornamento web.
-
-Prima di aggiornare, salvare le configurazioni e completare eventuali transazioni di recupero pendenti. Il manifest Native Update verifica la coerenza e le impronte dei file; non equivale a una firma digitale dell'autore. Non utilizzare archivi non verificati.
+I tre ZIP hanno scopi distinti: aggiornamento nativo da RC50.9, setup completo per host pulito e sorgenti. I link in apertura puntano ai pacchetti RC50.10. Non caricare il setup come aggiornamento web. Salvare la configurazione e risolvere eventuali transazioni pendenti prima dell'update. SHA-256 verifica integrità, non autenticità.
 
 ### Diagnostica dopo l'aggiornamento
 
@@ -122,7 +102,7 @@ modules/       Moduli applicativi e viste
 runtime/       Helper e strumenti di esecuzione
 docs/images/   Diagrammi della documentazione
 installer/    Installatore, archivio nativo e verifiche offline
-releases/     Archivi RC25 e impronte SHA256
+releases/     Archivi RC50.10 e impronte SHA256
 ```
 
 ## Sicurezza e limiti

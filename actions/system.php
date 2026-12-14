@@ -56,12 +56,20 @@ case 'sec_preset': {
                 if (!v_ok($t, $v) || ($t === 'port' && $v === '')) $err[] = $k; else $S[$k] = $v;
             }
             if ($sec === 'vpn') {
+                $oldGuard=S_get();
+                if((!empty($oldGuard['wg_egress4'])||!empty($oldGuard['wg_egress6']))&&
+                    (($oldGuard['wg_egress4']??'')!==($S['wg_egress4']??'')||($oldGuard['wg_egress6']??'')!==($S['wg_egress6']??'')||($oldGuard['wg_if']??'')!==($S['wg_if']??''))&&($_POST['wg_egress_change_confirm']??null)!=='1')
+                    $err[]='Confermare esplicitamente la modifica della restrizione uscita VPN.';
                 if (!array_key_exists('wg_profiles4',$_POST)) $err[]='Campo profili VPN mancante: ricaricare il modulo.';
                 $was=iptm_wg_profiles4_enabled(S_get());
+                if(!empty($S['wg_profiles_direct'])){
+                    $S['wg_profiles_enabled']=1;
+                    $S=iptm_wg_clear_generic($S);
+                }elseif(iptm_wg_direct($oldGuard)&&($_POST['wg_profiles_disable_confirm']??null)!=='1')$err[]='Confermare esplicitamente l’uscita dalla modalità esclusiva.';
                 if (empty($S['wg_profiles_enabled']) && !empty($S['wg_profiles4'])) $err[]='Attivare i profili individuali oppure rimuoverli prima di disattivare.';
                 if ($was && !iptm_wg_profiles4_enabled($S) && ($_POST['wg_profiles_disable_confirm']??null)!=='1') $err[]='Confermare esplicitamente il ritorno alle policy VPN generali.';
             }
-            if ($sec === 'setup') $err=array_merge($err,iptm_ingress_map_errors($S));
+            if ($sec === 'setup') {try{[$effective]=iptm47_effective_network($S);$err=array_merge($err,iptm_ingress_map_errors($effective));}catch(Throwable $e){$err[]=$e->getMessage();}}
             if (!empty($S['mac_only']) && trim((string)$S['lan_nets']) === '') { $err[] = 'LAN solo per dispositivi autorizzati: indica prima le reti LAN in Base · NAT · DNS (la regola si applica a quelle reti).'; }
             if (!empty($S['mac_only']) && trim((string)$S['mac_allow']) === '') $err[] = 'mac_allow (vuoto: tutta la LAN verrebbe bloccata)';
             if (($S['ui_nets'] ?? '') !== '' && !ip_in_nets(preg_replace('/^::ffff:/', '', $_SERVER['REMOTE_ADDR'] ?? ''), $S['ui_nets'])) $err[] = 'ui_nets (non includerebbe il tuo indirizzo: resteresti fuori)';
@@ -75,9 +83,45 @@ case 'sec_preset': {
                     if (!v_ok('name', $x['name']) || !v_ok('nets', $x['src']) || strpos($x['src'], ',') !== false || $x['eport'] === '' || !v_ok('ports', $x['eport']) || strpos($x['eport'], ',') !== false || $x['ip'] === '' || !v_ok('ip', $x['ip']) || !v_ok('port', $x['tport'])) { $err[] = 'riga «' . $x['name'] . '»'; continue; }
                     $rows[] = $x;
                 }
-                if ($sec === 'forward') $S['fwd'] = $rows;
+                if ($sec === 'forward'){
+                    $S['fwd']=$rows;
+                    $raw=$_POST['nat11']??null;
+                    if(!is_string($raw)||strlen($raw)>4096)$err[]='Modulo NAT 1:1 incompleto o non valido.';
+                    else{
+                        $raw=trim($raw);
+                        $hairpin=$_POST['nat11_hairpin']??'0';
+                        if(!in_array($hairpin,['0','1','2'],true))$err[]='Indicatore hairpin non valido.';
+                        if((($S['nat11']??'')!==$raw||(int)($S['nat11_hairpin']??0)!==(int)$hairpin)&&($_POST['nat11_confirm']??null)!=='1')$err[]='Confermare esplicitamente la modifica NAT 1:1.';
+                        $S['nat11']=$raw;$S['nat11_hairpin']=(int)$hairpin;
+                        try{iptm_nat11_plan($S);}catch(Throwable $e){$err[]=$e->getMessage();}
+                    }
+                }
             }
             if ($sec === 'router') {
+                $q=$_POST['quarantine_vlan']??null;
+                if(!is_string($q)||strlen($q)>4096)$err[]='Modulo quarantena VLAN incompleto.';
+                else{
+                    $q=trim($q);
+                    if(($S['quarantine_vlan']??'')!==$q&&($_POST['quarantine_confirm']??null)!=='1')$err[]='Confermare esplicitamente la modifica della quarantena VLAN.';
+                    $S['quarantine_vlan']=$q;
+                    try{iptm_quarantine_plan($S);}catch(Throwable $e){$err[]=$e->getMessage();}
+                }
+                $timeRaw=$_POST['time_gate4']??null;
+                if(!is_string($timeRaw)||strlen($timeRaw)>8192)$err[]='Modulo limiti temporali incompleto o non valido.';
+                else{
+                    $timeRaw=trim($timeRaw);
+                    if(!empty($S['time_gate4'])&&$S['time_gate4']!==$timeRaw&&($_POST['time_gate4_confirm']??null)!=='1')$err[]='Confermare modifica dei limiti temporali esistenti.';
+                    $S['time_gate4']=$timeRaw;
+                    try{iptm_time_gate4_plan($S);}catch(Throwable $e){$err[]=$e->getMessage();}
+                }
+                $localRaw=$_POST['time_gate_local4']??null;
+                if(!is_string($localRaw)||strlen($localRaw)>8192)$err[]='Modulo limiti temporali locali incompleto o non valido.';
+                else{
+                    $localRaw=trim($localRaw);
+                    if(!empty($S['time_gate_local4'])&&$S['time_gate_local4']!==$localRaw&&($_POST['time_gate_local4_confirm']??null)!=='1')$err[]='Confermare modifica dei limiti locali esistenti.';
+                    $S['time_gate_local4']=$localRaw;
+                    try{iptm_time_gate_extended($S,4);}catch(Throwable $e){$err[]=$e->getMessage();}
+                }
                 foreach ([['svc_in', 's_in', false], ['svc_fwd', 's_fw', true]] as [$key, $pk, $fwd]) {
                     $rows = [];
                     foreach ((array)($_POST[$pk] ?? []) as $r) {
@@ -103,21 +147,24 @@ case 'sec_preset': {
                 }
             }
             if ($sec === 'access') {
-                $rows = [];
+                $rows = [];$knownAcl=iptm_acl_ids((array)($S['acl']??[]));$usedAcl=[];
                 foreach ((array)($_POST['a'] ?? []) as $r) {
                     if (!is_array($r) || !empty($r['del'])) continue;
                     $bad=false;
-                    foreach(['name','clients','from','to','custom','urls'] as $field)
+                    foreach(['name','clients','from','to','custom','urls','time_basis','active_from','active_until'] as $field)
                         if (array_key_exists($field,$r) && !is_string($r[$field])) {$bad=true;break;}
                     foreach(['days'=>array_keys(DAYS),'svc'=>array_keys(SVC)] as $field=>$allowed)
                         if(isset($r[$field])&&(!is_array($r[$field])||array_filter($r[$field],fn($v)=>!is_string($v)||!in_array($v,$allowed,true)))) {$bad=true;break;}
                     if($bad){$err[]='Criterio ACL: campi o valori non validi.';continue;}
                     $x = ['on' => empty($r['on']) ? 0 : 1, 'name' => trim((string)($r['name'] ?? '')), 'clients' => trim((string)($r['clients'] ?? '')), 'days' => array_values(array_unique((array)($r['days'] ?? []))),
                         'from' => trim((string)($r['from'] ?? '00:00')), 'to' => trim((string)($r['to'] ?? '24:00')), 'svc' => array_values(array_unique((array)($r['svc'] ?? []))),
-                        'custom' => trim((string)($r['custom'] ?? '')), 'urls' => trim((string)($r['urls'] ?? ''))];
+                        'custom' => trim((string)($r['custom'] ?? '')), 'urls' => trim((string)($r['urls'] ?? '')),
+                        'time_basis'=>trim((string)($r['time_basis']??'legacy')),'active_from'=>trim((string)($r['active_from']??'')),'active_until'=>trim((string)($r['active_until']??''))];
+                    try{iptm_acl_calendar($x);}catch(RuntimeException $e){$err[]=$e->getMessage();continue;}
                     if ($x['name'] === '' && $x['clients'] === '' && !$x['svc'] && $x['custom'] === '' && $x['urls'] === '') continue;   // riga vuota del form: non è un criterio
                     [, $bad] = acl_clients($x['clients'],$S);
                     if (!v_ok('name', $x['name']) || !v_ok('time', $x['from']) || !v_ok('time', $x['to']) || $bad) { $err[] = 'criterio «' . $x['name'] . '»' . ($bad ? ' (client non valido: ' . $bad[0] . ')' : ''); continue; }
+                    try{$x['id']=iptm_acl_assign_id(array_key_exists('id',$r)?$r['id']:'',$knownAcl,$usedAcl);}catch(RuntimeException $e){$err[]=$e->getMessage();continue;}
                     $rows[] = $x;
                 }
                 $S['acl'] = $rows;
@@ -174,6 +221,16 @@ case 'sec_preset': {
             break;
         }
         case 'strip_managed': strip_regions($M); save_model(); flash('Rimossi tutti i blocchi gestiti dalla bozza (le impostazioni restano salvate).'); break;
+        case 'redirect_disable': {
+            $back='p=setup';
+            if(($_POST['confirm_redirect_disable']??null)!=='1'||is_file(DATA_DIR.'/pending.json')||is_link(DATA_DIR.'/pending.json')){flash('Confermare la disattivazione ICMP Redirect e concludere prima ogni prova firewall.','err');break;}
+            [$rc,$out,$err]=priv('maintenance',null,['redirect-disable']);$j=json_decode($out,true);
+            if($rc===0&&is_array($j)&&!empty($j['ok'])){
+                $skipped=(array)($j['skipped_unsupported']??[]);
+                flash('ICMP Redirect IPv4: '.(int)($j['applied']??0).' parametri applicati e persistenti.'.($skipped?' Non disponibili: '.implode(', ',$skipped):''),$skipped?'warn':'ok');
+            }else flash('Disattivazione ICMP Redirect non riuscita: '.herr(trim($out.' '.$err)),'err');
+            break;
+        }
         case 'forward_sysctl': {
             if (empty($_POST['v'])) {
                 flash('Per evitare l’isolamento di LAN/VPN, la disattivazione del forwarding è consentita solo da console locale con accesso di recupero.', 'err');

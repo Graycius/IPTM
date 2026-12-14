@@ -198,7 +198,7 @@ function iptm_client_navigation_gate(string $txt, array $S, ?array $inputIfaces 
         $probeCidr=$cidr;
         if($bound===''&&$forwardingGuarded){$block='LAN→WAN: ingresso non verificato per '.$cidr.'. Associa la subnet alla scheda reale o rimuovila se non utilizzata. Nessuna applicazione consentita, anche con Forza.';break;}
         if ($bound===$wg && $wg!==$wan) {
-            if (!$vpnEnabled || (empty($S['wg_lan'])&&empty($S['wg_internet']))) {
+            if (!$vpnEnabled || (!iptm_wg_direct($S)&&empty($S['wg_lan'])&&empty($S['wg_internet']))) {
                 $warnings[]='WireGuard: '.$cidr.' non ha un profilo Internet generale; non richiesto nel preflight LAN→WAN.';continue;
             }
             $peers=iptm_vpn_networks((string)($S['wg_net']??''));
@@ -210,6 +210,7 @@ function iptm_client_navigation_gate(string $txt, array $S, ?array $inputIfaces 
             if (!$scopes) {$warnings[]='WireGuard: nessun peer autorizzato nel CIDR '.$cidr.'; nessun accesso Internet implicito.';continue;}
             // Every authorized peer scope gets its own test below.
         } else $scopes=[$cidr];
+        $profileProbes=[];if($bound===$wg&&$wg!==$wan&&iptm_wg_profiles4_enabled($S))foreach(iptm_wg_profiles4_checked($S) as $ip=>$profile)$profileProbes[$ip.'/32']=iptm_wg_internet_probe_ports($profile);
         foreach($scopes as $probeCidr) {
         [$probeIp,$probeBits]=explode('/',$probeCidr,2);
         $prefix = (int)$probeBits;
@@ -217,27 +218,29 @@ function iptm_client_navigation_gate(string $txt, array $S, ?array $inputIfaces 
         $base = (ip2long($probeIp) & $mask) & 0xffffffff;
         $src = long2ip($base | ($prefix < 31 ? 1 : 0));
         foreach (($bound===$wg && $wg!==$wan)?array_filter([$wan]):$outs as $out) {
+            foreach($profileProbes[$probeCidr]??[['tcp','443']] as [$probeProto,$probePort]) {
             $forwardAccepted = false; $returnAccepted = false;
             foreach ($bound!==''?[$bound]:array_values(array_filter($candidates,fn($i)=>!$vpnEnabled||$i!==$wg)) as $iface) {
                 // A candidate LAN interface may equal WAN on a single-NIC gateway.
                 $packet = ['flow'=>'forward','in'=>$iface,'out'=>$out,'src'=>$src,
-                           'dst'=>'1.1.1.1','proto'=>'tcp','sport'=>'55000',
-                           'dport'=>'443','state'=>'NEW','local_ips'=>[]];
+                           'dst'=>'1.1.1.1','proto'=>$probeProto,'sport'=>'55000',
+                           'dport'=>$probePort,'state'=>'NEW','local_ips'=>[]];
                 $fwd = trace_packet($model, $packet);
                 if ($fwd['verdict'] !== 'ACCEPT') continue;
                 $forwardAccepted = true;
                 $back = trace_packet($model, array_merge($packet, [
                     'in'=>$out,'out'=>$iface,'src'=>'1.1.1.1','dst'=>$src,
-                    'sport'=>'443','dport'=>'55000','state'=>'ESTABLISHED']));
+                    'sport'=>$probePort,'dport'=>'55000','state'=>'ESTABLISHED']));
                 if ($back['verdict'] === 'ACCEPT') { $returnAccepted = true; break; }
             }
             $key = $probeCidr . '|' . $out;
             if ($forwardingGuarded && (!$forwardAccepted || !$returnAccepted)) {
                 $seen[$key] = 1;
-                $block = 'LAN→WAN: bozza non sicura per ' . $probeCidr . ' → ' . $out .
+                $block = 'LAN→WAN: bozza non sicura per ' . $probeCidr . ' → ' . $out . ' (' . $probeProto . '/' . $probePort . ')' .
                     (!$forwardAccepted ? ': traffico NEW non consentito in FORWARD.' : ': risposte ESTABLISHED non consentite in FORWARD.') .
                     ' Aggiungi regole esplicite in entrambi i versi e rigenera la bozza. Nessuna applicazione consentita, anche con Forza.';
-                break 3;
+                break 4;
+            }
             }
         }
         }

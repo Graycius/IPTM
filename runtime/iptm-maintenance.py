@@ -18,7 +18,7 @@ def iptm_transport():
     if source.parent.name == 'runtime':
         module=source.parent.parent/'extensions'/'command_transport.py'
     else:
-        module=Path('/usr/local/lib/iptables-manager/web/releases/6.99.25/extensions/command_transport.py')
+        module=Path('/usr/local/lib/iptables-manager/web/releases/6.99.50.10/extensions/command_transport.py')
     if not module.is_file() or module.is_symlink():
         raise OSError('Trasporto IPTM assente o non sicuro')
     cached=getattr(iptm_capture,'_module',None)
@@ -46,7 +46,7 @@ def restore_syntax_probe(tool, path):
 
 
 DATA = pathlib.Path('/var/lib/iptables-manager')
-RETHINK_SCRIPT = pathlib.Path('/usr/local/lib/iptables-manager/web/releases/6.99.25/extensions/rethink_catalog.py')
+RETHINK_SCRIPT = pathlib.Path('/usr/local/lib/iptables-manager/web/releases/6.99.50.10/extensions/rethink_catalog.py')
 DB_CANDIDATES = [pathlib.Path('/etc/pihole/gravity.db'), pathlib.Path('/var/lib/pihole/gravity.db')]
 SYSCTL_FILE = pathlib.Path('/etc/sysctl.d/98-iptm-hardening.conf')
 BACKUP_DIR = DATA / 'backups' / 'maintenance'
@@ -671,13 +671,16 @@ def sysctl_consolidation(args):
 
 def sysctl_audit(_args): emit({'ok':True,**scan_sysctl()}); return 0
 
+# Per-interface redirect hardening is limited to zero and conventional
+# interface names; arbitrary per-interface sysctl keys are not permitted.
+REDIRECT_IF_KEY=re.compile(r'net\.ipv4\.conf\.[A-Za-z0-9_-]{1,15}\.(?:send_redirects|accept_redirects|secure_redirects)\Z')
 def validate_sysctl(lines):
     out=[]
     for n,line in enumerate(lines,1):
         m=re.fullmatch(r'([A-Za-z0-9_.]+)\s*=\s*(\S(?:.*\S)?)',line)
         if not m: raise ValueError(f'riga {n}: formato sysctl non valido')
         key,val=m.groups()
-        if not any(p.fullmatch(key) for p in SYSCTL_ALLOW): raise ValueError(f'chiave non consentita: {key}')
+        if not any(p.fullmatch(key) for p in SYSCTL_ALLOW) and not (REDIRECT_IF_KEY.fullmatch(key) and val=='0'): raise ValueError(f'chiave non consentita: {key}')
         if len(val)>128 or any(c in val for c in '\n\r\x00'): raise ValueError(f'valore non valido per {key}')
         if key.endswith(('tcp_rmem','tcp_wmem')):
             nums=val.split()
@@ -744,8 +747,8 @@ def sysctl_commit_file(path, payload):
     iptm_transport().durable_unlink(path)
 
 
-def sysctl_apply(args):
-    pairs=validate_sysctl(parse_lines(args.file));replace=getattr(args,'replace',False)
+def sysctl_apply(args, pairs=None):
+    pairs=validate_sysctl(parse_lines(args.file)) if pairs is None else validate_sysctl([f'{k}={v}' for k,v in pairs]);replace=getattr(args,'replace',False)
     if not pairs and not replace:
         emit({'ok':False,'error':'Inserisci almeno una assegnazione sysctl valida.'});return 2
     if not args.apply and replace:raise ValueError('Sostituzione richiede --apply')
@@ -785,6 +788,17 @@ def sysctl_apply(args):
     except Exception as e:
         emit({'ok':False,'error':str(e),'backup':str(backup) if backup else None});return 1
     finally:gate.__exit__(None,None,None)
+
+def redirect_disable(_args):
+    root_required()
+    names=sorted(x.name for x in pathlib.Path('/proc/sys/net/ipv4/conf').iterdir() if x.is_dir())
+    if not {'all','default'}.issubset(names) or len(names)>256:
+        raise ValueError('Inventario redirect IPv4 non disponibile o troppo grande')
+    unsupported=[x for x in names if not re.fullmatch(r'[A-Za-z0-9_-]{1,15}',x)]
+    if unsupported:
+        raise ValueError('Nomi interfaccia con sintassi sysctl speciale: '+', '.join(unsupported)+'. Nessuna modifica; usare manutenzione da console.')
+    pairs=[(f'net.ipv4.conf.{name}.{field}','0') for name in names for field in ('accept_redirects','secure_redirects','send_redirects')]
+    return sysctl_apply(argparse.Namespace(apply=True,replace=False),pairs)
 
 def sysctl_verify(_args):
     data=[]
@@ -1013,7 +1027,7 @@ def pihole_api_json(_args):
     if not password:
         # Password fetched only by the root worker: never returned to the web session.
         import importlib.util
-        credential_script=pathlib.Path('/usr/local/lib/iptables-manager/web/releases/6.99.25/extensions/pihole_credentials.py')
+        credential_script=pathlib.Path('/usr/local/lib/iptables-manager/web/releases/6.99.50.10/extensions/pihole_credentials.py')
         if credential_script.is_symlink() or not credential_script.is_file():
             raise PiholeApiError('Archivio credenziali IPTM non installato')
         st=credential_script.stat()
@@ -1565,6 +1579,7 @@ def main():
     sub.add_parser('pihole-api-json')
     pi=sub.add_parser('pihole-import'); pi.add_argument('--db'); pi.add_argument('--whitelist'); pi.add_argument('--allow-regex'); pi.add_argument('--deny-regex'); pi.add_argument('--adlists',action='append'); pi.add_argument('--apply',action='store_true')
     sub.add_parser('sysctl-audit')
+    sub.add_parser('redirect-disable')
     sy=sub.add_parser('sysctl-apply'); sy.add_argument('--file',required=True); sy.add_argument('--apply',action='store_true'); sy.add_argument('--replace',action='store_true')
     sub.add_parser('sysctl-verify')
     sub.add_parser('sysctl-consolidate-preview')
@@ -1584,6 +1599,7 @@ def main():
         if a.cmd=='pihole-import': return import_pihole(a)
         if a.cmd=='sysctl-audit': return sysctl_audit(a)
         if a.cmd=='sysctl-apply': return sysctl_apply(a)
+        if a.cmd=='redirect-disable': return redirect_disable(a)
         if a.cmd=='sysctl-verify': return sysctl_verify(a)
         if a.cmd.startswith('sysctl-consolidate-'): return sysctl_consolidation(a)
         if a.cmd=='preflight': return preflight_cli(a)

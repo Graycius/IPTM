@@ -9,10 +9,12 @@ All removed unit bytes are archived in a root-only snapshot first.
 from __future__ import annotations
 from command_transport import capture, read_private_json, durable_replace, durable_unlink, domain_lock
 import hashlib, json, os, pathlib, re, shlex, stat, subprocess, sys, time
+from observation_units import OBSERVATION_UNIT_NAMES, HELPER_JOB_NAMES
 
 STATE=pathlib.Path('/var/lib/iptm-update-cleanup')
 PENDING=pathlib.Path('/var/lib/iptm-update-recovery/pending.json')
 UNIT_DIR=pathlib.Path('/etc/systemd/system')
+EXTERNAL_UNIT_DIRS=tuple(pathlib.Path(x) for x in ('/run/systemd/system','/run/systemd/transient','/run/systemd/generator','/run/systemd/generator.early','/run/systemd/generator.late','/usr/lib/systemd/system','/lib/systemd/system'))
 LEGACY_CONFIG=pathlib.Path('/etc/iptables-manager.conf')
 # Identical stable signatures from the retired official QoS components; never
 # match arbitrary names or locally customized units by guesswork.
@@ -28,36 +30,47 @@ RETIRED_UNITS={
 }
 # Current production services are *not* legacy. They remain functional and
 # are intentionally not eligible for automatic retirement, even if disabled.
-CURRENT_UNITS=frozenset('iptm-alias-boot-recover.service iptm-antidpi-persist.service iptm-dhcp-secondary.service\niptm-dns-boot-recover.service iptm-fabric-boot-recover.service iptm-guard.service\niptm-ipset.service iptm-ipv6-recovery.service iptm-network-runtime.service\niptm-network-wan-health.service iptm-network-wan-health.timer\niptm-pihole-bind-boot.service iptm-qos-adaptive.service iptm-qos-adaptive.timer\niptm-qos-auto-calibration.service iptm-qos-auto-calibration.timer\niptm-qos-policy-restore.service iptm-qos-watchdog.service\niptm-retention.service iptm-retention.timer iptm-notification.service iptm-notification.timer iptm-sqm-calibrate.service\niptm-sqm-calibrate.timer iptm-sqm.service iptm-sqm-reconcile-recover.service\niptm-sqm-uplink-recover.service iptm-traffic-proxy.service\niptm-update-recover.service iptm-wanfo.service iptm-wanfo.timer'.split())
+CURRENT_UNITS=frozenset('iptm-alias-boot-recover.service iptm-antidpi-persist.service iptm-dhcp-secondary.service\niptm-dns-boot-recover.service iptm-fabric-boot-recover.service iptm-guard.service\niptm-ipset.service iptm-ipv6-recovery.service iptm-network-runtime.service\niptm-network-wan-health.service iptm-network-wan-health.timer\niptm-pihole-bind-boot.service iptm-qos-adaptive.service iptm-qos-adaptive.timer\niptm-qos-auto-calibration.service iptm-qos-auto-calibration.timer\niptm-qos-policy-restore.service iptm-qos-watchdog.service\niptm-retention.service iptm-retention.timer iptm-notification.service iptm-notification.timer iptm-sqm-calibrate.service\niptm-sqm-calibrate.timer iptm-sqm.service iptm-sqm-reconcile-recover.service\niptm-sqm-uplink-recover.service iptm-traffic-proxy.service\niptm-update-recover.service iptm-wanfo.service iptm-wanfo.timer'.split()) | OBSERVATION_UNIT_NAMES
+# Persistent helper entrypoints inherited from the earlier installer. They
+# are not duplicates of the aggregate/counter or rollback watchdog workers.
+HELPER_UNIT_ROLES={
+ 'iptm-devices':'Rilevamento dispositivi e notifica nuovi MAC (devices-scan)',
+ 'iptm-fqdn':'Aggiornamento IPSet associati a nomi DNS (fqdn-update)',
+ 'iptm-lists':'Aggiornamento e pubblicazione atomica liste IPSet (lists-update)',
+ 'iptm-watch':'Controlli di salute, notifiche e alert regole (watch)',
+}
+CURRENT_UNITS |= HELPER_JOB_NAMES
+# Function labels describe the shipped implementation, not live service health.
+UNIT_ROLES={
+ 'iptm-aggregate':'Statistiche aggregate di rete', 'iptm-rule-counter':'Storico contatori per regola',
+ 'iptm-antidpi-persist':'Persistenza protezioni anti-DPI', 'iptm-dns-boot-recover':'Ripristino DNS al boot',
+ 'iptm-flow-interop':'Ricevitore IPFIX/NetFlow interoperabile (UDP locale 4740)',
+ 'iptm-ipfix':'Ricevitore IPFIX IPTM (UDP locale 4739)', 'iptm-ipfix-export':'Esportazione chiusure conntrack verso IPFIX IPTM',
+ 'iptm-guard':'Ripristino e protezione firewall', 'iptm-ipset':'Ripristino IPSet',
+ 'iptm-notification':'Consegna notifiche', 'iptm-observer-recovery':'Recupero osservatori opt-in',
+ 'iptm-portable-backup':'Backup portabile cifrato opt-in', 'iptm-qos-adaptive':'Controllo QoS adattivo',
+ 'iptm-qos-auto-calibration':'Calibrazione QoS', 'iptm-qos-policy-restore':'Ripristino policy QoS',
+ 'iptm-qos-watchdog':'Watchdog indipendente rollback QoS', 'iptm-retention':'Retention dati e log',
+ 'iptm-update-recover':'Recupero aggiornamenti interrotti', 'iptm-wanfo':'Failover WAN legacy: preservato fino a transizione verificata al runtime Multi-NIC',
+ **HELPER_UNIT_ROLES,
+}
+
+def unit_role(name):
+    stem,suffix=name.rsplit('.',1)
+    role=UNIT_ROLES.get(stem,'Componente IPTM supportato')
+    return ('Pianificazione: ' if suffix=='timer' else '')+role
+
 ORPHAN_RX=re.compile(r'^iptm-[a-z0-9][a-z0-9-]{0,70}\.(?:service|timer)$')
 
 def obsolete_iptm_units():
-    """Discover orphaned IPTM systemd units with an explicit local signature.
+    """Inventory unknown IPTM names only; never authorize their retirement."""
+    # Inventory all unknown names, including custom files and symlinks. No
+    # heuristic classification can ever promote an unknown name to retirement.
+    if UNIT_DIR.is_symlink() or not UNIT_DIR.is_dir():return set()
+    return {path.name for path in UNIT_DIR.iterdir()
+            if ORPHAN_RX.fullmatch(path.name) and path.name not in CURRENT_UNITS
+            and path.name not in RETIRED_UNITS}
 
-    Never treat a name prefix alone as proof of ownership. Symlinks,
-    custom scripts, all supported units and any unusual directives are held.
-    """
-    result={}
-    if UNIT_DIR.is_symlink() or not UNIT_DIR.is_dir():return result
-    for path in UNIT_DIR.iterdir():
-        name=path.name
-        if not ORPHAN_RX.fullmatch(name) or name in CURRENT_UNITS or name in RETIRED_UNITS:
-            continue
-        if not secure_file(path) or path.stat().st_size>16384:continue
-        data=path.read_bytes()
-        if b'[Unit]' not in data or not re.search(rb'(?mi)^Description=[^\r\n]*\bIPTM\b',data):continue
-        if name.endswith('.service'):
-            starts=re.findall(rb'(?m)^ExecStart=(.+)$',data)
-            if len(starts)!=1 or not any(x in starts[0] for x in (
-                  b'/usr/local/sbin/iptm-helper',b'/usr/local/lib/iptables-manager/')):
-                continue
-            # A legacy-looking user-defined unit with arbitrary code is not ours.
-            if b'/bin/sh -c ' in starts[0] or b'/bin/bash -c ' in starts[0]:continue
-        else:
-            if not (b'OnCalendar=' in data or b'OnBootSec=' in data or b'OnUnitInactiveSec=' in data):continue
-            if b'ExecStart=' in data:continue
-        result[name]=('[Unit]','Description=IPTM')
-    return result
 
 # Backup filename candidates are only old, automatically generated copies of
 # executable software; settings, rules, credentials and named snapshots are out of scope.
@@ -88,11 +101,19 @@ def call(*args):
 
 def pending_network():
     if PENDING.exists() or PENDING.is_symlink():return 'aggiornamento non confermato'
-    for raw in ('/var/lib/iptables-manager/pending.json','/var/lib/iptm/ipv6-control/pending.json','/var/lib/iptables-manager/backups/dns-guard/pending.json'):
+    data='/var/lib/iptables-manager'
+    config=pathlib.Path('/etc/iptables-manager.web.json')
+    if config.exists() or config.is_symlink():
+        try:
+            from command_transport import read_regular,strict_json_loads
+            data=strict_json_loads(read_regular(config,owner=0,limit=65536)).get('DATA_DIR',data)
+            if not isinstance(data,str) or not re.fullmatch(r'/[A-Za-z0-9._/-]{1,200}',data) or '..' in pathlib.Path(data).parts:raise ValueError('DATA_DIR')
+        except (OSError,ValueError,TypeError,AttributeError):return 'configurazione web non verificabile'
+    for raw in sorted({data+'/pending.json',data+'/backups/dns-guard/pending.json','/var/lib/iptables-manager/pending.json','/var/lib/iptm/ipv6-control/pending.json','/var/lib/iptables-manager/backups/dns-guard/pending.json'}):
         marker=pathlib.Path(raw)
         if marker.exists() or marker.is_symlink():return 'transazione pendente: '+raw
     for raw in ('/var/lib/iptm-qos-engine/active.json','/var/lib/iptm-nm-editor/trial.json',
-                '/var/lib/iptm-network-runtime/transaction.json',
+                '/var/lib/iptm-network-runtime/transaction.json','/var/lib/iptm-fabric-runtime/fabric-trial.json',
                 '/var/lib/iptm-sqm-uplink/state.json','/var/lib/iptm-sqm-reconcile/state.json'):
         path=pathlib.Path(raw)
         if not path.exists() and not path.is_symlink():continue
@@ -100,7 +121,7 @@ def pending_network():
         try:data=read_private_json(path)
         except (OSError, ValueError, UnicodeError):return 'journal incompleto: '+raw
         if not isinstance(data,dict):return 'journal non valido: '+raw
-        if data.get('state') in ('pending','applying','rolling-back','rollback-failed','reconciling','recovery_required') or data.get('status') in ('pending','applying','rolling-back','rollback-failed','reconciling','recovery_required'):
+        if data.get('state') in ('pending','applying','rolling-back','rollback-failed','rollback-incomplete','reconciling','recovery_required') or data.get('status') in ('pending','applying','rolling-back','rollback-failed','rollback-incomplete','reconciling','recovery_required'):
             return 'transazione rete attiva: '+raw
     return None
 
@@ -108,12 +129,27 @@ def externally_referenced_unit(name, permitted_refs=frozenset()):
     # A disabled service may still be launched by another active timer/unit.
     # A custom reference means the unit is not proven redundant.
     try:
-        for link in UNIT_DIR.rglob('*'):
-            if link.name==name and link.is_symlink():return True
-            if link.is_symlink() or not link.is_file() or link.name==name or link.name in permitted_refs:continue
-            if link.stat().st_size>32768:continue
-            if link.suffix not in ('.service','.timer','.socket','.path','.target'):continue
-            if name.encode() in link.read_bytes():return True
+        # Search other systemd load paths on the host as well as /etc. Avoid
+        # scanning host paths in isolated test fixtures.
+        roots=(UNIT_DIR,*EXTERNAL_UNIT_DIRS) if UNIT_DIR==pathlib.Path('/etc/systemd/system') else (UNIT_DIR,)
+        seen=set();count=0
+        for root in roots:
+            if not root.exists():continue
+            canonical=root.resolve()
+            if canonical in seen:continue
+            seen.add(canonical)
+            for link in root.rglob('*'):
+                count+=1
+                if count>30000:return True
+                if link.name==name and (link.is_symlink() or link!=UNIT_DIR/name):return True
+                if link.is_symlink():
+                    if pathlib.Path(os.readlink(link)).name==name:return True
+                    continue
+                if link.name==name+'.d' and link.is_dir():return True
+                if not link.is_file() or link==UNIT_DIR/name or (link.parent==UNIT_DIR and link.name in permitted_refs):continue
+                if link.suffix not in ('.service','.timer','.socket','.path','.target','.conf'):continue
+                if link.stat().st_size>1048576:return True
+                if name.encode() in link.read_bytes():return True
         if name.endswith('.service'):
             timer=name[:-8]+'.timer'
             if (UNIT_DIR/timer).exists() or (UNIT_DIR/timer).is_symlink():
@@ -124,6 +160,27 @@ def externally_referenced_unit(name, permitted_refs=frozenset()):
     except (OSError, PermissionError, CleanupError):return True
     return False
 
+def legacy_signature(name,content):
+    """Only a single known legacy action, not incidental strings/comments."""
+    try:text=content.decode('utf-8','strict')
+    except UnicodeError:return False
+    lines=[line.strip() for line in text.splitlines() if line.strip()]
+    if any(line.endswith('\\') for line in lines):return False
+    directives=[line for line in lines if not line.startswith(('#',';','['))]
+    keys=[line.partition('=')[0] for line in directives]
+    if len(set(keys))!=len(keys):return False
+    if any(key.startswith('Exec') and key!='ExecStart' for key in keys):return False
+    if any(key in keys for key in ('Environment','EnvironmentFile','RootDirectory','RootImage','OnFailure','OnSuccess','Also','Alias')):return False
+    desc=[line for line in directives if line.startswith('Description=')]
+    starts=[line for line in directives if line.startswith('ExecStart=')]
+    if name=='qos.service':
+        return desc==['Description=QoS Adattivo CAKE su bond0'] and len(starts)==1 and bool(re.fullmatch(r'ExecStart=/sbin/tc qdisc replace dev bond0 root cake(?: [A-Za-z0-9._/-]+)*',starts[0]))
+    if name in ('iot-warden.service','iot_warden.service','iptm-iot-warden.service'):
+        return desc==[RETIRED_UNITS[name][0]] and starts==['ExecStart=/root/iot_warden.sh']
+    # The cache proxy was retired before the native distribution. Its original
+    # templates are not shipped; a comment/description alone is not proof.
+    return False
+
 def inspect_unit(name,markers,permitted_refs=frozenset()):
     path=UNIT_DIR/name
     if not path.exists() and not path.is_symlink():return None
@@ -131,6 +188,8 @@ def inspect_unit(name,markers,permitted_refs=frozenset()):
     if not secure_file(path):return record
     content=path.read_bytes()
     if len(content)>16384 or not all(x.encode() in content for x in markers):return record
+    if not legacy_signature(name,content):
+        record['reason']='modello storico non riconosciuto integralmente';return record
     if externally_referenced_unit(name,permitted_refs):
         record['reason']='riferimento systemd esterno non migrato';return record
     if any(term in content for term in (b'ExecStartPre=',b'ExecStartPost=',b'ExecStopPost=',
@@ -143,12 +202,18 @@ def inspect_unit(name,markers,permitted_refs=frozenset()):
         record['reason']='impossibile verificare systemd';return record
     # A zero-returning one-shot can show inactive while it has a queued job:
     # use systemctl show too; uncertainty always means preserve.
-    props=call('systemctl','show',name,'--property=ActiveState,SubState,Job','--no-pager')
+    try:props=call('systemctl','show',name,'--property=LoadState,FragmentPath,DropInPaths,ActiveState,SubState,Job,UnitFileState,RequiredBy,WantedBy,BoundBy,TriggeredBy,NeedDaemonReload','--no-pager')
+    except CleanupError:
+        record['reason']='proprietà systemd non verificabili';return record
     values=dict(x.split('=',1) for x in props.stdout.splitlines() if '=' in x)
     if (props.returncode or active not in ('inactive','failed') or
-        enabled not in ('disabled','masked','static','not-found') or
+        enabled!='disabled' or values.get('UnitFileState')!='disabled' or
+        values.get('LoadState')!='loaded' or values.get('FragmentPath')!=str(path) or
+        values.get('DropInPaths')!= '' or values.get('NeedDaemonReload')!='no' or
+        values.get('SubState') not in ('dead','failed') or
+        any(values.get(k) is None or any(ref not in permitted_refs for ref in values[k].split()) for k in ('RequiredBy','WantedBy','BoundBy','TriggeredBy')) or
         values.get('ActiveState') not in ('inactive','failed') or
-        values.get('Job','') not in ('','0')):
+        values.get('Job') not in ('','0')):
         record['reason']='servizio attivo, pianificato o non classificabile ('+active+'/'+enabled+')'
         return record
     # A timer must not be retired while its paired service is active.
@@ -178,6 +243,16 @@ def backup_candidates(now=None):
                 if now-file.stat().st_mtime < 30*86400 or file.stat().st_size > 16*1024*1024:continue
                 results.append({'file':str(file),'sha256':hashlib.sha256(file.read_bytes()).hexdigest(),
                                 'mode':file.stat().st_mode & 0o777,'gid':file.stat().st_gid,'size':file.stat().st_size})
+    if results:
+        from native_update import scan_reference_sources,release_locations,UpdateError
+        tokens={item['file']:os.fsencode(pathlib.Path(item['file']).name) for item in results}
+        referenced=set()
+        def inspect(content,source):
+            for name,token in tokens.items():
+                if str(source)!=name and token in content:referenced.add(name)
+        try:scan_reference_sources(release_locations(),inspect)
+        except (OSError,ValueError,UpdateError):return []
+        results=[item for item in results if item['file'] not in referenced]
     return sorted(results,key=lambda x:x["file"])
 
 def disabled_iot_post_script():
@@ -223,6 +298,10 @@ def plan():
             if paired in linked:
                 entry=inspect_unit(name,markers,frozenset([paired]))
         if entry is not None:entries.append(entry)
+    for name in sorted(CURRENT_UNITS):
+        path=UNIT_DIR/name
+        if path.exists() or path.is_symlink():
+            entries.append({'unit':name,'action':'current','reason':('Failover WAN legacy: conservato fino a transizione verificata' if name in ('iptm-wanfo.service','iptm-wanfo.timer') else 'Unità IPTM supportata: esclusa dalla bonifica') if secure_file(path) else 'Nome supportato: file non verificato, conservato','role':unit_role(name)})
     for name in sorted(unidentified):
         entries.append({"unit":name,"action":"preserve","reason":"unità IPTM non catalogata: verifica manuale necessaria"})
     if blocker:
@@ -234,7 +313,8 @@ def plan():
     conversions=[{k:v for k,v in conversion.items() if k!='replacement'}] if conversion else []
     summary={'entries':entries,'old_software_backups':backups,
              'configuration_conversions':conversions,'blocked':blocker,
-             'removable':[e['unit'] for e in entries if e['action']=='retire']}
+             'removable':[e['unit'] for e in entries if e['action']=='retire'],
+             'current':[e['unit'] for e in entries if e['action']=='current']}
     fingerprint=json.dumps(summary,sort_keys=True,separators=(',',':')).encode()
     return dict({'ok':True,'sha256':hashlib.sha256(fingerprint).hexdigest()},**summary)
 
@@ -264,7 +344,8 @@ def run(expected=None):
         eligible=[e for e in before['entries'] if e['action']=='retire']
         stale=before['old_software_backups']
         config=disabled_iot_post_script()
-        if config and before['configuration_conversions'] != [{k:v for k,v in config.items() if k!='replacement'}]:
+        actual_conversions=[{k:v for k,v in config.items() if k!='replacement'}] if config else []
+        if before['configuration_conversions'] != actual_conversions:
             raise CleanupError('Configurazione modificata durante la scansione')
         if not eligible and not stale and not config:
             report={'ok':True,'state':'clean','retired':[],'archived':[], 'preserved':preserved,
@@ -302,6 +383,9 @@ def run(expected=None):
             snapshot.append({'source':str(src),'copy':config_backup.name,'sha256':config['sha256'],
                              'mode':config['mode'],'gid':config['gid']})
         atomic_json(folder/'manifest.json',{'version':1,'files':snapshot,'created':int(time.time()),'status':'prepared'})
+        # Abort before mutation if a transaction began while preparing the backup.
+        blocker=pending_network()
+        if blocker:raise CleanupError('Bonifica rinviata: '+blocker)
         # Reverify systemd immediately before removal; never stop an active service.
         changed=[];converted=[];did_convert=False
         try:
@@ -343,8 +427,11 @@ def run(expected=None):
                     durable_replace(src,(folder/original['copy']).read_bytes(),mode=original['mode'],group=original['gid'],create_only=True)
             call('systemctl','daemon-reload')
             raise
+        still_eligible={item['file']:item['sha256'] for item in backup_candidates()} if stale else {}
         for item in stale:
             src=pathlib.Path(item['file'])
+            if still_eligible.get(item['file'])!=item['sha256']:
+                preserved.append(str(src));continue
             match=next((x for x in snapshot if x['source']==str(src)),None)
             if match is None:continue
             if secure_file(src) and hashlib.sha256(src.read_bytes()).hexdigest()==item['sha256']:
@@ -362,11 +449,20 @@ def main():
     if sys.argv[1:]==['scan']:return plan()
     if sys.argv[1:]==['apply']:return run()
     if len(sys.argv)==3 and sys.argv[1]=='retire' and re.fullmatch(r'[a-f0-9]{64}',sys.argv[2]):
+        # The privileged helper already holds the global software lock across exec.
+        # Do not acquire it again here; the domain lock in run() is separate.
         return run(sys.argv[2])
     if sys.argv[1:]==['report']:
         target=STATE/'last.json'
         if not secure_file(target):return {'ok':True,'state':'not-run'}
-        return json.loads(target.read_text())
+        report=json.loads(target.read_text())
+        # Historical reports may predate the catalog. Keep the report and snapshot
+        # untouched on disk, but label known names accurately at presentation time.
+        if isinstance(report,dict) and isinstance(report.get('preserved_reasons'),dict):
+            report['preserved_reasons']={name:('Unità IPTM supportata: esclusa dalla bonifica' if name in CURRENT_UNITS and isinstance(why,str) and 'non catalogata' in why.lower() else why)
+                for name,why in report['preserved_reasons'].items()}
+            report['current']=[name for name in report['preserved_reasons'] if name in CURRENT_UNITS]
+        return report
     raise CleanupError('uso: scan | apply | retire SHA256 | report')
 
 if __name__=='__main__':

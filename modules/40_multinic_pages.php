@@ -79,6 +79,7 @@ function iptm_multinic_input(): array {
     return ['backend'=>(string)($_POST['backend']??''), 'strategy'=>(string)($_POST['strategy']??''), 'nics'=>$rows, 'fabric'=>iptm_fabric_post()];
 }
 function pg_multinic(): void {
+    iptm_routing_panel();
     $ro=($_SESSION['role']??'viewer')!=='admin';
     [$rc,$out,$err]=priv('multi-nic',null,['status']);
     $status=$rc===0?json_decode($out,true):null;
@@ -298,4 +299,272 @@ function pg_multinic(): void {
     echo '</div></div></section>';
     echo '</div>'; // Removed obsolete advanced-network shortcuts card.
 
+}
+
+/** Bounded iproute2 JSON formatting. Unknown selectors remain visible as JSON. */
+function iptm_routing_rows(string $json,int $limit=200): array {
+    if(strlen($json)>1048576)throw new RuntimeException('Dump routing oltre il limite.');
+    $items=json_decode($json,true,32,JSON_THROW_ON_ERROR);
+    if(!is_array($items)||!array_is_list($items))throw new RuntimeException('Dump routing non valido.');
+    $rows=[];$limit=max(1,min(500,$limit));
+    foreach($items as $item){
+        if(!is_array($item)||!$item||array_is_list($item))throw new RuntimeException('Elemento routing non valido.');
+        if(count($rows)>=$limit)continue;
+        $field=static function(string $key)use($item): string{
+            $v=$item[$key]??null;
+            return is_string($v)||is_int($v)?(string)$v:'—';
+        };
+        $rows[]=[$field('priority'),$field('table'),$field('dst'),$field('dev'),$field('gateway'),$field('metric'),json_encode($item,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)];
+    }
+    return ['total'=>count($items),'rows'=>$rows,'truncated'=>count($items)>count($rows)];
+}
+
+/** Offline network candidate compiler. Never calls ip, systemctl or a privileged helper. */
+function iptm_plan_iface(mixed $v): string {
+    if(!is_string($v)||!preg_match('/^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$/D',$v)||$v==='lo')throw new InvalidArgumentException('Interfaccia non valida.');
+    return $v;
+}
+function iptm_plan_ip(mixed $v,int $family): string {
+    if(!is_string($v)||strlen($v)>64||!filter_var($v,FILTER_VALIDATE_IP,$family===4?FILTER_FLAG_IPV4:FILTER_FLAG_IPV6))throw new InvalidArgumentException('Indirizzo IP non valido.');
+    return inet_ntop(inet_pton($v));
+}
+function iptm_plan_prefix(mixed $v,int $family,bool $strict=true): array {
+    if(!is_string($v)||strlen($v)>80||!preg_match('~^([^/]+)/([0-9]{1,3})$~D',$v,$m))throw new InvalidArgumentException('Prefisso CIDR non valido.');
+    $ip=iptm_plan_ip($m[1],$family);$p=(int)$m[2];$max=$family===4?32:128;
+    if($p<1||$p>$max)throw new InvalidArgumentException('Lunghezza prefisso non valida.');
+    $b=inet_pton($ip);$network=$b;
+    for($i=0;$i<strlen($b);$i++){$bits=max(0,min(8,$p-8*$i));$mask=$bits===0?0:(255<<(8-$bits))&255;$network[$i]=chr(ord($b[$i])&$mask);}
+    if($strict&&$network!==$b)throw new InvalidArgumentException('Usare il prefisso di rete canonico, non un indirizzo host.');
+    return [$network,$p,$ip];
+}
+function iptm_plan_in_prefix(string $ip,string $network,int $p): bool {
+    $b=inet_pton($ip);if($b===false||strlen($b)!==strlen($network))return false;
+    for($i=0;$i<strlen($b);$i++){
+        $bits=max(0,min(8,$p-8*$i));if(!$bits)break;
+        $mask=(255<<(8-$bits))&255;
+        if((ord($b[$i])&$mask)!==(ord($network[$i])&$mask))return false;
+    }return true;
+}
+function iptm_plan_unicast(string $ip,int $family,bool $linkLocal=false): bool {
+    $b=inet_pton($ip);
+    if($family===4){$a=ord($b[0]);return $a>0&&$a!==127&&$a<224&&!($a===169&&ord($b[1])===254);}
+    $a=ord($b[0]);$c=ord($b[1]);
+    return ($a&0xe0)===0x20||($a&0xfe)===0xfc||($linkLocal&&$a===0xfe&&($c&0xc0)===0x80);
+}
+function iptm_plan_fields(array $row,array $keys): void {
+    if(array_is_list($row)||array_diff(array_keys($row),$keys)||array_diff($keys,array_keys($row)))throw new InvalidArgumentException('Campi non previsti o mancanti.');
+}
+function iptm_plan_pd(array $config): array {
+    iptm_plan_fields($config,['prefix','wan','segments']);
+    [$network,$bits]=iptm_plan_prefix($config['prefix'],6);
+    if($bits<32||$bits>64||!iptm_plan_unicast(inet_ntop($network),6)||((ord($network[0])&0xe0)!==0x20))throw new InvalidArgumentException('PD: usare un prefisso globale /32–/64.');
+    $wan=iptm_plan_iface($config['wan']);$segments=$config['segments'];
+    if(!is_array($segments)||!array_is_list($segments)||count($segments)<1||count($segments)>64)throw new InvalidArgumentException('PD: da 1 a 64 segmenti.');
+    $used=[];$interfaces=[];$rows=[];
+    foreach($segments as $segment){
+        if(!is_array($segment))throw new InvalidArgumentException('PD: segmento non valido.');
+        iptm_plan_fields($segment,['interface','id']);
+        $iface=iptm_plan_iface($segment['interface']);$id=$segment['id'];
+        if(!is_string($id)||!preg_match('/^[0-9a-fA-F]{1,8}$/D',$id))throw new InvalidArgumentException('PD: ID sottorete esadecimale fino a 8 cifre.');
+        $slot=hexdec($id);$max=2**(64-$bits);
+        if($slot>=$max||isset($used[(string)$slot])||isset($interfaces[$iface])||$iface===$wan)throw new InvalidArgumentException('PD: ID o interfaccia duplicata/fuori prefisso.');
+        $used[(string)$slot]=true;$interfaces[$iface]=true;
+        $prefix=$network;
+        for($bit=63;$bit>=$bits;$bit--){
+            $offset=63-$bit;if((intdiv((int)$slot,2**$offset)%2)===1){$i=intdiv($bit,8);$prefix[$i]=chr(ord($prefix[$i])|(1<<(7-$bit%8)));}
+        }
+        $router=$prefix;$router[15]=chr(1);
+        $rows[]=[$iface,dechex((int)$slot),inet_ntop($prefix).'/64',inet_ntop($router).'/64'];
+    }
+    $out=[];
+    $wanFragment="[Network]\nDHCP=ipv6\nIPv6AcceptRA=yes\n\n[DHCPv6]\nPrefixDelegationHint=::/".$bits."\n";
+    $out[]=[$wan,'WAN','','',$wanFragment];
+    foreach($rows as $row){
+        [$iface,$id,$prefix,$router]=$row;
+        $fragment="[Network]\nIPv6SendRA=yes\nDHCPPrefixDelegation=yes\n\n[DHCPPrefixDelegation]\nUplinkInterface=".$wan."\nSubnetId=0x".$id."\nAssign=yes\nAnnounce=yes\nToken=::1\n";
+        $out[]=[$iface,$id,$prefix,$router,$fragment];
+    }
+    return ['rows'=>$out,'headers'=>['Interfaccia','ID stabile','Prefisso /64','Gateway proposto','Frammento networkd candidato'],'notice'=>'Frammenti per systemd-networkd da integrare nelle configurazioni esistenti, non file da installare alla cieca. Non avvia DHCPv6-PD, non pubblica RA e non modifica il firewall. DHCP=ipv6 non preserva automaticamente un profilo DHCPv4: adeguare al gestore reale. Rinnovo e lifetime richiedono transazione firewall coordinata.'];
+}
+/** Offline renumbering candidate. No lease acquisition, no RA or firewall writes. */
+function iptm_plan_pd_transition(array $config): array {
+    iptm_plan_fields($config,['old_prefix','new_prefix','wan','segments','old_valid_seconds','new_preferred_seconds','new_valid_seconds','grace_seconds']);
+    foreach(['old_valid_seconds','new_preferred_seconds','new_valid_seconds','grace_seconds'] as $k){
+        if(!is_int($config[$k])||$config[$k]<0||$config[$k]>2592000)throw new InvalidArgumentException('PD: durata da 0 a 2592000 secondi.');
+    }
+    if($config['new_valid_seconds']===0||$config['new_preferred_seconds']===0||$config['new_preferred_seconds']>$config['new_valid_seconds'])throw new InvalidArgumentException('PD: lifetime nuovo non valido.');
+    $base=['wan'=>$config['wan'],'segments'=>$config['segments']];
+    $old=iptm_plan_pd($base+['prefix'=>$config['old_prefix']]);
+    $new=iptm_plan_pd($base+['prefix'=>$config['new_prefix']]);
+    $oldBy=[];$newBy=[];
+    foreach(array_slice($old['rows'],1) as $r)$oldBy[$r[2]]=$r[0];
+    foreach(array_slice($new['rows'],1) as $r)$newBy[$r[2]]=$r[0];
+    foreach($oldBy as $prefix=>$iface){if(isset($newBy[$prefix])&&$newBy[$prefix]!==$iface)throw new InvalidArgumentException('PD: sovrapposizione fra segmenti vecchi e nuovi.');}
+    $grace=min($config['old_valid_seconds'],$config['grace_seconds'],$config['new_valid_seconds']);
+    $rows=[];
+    foreach(array_slice($new['rows'],1) as $r){
+        $rows[]=[$r[0],$r[2],'Nuovo / rinnovato',$config['new_preferred_seconds'],$config['new_valid_seconds'],'Candidato: includere nel set della zona'];
+    }
+    foreach(array_slice($old['rows'],1) as $r){
+        if(isset($newBy[$r[2]]))continue;
+        $rows[]=[$r[0],$r[2],$grace?'Deprecato':'Scaduto',0,$grace,$grace?'Candidato: mantenere solo durante transizione':'Candidato: rimuovere dalla zona'];
+    }
+    return ['rows'=>$rows,'headers'=>['Interfaccia','Prefisso /64','Stato candidato','Preferred (s)','Valid (s)','Azione proposta firewall'],'notice'=>'Piano relativo ai lifetime forniti manualmente. Non verifica lease ISP, routing o raggiungibilità del vecchio prefisso. Prima di pubblicare RA occorre confermare la proprietà e la raggiungibilità dei prefissi e applicare atomicamente la policy per ciascuna zona. Nessuna modifica persistente; la scadenza effettiva non è automatizzata.'];
+}
+function iptm_plan_vrrp(array $config): array {
+    iptm_plan_fields($config,['family','interface','node_a','node_b','vip','vrid']);
+    $family=$config['family'];if(!in_array($family,[4,6],true))throw new InvalidArgumentException('Famiglia VRRP non valida.');
+    $iface=iptm_plan_iface($config['interface']);$a=iptm_plan_ip($config['node_a'],$family);$b=iptm_plan_ip($config['node_b'],$family);
+    [$network,$bits,$vip]=iptm_plan_prefix($config['vip'],$family,false);
+    if($bits>($family===4?30:64)||count(array_unique([$a,$b,$vip]))!==3)throw new InvalidArgumentException('VRRP: indirizzi distinti e rete condivisa obbligatori.');
+    foreach([$a,$b,$vip] as $x){
+        if(!iptm_plan_unicast($x,$family)||!iptm_plan_in_prefix($x,$network,$bits)||inet_pton($x)===$network)throw new InvalidArgumentException('VRRP: indirizzo non valido o fuori subnet VIP.');
+        if($family===4&&((ip2long($x)|((1<<(32-$bits))-1))===ip2long($x)))throw new InvalidArgumentException('VRRP: broadcast non ammesso.');
+    }
+    $id=$config['vrid'];if(!is_int($id)||$id<1||$id>255)throw new InvalidArgumentException('VRRP: VRID da 1 a 255.');
+    // Both nodes BACKUP, no preemption, no scripts, no inline secrets.
+    $render=static function($local,$peer,$priority)use($iface,$family,$vip,$bits,$id){
+        return "vrrp_instance IPTM_".$family."_".$id." {\n    state BACKUP\n    interface ".$iface."\n    version 3\n    virtual_router_id ".$id."\n    priority ".$priority."\n    advert_int 1\n    nopreempt\n    unicast_src_ip ".$local."\n    check_unicast_src\n    unicast_peer {\n        ".$peer."\n    }\n    virtual_ipaddress {\n        ".$vip."/".$bits." dev ".$iface."\n    }\n}\n";
+    };
+    return ['rows'=>[['Nodo A',$render($a,$b,150)],['Nodo B',$render($b,$a,100)]],'headers'=>['Nodo','Frammento Keepalived candidato'],'notice'=>'Non installato né avviato. VRRP non replica conntrack, non garantisce fencing o assenza split-brain. Richiede NIC realmente distinte, peer autenticati a livello rete, verifica VRID e test su due nodi.'];
+}
+function iptm_plan_pbr6(array $config): array {
+    iptm_plan_fields($config,['source','lan','wan','gateway','table','priority']);
+    [$net,$bits]=iptm_plan_prefix($config['source'],6);
+    $source=inet_ntop($net).'/'.$bits;$lan=iptm_plan_iface($config['lan']);$wan=iptm_plan_iface($config['wan']);
+    $gateway=iptm_plan_ip($config['gateway'],6);$table=$config['table'];$priority=$config['priority'];
+    if($lan===$wan||$bits<48||!iptm_plan_unicast(inet_ntop($net),6)||!iptm_plan_unicast($gateway,6,true)||iptm_plan_in_prefix($gateway,$net,$bits))throw new InvalidArgumentException('PBR IPv6: sorgente /48–/128 e gateway WAN distinto richiesti.');
+    if(!is_int($table)||$table<300||$table>399||!is_int($priority)||$priority<13000||$priority>13997)throw new InvalidArgumentException('PBR IPv6: tabella 300–399, priorità iniziale 13000–13997 (tre regole consecutive).');
+    $plan=['schema'=>1,'pbr6'=>[['source'=>$source,'lan'=>$lan,'wan'=>$wan,'gateway'=>$gateway,'table'=>$table,'priority'=>$priority]]];
+    return ['rows'=>[['RPDB interna','from '.$source.' iif '.$lan.' lookup main suppress_prefixlength 0 priority '.$priority],['RPDB WAN','lookup '.$table.' priority '.($priority+1)],['Fallback','prohibit priority '.($priority+2)],['Route candidata','default via '.$gateway.' dev '.$wan.' table '.$table],['Piano console JSON',json_encode($plan,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)]],'headers'=>['Elemento','Proposta'],'notice'=>'Candidato per il runtime root stage/apply/confirm con watchdog. La GUI non modifica route. Il kernel conserva le route più specifiche della main; lookup dedicato e prohibit evitano il fallback alla default main in assenza della route dedicata. Non rileva guasti del gateway e non effettua failover automatico, NAT66 o rinumerazione.'];
+}
+
+function iptm_plan_proxyarp(array $config): array {
+    iptm_plan_fields($config,['address','wan','downstream','upstream_peer']);
+    $a=iptm_plan_ip($config['address'],4);$peer=iptm_plan_ip($config['upstream_peer'],4);
+    $wan=iptm_plan_iface($config['wan']);$down=iptm_plan_iface($config['downstream']);
+    if($wan===$down||$a===$peer||!iptm_plan_unicast($a,4)||!iptm_plan_unicast($peer,4))throw new InvalidArgumentException('Proxy ARP: host distinti e due NIC richiesti.');
+    $plan=['schema'=>1,'proxyarp'=>[['address'=>$a,'wan'=>$wan,'downstream'=>$down,'upstream_peer'=>$peer]]];
+    return ['rows'=>[['Entry candidata',$a.' proxy su '.$wan],['Verifica routing',$peer.' → '.$a.' ingresso '.$wan.' uscita '.$down],['Piano console JSON',json_encode($plan,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)]],'headers'=>['Elemento','Proposta'],'notice'=>'Proxy ARP selettivo esclusivamente su route già esistente verso downstream. Il runtime rifiuta entry preesistenti, forwarding inattivo o route on-link sulla WAN. Nessun sysctl globale, nessuna route o regola ACCEPT creata. Un NAT 1:1 non implica da solo il routing richiesto. Attivazione solo in trial console.'];
+}
+
+function iptm_network_candidate(string $raw): array {
+    if($raw===''||strlen($raw)>16384)throw new InvalidArgumentException('Piano vuoto o troppo grande.');
+    $config=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
+    if(!is_array($config))throw new InvalidArgumentException('Piano JSON non valido.');
+    iptm_plan_fields($config,['kind','config']);
+    if(!is_array($config['config']))throw new InvalidArgumentException('Configurazione non valida.');
+    return match($config['kind']){
+        'pd'=>iptm_plan_pd($config['config']),
+        'pd-transition'=>iptm_plan_pd_transition($config['config']),
+        'vrrp'=>iptm_plan_vrrp($config['config']),
+        'pbr6'=>iptm_plan_pbr6($config['config']),
+        'proxyarp'=>iptm_plan_proxyarp($config['config']),
+        default=>throw new InvalidArgumentException('Tipo piano non supportato.')
+    };
+}
+function iptm_network_candidate_panel(): void {
+    if(($_SESSION['role']??'viewer')!=='admin')return;
+    iptm_view_start('Pianificazione avanzata IPv6 e HA','Compila e verifica un candidato JSON. Nessuna modifica persistente, nessuna attivazione.');
+    $examples=[
+        'pd'=>['prefix'=>'2001:db8:1200::/56','wan'=>'eth0','segments'=>[['interface'=>'eth1.10','id'=>'10'],['interface'=>'eth1.20','id'=>'20']]],
+        'pd-transition'=>['old_prefix'=>'2001:db8:1200::/56','new_prefix'=>'2001:db8:1300::/56','wan'=>'eth0','segments'=>[['interface'=>'eth1.10','id'=>'10']],'old_valid_seconds'=>3600,'new_preferred_seconds'=>3600,'new_valid_seconds'=>7200,'grace_seconds'=>1800],
+        'vrrp'=>['family'=>4,'interface'=>'eth1','node_a'=>'192.168.10.2','node_b'=>'192.168.10.3','vip'=>'192.168.10.1/24','vrid'=>10],
+        'pbr6'=>['source'=>'2001:db8:1200:10::/64','lan'=>'eth1.10','wan'=>'eth0','gateway'=>'fe80::1','table'=>300,'priority'=>13000],
+        'proxyarp'=>['address'=>'192.0.2.99','wan'=>'eth0','downstream'=>'eth1','upstream_peer'=>'192.0.2.2']
+    ];
+    $kind=$_GET['candidate_kind']??'pd';if(!is_string($kind)||!isset($examples[$kind]))$kind='pd';
+    echo '<nav class=ops aria-label="Tipi di piano di rete">';
+    $labels=['pd'=>'IPv6 PD','pd-transition'=>'Rinumerazione PD','vrrp'=>'HA / VRRP','pbr6'=>'PBR IPv6','proxyarp'=>'Proxy ARP'];
+    foreach(array_keys($examples) as $k)echo iptm_view_link('multinic',$labels[$k],['candidate_kind'=>$k]);
+    echo '</nav>';
+    $raw=$_GET['candidate_json']??json_encode(['kind'=>$kind,'config'=>$examples[$kind]],JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES);
+    if(!is_string($raw)||strlen($raw)>16384)$raw='';
+    echo '<form method="get" class="iptm-workspace-form"><input type="hidden" name="p" value="multinic"><input type="hidden" name="candidate_kind" value="'.h($kind).'"><label class="fl"><span>Piano JSON (esempio modificabile)</span><textarea name="candidate_json" rows="12" maxlength="16384" required>'.h($raw).'</textarea></label><button type="submit">Verifica candidato</button></form>';
+    if(isset($_GET['candidate_json'])){
+        try{$r=iptm_network_candidate($raw);iptm_view_table($r['headers'],$r['rows'],'Piano candidato');echo '<p class="mut">'.h($r['notice']).'</p>';}
+        catch(Throwable $e){iptm_view_error($e instanceof InvalidArgumentException?$e->getMessage():'JSON non valido.');}
+    }
+    iptm_view_end();
+}
+
+function iptm_routing_panel(): void {
+    if(($_SESSION['role']??'viewer')!=='admin')return;
+    iptm_route_lookup_panel();
+    iptm_network_candidate_panel();
+    iptm_view_start('Routing e policy routing','Inventario di sola lettura: non modifica route, gateway o marcature. Non verifica il failover.');
+    echo iptm_view_link('multinic','Route e regole IPv4',['route_audit'=>'4']).iptm_view_link('multinic','Route e regole IPv6',['route_audit'=>'6']);
+    $family=$_GET['route_audit']??'';
+    if(in_array($family,['4','6'],true)){
+        foreach(['Route'=>['route','show','table','all'],'Regole RPDB'=>['rule','show']] as $label=>$args){
+            echo '<h3>'.h($label).'</h3>';
+            try{
+                [$rc,$out]=run(array_merge([BIN_IP,'-j','-'.$family],$args),null,5.0,1048576);
+                if($rc!==0||!is_string($out))throw new RuntimeException('Dump non disponibile.');
+                $data=iptm_routing_rows($out);
+                echo '<p>'.(int)$data['total'].' elementi letti. '.($data['truncated']?'Mostrati i primi 200.':'').'</p>';
+                if($data['rows'])iptm_view_table(['Priorità','Tabella','Destinazione','Interfaccia','Gateway','Metrica','Dettagli JSON'],$data['rows'],$label);
+            }catch(Throwable $e){iptm_view_error('Inventario routing non disponibile o incompleto.');}
+        }
+        echo '<p class=mut>Le tabelle implicite e i nexthop multipli sono riportati come forniti da iproute2; i dump sono acquisiti separatamente.</p>';
+    }
+    iptm_view_end();
+}
+
+/** A single kernel route lookup, without packet transmission or configuration edits.
+ * All arguments are validated and passed as separate argv entries. */
+function iptm_route_lookup_args(array $input): array {
+    $read=static function(string $k)use($input): string {
+        $v=$input[$k]??'';
+        if(!is_string($v)||strlen($v)>80)throw new InvalidArgumentException('Campo routing non valido.');
+        return trim($v);
+    };
+    $dst=$read('rdst');$src=$read('rsrc');$iface=$read('riif');$mark=$read('rmark');
+    $proto=$read('rproto');$sport=$read('rsport');$dport=$read('rdport');
+    if(!filter_var($dst,FILTER_VALIDATE_IP))throw new InvalidArgumentException('Destinazione IP obbligatoria.');
+    $bin=inet_pton($dst);$family=strlen($bin)===4?'4':'6';
+    $args=['-j','-'.$family,'route','get',inet_ntop($bin)];
+    if($src!==''){
+        if(!filter_var($src,FILTER_VALIDATE_IP,$family==='4'?FILTER_FLAG_IPV4:FILTER_FLAG_IPV6))throw new InvalidArgumentException('Sorgente di famiglia diversa o non valida.');
+        $args[]='from';$args[]=inet_ntop(inet_pton($src));
+    }
+    if($iface!==''){
+        if($src===''||!preg_match('/^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$/D',$iface))throw new InvalidArgumentException('Per ingresso simulato servono sorgente e interfaccia valide.');
+        $args[]='iif';$args[]=$iface;
+    }
+    if($mark!==''){
+        if(!preg_match('/^0x[0-9a-fA-F]{1,8}$/D',$mark))throw new InvalidArgumentException('Mark: usare 0x seguito da 1–8 cifre esadecimali.');
+        $args[]='mark';$args[]=strtolower($mark);
+    }
+    if(!in_array($proto,['','tcp','udp'],true))throw new InvalidArgumentException('Protocollo non valido.');
+    if($proto!==''){$args[]='ipproto';$args[]=$proto;}
+    foreach(['sport'=>$sport,'dport'=>$dport] as $k=>$v){
+        if($v==='')continue;
+        if($proto===''||!preg_match('/^[0-9]{1,5}$/D',$v)||(int)$v<1||(int)$v>65535)throw new InvalidArgumentException('Porta o protocollo non valido.');
+        $args[]=$k;$args[]=(string)(int)$v;
+    }
+    return $args;
+}
+function iptm_route_lookup_panel(): void {
+    if(($_SESSION['role']??'viewer')!=='admin')return;
+    iptm_view_start('Verifica percorso per indirizzo','Interroga il kernel con i selettori espliciti. Non invia pacchetti, non crea policy PBR, non simula NAT, assegnazione mark o firewall. Senza mark specificata non riproduce necessariamente la selezione Multi-WAN.');
+    echo '<form method="get" class="iptm-workspace-form"><input type="hidden" name="p" value="multinic"><input type="hidden" name="route_lookup" value="1"><div class="row">';
+    foreach(['rdst'=>'IP destinazione','rsrc'=>'IP sorgente (facoltativo)','riif'=>'Interfaccia ingresso (facoltativa)','rmark'=>'Mark esadecimale (facoltativa)','rsport'=>'Porta sorgente','rdport'=>'Porta destinazione'] as $k=>$label){
+        $v=$_GET[$k]??'';echo '<label class="fl"><span>'.h($label).'</span><input name="'.$k.'" maxlength="80" '.($k==='rdst'?'required ':'').'value="'.h(is_string($v)?substr($v,0,80):'').'"></label>';
+    }
+    $p=$_GET['rproto']??'';
+    echo '<label class="fl"><span>Protocollo</span>'.sel('rproto',[''=>'Non specificato','tcp'=>'TCP','udp'=>'UDP'],is_string($p)?$p:'').'</label></div><div class="ops"><button>Verifica percorso</button><a class="btn s" href="?p=multinic">Azzera</a></div></form>';
+    if(($_GET['route_lookup']??null)==='1'){
+        try{
+            $args=iptm_route_lookup_args($_GET);
+            [$rc,$out]=run(array_merge([BIN_IP],$args),null,5.0,65536);
+            if($rc!==0||!is_string($out))throw new RuntimeException('Lookup non riuscito: route assente, selettori incompatibili o funzione kernel non disponibile.');
+            $data=iptm_routing_rows($out,20);
+            if(!$data['total'])throw new RuntimeException('Nessuna risposta dal kernel.');
+            iptm_view_table(['Priorità','Tabella','Destinazione','Interfaccia','Gateway','Metrica','Dettagli JSON'],$data['rows'],'Risposta routing');
+            echo '<p class="mut">Risultato istantaneo, non prova di connettività o di autorizzazione. Una tabella omessa nella risposta non viene dedotta.</p>';
+        }catch(InvalidArgumentException $e){iptm_view_error($e->getMessage());}
+        catch(Throwable $e){iptm_view_error('Percorso non verificabile con i selettori forniti.');}
+    }
+    iptm_view_end();
 }

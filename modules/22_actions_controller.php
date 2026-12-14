@@ -22,6 +22,7 @@ function iptm_action_registry(): array {
   'rules_cleanup_apply' => 'firewall',
   'strip_managed' => 'system',
   'forward_sysctl' => 'system',
+  'redirect_disable' => 'system',
   'lists_apply' => 'system',
   'lists_refresh' => 'system',
   'ipset_opt_test' => 'system',
@@ -139,6 +140,11 @@ function iptm_action_registry(): array {
   'pihole_credentials' => 'dns',
   'zapret_manage' => 'dns',
   'diag_manage' => 'diagnostics',
+  'counter_capture' => 'diagnostics',
+  'counter_clear' => 'diagnostics',
+  'device_history_capture' => 'diagnostics',
+  'device_history_clear' => 'diagnostics',
+  'device_auto_config' => 'diagnostics',
   'dns_pihole_export' => 'dns',
   'dns_pihole_import' => 'dns',
   'harden_apply' => 'system',
@@ -202,6 +208,13 @@ function iptm_action_registry(): array {
   'warden_retire' => 'iot',
   'warden_script_switch' => 'iot',
   'warden_scrub_draft' => 'iot',
+  'tuya_inventory' => 'iot',
+  'tuya_config_save' => 'iot',
+  'tuya_config_test' => 'iot',
+  'tuya_config_remove' => 'iot',
+  'tuya_local' => 'iot',
+  'tuya_bind' => 'iot',
+  'tuya_clear' => 'iot',
   'zone_vlan_remove' => 'iot',
   'zone_vlan_create' => 'iot',
   'zone_plan' => 'iot',
@@ -284,7 +297,7 @@ function iptm_action_authorized(string $action, string $role): bool {
  * Never hold it across requests or take it from recovery watchdogs.
  */
 function iptm_request_gate_required(string $action): bool {
-    return !in_array($action,['confirm','revert','qos_commit','qos_revert','nm_trial_confirm','nm_trial_revert','ipv6_kernel_confirm','ipv6_kernel_rollback','dns_guard_confirm','dns_guard_revert','health_policy_confirm','health_policy_revert','health_recovery_retry','ssh_continuity_recover','fw_restore_saved','sysctl_consolidate_rollback','release_rollback'],true);
+    return !in_array($action,['tuya_inventory','tuya_local','tuya_clear','confirm','revert','qos_commit','qos_revert','nm_trial_confirm','nm_trial_revert','ipv6_kernel_confirm','ipv6_kernel_rollback','dns_guard_confirm','dns_guard_revert','health_policy_confirm','health_policy_revert','health_recovery_retry','ssh_continuity_recover','fw_restore_saved','sysctl_consolidate_rollback','release_rollback'],true);
 }
 function iptm_request_gate(string $directory) {
     clearstatcache(true,$directory);

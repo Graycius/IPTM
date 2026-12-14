@@ -7,7 +7,7 @@ case 'notify_save': case 'notify_test': {
                 'tg_token' => trim((string)($_POST['tg_token'] ?? '')),
                 'tg_chat' => trim((string)($_POST['tg_chat'] ?? '')),
                 'webhook' => trim((string)($_POST['webhook'] ?? '')),
-                'ev' => array_values(array_intersect((array)($_POST['ev'] ?? []), ['apply', 'confirm', 'revert', 'rollback', 'login', 'loginfail', 'rulehit', 'ct_high'])),
+                'ev' => array_values(array_intersect((array)($_POST['ev'] ?? []), ['apply', 'confirm', 'revert', 'rollback', 'login', 'loginfail', 'rulehit', 'ct_high', 'ct_incident', 'monitor_health'])),
                 'rule_on' => !empty($_POST['rule_on']) ? 1 : 0,
                 'rule_min' => max(1, min(1000000, (int)($_POST['rule_min'] ?? 20))),
                 'rule_patterns' => trim((string)($_POST['rule_patterns'] ?? 'DROP,REJECT')),

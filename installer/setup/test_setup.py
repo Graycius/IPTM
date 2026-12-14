@@ -26,7 +26,7 @@ class Config(unittest.TestCase):
     def test_archive(self):
         raw=I.verified_archive();self.assertEqual(hashlib.sha256(raw).hexdigest(),I.SHA)
         with tempfile.TemporaryDirectory() as d:
-            nu,data=I.package(raw,P(d));self.assertEqual(len(data),118);self.assertEqual(nu.RUNTIME,I.RUNTIME)
+            nu,data=I.package(raw,P(d));self.assertEqual(len(data),127);self.assertEqual(nu.RUNTIME,I.RUNTIME)
     def test_archive_tamper(self):
         with tempfile.TemporaryDirectory() as d:
             p=P(d);(p/'native.zip').write_bytes(b'wrong')
@@ -88,10 +88,10 @@ class Recovery(unittest.TestCase):
         self.stage();p=self.state/'pending.json';raw=p.read_bytes();R.write(p,raw[:-1]+b',"phase":"pending"}')
         with self.assertRaises(ValueError):R.finish(self.state,self.targets,True)
 
-class RC25(unittest.TestCase):
+class RC5010(unittest.TestCase):
     def test_notification_unprivileged(self):
         unit=I.notification_service().decode()
-        for item in ('User=www-data','Group=www-data','NoNewPrivileges=true','ProtectSystem=strict','CapabilityBoundingSet=', '6.99.25/extensions/notification_worker.py','ReadWritePaths=/var/lib/iptables-manager'):
+        for item in ('User=www-data','Group=www-data','NoNewPrivileges=true','ProtectSystem=strict','CapabilityBoundingSet=', '6.99.50.10/extensions/notification_worker.py','ReadWritePaths=/var/lib/iptables-manager'):
             self.assertIn(item,unit)
         self.assertIn('Unit=iptm-notification.service',I.notification_timer().decode())
     def test_manifest_exact_sources(self):
@@ -99,10 +99,10 @@ class RC25(unittest.TestCase):
         with zipfile.ZipFile(BASE/'native.zip') as z:
             self.assertEqual(z.testzip(),None)
             manifest=json.loads(z.read('native-manifest.json'))
-            self.assertEqual(manifest['version'],'6.99.25')
+            self.assertEqual(manifest['version'],'6.99.50.10')
             for k,h in manifest['sha256'].items():
-                self.assertEqual(hashlib.sha256((BASE.parent/'sorgenti'/k).read_bytes()).hexdigest(),h)
-                self.assertEqual(z.read(k),(BASE.parent/'sorgenti'/k).read_bytes())
+                self.assertEqual(hashlib.sha256(((BASE.parent/'sorgenti' if (BASE.parent/'sorgenti').is_dir() else BASE.parents[1])/k).read_bytes()).hexdigest(),h)
+                self.assertEqual(z.read(k),((BASE.parent/'sorgenti' if (BASE.parent/'sorgenti').is_dir() else BASE.parents[1])/k).read_bytes())
     @unittest.skipUnless(os.geteuid()==0,'root required')
     def test_insecure_ancestor(self):
         with tempfile.TemporaryDirectory(dir='/root') as d:

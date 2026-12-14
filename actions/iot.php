@@ -1,6 +1,46 @@
 <?php
 /* IPTM action domain: iot. Inherits the authenticated controller scope. */
 switch ($a) {
+        case 'tuya_config_save': case 'tuya_config_test': case 'tuya_config_remove': {
+            $back='p=zones#tuya-cloud';if(($_SESSION['role']??'')!=='admin'){flash('Solo amministratore.','err');break;}
+            try {
+                if($a==='tuya_config_save'){iptm_tuya_save($_POST);unset($_SESSION['iptm_tuya_page']);flash('Configurazione Tuya salvata.');}
+                elseif($a==='tuya_config_remove'){if(($_POST['tuya_remove_ack']??null)!=='1')throw new InvalidArgumentException('Conferma la rimozione.');$path=DATA_DIR.'/tuya-private.json';if(@lstat($path)!==false&&!@unlink($path))throw new RuntimeException('Rimozione non riuscita.');unset($_SESSION['iptm_tuya_page']);flash('Configurazione web rimossa; eventuali variabili ambiente restano attive.');}
+                else{$c=iptm_tuya_config([],false);$auth=iptm_tuya_request($c,'/v1.0/token?grant_type=1');iptm_tuya_token($auth['access_token']??null);flash('Connessione e autenticazione Tuya riuscite.');}
+            }catch(InvalidArgumentException|RuntimeException $ex){flash($ex->getMessage(),'err');}catch(Throwable $ex){flash('Operazione Tuya non riuscita.','err');}finally{unset($c,$auth);}
+            break;
+        }
+        case 'tuya_clear': {
+            $back='p=zones#tuya-cloud';unset($_SESSION['iptm_tuya_page']);flash('Elenco Tuya rimosso dalla sessione.');break;
+        }
+        case 'tuya_bind': {
+            $back='p=zones#tuya-cloud';if(($_SESSION['role']??'')!=='admin'){flash('Solo amministratore.','err');break;}
+            try{$id=iptm_tuya_field($_POST['tuya_device_id']??null);$rows=$_SESSION['iptm_tuya_page']['rows']??[];if(!in_array($id,array_column($rows,'id'),true))throw new InvalidArgumentException('Aggiorna prima la scheda cloud.');
+                $mode=$_POST['tuya_bind_mode']??null;$S=S_get();$map=$S['tuya_bindings']??[];
+                if($mode==='remove')unset($map[$id]);elseif($mode==='save'){$mac=iptm_iot_diag_mac($_POST['tuya_mac']??null);if($mac===''||!array_key_exists($mac,iptm_tuya_local_candidates()))throw new InvalidArgumentException('Seleziona un MAC noto e verificato.');if(!isset($map[$id])&&count($map)>=1024)throw new InvalidArgumentException('Limite associazioni raggiunto.');$map[$id]=$mac;}else throw new InvalidArgumentException('Operazione non valida.');
+                $S['tuya_bindings']=$map;S_put($S);flash('Associazione aggiornata; regole firewall invariate.');
+            }catch(InvalidArgumentException $ex){flash($ex->getMessage(),'err');}catch(Throwable $ex){flash('Salvataggio associazione non riuscito.','err');}break;
+        }
+        case 'tuya_local': {
+            $back='p=zones#tuya-cloud';if(($_SESSION['role']??'')!=='admin'){flash('Solo amministratore.','err');break;}
+            try{$mode=$_POST['tuya_local_mode']??null;
+                if($mode==='clear'){unset($_SESSION['iptm_tuya_local']);flash('Confronto locale azzerato.');}
+                elseif($mode==='baseline'){$snap=iptm_tuya_observation_snapshot();$_SESSION['iptm_tuya_local']=['before'=>$snap['rows'],'sources'=>$snap['sources'],'at'=>time()];flash('Situazione iniziale registrata.');}
+                elseif($mode==='compare'){ $state=$_SESSION['iptm_tuya_local']??[];if(!isset($state['before'])||time()-(int)$state['at']>3600)throw new InvalidArgumentException('Registra prima una nuova situazione iniziale (validità 1 ora).');$snap=iptm_tuya_observation_snapshot();if(($state['sources']??null)!==$snap['sources'])throw new InvalidArgumentException('Fonti cambiate: registra una nuova situazione iniziale.');$state['diff']=iptm_tuya_compare_candidates($state['before'],$snap['rows']);$_SESSION['iptm_tuya_local']=$state;flash('Confronto completato: verificare i candidati.');}
+                else throw new InvalidArgumentException('Operazione non valida.');
+            }catch(InvalidArgumentException $ex){flash($ex->getMessage(),'err');}catch(Throwable $ex){flash('Inventario locale non disponibile.','err');}break;
+        }
+        case 'tuya_inventory': {
+            $back='p=zones#tuya-cloud';
+            if (($_SESSION['role']??'')!=='admin') {flash('Solo amministratore.','err');break;}
+            try {
+                $mode=$_POST['tuya_mode']??'';if(!in_array($mode,['first','next','device'],true))throw new InvalidArgumentException('Operazione non valida.');
+                if($mode==='device')iptm_tuya_device_id($_POST['tuya_device_id']??null);$c=iptm_tuya_config([],$mode!=='device');$old=$_SESSION['iptm_tuya_page']??[];$cursor='';
+                if($mode==='next'){if(($old['scope']??'')!==hash('sha256',$c['region'].':'.$c['client'].':'.$c['uid'])||empty($old['next']))throw new InvalidArgumentException('Avvia una nuova ricerca per questo account.');$cursor=$old['next'];}
+                $_SESSION['iptm_tuya_page']=$mode==='device'?iptm_tuya_detail($c,$_POST['tuya_device_id']??null):iptm_tuya_page($c,$cursor);flash('Inventario Tuya aggiornato. Nessuna modifica firewall.');
+            }catch(InvalidArgumentException|RuntimeException $ex){flash($ex->getMessage(),'err');}catch(Throwable $ex){flash('Inventario Tuya non disponibile.','err');}finally{unset($c);}
+            break;
+        }
 case 'warden_retire': {
             $back='p=zones';
             if (($_SESSION['role']??'')!=='admin') { flash('Solo amministratore.','err'); break; }
@@ -405,11 +445,7 @@ case 'warden_retire': {
                 $selected[$mac]=true;
             }
             if(count($selected)>32) {flash('Massimo 32 MAC per anteprima.','err');break;}
-            $lock=@fopen(DATA_DIR.'/apply.lock','c');
-            if (!$lock || !@flock($lock,LOCK_EX|LOCK_NB)) {
-                if(is_resource($lock))@fclose($lock);
-                flash('Firewall occupato: riprovare senza applicare regole.','err');break;
-            }
+            try {$lock=iptm_acquire_apply_lock();}catch(RuntimeException $e){flash($e->getMessage(),'err');break;}
             try {
                 $beforeS=S_get();$beforeDraft=get_draft();$S=$beforeS;
                 $S['iot_devices']=array_replace((array)($S['iot_devices']??[]),$newKinds);

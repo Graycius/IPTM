@@ -36,7 +36,7 @@ DIRECTORIES = (
     pathlib.Path('/var/cache/iptm-cache-proxy'),
     pathlib.Path('/var/log/iptm-cache-proxy'),
 )
-VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
+VERSION_RE = re.compile(r'^\d+\.\d+\.\d+(?:\.\d+)?$')
 TAG = 'IPTM_HTTP_CACHE_V1'
 CHAIN = 'IPTM_HTTP_CACHE'
 MAX_FILE = 16384
