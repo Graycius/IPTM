@@ -1,0 +1,25 @@
+name: MailGuard 3.1.7 verification
+on:
+  push:
+    branches:
+      - mailguard-3.1.7
+    paths:
+      - 'mailguard/3.1.7/**'
+      - '.github/workflows/mailguard-317.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Fetch exact commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Verify native runtime and regression suite
+        run: python3 mailguard/3.1.7/install_317.py --verify-only --package mailguard/3.1.7/MailGuard_Rspamd_3.1.7_UPDATE_SSH.zip
