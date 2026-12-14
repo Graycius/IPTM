@@ -1,0 +1,3 @@
+c8e41566a472a33cc0486c5de984e3e8c24adab4be950e98a26cc81dc061e8b1  IPTM_MailGuard_Rspamd_3.1.6_UPDATE_DA_2.8.4.zip
+9986164fbc76fe793fac2ef193ad60d8a58826e5859b93a28b624a4a471316cd  MailGuard_Rspamd_3.1.6_SORGENTI.zip
+81b7cc6aaf9271c7d7ad5ec27293ec5eda4f2c4748edb9c7ed7be0c981e4f119  MailGuard_Rspamd_3.1.6_UPDATE_SSH.run
