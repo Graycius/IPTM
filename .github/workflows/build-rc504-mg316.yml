@@ -26,9 +26,12 @@ jobs:
         run: |
           php -v
           node -v
-          python -m pip install cryptography qrcode
+          python -m pip install cryptography qrcode playwright
+          python -m playwright install chromium
       - name: Build and verify both native releases
-        run: python release-tools/build_rc504_mg316.py
+        run: |
+          sudo --preserve-env=PATH,PLAYWRIGHT_BROWSERS_PATH "$(command -v python)" release-tools/build_rc504_mg316.py
+          sudo chown -R "$(id -u):$(id -g)" dist-rc504
       - uses: actions/upload-artifact@v4
         with:
           name: IPTM-RC50.4-MailGuard-3.1.6
