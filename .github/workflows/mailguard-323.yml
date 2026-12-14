@@ -29,8 +29,9 @@ jobs:
         run: python3 mailguard/3.2.3/test_deployment_323.py mailguard/3.1.7/MailGuard_Rspamd_3.1.7_UPDATE_SSH.zip
       - name: Include installer and tests
         run: |
-          cp mailguard/3.2.3/{install_323.py,test_runtime_323.py,test_deployment_323.py,reference.template.py} /tmp/mg323/
+          cp mailguard/3.2.3/{install_323.py,test_runtime_323.py,test_deployment_323.py,reference.template.py,README.md,INSTALLA.sh} /tmp/mg323/
           cp mailguard/3.1.7/MailGuard_Rspamd_3.1.7_UPDATE_SSH.zip /tmp/mg323/BASE_317.zip
+          bash -n /tmp/mg323/INSTALLA.sh
 
       - name: Publish CI packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
