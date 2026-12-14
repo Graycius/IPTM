@@ -34,9 +34,9 @@ test_tampered_target (__main__.Recovery.test_tampered_target) ... ok
 test_v1_compatibility (__main__.Recovery.test_v1_compatibility) ... ok
 
 ----------------------------------------------------------------------
-Ran 34 tests in 0.699s
+Ran 34 tests in 0.730s
 
 OK
-IPTM 6.99.50.12 installato: http://127.0.0.1:8080/iptables-manager.php
+IPTM 7.0.0 installato: http://127.0.0.1:8080/iptables-manager.php
 Codice di primo accesso: sudo cat /var/lib/iptables-manager/setup-token.txt
 Da un client: ssh -L 8080:127.0.0.1:8080 UTENTE@IP_DIETPI e aprire http://127.0.0.1:8080/iptables-manager.php
