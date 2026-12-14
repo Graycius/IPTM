@@ -294,7 +294,7 @@ def regression(sources, work, mode):
         for k,v in stubs.items():setattr(ctx,k,v)
         body=ns['operations_page']()
         check('Riprendi coda' in body and 'value="resume"' in body,True,'operations paused UI')
-        check('Ripristini precedenti con UID non noto: 1' in body,True,'recovery warning')
+        check('Ripristini con UID ignoto ancora da verificare: 1' in body,True,'recovery warning')
         check('1.00 operazioni/min' in body,True,'rate')
         db.execute("UPDATE engine_settings SET value='0'")
         check('Metti in pausa la coda' in ns['operations_page'](),True,'operations resume UI')
