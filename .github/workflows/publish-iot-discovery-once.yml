@@ -1,0 +1,70 @@
+name: Verify and publish optional IPTM IoT Discovery
+on:
+  push:
+    branches: [integration/rc50.10-iot-discovery]
+    paths: ['.github/workflows/publish-iot-discovery-once.yml']
+permissions:
+  contents: write
+jobs:
+  verify-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Graycius/IPTM
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 05809fbd7ca4523b60a4c0997f9429d81a746092
+          fetch-depth: 0
+      - name: Verify original installer and source payloads
+        run: |
+          set -euo pipefail
+          cd discovery
+          sha256sum -c SHA256SUMS.txt
+          bash -n IPTM_IOT_DISCOVERY_1.0.0.run
+          bash IPTM_IOT_DISCOVERY_1.0.0.run --verify-only
+          python3 - <<'PY'
+          import base64, hashlib, pathlib, re
+          s=pathlib.Path('IPTM_IOT_DISCOVERY_1.0.0.run').read_text()
+          payloads=re.findall(r'base64 -d > "\$work/([^"]+)" <<\x27IPTM_PAYLOAD\x27\n([A-Za-z0-9+/=\n]+)\nIPTM_PAYLOAD',s)
+          assert len(payloads)==3
+          for n,b in payloads:
+              data=base64.b64decode(b)
+              assert data==pathlib.Path('src',n).read_bytes(),n
+              if n.endswith('.py'): compile(data,n,'exec')
+              print(n,hashlib.sha256(data).hexdigest())
+          PY
+          systemd-analyze verify src/iptm-iot-discovery.service
+          python3 - <<'PY'
+          import importlib.util
+          s=importlib.util.spec_from_file_location('relay','src/relay.py')
+          m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
+          cfg={'wg':'wg0','lan':'bond0','wg_ip':'10.8.0.1','lan_ip':'192.168.1.1','network':'192.168.1.0/24','peers':['10.8.0.2'],'broadcast_ports':[]}
+          net,peers=m.config(cfg);assert str(net)=='192.168.1.0/24' and peers==frozenset(['10.8.0.2'])
+          for change in ({'peers':[]},{'peers':['192.168.1.2']},{'lan':'wg0'},{'network':'0.0.0.0/0'}):
+              try:m.config(dict(cfg,**change))
+              except ValueError:pass
+              else:raise AssertionError(change)
+          assert m.query('mdns',b'') is None
+          assert m.query('ssdp',b'NOTIFY * HTTP/1.1\r\n\r\n') is None
+          print('7 offline configuration/protocol assertions passed')
+          PY
+      - name: Publish verified optional add-on
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit=05809fbd7ca4523b60a4c0997f9429d81a746092
+          base=b5fd6fcd884ccc6aee92004123465afca7f4b4f8
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$base"
+          test "$(git rev-parse HEAD)" = "$commit"
+          git diff --name-only "$base" HEAD
+          git push origin "$commit:refs/heads/main"
+          cd discovery
+          work="$(mktemp -d)"
+          cp IPTM_IOT_DISCOVERY_1.0.0.run "$work/"
+          cp SHA256SUMS.txt "$work/IPTM_IOT_DISCOVERY_1.0.0_SHA256SUMS.txt"
+          git archive --format=zip --output="$work/IPTM_IOT_DISCOVERY_1.0.0.zip" "$commit" discovery README.md
+          unzip -tq "$work/IPTM_IOT_DISCOVERY_1.0.0.zip"
+          gh release upload v7.0.0-RC50.10-full "$work/IPTM_IOT_DISCOVERY_1.0.0.run" "$work/IPTM_IOT_DISCOVERY_1.0.0.zip" "$work/IPTM_IOT_DISCOVERY_1.0.0_SHA256SUMS.txt"
+          gh release view v7.0.0-RC50.10-full --json assets,url
