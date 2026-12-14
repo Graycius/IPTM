@@ -1,0 +1,43 @@
+name: Publish verified IPTM RC50.10 prerelease
+on:
+  push:
+    branches:
+      - automation/publish-rc50.10-release
+    paths:
+      - .github/workflows/publish-iptm-rc50.10-once.yml
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Graycius/IPTM
+    steps:
+      - name: Verify and publish original ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit=0f92b73394ea6091f959c3b99d484b57b7b61b4d
+          tag=v7.0.0-RC50.10
+          zip=IPTM_RC50.10_UPDATE_DA_RC50.9.zip
+          sums=IPTM_RC50.10_SHA256SUMS.txt
+          expected=5ff9e20027a73a4adb59492f4231297af551821d6ca6cdf7ac44d5d2db969091
+          cd "$(mktemp -d)"
+          for file in "$zip" "$sums"; do
+            curl --fail --silent --show-error --location --retry 3 "https://raw.githubusercontent.com/Graycius/IPTM/$commit/releases/$file" --output "$file"
+          done
+          printf '%s  %s\n' "$expected" "$zip" | sha256sum --check
+          sha256sum --check "$sums"
+          unzip -tq "$zip"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite."
+            exit 1
+          fi
+          existing="$(git ls-remote --tags https://github.com/Graycius/IPTM.git "refs/tags/$tag" "refs/tags/$tag^{}")"
+          if [ -n "$existing" ]; then
+            echo "Tag already exists; refusing to change it."
+            exit 1
+          fi
+          gh release create "$tag" "$zip" "$sums" --target "$commit" --title "IPTM 7.0.0 RC50.10" --prerelease --notes "Aggiornamento originale da RC50.9. Relay IoT separato non incluso. SHA-256 e integrita ZIP verificati; collaudo su DietPi reale non eseguito."
