@@ -612,7 +612,7 @@ def patch_extra320(s,c):
     # Cache hits must still match the current scoring epoch at commit.
     a="c.execute(\"UPDATE scan_folders SET cursor=?,checked=checked+?,suspect=suspect+?,partial=partial+?,status='Analisi in corso' WHERE account=? AND folder=?\", (uid, int(not partial), int(score >= a['threshold']), int(partial), aid, name))"
     # scan_extra contains a nested helper and a decorator; edit by exact line.
-    s=line(s,a,"if hit is not None:\n    epoch320 = c.execute(\"SELECT value FROM engine_settings WHERE key='score_epoch_v290'\").fetchone()\n    if not epoch320 or int(epoch320[0]) != gepoch:\n        return\n"+a)
+    s=line(s,a,"if hit is not None:\n    c.execute('BEGIN IMMEDIATE')\n    epoch320 = c.execute(\"SELECT value FROM engine_settings WHERE key='score_epoch_v290'\").fetchone()\n    if not epoch320 or int(epoch320[0]) != gepoch:\n        return\n"+a)
     return s
 
 def patch_sched320(s,c):
@@ -712,7 +712,7 @@ body += '<p>Profilo adattivo: '+str(profile320['workers'])+' worker scansione ·
 """+a)
         a="body += '<h3>Apprendimenti incerti: '"
         # Insert a separate historical review panel before the final return.
-        ret=next(l.strip() for l in b.splitlines() if l.strip().startswith('return ') and 'Diagnostica' in l)
+        ret=next(l.strip() for l in b.splitlines() if l.strip().startswith('result = ') and 'Diagnostica' in l)
         return line(b,ret,"body += "+c+"legacy_panel_v320(live)\n"+ret)
     return edit(s,'diagnostics_page',page)
 def build_320(base,logic):
@@ -789,4 +789,4 @@ if __name__=='__main__':
     signal.signal(signal.SIGTERM,interrupted)
     try:main()
     except KeyboardInterrupt:raise SystemExit('Interrotto.')
-    except Exception as exc:raise SystemExit('ERRORE: '+str(exc))
+    except Exception as exc:raise SystemExit('ERRORE: '+type(exc).__name__+': '+str(exc))
