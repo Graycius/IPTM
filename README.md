@@ -2,19 +2,22 @@
 
 Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/VLAN, DNS e QoS CAKE/IFB.
 
-## Download — 7.0.0 RC50.11 (6.99.50.11)
+## Download — 7.0.0 RC50.12 (6.99.50.12)
 
-Release candidata del 14 dicembre 2026. Correzioni di sicurezza IPTM; MailGuard invariato.
+Release candidata: remediation CodeQL. MailGuard e relay sono add-on separati, non attivati automaticamente.
 
 | Pacchetto | Download |
 |---|---|
-| Installer completo per host pulito | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.11/IPTM_7.0.0_RC50.11_SETUP_COMPLETO.zip) |
-| Aggiornamento nativo da RC50.10 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.11/IPTM_RC50.11_UPDATE_DA_RC50.10.zip) |
-| Sorgenti e add-on | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.11/IPTM_7.0.0_RC50.11_SORGENTI.zip) |
-| Relay IoT Discovery 1.0.1 | [RUN](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.11/IPTM_IOT_DISCOVERY_1.0.1.run) · [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.11/IPTM_IOT_DISCOVERY_1.0.1.zip) |
-| Impronte SHA-256 | [TXT](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.11/IPTM_RC50.11_SHA256SUMS.txt) |
+| Installer completo per host pulito | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/IPTM_7.0.0_RC50.12_SETUP_COMPLETO.zip) |
+| Aggiornamento nativo da RC50.11 | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/IPTM_RC50.12_UPDATE_DA_RC50.11.zip) |
+| Sorgenti e add-on | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/IPTM_7.0.0_RC50.12_SORGENTI.zip) |
+| Relay IoT Discovery 1.0.2 | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/IPTM_IOT_DISCOVERY_1.0.2.run) |
+| Relay IoT Discovery 1.0.2 ZIP | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/IPTM_IOT_DISCOVERY_1.0.2.zip) |
+| MailGuard 3.2.4 aggiornamento completo | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/MailGuard_Rspamd_3.2.4_AGGIORNAMENTO_COMPLETO.zip) |
+| MailGuard 3.2.4 runtime SSH | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/MailGuard_Rspamd_3.2.4_UPDATE_SSH.zip) |
+| Impronte SHA-256 | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/IPTM_RC50.12_SHA256SUMS.txt) |
 
-[Release](https://github.com/Graycius/IPTM/releases/tag/v7.0.0-RC50.11) · [Changelog](CHANGELOG.md) · [Segnalazioni](https://github.com/Graycius/IPTM/issues)
+[Release](https://github.com/Graycius/IPTM/releases/tag/v7.0.0-RC50.12) · [Rapporto sicurezza](security/CODEQL-REMEDIATION.md)
 
 ![Architettura](docs/images/architecture.svg)
 
@@ -49,8 +52,8 @@ DietPi/Debian 12 o 13 x86_64, systemd, Python 3.11+, Apache/mod_php, PHP 8.1+, a
 Scaricare setup e file checksum nella stessa cartella; verificare prima di estrarre:
 
 ~~~bash
-grep '  IPTM_7.0.0_RC50.11_SETUP_COMPLETO.zip$' IPTM_RC50.11_SHA256SUMS.txt | sha256sum -c - &&
-unzip IPTM_7.0.0_RC50.11_SETUP_COMPLETO.zip -d iptm-setup &&
+grep '  IPTM_7.0.0_RC50.12_SETUP_COMPLETO.zip$' IPTM_RC50.12_SHA256SUMS.txt | sha256sum -c - &&
+unzip IPTM_7.0.0_RC50.12_SETUP_COMPLETO.zip -d iptm-setup &&
 cd iptm-setup &&
 bash install.sh --verify-only &&
 sudo bash install.sh
@@ -64,19 +67,19 @@ Aprire http://127.0.0.1:8080/iptables-manager.php. Per accesso LAN scegliere esp
 Il codice iniziale si legge con sudo cat /var/lib/iptables-manager/setup-token.txt.
 HTTP non cifra credenziali o sessioni: non esporre IPTM su Internet. Il setup non applica nuove policy firewall o shaping; le integrazioni esterne richiedono configurazione.
 
-## Aggiornamento da RC50.10
+## Aggiornamento da RC50.11
 
-Verificare che sia installata 6.99.50.10, salvare backup e completare eventuali prove o update pendenti. Scaricare il Native Update e verificare:
+Verificare che sia installata 6.99.50.11, salvare backup e completare eventuali prove o update pendenti. Scaricare il Native Update e verificare:
 
 ~~~bash
-printf '%s  %s\n' 'd16df5051a1ee4ed93fe5cbbf2d3ab3ee5409bb2262c8783332355457d412481' 'IPTM_RC50.11_UPDATE_DA_RC50.10.zip' | sha256sum -c -
+printf '%s  %s\n' 'c9edcc2cd2eb42cbe33ccdff69e89665f44cadf34ca281184fc3f7870854ec6b' 'IPTM_RC50.12_UPDATE_DA_RC50.11.zip' | sha256sum -c -
 ~~~
 
 Caricare lo ZIP nella pagina aggiornamenti IPTM. Non usare il setup completo. Verificare versione, SSH, DHCP, DNS, LAN, VPN, IoT, QoS e CrowdSec prima di applicare nuove policy. Nessun aggiornamento diretto da altre basi è dichiarato collaudato. SHA-256 verifica integrità, non autenticità dell'autore.
 
-## Relay IoT Discovery 1.0.1 — installazione e configurazione
+## Relay IoT Discovery 1.0.2 — installazione e configurazione
 
-Il relay è un proxy IPv4 di mDNS, SSDP, WS-Discovery e broadcast UDP opzionali. Una LAN privata RFC1918 direttamente connessa, massimo 8 peer, massimo 4 porte broadcast aggiuntive. Risposte unicast al solo peer richiedente; niente annunci spontanei, IPv6/Matter, L2 o AP/BLE. DynamicUser, nessuna capability, limite 48 MiB. Il wildcard bind è necessario per multicast, ma vincolato e verificato sul dispositivo WireGuard.
+Il relay è un proxy IPv4 di mDNS, SSDP, WS-Discovery e broadcast UDP opzionali. Una LAN privata RFC1918 direttamente connessa, massimo 8 peer, massimo 4 porte broadcast aggiuntive. Risposte unicast al solo peer richiedente; niente annunci spontanei, IPv6/Matter, L2 o AP/BLE. DynamicUser, nessuna capability, limite 48 MiB. Socket distinti per IP WireGuard, multicast e broadcast; vincolo kernel di interfaccia verificato prima del bind.
 
 ### 1. Preparare il firewall
 
@@ -87,20 +90,20 @@ Nel wizard WireGuard selezionare il peer IPv4, attivare modalità esclusiva, LAN
 ~~~bash
 umask 077
 mkdir -p ~/iptm-discovery && cd ~/iptm-discovery
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.11/IPTM_IOT_DISCOVERY_1.0.1.run' -o IPTM_IOT_DISCOVERY_1.0.1.run &&
-printf '%s  %s\n' '706ee501edfbaa117dc138b7f7cde6e3ed1a4624b9fef3a210d50d5fec1ac9b5' 'IPTM_IOT_DISCOVERY_1.0.1.run' | sha256sum -c - &&
-bash IPTM_IOT_DISCOVERY_1.0.1.run --verify-only
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.12/IPTM_IOT_DISCOVERY_1.0.2.run' -o IPTM_IOT_DISCOVERY_1.0.2.run &&
+printf '%s  %s\n' 'd63032812be6b608c5f67d0811757fceec81e1257cb85ff07e6f71914c0ba63f' 'IPTM_IOT_DISCOVERY_1.0.2.run' | sha256sum -c - &&
+bash IPTM_IOT_DISCOVERY_1.0.2.run --verify-only
 ~~~
 
-Se è già installato il relay 1.0.0, salvare la configurazione root in una directory privata e arrestarlo/rimuoverlo prima di installare 1.0.1. Il nuovo installer riconosce il formato di ownership v1: sudo bash IPTM_IOT_DISCOVERY_1.0.1.run --remove. Non sovrascrive installazioni preesistenti. Se la rimozione rifiuta file modificati, non forzarla.
+Se è già installato il relay 1.0.0 o 1.0.1, salvare la configurazione root in una directory privata e arrestarlo/rimuoverlo prima di installare 1.0.2. Il nuovo installer riconosce il formato di ownership v1: sudo bash IPTM_IOT_DISCOVERY_1.0.2.run --remove. Non sovrascrive installazioni preesistenti. Se la rimozione rifiuta file modificati, non forzarla.
 
 ### 3. Verificare e installare
 
 Esempio: sostituire wg0, bond0, rete e IP peer con i propri valori.
 
 ~~~bash
-sudo bash IPTM_IOT_DISCOVERY_1.0.1.run --check --wg wg0 --lan bond0 --network 192.168.1.0/24 --peer 10.8.0.2
-sudo bash IPTM_IOT_DISCOVERY_1.0.1.run --wg wg0 --lan bond0 --network 192.168.1.0/24 --peer 10.8.0.2
+sudo bash IPTM_IOT_DISCOVERY_1.0.2.run --check --wg wg0 --lan bond0 --network 192.168.1.0/24 --peer 10.8.0.2
+sudo bash IPTM_IOT_DISCOVERY_1.0.2.run --wg wg0 --lan bond0 --network 192.168.1.0/24 --peer 10.8.0.2
 ~~~
 
 Eseguire il secondo comando soltanto se il primo riesce. Ripetere --peer IP per altri peer autorizzati. Per broadcast proprietari usare --broadcast-port PORTA solo con specifica autorizzazione UDP locale. L'installer verifica rotte, peer /32, indirizzi, regole IPTM attive e range UDP 62090–62097, poi avvia e abilita soltanto il servizio relay. Non modifica sysctl, DNS, routing, WireGuard, QoS o firewall.
@@ -117,7 +120,7 @@ Per modificare rete o peer arrestare e rimuovere il relay, aggiornare i permessi
 
 ~~~bash
 sudo systemctl disable --now iptm-iot-discovery.service
-sudo bash IPTM_IOT_DISCOVERY_1.0.1.run --remove
+sudo bash IPTM_IOT_DISCOVERY_1.0.2.run --remove
 ~~~
 
 Disabilitare anche il flag Discovery IoT e applicare con prova protetta. Prima di downgrade a RC50.9 o precedente rimuovere il campo discovery mentre si usa una versione compatibile. Le autorizzazioni manuali preesistenti restano separate. Android può non inviare multicast nel tunnel; le app possono rifiutare risposte proxy. Non utilizzare il relay su LAN che contengono dispositivi non autorizzati alla discovery.
