@@ -1,0 +1,47 @@
+--- a/src/stream-tcp.c
++++ b/src/stream-tcp.c
+@@ -5906,6 +5906,15 @@
+  *  \param  p       Packet of which checksum has to be validated
+  *  \retval  1 if the checksum is valid, otherwise 0
+  */
++/* Atom3: reject inconsistent capture bounds before checksum reads. */
++static inline bool Atom3PacketRange(const Packet *p, const void *ptr, size_t n)
++{
++    const uintptr_t base = (uintptr_t)GET_PKT_DATA(p);
++    const uintptr_t addr = (uintptr_t)ptr;
++    const size_t len = GET_PKT_LEN(p);
++    return base != 0 && addr >= base && addr - base <= len && n <= len - (addr - base);
++}
++
+ static inline int StreamTcpValidateChecksum(Packet *p)
+ {
+     int ret = 1;
+@@ -5915,15 +5924,26 @@
+ 
+     if (!p->l4.csum_set) {
+         const TCPHdr *tcph = PacketGetTCP(p);
++        if (!Atom3PacketRange(p, tcph, TCP_HEADER_LEN))
++            return 0;
++        const uint32_t hlen = TCP_GET_RAW_HLEN(tcph);
++        const uint32_t total = hlen + (uint32_t)p->payload_len;
++        if (hlen < TCP_HEADER_LEN || total > UINT16_MAX ||
++                !Atom3PacketRange(p, tcph, total))
++            return 0;
+         if (PacketIsIPv4(p)) {
+             const IPV4Hdr *ip4h = PacketGetIPv4(p);
++            if (!Atom3PacketRange(p, ip4h, sizeof(*ip4h)))
++                return 0;
+             p->l4.csum = TCPChecksum(ip4h->s_ip_addrs, (uint16_t *)tcph,
+-                    (p->payload_len + TCP_GET_RAW_HLEN(tcph)), tcph->th_sum);
++                    (uint16_t)total, tcph->th_sum);
+             p->l4.csum_set = true;
+         } else if (PacketIsIPv6(p)) {
+             const IPV6Hdr *ip6h = PacketGetIPv6(p);
++            if (!Atom3PacketRange(p, ip6h, sizeof(*ip6h)))
++                return 0;
+             p->l4.csum = TCPV6Checksum(ip6h->s_ip6_addrs, (uint16_t *)tcph,
+-                    (p->payload_len + TCP_GET_RAW_HLEN(tcph)), tcph->th_sum);
++                    (uint16_t)total, tcph->th_sum);
+             p->l4.csum_set = true;
+         }
+     }

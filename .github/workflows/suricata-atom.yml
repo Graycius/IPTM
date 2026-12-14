@@ -1,0 +1,109 @@
+name: Suricata 8.0.8 Atom N450
+on:
+  push:
+    branches: [suricata-atom-n450]
+    paths: ['.github/workflows/suricata-atom.yml', 'suricata-atom/install.sh']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container: debian:13
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Build Debian package with generic x86-64 ISA
+        run: |
+          set -Eeuo pipefail
+          export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+          V='1:8.0.8-1~bpo13+2'
+          apt-get -o APT::Update::Error-Mode=any update
+          apt-get install -y --no-install-recommends ca-certificates debian-archive-keyring build-essential dpkg-dev fakeroot python3 qemu-user gh
+          cat >/etc/apt/sources.list.d/suricata-build.list <<'APT'
+          deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie-backports main
+          deb-src [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie-backports main
+          APT
+          apt-get -o APT::Update::Error-Mode=any update
+          useradd -m -s /bin/bash builder
+          install -d -o builder -g builder /build
+          cd /build
+          runuser -u builder -- apt-get source "suricata=$V"
+          cd suricata-8.0.8
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          r=Path('debian/rules')
+          c=Path('debian/control')
+          s=r.read_text()
+          assert '--disable-gccmarch-native' in s
+          assert '--enable-dpdk' in s
+          r.write_text(s.replace('--enable-dpdk','--disable-dpdk'))
+          t,n=re.subn(r'(?m)^\s*dpdk-dev\s*\[[^\n]+\],\s*\n','',c.read_text())
+          assert n==1 and 'dpdk-dev' not in t
+          c.write_text(t)
+          PY
+          test "$(dpkg-parsechangelog -SVersion)" = "$V"
+          { printf 'suricata (%s+atom1) trixie-backports; urgency=medium\n\n  * Local generic x86-64 build without DPDK.\n\n -- Local Builder <builder@localhost>  %s\n\n' "$V" "$(date -R)"; cat debian/changelog; } >debian/changelog.atom
+          mv debian/changelog.atom debian/changelog
+          apt-get -y --no-install-recommends --no-remove -t trixie-backports build-dep ./
+          dpkg-checkbuilddeps
+          chown -R builder:builder /build
+          runuser -u builder -- env DEB_BUILD_OPTIONS=parallel=2 CARGO_BUILD_JOBS=2 DEB_CFLAGS_MAINT_APPEND='-march=x86-64 -mtune=atom' DEB_CXXFLAGS_MAINT_APPEND='-march=x86-64 -mtune=atom' RUSTFLAGS='-C target-cpu=x86-64' dpkg-buildpackage -b -us -uc -j2 2>&1 | tee /build/build.log
+          cd /build
+          mkdir -p "$GITHUB_WORKSPACE/output" /tmp/suri-extract /tmp/suri-test
+          OUT="$GITHUB_WORKSPACE/output"
+          DEB=$(find . -maxdepth 1 -name 'suricata_*_amd64.deb' -print -quit)
+          test -n "$DEB"
+          test "$(dpkg-deb -f "$DEB" Package)" = suricata
+          test "$(dpkg-deb -f "$DEB" Version)" = "$V+atom1"
+          if dpkg-deb -f "$DEB" Depends | grep -Ei 'librte-|dpdk'; then exit 1; fi
+          cp "$DEB" "$OUT/suricata-atom-amd64.deb"
+          dpkg-deb -x "$DEB" /tmp/suri-extract
+          BIN=/tmp/suri-extract/usr/bin/suricata
+          readelf -d "$BIN" >"$OUT/elf-dynamic.txt"
+          ! grep -Ei 'librte_|libdpdk' "$OUT/elf-dynamic.txt"
+          printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
+          chmod 755 /usr/sbin/policy-rc.d
+          apt-get -y --no-remove --no-install-recommends install "$(realpath "$DEB")"
+          qemu-x86_64 -cpu core2duo "$BIN" --build-info | tee "$OUT/build-info-qemu.txt"
+          grep -Ei '(^Features:.*\bNFQ\b|NFQ support:[[:space:]]+yes)' "$OUT/build-info-qemu.txt"
+          grep -Ei 'AF_PACKET support:[[:space:]]+yes' "$OUT/build-info-qemu.txt"
+          cat >/tmp/suri-test/test.rules <<'RULE'
+          alert udp any any -> any any (msg:"ATOM_TEST"; content:"ATOM_TEST"; sid:9000001; rev:1;)
+          RULE
+          python3 - <<'PY'
+          import struct,socket
+          from pathlib import Path
+          payload=b'ATOM_TEST'
+          eth=bytes.fromhex('0200000000020200000000010800')
+          udp=struct.pack('!HHHH',12345,54321,8+len(payload),0)+payload
+          ip=struct.pack('!BBHHHBBH4s4s',0x45,0,20+len(udp),1,0,64,17,0,socket.inet_aton('192.0.2.1'),socket.inet_aton('192.0.2.2'))
+          pkt=eth+ip+udp
+          Path('/tmp/suri-test/test.pcap').write_bytes(struct.pack('<IHHIIII',0xa1b2c3d4,2,4,0,0,65535,1)+struct.pack('<IIII',1,0,len(pkt),len(pkt))+pkt)
+          PY
+          CFG=/etc/suricata/suricata.yaml
+          test -f "$CFG"
+          qemu-x86_64 -cpu core2duo "$BIN" -T --init-errors-fatal -c "$CFG" -S /tmp/suri-test/test.rules -l /tmp/suri-test --set detect.profile=low --set mpm-algo=auto --set spm-algo=auto 2>&1 | tee "$OUT/config-test.txt"
+          timeout 300 qemu-x86_64 -cpu core2duo "$BIN" -r /tmp/suri-test/test.pcap -k none -c "$CFG" -S /tmp/suri-test/test.rules -l /tmp/suri-test --runmode single --set detect.profile=low --set mpm-algo=auto --set spm-algo=auto 2>&1 | tee "$OUT/pcap-test.txt"
+          grep -q ATOM_TEST /tmp/suri-test/eve.json
+          cp /tmp/suri-test/eve.json "$OUT/test-eve.json"
+          cp /build/build.log "$OUT/"
+          dpkg-deb -I "$DEB" >"$OUT/package-info.txt"
+          cd "$OUT"
+          sha256sum suricata-atom-amd64.deb > SHA256SUMS
+      - name: Upload tested artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: suricata-8.0.8-atom-n450-debian13
+          path: output/
+          if-no-files-found: error
+      - name: Publish separate versioned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          cd "$GITHUB_WORKSPACE/output"
+          gh release create suricata-8.0.8-atom1 suricata-atom-amd64.deb SHA256SUMS build-info-qemu.txt config-test.txt pcap-test.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title 'Suricata 8.0.8 Atom N450 Debian 13' --notes 'Generic x86-64 build without DPDK. QEMU Core 2 Duo smoke test; real Atom N450 compatibility not yet certified. Separate release from IPTM.'
