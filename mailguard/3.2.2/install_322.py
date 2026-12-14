@@ -181,6 +181,7 @@ DB=STATE/'mailguard.sqlite3'
 UPDATE=Path('/var/lib/iptm-mailguard-update')
 WEB=Path('/etc/iptm-mailguard/web.json')
 BACKUP_GUARD=Path('/run/iptm-mailguard-backup-v311.json')
+BACKUP_ROOT=Path('/root')
 CORE='iptm-mailguard.service'
 PROXY='iptm-mailguard-web.service'
 WATCHDOG_TIMER='iptm-mailguard-watchdog.timer'
@@ -477,7 +478,7 @@ def apply(payload):
         stopped_attempt=True;stop_both()
         require(snapshot()[1:]==(0,0) and not conflict(),'Intenti dopo arresto: sorgente invariato')
         require(APP.read_bytes()==old[APP] and (MOD.read_bytes() if MOD.exists() else None)==old[MOD],'Runtime cambiato durante manutenzione')
-        backup=Path('/root')/('mailguard-pre-322-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
+        backup=BACKUP_ROOT/('mailguard-pre-322-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
         backup.mkdir(mode=0o700)
         for path,data in old.items():
             if data is not None:save_private(backup/path.name,data)
@@ -891,8 +892,16 @@ def patch_http322(s,c):
 def patch_accounts322(s,c):
     def mutate(b,i):
         a="if action in ('resume', 'rescan', 'activate', 'activate_history'):"
-        return line(b,a,"if action in ('resume','rescan','activate','activate_history','credentials') and "+c+"queue_blocked_v319(c,i):\n    raise ValueError('Casella con operazioni incerte: completare Diagnostica prima di modificare lo stato')\n"+a)
-    return edit(s,'mutate',mutate)
+        return line(b,a,"if action in ('resume','rescan','activate','activate_history') and "+c+"queue_blocked_v319(c,i):\n    raise ValueError('Casella con operazioni incerte: completare Diagnostica prima di modificare lo stato')\n"+a)
+    s=edit(s,'mutate',mutate)
+    def credentials(b,i):
+        a="c.execute(\"UPDATE accounts SET secret=?,active=0,enabled=1,rev=rev+1,status='Credenziali aggiornate: simulazione' WHERE id=?\", ("+c+"encrypt(secret), i))"
+        return line(b,a,"blocked322="+c+"queue_blocked_v319(c,i)\nc.execute(\"UPDATE accounts SET secret=?,active=0,enabled=?,rev=rev+1,status=? WHERE id=?\", ("+c+"encrypt(secret),int(not blocked322),'Credenziali aggiornate: verifica necessaria, filtro in pausa' if blocked322 else 'Credenziali aggiornate: simulazione',i))")
+    s=edit(s,'mutate',credentials)
+    def folders(b,i):
+        a="c.execute(\"UPDATE accounts SET enabled=1,active=0,rev=rev+1,status='Cartelle salvate · simulazione' WHERE id=?\", (aid,))"
+        return line(b,a,"blocked322="+c+"queue_blocked_v319(c,aid)\nc.execute(\"UPDATE accounts SET enabled=?,active=0,rev=rev+1,status=? WHERE id=?\", (int(not blocked322),'Cartelle salvate: verifica necessaria, filtro in pausa' if blocked322 else 'Cartelle salvate · simulazione',aid))")
+    return edit(s,'folders_save',folders)
 def build_322(base,logic):
     global VERSION,BASE321_MANIFEST
     oldversion=VERSION

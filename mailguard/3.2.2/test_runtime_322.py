@@ -440,6 +440,36 @@ def child(path):
     finally:
         server.shutdown();server.server_close();th.join(timeout=5)
         m.prune_scan_pool(force=True)
+    # Real SQLite schema, not the reduced test fixture: migration and state transitions.
+    m.prune_scan_pool(force=True)
+    for p in (m.STATE/'mailguard.sqlite3',m.STATE/'mailguard.sqlite3-wal',m.STATE/'mailguard.sqlite3-shm'):
+        p.unlink(missing_ok=True)
+    m.cipher=lambda:object()
+    m.av_mode=lambda:'off'
+    m.bayes_isolated=lambda:False
+    m.encrypt=lambda v:'enc:v1:'+v
+    m.init()
+    with m.db() as c:
+        c.execute("INSERT INTO accounts(label,host,username,auth,secret,client_id,client_secret,folder,threshold,online,history,enabled,active,rev) VALUES('Test','imap.example.org','u@example.org','password','enc:v1:old','','','Spam',8,1,1,0,0,10)")
+        c.execute("INSERT INTO learn_intent VALUES('intent',1,'Spam',17,999,'ham',1)")
+        c.execute("INSERT INTO manual_tasks(batch,kind,payload,state) VALUES('test','training','{}','In corso')")
+    m.init()
+    check(sql("PRAGMA quick_check")[0][0]=='ok','real schema integrity after repeated init')
+    check(sql("SELECT state FROM manual_tasks")[0][0]=='Da verificare','startup never repeats in-progress mutation')
+    check(bool(sql("SELECT 1 FROM sqlite_master WHERE type='index' AND name='mg_learn_pending_account_v322'")),'learning index migrated')
+    try:m.mutate({'action':['activate'],'id':['1'],'confirm':['1']})
+    except ValueError:check(True,'explicit activation blocked while intent open')
+    else:check(False,'activation allowed with pending intent')
+    m.mutate({'action':['credentials'],'id':['1'],'secret':['new']})
+    check(account()['secret']=='enc:v1:new' and account()['enabled']==0 and account()['active']==0,'credential repair available without reactivation')
+    check(len(sql('SELECT * FROM learn_intent'))==1,'credential repair retains learning journal')
+    sess={'folder_selection':{'expires':m.time.monotonic()+120,'nonce':'test','id':1,'rev':account()['rev'],'choices':['INBOX','Other']}}
+    m.folders_save(sess,{'action':['save'],'nonce':['test'],'folder_0':['1']})
+    check(account()['enabled']==0 and account()['active']==0,'folder configuration does not resume blocked account')
+    with m.db() as c:c.execute("INSERT INTO professional_learn_uncertain VALUES('intent',1,'Spam',17,999,'ham',1,2)")
+    m.mutate({'action':['activate'],'id':['1'],'confirm':['1']})
+    check(account()['enabled']==1 and account()['active']==1,'archived unrelated intent allows explicit activation')
+    check(len(sql('SELECT * FROM learn_intent'))==1,'archived evidence survives activation')
     print(path.parent.name+': '+str(count)+' batch/runtime/HTTP checks passed',flush=True)
 
 def main():
