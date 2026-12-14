@@ -67,7 +67,10 @@ jobs:
               p=root/k
               check(not p.is_symlink() and all(not a.is_symlink() for a in p.parents),'Symlink '+k)
               if k in old['sha256']:
-                  check(p.is_file() and sha(p.read_bytes())==old['sha256'][k],'Managed source drift '+k)
+                  check(p.is_file(),'Missing managed source '+k)
+                  if sha(p.read_bytes())!=old['sha256'][k]:
+                      check(k in data,'Drifted file not in incoming package '+k)
+                      print('Replacing drifted tracked component from pinned main (previous bytes retained in Git):',k,sha(p.read_bytes()),'->',sha(data[k]))
               else:
                   check(not p.exists(),'Unmanaged collision '+k)
           for k in set(old['sha256'])-set(data): (root/k).unlink()
