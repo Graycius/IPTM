@@ -15,11 +15,12 @@ Versione interna: `6.99.50.10` · 14 dicembre 2026 · Release candidata.
 | Setup completo | Prima installazione su DietPi/Debian pulito | [ZIP · 2,55 MB](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.10-full/IPTM_7.0.0_RC50.10_SETUP_COMPLETO.zip) |
 | Aggiornamento nativo | Installazione esistente RC50.9 | [ZIP · 1,27 MB](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.10-full/IPTM_RC50.10_UPDATE_DA_RC50.9.zip) |
 | Sorgenti completi | Codice applicativo, installer e documentazione | [ZIP · 2,55 MB](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.10-full/IPTM_7.0.0_RC50.10_SORGENTI.zip) |
-| SHA-256 | Impronte dei tre archivi | [TXT](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.10-full/IPTM_RC50.10_COMPLETO_SHA256SUMS.txt) |
+| Relay IoT 1.0.0 | Add-on facoltativo per RC50.10, installazione via SSH | [Installer .run](discovery/IPTM_IOT_DISCOVERY_1.0.0.run) · [SHA-256](discovery/SHA256SUMS.txt) |
+| SHA-256 | Impronte dei tre archivi IPTM | [TXT](https://github.com/Graycius/IPTM/releases/download/v7.0.0-RC50.10-full/IPTM_RC50.10_COMPLETO_SHA256SUMS.txt) |
 
 [Release completa](https://github.com/Graycius/IPTM/releases/tag/v7.0.0-RC50.10-full) · [Cronologia](CHANGELOG.md) · [Segnala un problema](https://github.com/Graycius/IPTM/issues)
 
-> Per aggiornare un'installazione esistente usare il Native Update, non il setup completo. Il relay IoT separato non è incluso.
+> Per aggiornare un'installazione esistente usare il Native Update, non il setup completo. Il relay IoT è incluso nel repository come add-on separato, non nei tre ZIP originali e non si installa automaticamente.
 
 ![Schema dell'architettura IPTM: console web, backend, helper, kernel e integrazioni](docs/images/architecture.svg)
 
@@ -33,7 +34,7 @@ La distribuzione completa sincronizza il ramo `main`, i 127 componenti del manif
 | --- | --- |
 | WireGuard | Configurazione per singolo peer IPv4 in modalità esclusiva, su scelta esplicita. Le autorizzazioni generiche VPN vengono rimosse al salvataggio e soppresse durante la compilazione quando è attiva la modalità esclusiva; i profili legacy restano disponibili. |
 | Wizard VPN | Scelte Internet, LAN e servizi del router; catalogo software con spunte TCP/UDP e destinazioni, eccezioni manuali. NAT Internet per host se il MASQUERADE generico è attivo. |
-| Discovery IoT | Supporto IPv4 facoltativo per mDNS, SSDP e WSD, limitato ai peer autorizzati e alle LAN direttamente connesse previste. Richiede modalità esclusiva e accesso LAN completo. Il relay separato non è fornito in questa release: la sola opzione firewall non inoltra automaticamente il multicast. |
+| Discovery IoT | Supporto IPv4 facoltativo per mDNS, SSDP e WSD, limitato ai peer autorizzati e alle LAN direttamente connesse previste. Richiede modalità esclusiva e accesso LAN completo. Il relay 1.0.0 è disponibile in `discovery/` come add-on opzionale: la sola opzione firewall non inoltra automaticamente il multicast. |
 | Manutenzione | Migrazione controllata delle unità riconosciute, rollback e rimozione manuale delle release non referenziate con alternativa verificata. |
 | MailGuard | Catalogo amministrativo LAN con porte TCP 8443 e 11334; abilitazione esplicita, senza apertura automatica. MailGuard è distribuito separatamente. |
 | Continuità rete | Correzioni cumulative DHCP/IoT, WAN/LAN condivisa e coesistenza CrowdSec durante le prove protette, nei limiti descritti nel changelog. |
@@ -121,7 +122,65 @@ Per altre versioni di partenza non si dichiara un percorso di migrazione diretto
 
 Per limitare un dispositivo VPN, selezionare il peer e attivare esplicitamente la modalità esclusiva, quindi scegliere Internet, reti LAN e servizi del router necessari. Le porte dei programmi e le eventuali eccezioni manuali devono corrispondere alle esigenze reali. Il client deve avere AllowedIPs e routing coerenti con le destinazioni; l'accesso Internet necessita inoltre di inoltro e NAT appropriati. Salvare, controllare le regole generate e usare la prova con rollback prima della conferma.
 
-La discovery locale richiede un meccanismo di relay dedicato, quando necessario, oltre alle autorizzazioni firewall; l'abilitazione del campo discovery non è un sostituto del relay. Non estendere indiscriminatamente gli accessi alla VPN.
+## Relay IoT Discovery 1.0.0 — installazione e configurazione
+
+Il componente [discovery/](discovery/) contiene sorgenti Python, unità systemd e installer autonomo per RC50.10. È un proxy IPv4 di richieste mDNS (UDP 5353), SSDP (1900) e WS-Discovery (3702); inoltra le risposte unicast al solo peer richiedente. Non è un bridge Ethernet, non inoltra annunci spontanei né garantisce tutti i protocolli proprietari. Non richiede pacchetti Python esterni, raw socket o privilegi di rete; systemd usa DynamicUser e un limite di memoria di 48 MiB.
+
+### 1. Preparare IPTM e WireGuard
+
+- Installare o aggiornare IPTM a RC50.10 (6.99.50.10).
+- Nel wizard WireGuard selezionare il peer IPv4, attivare la modalità esclusiva, autorizzare la LAN privata direttamente connessa con TCP/UDP completo e spuntare Discovery IoT. Salvare, verificare la bozza, applicare con prova protetta e confermare.
+- Il peer deve avere AllowedIPs /32 sul server WireGuard, una rotta via wg0 e accesso LAN coerente. Non aggiungere reti multicast agli AllowedIPs lato server. Sul client verificare che le richieste siano effettivamente inviate nel tunnel.
+- Esempio: interfaccia VPN wg0, LAN bond0, rete 192.168.1.0/24, peer 10.8.0.2. Sostituire questi valori con quelli reali (non sono valori predefiniti del proprio gateway). Individuarli con `ip -4 addr show`, `ip -4 route show` e `sudo wg show wg0 allowed-ips`.
+
+### 2. Scaricare e verificare
+
+Da SSH sul gateway, in una directory privata:
+
+```bash
+umask 077
+mkdir -p ~/iptm-discovery && cd ~/iptm-discovery
+curl -fL --retry 3 https://raw.githubusercontent.com/Graycius/IPTM/main/discovery/IPTM_IOT_DISCOVERY_1.0.0.run -o IPTM_IOT_DISCOVERY_1.0.0.run
+printf '%s  %s\n' ec8da40f992f32096365be320f3135682d12549f03f6a1be85d38b9a9e461c32 IPTM_IOT_DISCOVERY_1.0.0.run | sha256sum -c -
+bash IPTM_IOT_DISCOVERY_1.0.0.run --verify-only
+```
+
+Procedere solo se entrambe le verifiche riescono. Il download usa HTTPS; l'interfaccia locale IPTM può continuare a usare HTTP.
+
+### 3. Verificare topologia e installare
+
+Esempio da adattare ai valori effettivi:
+
+```bash
+sudo bash IPTM_IOT_DISCOVERY_1.0.0.run --check \
+  --wg wg0 --lan bond0 --network 192.168.1.0/24 --peer 10.8.0.2
+
+sudo bash IPTM_IOT_DISCOVERY_1.0.0.run \
+  --wg wg0 --lan bond0 --network 192.168.1.0/24 --peer 10.8.0.2
+```
+
+Ripetere `--peer IP` per ogni peer autorizzato (massimo 8). Il controllo verifica indirizzi locali, rotte, peer WireGuard /32, esistenza delle regole attive IPTM e disponibilità del range UDP di risposta 62090–62097 rispetto al range effimero. Se fallisce, correggere la configurazione IPTM o la topologia: non aggiungere ACCEPT generici né disattivare protezioni. L'installazione esplicita avvia e abilita il servizio; non modifica firewall, sysctl, DNS, QoS o WireGuard. Per porte broadcast proprietarie usare `--broadcast-port PORTA` solo se necessarie e dopo aver autorizzato esplicitamente la porta UDP locale del peer nel firewall (massimo 4 porte aggiuntive).
+
+### 4. Stato e diagnostica
+
+```bash
+systemctl status iptm-iot-discovery.service --no-pager
+journalctl -u iptm-iot-discovery.service -n 80 --no-pager
+sudo cat /etc/iptm-discovery/config.json
+```
+
+La configurazione è root-owned e associata all'impronta di installazione: non modificarla direttamente. Per cambiare peer/rete o revocare accessi, arrestare il relay, aggiornare i permessi IPTM e rimuovere/reinstallare l'add-on con i nuovi parametri. Le policy INPUT/OUTPUT possono bloccare le richieste o risposte: il proxy non le aggira. Verificare il funzionamento dell'app IoT reale prima di confermare l'uso in produzione.
+
+### 5. Disattivazione e rimozione
+
+```bash
+sudo systemctl disable --now iptm-iot-discovery.service
+sudo bash IPTM_IOT_DISCOVERY_1.0.0.run --remove
+```
+
+Disabilitare anche il flag Discovery IoT nel wizard, salvare e applicare con prova protetta. Le autorizzazioni manuali già esistenti non vengono cancellate automaticamente. Prima del downgrade a RC50.9, rimuovere il nuovo flag e salvare/applicare con RC50.10 ancora attiva.
+
+**Limiti:** solo IPv4, una LAN privata, query e risposte unicast limitate; niente Matter/IPv6, annunci CoIoT/Tuya spontanei, L2, AP/BLE o replica multicast indiscriminata. Android può non inviare la discovery nel tunnel; l'app può richiedere la sorgente originale. Non usare il relay su una LAN contenente dispositivi che il peer non deve scoprire. Consultare il [rapporto originale](discovery/AUDIT.txt). Nessun collaudo end-to-end su DietPi/Android reale è dichiarato.
 
 ### Diagnostica dopo l'aggiornamento
 
@@ -147,6 +206,7 @@ docs/images/   Diagrammi della documentazione
 installer/    Installatore, archivio nativo e verifiche offline
 releases/      Archivi RC50.10 e impronte SHA-256
 mailguard/     Distribuzione MailGuard separata
+discovery/     Add-on IoT Discovery 1.0.0, sorgenti e installer
 ```
 
 ## Verifiche della distribuzione
