@@ -198,6 +198,16 @@ class LinkTests(unittest.TestCase):
                     finally:m.REQUEST_HOST.reset(t)
 """
     (work/'test_316.py').write_text(test)
+    # The historical runtime assertion assumes an installed module bundle.
+    # Check the correct invariant in both supported execution modes.
+    legacy_test=work/'test_313.py'
+    old=legacy_test.read_text()
+    old=replace(old,"        self.assertIn('u09_scan_inbox',m.scan.__module__);self.assertIn('u15_http',m.Handler.__module__)","""        from pathlib import Path
+        if Path(m.__file__).with_name('mailguard_modules316.zip').exists():
+            self.assertIn('u09_scan_inbox',m.scan.__module__);self.assertIn('u15_http',m.Handler.__module__)
+        else:
+            self.assertEqual('mailguard',m.scan.__module__);self.assertEqual('mailguard',m.Handler.__module__)""")
+    legacy_test.write_text(old)
     run(sys.executable,'assemble.py',cwd=work)
     run(sys.executable,'assemble.py','--check',cwd=work)
     run(sys.executable,'build_release.py',str(OUT),cwd=work)
