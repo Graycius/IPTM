@@ -18,6 +18,7 @@ Versioni numeriche finali, pubblicate come candidate al collaudo operativo. Add-
 | MailGuard 4.0.0 runtime SSH | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/MailGuard_Rspamd_4.0.0_UPDATE_SSH.zip) |
 | Relay IoT Discovery 1.0.2 | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_IOT_DISCOVERY_1.0.2.run) |
 | Relay IoT Discovery ZIP | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_IOT_DISCOVERY_1.0.2.zip) |
+| Suricata 8.0.8 Atom3 — setup DietPi | [Download](https://github.com/Graycius/IPTM/releases/download/suricata-8.0.8-atom3-setup/Suricata_8.0.8_Atom3_DietPi_SETUP_COMPLETO.zip) |
 | Impronte SHA-256 | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_SHA256SUMS.txt) |
 
 [Release](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) · [Rapporto sicurezza](security/CODEQL-REMEDIATION.md)
@@ -177,3 +178,8 @@ Integra R6, recupero UID Gmail, riuso IMAP con verifica della revisione della ca
 ### MailGuard 4.0.0 — consolidamento candidato
 
 [Installer SSH, pacchetti e documentazione](mailguard/4.0.0/README.md). Cumulativo fino alla 3.2.4, preserva le protezioni e aggiunge il profilo risorse. Non è un setup MailGuard autonomo da zero.
+
+
+### Suricata 8.0.8 Atom N450
+
+[Setup, pacchetti DEB, sorgenti delle modifiche e istruzioni](suricata-atom/README.md) · [Release dedicata](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup). Add-on separato, non attivato automaticamente da IPTM. Build Atom3 preesistente, backup Atom2 incluso; candidato al collaudo sul gateway reale.
