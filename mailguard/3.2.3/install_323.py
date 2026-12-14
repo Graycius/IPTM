@@ -969,7 +969,7 @@ def patch_storage323(s,c):
     return edit(s,'init',lambda b,i:line(b,a,a+'\nwith '+c+'db() as c:\n    '+c+'reference_init_v323(c)'))
 def patch_scheduler323(s,c):
     a=c+"junk_sync_step(a['id'])"
-    return edit(s,'account_round',lambda b,i:line(b,a,a+'\n    '+c+"reference_periodic_v323(a['id'])"))
+    return edit(s,'account_round',lambda b,i:line(b,a,a+'\n'+c+"reference_periodic_v323(a['id'])"))
 def patch_diag323(s,c):
     def ops(b,i):
         a="unknown_uid = c.execute(\"SELECT COUNT(*) FROM quarantine WHERE state='Ripristinato · UID non noto'\").fetchone()[0]"
