@@ -1,0 +1,66 @@
+MAILGUARD RSPAMD 2.9.3 — AUDIT DI RILASCIO
+14 dicembre 2026
+Base: sorgenti effettivi 2.9.2. Aggiornamento cumulativo da 2.8.4.
+
+1. INTERVENTI
+- Nuova navigazione condivisa, menu strumenti comprimibile, indicazione pagina corrente,
+  collegamento per saltare al contenuto, logout uniforme e layout locale senza JavaScript,
+  font esterni, CDN o immagini remote. Login mantiene la propria separazione.
+- Panoramica: contatori reali persistenti di MOVE automatici/manuali; cinque indicatori
+  di attenzione derivati dalle tabelle, con collegamenti alle viste pertinenti. I sospetti
+  INBOX sono campioni registrati sopra la soglia attuale, non un inventario IMAP in tempo reale.
+  Le prestazioni tecniche sono accessibili nella diagnostica; nessun indicatore inventato.
+- Caselle: stato di configurazione distinto da stato operativo; destinazione spam e soglia
+  ben visibili, azioni ordinarie separate da riesame, attivazione, rimozione e credenziali.
+- Attività: filtri per account, tipo e ricerca letterale di esito, UID, etichetta; pagine da
+  50 record. Conservazione esistente di al massimo 2.000 eventi, chiaramente documentata.
+  Non vengono confusi tentativi MOVE e risposte IMAP di accettazione.
+- Operazioni: conteggi per stato, filtro per ID/prefisso lotto, paginazione, etichetta account,
+  gestione di record JSON non validi, conferma richiesta per cancellare le attese.
+  Non vengono ripetute operazioni remote incerte.
+- Quarantena: scorciatoie per spam provider, sospetti INBOX, incerti e ripristinati. Riutilizzo
+  dell'oggetto Fernet durante la ricerca, senza indebolire la cifratura dei metadati.
+- Analizza adesso: coda concorrente locale per ID casella. Le richieste duplicate sono aggregate,
+  il worker applica la richiesta alla sola casella abilitata al prossimo ciclo disponibile,
+  mantenendo il backoff, i vincoli di revisione, le operazioni in corso e gli intenti persistenti.
+  Questa richiesta di anticipazione non e' persistente attraverso un riavvio (la scansione lo e').
+
+2. COMPATIBILITA E SICUREZZA
+- Applicazione Native Update: un solo file mailguard.py, manifest schema 2 e SHA-256,
+  senza modifica del formato di aggiornamento o firma obbligatoria. Nessun nuovo endpoint POST.
+- Le nuove viste GET sono dietro la sessione amministrativa esistente; filtri validati,
+  query parametrizzate, frammenti SQL scelti esclusivamente da dizionari statici, escaping HTML.
+- Le azioni esistenti conservano CSRF, revisioni account, conferme e nonce delle selezioni.
+- Nessuna modifica password amministrative, provider o Rspamd; nessuna rotazione nuova.
+- HTTP e HTTPS facoltativo conservati. HTTP resta non cifrato: rete amministrativa fidata/VPN.
+- Nessuna modifica LDAP, firewall, IPTM, Exim4, cron delle 06:00 o pacchetti APT.
+- Nessuna nuova quota CPU/RAM. La separazione Bayes, il watchdog, il backup e i servizi della
+  2.9.2 restano disponibili. L'installer SSH include i componenti di sistema di tale release
+  per chi proviene direttamente dalla 2.8.4; nessuna migrazione di posta ripetuta.
+- SSH: basi ufficiali 2.8.4, 2.9.1, 2.9.2 riconosciute via hash; reinstallazione della stessa
+  2.9.3 consentita solo con codice identico. File di configurazione personalizzati non
+  riconosciuti non sono sovrascritti. Se Bayes non e' ancora isolato, nuovo collaudo sintetico
+  obbligatorio delle due identita' Redis. I modelli Bayes nuovi partono da zero soltanto in
+  caso di prima applicazione della separazione, senza cancellare il modello precedente.
+
+3. COLLAUDO E LIMITI
+- 116 test unittest superati: 106 regressioni precedenti e 10 nuove prove per filtri,
+  paginazione, dati malformati, escaping, contatori, cache decifratura, richiesta selettiva,
+  navigazione e formato nativo.
+- 40 prove layout su Chromium: dashboard, quarantena, filtri, diagnostica, addestramento,
+  operazioni, attivita', aggiornamenti, wizard, login; viewport 320, 390, 768, 1366 px.
+  Verifica assenza overflow orizzontale globale e altezza dei pulsanti visibili.
+- Test reali Rspamd/Redis/IMAP e reboot del gateway non eseguiti nell'ambiente locale di sviluppo;
+  installer SSH mantiene health check e probe sul sistema di destinazione.
+- Non e' un audit di conformita' WCAG completo ne' un penetration test del server reale.
+- Il registro attivita' mantiene la retention preesistente; gli eventi non sono una cronologia
+  esaustiva delle email. La vista delle operazioni non garantisce esiti remoti non verificati.
+- ClamAV richiede un'istanza locale gia' disponibile; nessuna installazione automatica.
+- Non modificata la politica di classificazione, le soglie o le caselle in simulazione/pausa.
+- L'aggiornamento nativo non installa i componenti root della 2.9.2 se assenti: usare SSH.
+
+4. RIPRODUZIONE
+python -m unittest discover -p 'test_*.py'
+python test_ui.py  # Playwright e Chromium locali
+python build_release.py /mnt/data
+bash MailGuard_Rspamd_2.9.3_UPDATE_SSH.run --verify-only

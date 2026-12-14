@@ -1,0 +1,31 @@
+#!/bin/bash
+set -euo pipefail
+case ${1:-status} in
+ status) systemctl status iptm-rspamd.service iptm-rspamd-redis.service iptm-mailguard.service iptm-mailguard-web.service iptm-mailguard-update.timer iptm-mailguard-backup.timer iptm-mailguard-cert.timer --no-pager ;;
+ logs) journalctl -u iptm-mailguard.service -n 100 --no-pager ;;
+ password) [[ $EUID -eq 0 ]] || exit 1; if [[ -f /etc/iptm-mailguard/access.txt ]]; then cat /etc/iptm-mailguard/access.txt; else echo "Password personalizzata: usare mailguardctl change-password per cambiarla."; fi ;;
+ stop) systemctl disable --now iptm-mailguard-update.timer iptm-mailguard-backup.timer iptm-mailguard-cert.timer; systemctl stop iptm-mailguard-update.service iptm-mailguard-backup.service iptm-mailguard-cert.service; systemctl disable --now iptm-mailguard-web.service iptm-mailguard.service iptm-rspamd.service iptm-rspamd-redis.service ;;
+ start) systemctl enable --now iptm-rspamd-redis.service iptm-rspamd.service iptm-mailguard.service iptm-mailguard-web.service iptm-mailguard-update.timer iptm-mailguard-backup.timer iptm-mailguard-cert.timer ;;
+ rules) rspamadm configtest ;;
+ rspamd-password) [[ $EUID -eq 0 ]] || exit 1; cat /etc/iptm-mailguard/rspamd-password ;;
+ rspamd-change-password) [[ $EUID -eq 0 ]] || exit 1; exec /usr/bin/python3 -I -B /usr/local/sbin/mailguard-rspamd-password ;;
+ certificate) [[ $EUID -eq 0 ]] || exit 1; test -f /etc/iptm-mailguard/web-ca.crt; echo 'CA: /etc/iptm-mailguard/web-ca.crt'; openssl x509 -in /etc/iptm-mailguard/web-ca.crt -noout -fingerprint -sha256 ;;
+ reset-2fa) [[ $EUID -eq 0 ]] || exit 1; systemctl stop iptm-mailguard-web.service iptm-mailguard.service; runuser -u iptm-mailguard -- /usr/bin/python3 -c "import sqlite3; c=sqlite3.connect('/var/lib/iptm-mailguard/mailguard.sqlite3'); c.execute(\"DELETE FROM security WHERE key IN ('totp','last_counter')\"); c.commit()"; systemctl start iptm-mailguard.service iptm-mailguard-web.service; echo 'Secondo fattore azzerato: accedere immediatamente e configurarlo di nuovo.' ;;
+ change-password) [[ $EUID -eq 0 ]] || exit 1; /usr/bin/python3 - <<'PYPW'
+import getpass,hashlib,secrets,os,grp,json,tempfile
+from pathlib import Path
+p=getpass.getpass('Nuova password (minimo 14 caratteri): ')
+if not 14<=len(p)<=256 or p!=getpass.getpass('Ripetere password: '): raise SystemExit('Password non valida o diversa')
+salt=secrets.token_bytes(16); root=Path('/etc/iptm-mailguard')
+fd,name=tempfile.mkstemp(dir=root)
+with os.fdopen(fd,'w') as f:
+ json.dump({'salt':salt.hex(),'hash':hashlib.scrypt(p.encode(),salt=salt,n=16384,r=8,p=1).hex()},f); f.flush(); os.fsync(f.fileno()); os.fchown(f.fileno(),0,grp.getgrnam('iptm-mailguard').gr_gid); os.fchmod(f.fileno(),0o640)
+os.replace(name,root/'admin.json'); (root/'access.txt').unlink(missing_ok=True)
+PYPW
+ systemctl restart iptm-mailguard.service; systemctl restart iptm-mailguard-web.service ;;
+ backup) [[ $EUID -eq 0 ]] || exit 1; systemctl start iptm-mailguard-backup.service; journalctl -u iptm-mailguard-backup.service -n 8 --no-pager ;;
+ renew-certificate) [[ $EUID -eq 0 ]] || exit 1; systemctl start iptm-mailguard-cert.service ;;
+ update-status) [[ $EUID -eq 0 ]] || exit 1; cat /var/lib/iptm-mailguard-update/status.json ;;
+ uninstall) [[ $EUID -eq 0 ]] || exit 1; systemctl disable --now iptm-rspamd.service iptm-rspamd-redis.service; rm -f /etc/systemd/system/iptm-rspamd.service /etc/systemd/system/iptm-rspamd-redis.service /etc/systemd/system/iptm-mailguard.service.d/99-rspamd-migration.conf; systemctl disable --now iptm-mailguard-web.service iptm-mailguard.service iptm-mailguard-rules.timer iptm-mailguard-update.timer iptm-mailguard-backup.timer iptm-mailguard-cert.timer 2>/dev/null || true; systemctl stop iptm-mailguard-update.service iptm-mailguard-rules.service iptm-mailguard-backup.service iptm-mailguard-cert.service 2>/dev/null || true; rm -f /etc/systemd/system/iptm-mailguard{,-rules,-web,-update,-backup,-cert}.service /etc/systemd/system/iptm-mailguard-{rules,update,backup,cert}.timer; systemctl daemon-reload; rm -f /opt/iptm-mailguard/mailguard.py /opt/iptm-mailguard/README.txt /opt/iptm-mailguard/update_worker.py /opt/iptm-mailguard/update_format.py /opt/iptm-mailguard/publisher.pub /opt/iptm-mailguard/renew_cert.py /opt/iptm-mailguard/scheduled_backup.py /usr/local/sbin/mailguardctl /usr/local/sbin/mailguard-rspamd-password; echo 'Servizio rimosso. Configurazioni, database e pacchetti Debian conservati.' ;;
+ *) echo 'Uso: mailguardctl {status|logs|password|start|stop|rules|rspamd-password|rspamd-change-password|certificate|reset-2fa|change-password|backup|renew-certificate|update-status|uninstall}'; exit 2 ;;
+esac
