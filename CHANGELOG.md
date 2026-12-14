@@ -1,3 +1,10 @@
+## 7.0.0 RC50.12 (6.99.50.12) — 2026-12-14
+
+- Security: explicit public IPC for Pi-hole and sudoers reports.
+- Optional discovery 1.0.2 with specific destination sockets.
+- MailGuard 3.2.4 update distributed separately; no automatic installation.
+- HTTP, firewall policy, WireGuard and dependency versions unchanged.
+
 ## 7.0.0 RC50.11 (6.99.50.11)
 - Security stack: TLS 1.2 minimum explicitly set, certificate and hostname verification retained (CodeQL #3).
 - Pi-hole credentials: explicit public response allowlist and fixed failure message; no secret values or raw exceptions (CodeQL #1).
