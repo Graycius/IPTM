@@ -155,3 +155,7 @@ Integra R6, recupero UID Gmail, riuso IMAP con verifica della revisione della ca
 ### MailGuard 3.2.2 — audit cumulativo
 
 [Progetto, installatore SSH, sorgenti, test e audit](mailguard/3.2.2/README.md). Revisione delle transizioni, intenti di apprendimento, recupero, verifiche storiche, policy di spostamento e rollback. Supporto HTTP conservato; nessun cambio LDAP, IPTM o dipendenze. Candidata al collaudo operativo.
+
+### MailGuard 3.2.3 — riconciliazione riferimenti IMAP
+
+[Installer SSH, pacchetti e documentazione](mailguard/3.2.3/README.md). Distingue UID assenti verificati da FETCH incoerenti, conserva lo storico, verifica i riferimenti locali in sola lettura e corregge il contatore UID ignoti. Candidato al collaudo operativo.
