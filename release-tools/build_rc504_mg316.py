@@ -202,10 +202,8 @@ class LinkTests(unittest.TestCase):
     # Check the correct invariant in both supported execution modes.
     legacy_test=work/'test_313.py'
     old=legacy_test.read_text()
-    old=replace(old,"        self.assertIn('u09_scan_inbox',m.scan.__module__);self.assertIn('u15_http',m.Handler.__module__)","""        if Path(m.__file__).with_name('mailguard_modules316.zip').exists():
-            self.assertIn('u09_scan_inbox',m.scan.__module__);self.assertIn('u15_http',m.Handler.__module__)
-        else:
-            self.assertEqual('mailguard',m.scan.__module__);self.assertEqual('mailguard',m.Handler.__module__)""")
+    old=replace(old,"self.assertIn('u09_scan_inbox',m.scan.__module__);self.assertIn('u15_http',m.Handler.__module__)","self.assertTrue(('u09_scan_inbox' in m.scan.__module__ and 'u15_http' in m.Handler.__module__) if Path(m.__file__).with_name('mailguard_modules316.zip').exists() else (m.scan.__module__=='mailguard' and m.Handler.__module__=='mailguard'))")
+    compile(old,'test_313.py','exec')
     legacy_test.write_text(old)
     run(sys.executable,'assemble.py',cwd=work)
     run(sys.executable,'assemble.py','--check',cwd=work)
