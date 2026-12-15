@@ -481,13 +481,26 @@ def bind(_mg_context316):
         return '<label class="check"><input type="checkbox" name="' + name + '" value="1"' + (' checked' if value else '') + '><span>' + _mg_context316.e(label) + '</span></label>'
     _mg_context316.pro_check = pro_check
 
-    def policies_page(message=''):
+    def policies_page(message='', query=None, session=None):
+        query = query or {}
+        size = _mg_context316.page_size(session, query, 'policies')
+        page_no = _mg_context316.view_page_number(query)
+        account = _mg_context316.field(query,'account',20,False)
+        if account and (not account.isascii() or not account.isdigit() or not 1<=int(account)<=2**63-1):
+            raise ValueError('Casella non valida')
+        where = ' WHERE p.account=?' if account else ''
+        args = [int(account)] if account else []
         with _mg_context316.db() as c:
             accounts = c.execute('SELECT * FROM accounts ORDER BY id').fetchall()
             configs = {a['id']: _mg_context316.professional_policy(c, a['id']) for a in accounts}
-            rules = c.execute('SELECT p.*, EXISTS(SELECT 1 FROM operational_lists o WHERE o.account=p.account AND o.rule=p.id) operational FROM professional_lists p ORDER BY account,expires,id').fetchall()
+            count = c.execute('SELECT COUNT(*) FROM professional_lists p'+where,args).fetchone()[0]
+            page_no = min(page_no,max(1,(count+size-1)//size))
+            rules = c.execute('SELECT p.*, EXISTS(SELECT 1 FROM operational_lists o WHERE o.account=p.account AND o.rule=p.id) operational FROM professional_lists p'+where+' ORDER BY p.account,p.expires,p.id LIMIT ? OFFSET ?',args+[size,(page_no-1)*size]).fetchall()
         body = '<section class="pro-page"><h2>Azioni configurabili, mai implicite</h2><p>Le soglie spam esistenti non cambiano. Le nuove soglie sono facoltative. Le liste operative valgono anche con euristiche disattivate. Blacklist: spostamento secondo le protezioni della casella. Whitelist: DKIM del dominio esatto, nessun segnale di rischio e ClamAV pulito; con AV spento è disponibile un consenso separato per casella. Non esclude la scansione. Le regole precedenti restano indicative finché non vengono salvate come operative. Una modifica sospende il MOVE automatico; riesamina i risultati prima della riattivazione.</p></section>'
+        pager = _mg_context316.pager('/policies',{'account':account,'per_page':size},page_no,count,size)
+        body += '<section><h2>Visualizzazione delle liste</h2><form method="get" action="/policies" class="filter-form"><label>Casella<select name="account">'+_mg_context316.select_options([('', 'Tutte')]+[(str(a['id']),a['label']) for a in accounts],account)+'</select></label>'+_mg_context316.page_size_select(size)+'<button>Filtra</button></form>'+pager+'</section>'
         for a in accounts:
+            if account and str(a['id'])!=account: continue
             cfg = configs[a['id']]
             body += '<section class="pro-page"><div class="section-head"><h2>' + _mg_context316.e(a['label']) + '</h2><span class="state">' + ('Attiva' if a['active'] and a['enabled'] else 'Simulazione' if a['enabled'] else 'Pausa') + '</span></div><p>Soglia spam corrente: <strong>' + _mg_context316.e(a['threshold']) + '</strong> · <a href="/optimization">Modifica soglia base e filtri</a></p>'
             if _mg_context316.restricted_account(a):
@@ -503,6 +516,7 @@ def bind(_mg_context316):
                     continue
                 body += '<article><p><strong>' + _mg_context316.e(_mg_context316.decrypt(rule['value'])) + '</strong> · ' + _mg_context316.e('Whitelist' if rule['kind'] == 'trusted' else 'Blacklist') + ' · ' + ('Operativa' if rule['operational'] else 'Indicativa') + ' · ' + ('Permanente' if rule['expires'] == _mg_context316.PERMANENT_LIST else _mg_context316.e(_mg_context316.time.strftime('%d/%m/%Y %H:%M', _mg_context316.time.localtime(rule['expires'])))) + (' (scaduta)' if rule['expires'] <= _mg_context316.time.time() else '') + '</p><form method="post" action="/policies">' + _mg_context316.pro_hidden(a) + '<input type="hidden" name="rule" value="' + _mg_context316.e(rule['id']) + '"><label class="check"><input type="checkbox" name="keep_active" value="1"> Mantieni spostamenti già autorizzati</label>' + _mg_context316.btn('delete-list', 'Rimuovi') + '</form></article>'
             body += '</details></section>'
+        body += pager
         if not accounts:
             body += '<section class="empty-state">Nessuna casella. <a href="/wizard">Configura una casella</a>.</section>'
         return _mg_context316.console_page('Politiche per casella', 'Separazione delle soglie, protezione dei ripristini e regole con scadenza.', body, message)
@@ -545,12 +559,18 @@ def bind(_mg_context316):
         return ('\ufeff' + out.getvalue()).encode('utf-8')
     _mg_context316.report_csv = report_csv
 
-    def reports_page(query):
+    def reports_page(query, session=None):
+        size = _mg_context316.page_size(session, query, 'reports')
+        page_no = _mg_context316.view_page_number(query)
         days, aid, rows, accounts, oldest = _mg_context316.report_data(query)
-        body = '<section class="pro-page"><form class="filter-form" method="get" action="/reports"><label>Periodo<select name="days">' + _mg_context316.select_options([('1', '24 ore'), ('7', '7 giorni'), ('30', '30 giorni')], days) + '</select></label><label>Casella<select name="account">' + _mg_context316.select_options([('', 'Tutte')] + [(str(a['id']), a['label']) for a in accounts], aid) + '</select></label><button>Calcola</button></form><p class="muted">Primo evento disponibile: ' + _mg_context316.e(oldest or 'nessuno') + ' UTC. I conteggi derivano dal registro conservato, non dalle email uniche; il registro può non coprire tutto il periodo.</p><div class="pro-actions"><a class="btn" href="/reports.csv?' + _mg_context316.e(_mg_context316.urllib.parse.urlencode({'days': days, 'account': aid})) + '">Esporta CSV</a></div></section><div class="metrics">'
+        body = '<section class="pro-page"><form class="filter-form" method="get" action="/reports"><label>Periodo<select name="days">' + _mg_context316.select_options([('1', '24 ore'), ('7', '7 giorni'), ('30', '30 giorni')], days) + '</select></label><label>Casella<select name="account">' + _mg_context316.select_options([('', 'Tutte')] + [(str(a['id']), a['label']) for a in accounts], aid) + '</select></label>' + _mg_context316.page_size_select(size) + '<button>Calcola</button></form><p class="muted">Primo evento disponibile: ' + _mg_context316.e(oldest or 'nessuno') + ' UTC. I conteggi derivano dal registro conservato, non dalle email uniche; il registro può non coprire tutto il periodo.</p><div class="pro-actions"><a class="btn" href="/reports.csv?' + _mg_context316.e(_mg_context316.urllib.parse.urlencode({'days': days, 'account': aid})) + '">Esporta CSV</a></div></section><div class="metrics">'
         for key, label in [('events', 'Eventi'), ('moves', 'MOVE accettati'), ('suspects', 'Sospetti registrati'), ('errors', 'Errori registrati'), ('reconciled', 'Esiti riconciliati')]:
             body += '<div class="metric"><span>' + label + '</span><strong>' + str(sum((r[key] or 0 for r in rows))) + '</strong></div>'
-        body += '</div><section><h2>Andamento giornaliero</h2>'
+        count = len(rows)
+        page_no = min(page_no,max(1,(count+size-1)//size))
+        pager = _mg_context316.pager('/reports',{'days':days,'account':aid,'per_page':size},page_no,count,size)
+        rows = rows[(page_no-1)*size:page_no*size]
+        body += '</div><section><h2>Andamento giornaliero</h2>'+pager
         if rows:
             body += '<div class="scroll" tabindex="0"><table class="pro-table"><thead><tr>' + ''.join(('<th scope="col">' + x + '</th>' for x in ('Giorno UTC', 'Casella', 'Eventi', 'MOVE', 'Sospetti', 'Errori', 'Riconciliati'))) + '</tr></thead><tbody>'
             for r in rows:
@@ -558,7 +578,7 @@ def bind(_mg_context316):
             body += '</tbody></table></div>'
         else:
             body += '<p class="empty-state">Nessun evento nel periodo.</p>'
-        return _mg_context316.console_page('Report e statistiche', 'Riepiloghi verificabili, filtrabili e scaricabili.', body + '</section>')
+        return _mg_context316.console_page('Report e statistiche', 'Riepiloghi verificabili, filtrabili e scaricabili.', body + pager + '</section>')
     _mg_context316.reports_page = reports_page
 
     def notifications_page(message=''):
@@ -600,11 +620,16 @@ def bind(_mg_context316):
         return _mg_context316.console_page('Threat Intelligence', 'Segnali, copertura locale, categorie e apprendimento.', body + '</section>')
     _mg_context316.threats_page = threats_page
 
-    def maintenance_page(message=''):
+    def maintenance_page(message='', query=None, session=None):
+        query = query or {}
+        size = _mg_context316.page_size(session, query, 'maintenance')
+        page_no = _mg_context316.view_page_number(query)
         with _mg_context316.db() as c:
             limit = _mg_context316.retention_limit(c)
             events = c.execute('SELECT COUNT(*) FROM events').fetchone()[0]
-            logs = c.execute('SELECT * FROM professional_audit ORDER BY id DESC LIMIT 50').fetchall()
+            count = c.execute('SELECT COUNT(*) FROM professional_audit').fetchone()[0]
+            page_no = min(page_no,max(1,(count+size-1)//size))
+            logs = c.execute('SELECT * FROM professional_audit ORDER BY id DESC LIMIT ? OFFSET ?',(size,(page_no-1)*size)).fetchall()
             pending = c.execute('SELECT COUNT(*) FROM professional_scan').fetchone()[0]
         disk = _mg_context316.shutil.disk_usage(_mg_context316.STATE)
 
@@ -615,6 +640,8 @@ def bind(_mg_context316):
                 return 0
         db_usage = file_size('mailguard.sqlite3') + file_size('mailguard.sqlite3-wal')
         body = '<section><h2>Stato applicativo</h2><p>SQLite + WAL: ' + _mg_context316.e(round(db_usage / 1024 ** 2, 1)) + ' MiB. Le impronte di protezione e gli intenti incerti non vengono eliminati automaticamente.</p><div class="metrics"><div class="metric"><span>Spazio libero filesystem</span><strong>' + _mg_context316.e(round(disk.free / 1024 ** 3, 2)) + ' GiB</strong></div><div class="metric"><span>Eventi conservati</span><strong>' + str(events) + '</strong></div><div class="metric"><span>Scansioni richieste</span><strong>' + str(pending) + '</strong></div></div>' + _mg_context316.native_stats_panel() + '<p>Backup root, watchdog, stato servizi e controllo ripartenza sono gestiti dall’installer SSH. <a href="/diagnostics">Diagnostica</a> · <a href="/updates">Aggiornamenti</a></p><form method="post" action="/maintenance">' + _mg_context316.csrf() + _mg_context316.btn('quick-check', 'Controlla integrità SQLite') + '</form></section><section><h2>Conservazione dei registri</h2><form method="post" class="pro-form" action="/maintenance">' + _mg_context316.csrf() + '<label>Numero massimo di eventi e operazioni amministrative<input type="number" min="2000" max="100000" name="count" value="' + str(limit) + '" required></label><label class="check"><input type="checkbox" name="confirm" value="1" required><span>Confermo la possibile eliminazione delle righe più vecchie dei registri, non dei messaggi o delle eccezioni</span></label>' + _mg_context316.btn('retention', 'Salva conservazione') + '</form></section><section><h2>Ultime operazioni amministrative registrate</h2>'
+        pager = _mg_context316.pager('/maintenance',{'per_page':size},page_no,count,size)
+        body += '<form method="get" action="/maintenance" class="filter-form">'+_mg_context316.page_size_select(size)+'<button>Visualizza</button></form>'+pager
         if logs:
             body += '<div class="scroll" tabindex="0"><table><thead><tr><th>UTC</th><th>Operazione</th><th>Casella ID</th></tr></thead><tbody>'
             for r in logs:
@@ -622,7 +649,7 @@ def bind(_mg_context316):
             body += '</tbody></table></div>'
         else:
             body += '<p>Nessuna operazione registrata dalla 3.0.0.</p>'
-        return _mg_context316.console_page('Manutenzione e salute', 'Controlli non distruttivi, conservazione e registro amministrativo.', body + '</section>', message)
+        return _mg_context316.console_page('Manutenzione e salute', 'Controlli non distruttivi, conservazione e registro amministrativo.', body + pager + '</section>', message)
     _mg_context316.maintenance_page = maintenance_page
 
     def eml_form(headers, raw):
@@ -705,17 +732,17 @@ def bind(_mg_context316):
         return _mg_context316.console_page('Security Center Professional', 'Console IMAP post-consegna: protezione, apprendimento, operazioni e salute in un unico ambiente.', body)
     _mg_context316.professional_home = professional_home
 
-    def professional_route(path, query, message=''):
+    def professional_route(path, query, message='', session=None):
         if path == '/professional':
             return _mg_context316.professional_home()
         if path == '/policies':
-            return _mg_context316.policies_page(message)
+            return _mg_context316.policies_page(message, query, session)
         if path == '/threats':
             return _mg_context316.threats_page(query)
         if path == '/reports':
-            return _mg_context316.reports_page(query)
+            return _mg_context316.reports_page(query, session)
         if path == '/maintenance':
-            return _mg_context316.maintenance_page(message)
+            return _mg_context316.maintenance_page(message, query, session)
         if path == '/notifications':
             return _mg_context316.notifications_page(message)
         if path == '/analyzer':
