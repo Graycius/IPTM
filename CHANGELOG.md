@@ -1,3 +1,9 @@
+# IPTM 7.0.1 — servizi locali dei peer VPN, 2026-12-15
+
+- Espone le scelte locali esplicite e segnala le porte assenti dal profilo.
+- Nessun ampliamento automatico dei permessi o modifica delle regole in esercizio.
+- Candidato al collaudo operativo; vedere docs/releases/7.0.1.md.
+
 ## 7.0.0 — candidato al collaudo operativo, 2026-12-14
 
 - Consolida RC50.12 e le relative correzioni di sicurezza.

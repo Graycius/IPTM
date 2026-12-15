@@ -1,6 +1,6 @@
-IPTM 7.0.0 (candidato) — SETUP COMPLETO PER SISTEMA PULITO
+IPTM 7.0.1 (candidato) — SETUP COMPLETO PER SISTEMA PULITO
 
-Questo archivio contiene la distribuzione nativa 7.0.0 (7.0.0), i sorgenti e il
+Questo archivio contiene la distribuzione nativa 7.0.1 (7.0.1), i sorgenti e il
 materiale di collaudo disponibile, l’installatore di prima installazione
 ed il relativo agente indipendente di recupero degli aggiornamenti. Non è un
 Native Update: non caricare questo ZIP nell'interfaccia IPTM esistente.
@@ -17,7 +17,7 @@ REQUISITI
 
 INSTALLAZIONE
 1. Copiare lo ZIP sul sistema. Se necessario: sudo apt-get install unzip python3
-2. Estrarre: unzip IPTM_7.0.0_SETUP_COMPLETO.zip -d iptm-setup
+2. Estrarre: unzip IPTM_7.0.1_SETUP_COMPLETO.zip -d iptm-setup
 3. Entrare: cd iptm-setup
 4. Verifica senza installare: bash install.sh --verify-only
 5. Installare con accesso locale protetto: sudo bash install.sh
@@ -46,7 +46,7 @@ INSTALLAZIONE
 
 PERSISTENZA E SICUREZZA
 - Loader: /var/www/iptm/iptables-manager.php
-- Release: /usr/local/lib/iptables-manager/web/releases/7.0.0
+- Release: /usr/local/lib/iptables-manager/web/releases/7.0.1
 - Dati: /var/lib/iptables-manager (www-data, 0700)
 - Helper: /usr/local/sbin/iptm-helper (root)
 - Recovery update: /usr/local/lib/iptables-manager/iptm-update-rescue.py
@@ -92,7 +92,7 @@ Rimuovere il backend soltanto dopo aver disattivato e verificato tutte le
 integrazioni attive e aver salvato i dati.
 
 TEST E LIMITI
-- bash install.sh --verify-only controlla la distribuzione nativa 7.0.0 senza installare.
+- bash install.sh --verify-only controlla la distribuzione nativa 7.0.1 senza installare.
 - sudo python3 -B setup/test_setup.py esegue test offline su filesystem temporaneo.
 - setup/TEST_SETUP.log riporta gli esiti di questo pacchetto; il manifest nativo contiene le impronte dei sorgenti.
 - Non è stato eseguito un setup end-to-end con APT, systemd e kernel DietPi reale.
@@ -102,7 +102,7 @@ TEST E LIMITI
   non vengono corretti automaticamente i permessi delle directory condivise.
 - Il timer notifiche viene installato dopo health HTTP, come www-data, senza
   configurare destinazioni. La retention automatica è separata e facoltativa:
-  sudo /usr/bin/python3 -B /usr/local/lib/iptables-manager/web/releases/7.0.0/extensions/retention_manager.py install
+  sudo /usr/bin/python3 -B /usr/local/lib/iptables-manager/web/releases/7.0.1/extensions/retention_manager.py install
   Attivarla dopo avere esaminato la policy di conservazione: può eliminare vecchi archivi IPTM.
 - Il manifest e SHA256 verificano integrità, non autenticità dell'autore.
 
