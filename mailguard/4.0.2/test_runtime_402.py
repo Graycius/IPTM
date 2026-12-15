@@ -31,7 +31,7 @@ def exercise(path):
     def account():return dict(sql('SELECT * FROM accounts WHERE id=1')[0])
     class Fake:
         def __init__(self):
-            self.folder='';self.pending=None;self.fail=False;self.present=True;self.moves=0
+            self.folder='';self.pending=None;self.fail=False;self.present=True;self.moves=0;self.search_response=b'101';self.search_args=None
         def list(self):
             return ('OK',[b'(\\HasNoChildren \\Junk) "/" Spam',b'(\\HasNoChildren \\Trash) "/" Trash',b'(\\HasNoChildren) "/" INBOX'])
         def select(self,name,readonly=False):
@@ -48,8 +48,12 @@ def exercise(path):
         def fetch(self,seq,query):
             return ('OK',[(f'1 (UID 101 RFC822.SIZE {len(RAW)} BODY[HEADER.FIELDS (FROM SUBJECT DATE)]<0> {{{len(HEADER)}}}'.encode(),HEADER),b')'])
         def uid(self,cmd,uid,*args):
+            if cmd=='SEARCH':
+                self.search_args=(uid,*args)
+                return ('OK',[self.search_response])
             if cmd=='FETCH':
-                return ('OK',[(f'1 (UID {uid} BODY[HEADER.FIELDS (FROM SUBJECT)]<0> {{{len(HEADER)}}}'.encode(),HEADER),b')']) if self.present else ('OK',[None])
+                size=f' RFC822.SIZE {len(RAW)}' if 'RFC822.SIZE' in args[0] else ''
+                return ('OK',[(f'1 (UID {uid}{size} BODY[HEADER.FIELDS (FROM SUBJECT)]<0> {{{len(HEADER)}}}'.encode(),HEADER),b')']) if self.present else ('OK',[None])
             if cmd=='MOVE':
                 require(self.folder=='Spam' and args[0].strip('"')=='Trash','MOVE destination')
                 require(bool(sql('SELECT 1 FROM move_intent WHERE account=1')),'journal before MOVE')
@@ -88,6 +92,41 @@ def exercise(path):
     m.training_page(s,{'id':['1']})
     require(m.training_submit(s,form('junk-unwhite'))=='lists','remove whitelist')
     require([r[0] for r in sql('SELECT kind FROM professional_lists')]==['blocked'],'remove exact rule')
+    html=m.training_page(s,{'id':['1'],'q':['sender@example.org']}).decode()
+    require('name="q"' in html and 'sender@example.org' in html and s['training_view']['visible']==[101],'global search results')
+    require(fake.search_args==(None,'OR','FROM','"sender@example.org"','SUBJECT','"sender@example.org"'),'server-side search')
+    m.training_page(s,{'id':['1'],'q':['2026-12-15']})
+    require(fake.search_args==(None,'ON','15-Dec-2026'),'date search')
+    fake.search_response=b'101 101'
+    try:m.training_page(s,{'id':['1'],'q':['sender']})
+    except ValueError:pass
+    else:raise AssertionError('duplicate search UIDs accepted')
+    fake.search_response=b'101'
+    m.training_page(s,{'id':['1']})
+    before=account()['rev']; old_lists=[tuple(r) for r in sql('SELECT * FROM professional_lists')]
+    original_enqueue=m.manual_enqueue
+    def reject_enqueue(kind,items,stats,connection=None):
+        require(connection is not None,'atomic queue connection')
+        stats.update(added=0,skipped=1,incompatible=0)
+        return None
+    m.manual_enqueue=reject_enqueue
+    try:m.training_submit(s,form('junk-restore-white'))
+    except ValueError:pass
+    else:raise AssertionError('combined partial update accepted')
+    finally:m.manual_enqueue=original_enqueue
+    require(account()['rev']==before and [tuple(r) for r in sql('SELECT * FROM professional_lists')]==old_lists and not sql('SELECT * FROM manual_tasks'),'combined rollback')
+    m.training_page(s,{'id':['1']})
+    require(m.training_submit(s,form('junk-restore-white')),'combined restore')
+    task=sql('SELECT * FROM manual_tasks')[0];p=json.loads(task['payload'])
+    require(p['action']=='restore-ham' and p['revision']==account()['rev'],'combined queue revision')
+    require(bool(sql("SELECT 1 FROM professional_lists WHERE kind='trusted'")),'combined whitelist')
+    with m.db() as c:c.execute('DELETE FROM manual_tasks')
+    m.training_page(s,{'id':['1']})
+    require(m.training_submit(s,form('junk-spam-black')),'combined spam')
+    p=json.loads(sql('SELECT * FROM manual_tasks')[0]['payload'])
+    require(p['action']=='learn-spam' and p['revision']==account()['rev'],'combined blacklist queue revision')
+    require(not sql("SELECT 1 FROM professional_lists WHERE kind='trusted'"),'combined switches rule')
+    with m.db() as c:c.execute('DELETE FROM manual_tasks')
     m.training_page(s,{'id':['1']})
     require(m.training_submit(s,form('junk-restore')),'restore batch')
     task=sql('SELECT * FROM manual_tasks')[0]
