@@ -282,11 +282,16 @@ def bind(_mg_context316):
             if d.get('confirm') != ['1']:
                 raise ValueError('Conferma richiesta')
             page = _mg_context316.diagnostic_page_number(d)
+            size = _mg_context316.page_size(None,d,'diagnostics') if d.get('per_page') else 20
             with _mg_context316.db() as c:
-                rows = c.execute('SELECT f.*,a.rev FROM failed_messages f JOIN accounts a ON a.id=f.account ORDER BY f.created,f.account,f.folder,f.validity,f.uid LIMIT 20 OFFSET ?', ((page - 1) * 20,)).fetchall()
+                rows = c.execute('SELECT f.*,a.rev FROM failed_messages f JOIN accounts a ON a.id=f.account ORDER BY f.created,f.account,f.folder,f.validity,f.uid LIMIT ? OFFSET ?', (size,(page - 1) * size)).fetchall()
             if d.get('selected') == ['1']:
                 chosen = {k[5:] for k, v in d.items() if k.startswith('item_') and v == ['1']}
                 rows = [r for r in rows if _mg_context316.retry_key(r) in chosen]
+                if len(rows)!=len(chosen): raise ValueError('Selezione cambiata: ricarica Diagnostica')
+            elif d.get('per_page'):
+                raise ValueError('Seleziona gli errori da riesaminare')
+            if len(rows)>20: raise ValueError('Massimo 20 errori per operazione')
             if not rows:
                 raise ValueError('Nessun errore selezionato')
             _mg_context316.manual_enqueue('retry', [dict(account=r['account'], folder=r['folder'], validity=r['validity'], uid=r['uid'], rev=r['rev'], action='retry') for r in rows])
@@ -309,11 +314,12 @@ def bind(_mg_context316):
         return _mg_context316.hmac.new(_mg_context316.CSRF.get().encode(), _mg_context316.json.dumps(list(row), separators=(',', ':')).encode(), _mg_context316.hashlib.sha256).hexdigest()
     _mg_context316.intent_key = intent_key
 
-    def diagnostics_page(live=False, page=1, message=''):
+    def diagnostics_page(live=False, page=1, message='', query=None, session=None):
+        size = _mg_context316.page_size(session, query or {}, 'diagnostics')
         used, limit = _mg_context316.cgroup_usage()
         quota, throttled, throttle_seconds = _mg_context316.cgroup_cpu()
         with _mg_context316.db() as c:
-            rows = c.execute('SELECT f.*,a.label FROM failed_messages f JOIN accounts a ON a.id=f.account ORDER BY f.created,f.account,f.folder,f.validity,f.uid LIMIT 20 OFFSET ?', ((page - 1) * 20,)).fetchall()
+            rows = c.execute('SELECT f.*,a.label FROM failed_messages f JOIN accounts a ON a.id=f.account ORDER BY f.created,f.account,f.folder,f.validity,f.uid LIMIT ? OFFSET ?', (size,(page - 1) * size)).fetchall()
             total = c.execute('SELECT count(*) FROM failed_messages').fetchone()[0]
             accounts = c.execute('SELECT a.label,a.status,a.enabled,a.active,r.failures,r.next_try FROM accounts a LEFT JOIN account_retry r ON r.account=a.id AND r.rev=a.rev ORDER BY a.id').fetchall()
             restricted = c.execute('SELECT count(*) FROM institutional_accounts').fetchone()[0]
@@ -352,10 +358,11 @@ def bind(_mg_context316):
         body += '<p>Componenti opzionali: installazione esplicita da SSH come root. ClamAV disattivato per default. <code>--av-light</code> (solo clamscan + freshclam); <code>--av-daemon</code> (solo clamd + clamdscan); <code>--av-off</code> (disattiva la scansione MailGuard senza fermare il demone condiviso); <code>--qr</code> (zbarimg). Nessuna installazione automatica dalla UI. <a href="/antivirus">Configura antivirus dal web</a>.</p>'
         body += '<p>Bayes: ' + ('namespace distinto per account; apprendimento condiviso precedente conservato ma non applicato' if _mg_context316.bayes_isolated() else 'modello precedente condiviso; installare il pacchetto SSH per isolamento') + '.</p>'
         body += '<p>IMAP IDLE: notifica in sola lettura ove supportata, con polling di riserva. Campagne locali apprese: ' + _mg_context316.e(campaigns) + '. Antivirus ClamAV: ' + _mg_context316.e(_mg_context316.av_health()) + '. Le euristiche restano segnali. Le politiche che richiedono antivirus pulito e le eccezioni whitelist che richiedono tale esito non vengono aggirate quando ClamAV è spento.</p>'
-        body += '</section><section><h2>Messaggi non elaborati (' + _mg_context316.e(total) + ')</h2><p>Gli errori definitivi sono conteggiati dopo tre tentativi; i tentativi in corso sono indicati nello stato della cartella. Registrati dalla 2.7.1; lo storico precedente non è ricostruibile. Riesame in sola lettura, senza arretrare il cursore, senza spostare o addestrare. Primi 20 per operazione.</p>'
+        body += '</section><section><h2>Messaggi non elaborati (' + _mg_context316.e(total) + ')</h2><p>Gli errori definitivi sono conteggiati dopo tre tentativi; i tentativi in corso sono indicati nello stato della cartella. Registrati dalla 2.7.1; lo storico precedente non è ricostruibile. Riesame in sola lettura, senza arretrare il cursore, senza spostare o addestrare. Massimo 20 per operazione.</p>'
+        body += '<form method="get" action="/diagnostics" class="filter-form">'+('<input type="hidden" name="live" value="1">' if live else '')+_mg_context316.page_size_select(size)+'<button>Visualizza</button></form>'
         if rows:
             if not live:
-                body += '<form id="retryform" data-bulk="item_" class="bulk-fixed" method="post" action="/diagnostics">' + _mg_context316.csrf() + '<input type="hidden" name="page" value="' + _mg_context316.e(page) + '"><input type="hidden" name="selected" value="1"><div class="bulk-toolbar" role="group" aria-label="Riesame errori"><div class="bulk-selection"><label hidden><input type="checkbox" data-master> Seleziona tutti (pagina)</label><span data-count role="status" aria-live="polite">Seleziona gli errori</span></div><label><input type="checkbox" name="confirm" value="1" required> Confermo il riesame in sola lettura</label><button type="submit" data-bulk-action name="action" value="retry">Riesamina selezionati</button></div></form>'
+                body += '<form id="retryform" data-bulk="item_" data-max="20" class="bulk-fixed" method="post" action="/diagnostics">' + _mg_context316.csrf() + '<input type="hidden" name="page" value="' + _mg_context316.e(page) + '"><input type="hidden" name="per_page" value="' + str(size) + '"><input type="hidden" name="selected" value="1"><div class="bulk-toolbar" role="group" aria-label="Riesame errori"><div class="bulk-selection"><label hidden><input type="checkbox" data-master> Seleziona fino a 20 (pagina)</label><span data-count role="status" aria-live="polite">Seleziona gli errori</span></div><label><input type="checkbox" name="confirm" value="1" required> Confermo il riesame in sola lettura</label><button type="submit" data-bulk-action name="action" value="retry">Riesamina selezionati</button></div></form>'
             body += '<div class="scroll" tabindex="0" role="region" aria-label="Dati tabellari scorrevoli"><table><thead><tr>' + ('' if live else '<th>Seleziona</th>') + '<th>Casella</th><th>Cartella</th><th>UIDVALIDITY / UID</th><th>Motivo</th></tr></thead><tbody>'
             for r in rows:
                 selection = '' if live else '<td><input type="checkbox" form="retryform" name="item_' + _mg_context316.retry_key(r) + '" value="1" aria-label="Seleziona UID ' + _mg_context316.e(r['uid']) + '"></td>'
@@ -363,9 +370,9 @@ def bind(_mg_context316):
             body += '</tbody></table></div>'
         body += '<p>Pagina ' + _mg_context316.e(page) + ' · ' + _mg_context316.e(total) + ' record. '
         if page > 1:
-            body += '<a class="btn" href="/diagnostics?page=' + _mg_context316.e(page - 1) + ('&amp;live=1' if live else '') + '">Precedente</a> '
-        if total > page * 20:
-            body += '<a class="btn" href="/diagnostics?page=' + _mg_context316.e(page + 1) + ('&amp;live=1' if live else '') + '">Successiva</a>'
+            body += '<a class="btn" href="/diagnostics?page=' + _mg_context316.e(page - 1) + '&amp;per_page=' + str(size) + ('&amp;live=1' if live else '') + '">Precedente</a> '
+        if total > page * size:
+            body += '<a class="btn" href="/diagnostics?page=' + _mg_context316.e(page + 1) + '&amp;per_page=' + str(size) + ('&amp;live=1' if live else '') + '">Successiva</a>'
         body += '</p>'
         body += '<p><a href="/operations">Esito operazioni</a></p></section>'
         body += _mg_context316.reference_panel_v323(live)
