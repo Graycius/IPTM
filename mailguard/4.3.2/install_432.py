@@ -21,7 +21,17 @@ def prepare(source_root,package):
     compile(outer['mailguard.py'],'mailguard.py','exec')
     for k,v in modules.items():compile(v,k,'exec')
     with tempfile.TemporaryDirectory(prefix='mg432-') as td:
-        n=m.regression([v.decode('utf-8') for v in modules.values()],Path(td),'native')
+        # The 4.0.1 regression harness extracts individual functions into a
+        # synthetic context. Supply the new pagination dependencies there;
+        # the full native regression independently exercises their real code.
+        import inspect
+        source = inspect.getsource(m.regression)
+        marker = "stubs.update(recovery_stats_v319="
+        admin.need(source.count(marker)==1,'Harness di regressione non riconosciuto')
+        source = source.replace(marker, "stubs.update(page_size=lambda session,query,key:100,page_size_select=lambda size:'')\n        " + marker)
+        namespace = dict(vars(m))
+        exec(compile(source,'<native compatibility regression>','exec'),namespace)
+        n=namespace['regression']([v.decode('utf-8') for v in modules.values()],Path(td),'native')
         print('Native source compile, CRC and synthetic checks:',n,flush=True)
     payload={k:outer[k] for k in ('mailguard.py','mailguard_modules316.zip')}
     admin.register_432(payload)
