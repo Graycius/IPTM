@@ -31,6 +31,8 @@ jobs:
           set -euo pipefail
           python3 mailguard/4.3.0/install_430.py --verify-only --package /tmp/mg430/MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip
           sudo -n python3 mailguard/4.3.0/test_deployment_430.py mailguard/4.0.1/MailGuard_Rspamd_4.0.1_UPDATE_SSH.zip mailguard/4.0.2/MailGuard_Rspamd_4.0.2_UPDATE_SSH.zip mailguard/4.0.3/MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip mailguard/4.1.0/MailGuard_Rspamd_4.1.0_UPDATE_SSH.zip mailguard/4.1.1/MailGuard_Rspamd_4.1.1_UPDATE_SSH.zip mailguard/4.2.0/MailGuard_Rspamd_4.2.0_UPDATE_SSH.zip /tmp/mg430/MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip
+      - name: Official full update trust and orchestration
+        run: sudo -n python3 mailguard/4.3.0/test_full_update_430.py
       - name: Real browser and accessibility checks
         run: |
           set -euo pipefail
@@ -50,7 +52,7 @@ jobs:
           dest=mailguard/4.3.0
           cp /tmp/mg430/MailGuard_Rspamd_4.3.0*.zip "$dest/"
           mkdir /tmp/mg430-completo
-          cp "$dest"/{build_430.py,backup_admin.py,install_430.py,update_worker.py,INSTALLA.sh,README.md,MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip} /tmp/mg430-completo/
+          cp "$dest"/{build_430.py,backup_admin.py,install_430.py,update_worker.py,full_update.py,INSTALLA.sh,README.md,MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip} /tmp/mg430-completo/
           cp mailguard/4.0.1/install_401.py /tmp/mg430-completo/
           cp -a "$dest/src" /tmp/mg430-completo/src
           bash -n /tmp/mg430-completo/INSTALLA.sh
