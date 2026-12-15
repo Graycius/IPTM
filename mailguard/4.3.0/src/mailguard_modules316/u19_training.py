@@ -400,7 +400,7 @@ def bind(_mg_context316):
 
     def browse_cached(a,folder,page,search,refresh=False):
         _mg_context316.manual_guard()
-        key=(_mg_context316.account_key(a),a['rev'],folder,page,_mg_context316.hashlib.sha256(search.encode()).hexdigest())
+        key=(_mg_context316.account_key(a),a['rev'],a['host'],a['username'],a['auth'],a['folder'],folder,page,_mg_context316.hashlib.sha256(search.encode()).hexdigest())
         now=_mg_context316.time.monotonic()
         with _mg_context316.BROWSE_CACHE_LOCK:
             for old,(stamp,_) in list(_mg_context316.BROWSE_CACHE.items()):
@@ -471,6 +471,8 @@ def bind(_mg_context316):
     _mg_context316.remember_training_view=remember_training_view
     _mg_context316.consume_training_view=consume_training_view
 
+    _mg_context316.TRAINING_SCRIPT430 = "(()=>{const f=document.querySelector('#training-selection');if(!f)return;const a=f.elements.action,all=f.elements.all,count=f.querySelector('#training-count'),submit=f.querySelector('button[type=submit]'),rows=Array.from(f.querySelectorAll('input[name^=\"item_\"]'));if(!a||!all||!count||!submit)return;const update=()=>{const v=a.value;for(const row of rows){row.disabled=!v||!row.dataset.actions.split(' ').includes(v);if(row.disabled)row.checked=false;}const enabled=rows.filter(row=>!row.disabled),selected=enabled.filter(row=>row.checked);all.disabled=!enabled.length;all.checked=enabled.length>0&&selected.length===enabled.length;all.indeterminate=selected.length>0&&selected.length<enabled.length;count.textContent=selected.length+' selezionati su '+enabled.length+' compatibili';submit.disabled=!selected.length||!f.elements.confirm.checked;};all.addEventListener('change',()=>{for(const row of rows)if(!row.disabled)row.checked=all.checked;update();});f.addEventListener('change',update);f.addEventListener('submit',()=>{all.disabled=true;});update();})();"
+
     def training_page(session, query=None, message=''):
         query = query or {}
         message = session.pop('junk_notice_v402', '') or message
@@ -520,7 +522,7 @@ def bind(_mg_context316):
             list403={'trusted':set(),'blocked':set()}
             for rule403 in c.execute('SELECT p.kind,p.value FROM professional_lists p JOIN operational_lists o ON o.account=p.account AND o.rule=p.id WHERE p.account=? AND p.expires>?',(aid,int(_mg_context316.time.time()))):
                 list403[rule403['kind']].add(_mg_context316.decrypt(rule403['value']))
-        body += '<form method="post" action="/training">' + _mg_context316.csrf() + '<input type="hidden" name="nonce" value="' + _mg_context316.e(nonce) + '"><div class="scroll" tabindex="0" role="region" aria-label="Messaggi della cartella"><table class="qtable"><thead><tr><th>Seleziona</th><th>Oggetto e mittente</th><th>Data</th><th>Dimensione / esito</th></tr></thead><tbody>'
+        body += '<form id="training-selection" method="post" action="/training">' + _mg_context316.csrf() + '<input type="hidden" name="nonce" value="' + _mg_context316.e(nonce) + '"><div class="scroll" tabindex="0" role="region" aria-label="Messaggi della cartella"><table class="qtable training-table"><caption class="sr-only">Messaggi della cartella selezionata</caption><thead><tr><th scope="col">Seleziona</th><th scope="col">Oggetto e mittente</th><th scope="col">Data</th><th scope="col">Dimensione / esito</th></tr></thead><tbody>'
         for _, uid, size, title, sender, date in rows:
             enabled = not restricted and 0 < size <= _mg_context316.MAX_BYTES and uid not in trained and uid not in queued403
             if enabled:
@@ -535,7 +537,17 @@ def bind(_mg_context316):
                     state403 += ' · ' + ('Blacklist' if 'blocked' in hits403 else 'Whitelist registrata (autenticazione da verificare)' if 'trusted' in hits403 else 'Nessuna regola')
             except (ValueError,TypeError,UnicodeError):
                 pass
-            body += '<tr><td>' + ('<label><input type="checkbox" name="item_' + str(uid) + '" value="1" aria-label="Seleziona messaggio ' + _mg_context316.e((title or str(uid))[:120]) + '"></label>' if (enabled or (junk and not restricted and uid not in queued403)) else '—') + '</td><td><strong>' + _mg_context316.e(title or '(Oggetto non disponibile)') + '</strong><br>' + _mg_context316.e(sender or 'Mittente non disponibile') + (' <a href="/training/preview?uid=' + str(uid) + '&amp;nonce=' + _mg_context316.e(nonce) + '">Anteprima testo</a>' if not stale420 and uid not in queued403 and 0 < size <= _mg_context316.MAX_BYTES else '') + '</td><td>' + _mg_context316.e(date) + '</td><td>' + _mg_context316.e(round(size / 1024, 1)) + ' KiB<br>' + _mg_context316.e(state403) + '</td></tr>'
+            actions_row=[]
+            if enabled:
+                actions_row.extend(('learn-spam','learn-ham'))
+                if folder=='INBOX':actions_row.append('report-spam')
+            if junk and not restricted and uid not in queued403:
+                actions_row.extend(('junk-restore','junk-white','junk-black','junk-unwhite','junk-unblack','junk-white-domain','junk-black-domain','junk-unwhite-domain','junk-unblack-domain'))
+                if enabled:actions_row.append('junk-restore-ham')
+                if enabled or trained.get(uid)=='ham':actions_row.append('junk-restore-white')
+                if enabled or trained.get(uid)=='spam':actions_row.append('junk-spam-black')
+                if 0<size<=_mg_context316.MAX_BYTES:actions_row.append('junk-trash')
+            body += '<tr><td>' + ('<label><input type="checkbox" name="item_' + str(uid) + '" value="1" data-actions="' + _mg_context316.e(' '.join(actions_row)) + '" aria-label="Seleziona messaggio ' + _mg_context316.e((title or str(uid))[:120]) + '"></label>' if (enabled or (junk and not restricted and uid not in queued403)) else '—') + '</td><td><strong>' + _mg_context316.e(title or '(Oggetto non disponibile)') + '</strong><br>' + _mg_context316.e(sender or 'Mittente non disponibile') + (' <a href="/training/preview?uid=' + str(uid) + '&amp;nonce=' + _mg_context316.e(nonce) + '">Anteprima testo</a>' if not stale420 and uid not in queued403 and 0 < size <= _mg_context316.MAX_BYTES else '') + '</td><td>' + _mg_context316.e(date) + '</td><td>' + _mg_context316.e(round(size / 1024, 1)) + ' KiB<br>' + _mg_context316.e(state403) + '</td></tr>'
         body += '</tbody></table></div>'
         view420 = {'nonce': nonce, 'expires': _mg_context316.time.monotonic() + 900, 'account': aid, 'rev': a['rev'], 'folder': folder, 'validity': validity, 'uids': eligible, 'visible': [r[1] for r in rows], 'page': page_no}
         view420['junk'] = junk
@@ -555,7 +567,7 @@ def bind(_mg_context316):
             if junk:
                 conditions410={'junk-restore-ham':bool(view410['uids']),'junk-restore-white':bool(view410['uids'] or view410['ham_uids']),'junk-spam-black':bool(view410['uids'] or view410['spam_uids']),'junk-trash':bool(view410['trash_uids'])}
                 actions403=[pair for pair in actions403 if conditions410.get(pair[0],True)]
-            body += '<label><input type="checkbox" name="all" value="1"> Tutti i messaggi compatibili di questa pagina (oppure seleziona singolarmente)</label><label>Azione<select name="action" required><option value="">Scegli un’azione</option>' + ''.join('<option value="'+_mg_context316.e(value)+'">'+_mg_context316.e(label)+'</option>' for value,label in actions403) + '</select></label><p class="muted">Il cestino non elimina definitivamente. Le regole valgono per la casella; la blacklist prevale sui conflitti di lista. Le operazioni già in coda sono escluse. Le regole di dominio valgono per tutti i mittenti del dominio esatto. La whitelist è subordinata all’autenticazione e alla politica antivirus.</p><label><input type="checkbox" name="confirm" value="1" required> Confermo l’azione scelta</label><button type="submit">Applica ai selezionati</button>'
+            body += '<label><input type="checkbox" name="all" value="1"> Tutti i messaggi compatibili di questa pagina (oppure seleziona singolarmente)</label><p id="training-count" role="status" aria-live="polite">Seleziona un’azione e i messaggi.</p><label>Azione<select name="action" required><option value="">Scegli un’azione</option>' + ''.join('<option value="'+_mg_context316.e(value)+'">'+_mg_context316.e(label)+'</option>' for value,label in actions403) + '</select></label><p class="muted">Il cestino non elimina definitivamente. Le regole valgono per la casella; la blacklist prevale sui conflitti di lista. Le operazioni già in coda sono escluse. Le regole di dominio valgono per tutti i mittenti del dominio esatto. La whitelist è subordinata all’autenticazione e alla politica antivirus.</p><label><input type="checkbox" name="confirm" value="1" required> Confermo l’azione scelta</label><button type="submit">Applica ai selezionati</button>'
         else:
             body += '<p>Nessun messaggio disponibile per questa operazione.</p>'
 
@@ -563,6 +575,7 @@ def bind(_mg_context316):
         def nav(p, label):
             return '<a class="btn" href="/training?' + _mg_context316.e(_mg_context316.urllib.parse.urlencode({'id': aid, 'folder': folder, 'page': p, **({'q': search} if search else {})})) + '">' + label + '</a>'
         body += '</form><div class="toolbar">' + (nav(page_no - 1, 'Più recenti') if page_no > 1 else '') + (nav(page_no + 1, 'Più vecchi') if total > page_no * _mg_context316.MANUAL_LIMIT else '') + '</div><p class="tiny muted">La paginazione segue la numerazione corrente IMAP; durante nuove consegne può cambiare. L’azione verifica UIDVALIDITY e UID reali. I messaggi oltre 25 MiB sono esclusi dall’addestramento e dallo spostamento verificato nel cestino; il solo ripristino resta disponibile nei limiti del provider.</p></section>'
+        body += '<script>'+_mg_context316.TRAINING_SCRIPT430+'</script>'
         return _mg_context316.console_page('Spam e addestramento', 'Classifica direttamente i messaggi della tua posta.', body, message)
     _mg_context316.training_page = training_page
 
