@@ -78,7 +78,8 @@ def bind(_mg_context316):
             if cookie is not None:
                 secure = self.server.web.get('scheme', 'https') == 'https'
                 self.send_header('Set-Cookie', ('__Host-mailguard=' if secure else 'mailguard-http=') + cookie + '; Path=/; ' + ('Secure; ' if secure else '') + 'HttpOnly; SameSite=Lax' + ('; Max-Age=0' if not cookie else ''))
-            for k, v in {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-QzjGcEYpNb51eEB1vFJMMuOHpsh8HHxbVQ+ZQHR38R0=' 'sha256-pgMqqvcsm8tj/FiDB117VY63ugJsHL2cUFotu2CWeJU='; form-action 'self'; base-uri 'none'; frame-ancestors 'none'", 'Content-Length': str(len(body))}.items():
+            training_hash=_mg_context316.base64.b64encode(_mg_context316.hashlib.sha256(_mg_context316.TRAINING_SCRIPT430.encode()).digest()).decode('ascii')
+            for k, v in {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=()', 'Content-Security-Policy': "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-QzjGcEYpNb51eEB1vFJMMuOHpsh8HHxbVQ+ZQHR38R0=' 'sha256-pgMqqvcsm8tj/FiDB117VY63ugJsHL2cUFotu2CWeJU=' 'sha256-"+training_hash+"'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'", 'Content-Length': str(len(body))}.items():
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
@@ -467,6 +468,16 @@ def bind(_mg_context316):
                 with _mg_context316.db() as c:
                     _mg_context316.admin_event(c, 'account_' + _mg_context316.field(d, 'action', 20), _mg_context316.safe_aid(d))
                 self.reply(303, location='/')
+            except _mg_context316.AccountBusy as exc:
+                # AccountBusy is raised before a protected mutation; only preserve an
+                # explicitly nonce-bound training selection that is still available.
+                view=_mg_context316.training_view_for(s,d) if self.path=='/training' and s['stage']=='ok' else None
+                if view:
+                    back='/training?'+_mg_context316.urllib.parse.urlencode({'id':view['account'],'folder':view['folder'],'page':view['page'],'q':view.get('q','')})
+                    fields=''.join('<input type="hidden" name="'+_mg_context316.e(k)+'" value="'+_mg_context316.e(v[0])+'">' for k,v in d.items() if k!='csrf' and len(v)==1)
+                    retry='<form method="post" action="/training">'+_mg_context316.csrf()+fields+'<button type="submit">Riprova l’operazione</button></form><p><a href="'+_mg_context316.e(back)+'">Torna alla stessa cartella</a></p>'
+                    self.reply(409,_mg_context316.console_page('Operazione temporaneamente occupata','Nessuna modifica eseguita; la selezione è conservata.',retry))
+                else:self.reply(409,_mg_context316.console_page('Operazione temporaneamente occupata','Riprova dalla pagina di origine.','<p><a href="/">Panoramica</a></p>'))
             except (ValueError, _mg_context316.sqlite3.IntegrityError) as exc:
                 msg = 'Operazione rifiutata. ' + ('Formato dati non valido.' if isinstance(exc, (UnicodeError, _mg_context316.json.JSONDecodeError)) else str(exc) if isinstance(exc, ValueError) else 'Account già presente o dati non validi.')
                 self.reply(400, (_mg_context316.update_page(msg) if self.path == '/updates' else _mg_context316.console_page('Operazione non completata', 'Riapri la pagina e ripeti la selezione.', '<p><a href="/">Dashboard</a> · <a href="/training">Addestramento</a> · <a href="/quarantine">Quarantena</a> · <a href="/operations">Operazioni</a></p>', msg) if self.path in ('/training', '/quarantine/bulk', '/operations', '/accounts/bulk', '/diagnostics') else _mg_context316.quarantine_page(msg) if self.path == '/quarantine' else _mg_context316.optimization_page(msg) if self.path == '/optimization' else _mg_context316.console_page('Operazione non completata', 'Controlla i dati e riprova.', '<p><a href="/professional">Centro Professional</a></p>', msg) if self.path in _mg_context316.PROFESSIONAL_ROUTES else _mg_context316.wizard_screen(s, msg) if self.path == '/wizard' else _mg_context316.oauth_page(self.server.web, self.headers['Host'], msg) if self.path == '/oauth' else _mg_context316.page(msg)) if s['stage'] == 'ok' else _mg_context316.auth_page('Richiesta non valida', '<p><a href="/">Riprova</a></p>', msg))
@@ -487,6 +498,11 @@ def bind(_mg_context316):
 
         def process_request(self, request, address):
             if not self.slots.acquire(False):
+                # Avoid opaque ERR_EMPTY_RESPONSE under load. Keep the accept loop bounded.
+                with _mg_context316.contextlib.suppress(OSError):
+                    request.settimeout(0.2)
+                    body=b'MailGuard: richieste simultanee al limite. Riprova.'
+                    request.sendall(b'HTTP/1.0 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 3\r\nCache-Control: no-store\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: '+str(len(body)).encode()+b'\r\n\r\n'+body)
                 self.shutdown_request(request)
                 return
             try:
