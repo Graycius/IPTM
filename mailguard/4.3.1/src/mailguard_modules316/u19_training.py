@@ -522,7 +522,9 @@ def bind(_mg_context316):
             list403={'trusted':set(),'blocked':set()}
             for rule403 in c.execute('SELECT p.kind,p.value FROM professional_lists p JOIN operational_lists o ON o.account=p.account AND o.rule=p.id WHERE p.account=? AND p.expires>?',(aid,int(_mg_context316.time.time()))):
                 list403[rule403['kind']].add(_mg_context316.decrypt(rule403['value']))
-        body += '<form id="training-selection" data-bulk="item_" method="post" action="/training">' + _mg_context316.csrf() + '<input type="hidden" name="nonce" value="' + _mg_context316.e(nonce) + '">__MG_BULK_TOOLBAR__<div class="scroll" tabindex="0" role="region" aria-label="Messaggi della cartella"><table class="qtable training-table"><caption class="sr-only">Messaggi della cartella selezionata</caption><thead><tr><th scope="col">Seleziona</th><th scope="col">Oggetto e mittente</th><th scope="col">Data</th><th scope="col">Dimensione / esito</th></tr></thead><tbody>'
+        body += '<form id="training-selection" data-bulk="item_" method="post" action="/training">' + _mg_context316.csrf() + '<input type="hidden" name="nonce" value="' + _mg_context316.e(nonce) + '">' 
+        toolbar_pos=len(body)
+        body += '<div class="scroll" tabindex="0" role="region" aria-label="Messaggi della cartella"><table class="qtable training-table"><caption class="sr-only">Messaggi della cartella selezionata</caption><thead><tr><th scope="col">Seleziona</th><th scope="col">Oggetto e mittente</th><th scope="col">Data</th><th scope="col">Dimensione / esito</th></tr></thead><tbody>'
         for _, uid, size, title, sender, date in rows:
             enabled = not restricted and 0 < size <= _mg_context316.MAX_BYTES and uid not in trained and uid not in queued403
             if enabled:
@@ -577,9 +579,9 @@ def bind(_mg_context316):
             toolbar='<div class="bulk-toolbar" role="group" aria-label="Azioni sui messaggi"><div class="bulk-selection"><label hidden><input type="checkbox" data-master> Seleziona tutti (pagina)</label><span id="training-count" data-count role="status" aria-live="polite">Seleziona i messaggi</span></div><div class="bulk-buttons">'+''.join(action_button(pair) for pair in primary)+'</div>'
             if other:toolbar+='<details><summary>Altre azioni</summary><div class="bulk-buttons">'+''.join(action_button(pair) for pair in other)+'</div><p class="tiny muted">Le regole di dominio valgono per tutti i mittenti del dominio esatto.</p></details>'
             toolbar+='<label><input type="checkbox" name="confirm" value="1" required> Confermo l’azione scelta</label><p class="tiny muted">Seleziona prima i messaggi, poi conferma e premi un’azione compatibile. Il cestino non elimina definitivamente. La whitelist è subordinata all’autenticazione e alla politica antivirus.</p></div>'
-            body=body.replace('__MG_BULK_TOOLBAR__',toolbar,1)
+            body=body[:toolbar_pos]+toolbar+body[toolbar_pos:]
         else:
-            body=body.replace('__MG_BULK_TOOLBAR__','<p>Nessun messaggio disponibile per questa operazione.</p>',1)
+            body=body[:toolbar_pos]+'<p>Nessun messaggio disponibile per questa operazione.</p>'+body[toolbar_pos:]
 
         body += '<p><a class="btn secondary" href="/training?'+_mg_context316.e(_mg_context316.urllib.parse.urlencode({'id':aid,'folder':folder,'page':page_no,'q':search,'refresh':'1'}))+'">Aggiorna dal provider</a></p>'
         def nav(p, label):
