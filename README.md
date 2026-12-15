@@ -2,9 +2,9 @@
 
 Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/VLAN, DNS e QoS CAKE/IFB.
 
-## Download — IPTM 7.0.0 / MailGuard 4.0.1
+## Download — IPTM 7.0.0 / MailGuard 4.3.2
 
-**MailGuard corrente: 4.0.1 (risorse fisse).** [Pacchetti e aggiornamento](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.0.1) · [Documentazione](mailguard/4.0.1/README.md). La versione 4.0.0 inclusa nello ZIP storico IPTM 7.0.0 è superata per MailGuard; usare l'aggiornamento separato 4.0.1. IPTM 7.0.0 invariato.
+**MailGuard corrente: 4.3.2 (risorse fisse).** [Pacchetti e aggiornamento](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.3.2) · [Documentazione e Bash diretto](mailguard/4.3.2/README.md). Aggiornamento cumulativo autonomo rispetto a IPTM, dalla 4.0.1 alla 4.3.1 ufficiali; non è un setup da zero. Paginazione 100–1000, preferenze persistenti e rollback applicativo. IPTM invariato.
 
 
 Versioni numeriche finali, pubblicate come candidate al collaudo operativo. Add-on separati, non attivati automaticamente. [Perimetro e criteri per il rilascio stabile](docs/releases/7.0.0.md).
