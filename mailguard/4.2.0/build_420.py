@@ -32,7 +32,7 @@ def inject(s,name,code,c):
     return once(s,a,textwrap.indent(code,p)+'\n'+a)
 def patch_runtime(s,c):
     s=once(s,'def __init__(self, backup_pending=lambda: False):','def __init__(self, backup_pending=lambda: False, max_keys=None):')
-    s=once(s,'self.backup_pending = backup_pending','self.backup_pending = backup_pending\n'+(' '*12 if c else ' '*8)+'self.max_keys = max_keys')
+    s=line(s,'self.backup_pending = backup_pending','self.backup_pending = backup_pending\nself.max_keys = max_keys')
     s=once(s,'if not old and self.backup_pending():','if not old and (self.backup_pending() or (self.max_keys is not None and len(self.owners)>=self.max_keys)):')
     s=once(s,f"{c}BROWSE_LEASES = {c}AccountLeases(lambda: {c}BACKUP_GUARD.exists())",f"{c}BROWSE_LEASES = {c}AccountLeases(lambda: {c}BACKUP_GUARD.exists(), max_keys=2)")
     a=next(l for l in s.splitlines() if l.strip().startswith(c+'BROWSE_CONTEXT = '))
