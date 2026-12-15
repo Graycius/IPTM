@@ -32,19 +32,23 @@ def add_logic(source,c):
 def patch_training(source,c):
     source=add_logic(source,c)
     def page(b,i):
-        b=line(b,'query = query or {}',"query = query or {}\nmessage = session.pop('junk_notice_v402', '') or message")
+        b=line(b,'query = query or {}',f"query = query or {{}}\nmessage = session.pop('junk_notice_v402', '') or message\nsearch = ({c}field(query, 'q', 120, False) or '').strip()")
         b=line(b,"folder = folder or 'INBOX'","folder = folder or (a['folder'] if a['folder'] in folders else 'INBOX')")
+        a=f"total, validity, rows = {c}browse_headers(client, folder, page_no)"
+        b=line(b,a,f"total, validity, rows = {c}junk_search_headers_v402(client, folder, page_no, search) if search else {c}browse_headers(client, folder, page_no)")
+        b=once(b,'<button>Sfoglia</button>', '<label>Cerca nella cartella (mittente, oggetto, dominio o data AAAA-MM-GG)<input name="q" maxlength="120" value="\' + '+c+'e(search) + \'"></label><button>Sfoglia</button>')
+        b=once(b,"{'id': aid, 'folder': folder, 'page': p}", "{'id': aid, 'folder': folder, 'page': p, **({'q': search} if search else {})}")
         anchor=next(l.strip() for l in b.splitlines() if l.strip().startswith("body += '<form method=\"get\" action=\"/training\""))
         b=line(b,anchor,f"junk = folder == a['folder'] and folder.upper() != 'INBOX'\nif a['folder'] in folders and a['folder'].upper() != 'INBOX':\n    body += '<p><a class=\"btn\" href=\"/training?' + {c}e({c}urllib.parse.urlencode({{'id':aid,'folder':a['folder']}})) + '\">Apri Spam del provider</a></p>'\n"+anchor)
         b=once(b,"</label>' if enabled else","</label>' if (enabled or (junk and not restricted)) else")
         a=next(l.strip() for l in b.splitlines() if l.strip().startswith("session['training_view'] = "))
-        b=line(b,a,a+"\nsession['training_view']['junk'] = junk")
+        b=line(b,a,a+"\nsession['training_view']['junk'] = junk\nsession['training_view']['q'] = search")
         b=line(b,'if eligible:', 'if eligible or (junk and not restricted and rows):')
         b=once(b,'Tutti i messaggi addestrabili di questa pagina','Tutti i messaggi compatibili di questa pagina')
         anchor=next(l.strip() for l in b.splitlines() if l.strip().startswith("body += '</form><div class=\"toolbar\""))
         groups=[
-            ('Recupero',[('junk-restore','Ripristina in INBOX'),('junk-restore-ham','Ripristina e addestra non spam')]),
-            ('Mittenti',[('junk-white','Whitelist mittente'),('junk-black','Blacklist mittente'),('junk-unwhite','Rimuovi dalla whitelist'),('junk-unblack','Rimuovi dalla blacklist')]),
+            ('Recupero',[('junk-restore','Ripristina in INBOX'),('junk-restore-ham','Ripristina e addestra non spam'),('junk-restore-white','Ripristina + whitelist')]),
+            ('Mittenti',[('junk-white','Whitelist mittente'),('junk-black','Blacklist mittente'),('junk-unwhite','Rimuovi dalla whitelist'),('junk-unblack','Rimuovi dalla blacklist'),('junk-spam-black','Impara spam + blacklist')]),
             ('Domini',[('junk-white-domain','Whitelist dominio'),('junk-black-domain','Blacklist dominio'),('junk-unwhite-domain','Rimuovi dominio whitelist'),('junk-unblack-domain','Rimuovi dominio blacklist')]),
             ('Rimozione',[('junk-trash','Sposta nel cestino')])]
         code="if junk and not restricted and rows:\n    body += '<div class=\"qbulk\"><p>Le regole si applicano alla sola casella. Il cestino è reversibile. La whitelist richiede un mittente autenticato e non esclude l’antivirus. Per modificare le liste, attendi il completamento dei lotti della casella.</p>'\n"
@@ -55,6 +59,16 @@ def patch_training(source,c):
         b=once(b,'I messaggi oltre 25 MiB sono esclusi.','I messaggi oltre 25 MiB sono esclusi dall’addestramento e dallo spostamento verificato nel cestino; il solo ripristino resta disponibile nei limiti del provider.')
         return b
     source=edit(source,'training_page',page)
+    def preview(b,i):
+        a=next(l.strip() for l in b.splitlines() if l.strip().startswith("back = '/training?'"))
+        return line(b,a,a+f"\nif f.get('q'):\n    back += '&' + {c}urllib.parse.urlencode({{'q':f['q']}})")
+    source=edit(source,'training_preview',preview)
+    def enqueue(b,i):
+        b=once(b,'def manual_enqueue(kind, items, stats=None):','def manual_enqueue(kind, items, stats=None, connection=None):')
+        b=line(b,f"with {c}db() as c:",f"with ({c}db() if connection is None else {c}contextlib.nullcontext(connection)) as c:")
+        b=line(b,"c.execute('BEGIN IMMEDIATE')","if connection is None:\n    c.execute('BEGIN IMMEDIATE')")
+        return line(b,c+'WAKE.set()',"if connection is None:\n    "+c+'WAKE.set()')
+    source=edit(source,'manual_enqueue',enqueue)
     def submit(b,i):
         a=f"action = {c}field(d, 'action', 20)"
         return line(b,a,a+f"\nif action in {c}junk_actions_v402():\n    return {c}junk_submit_v402(session, d, f, action)")
@@ -70,9 +84,13 @@ def patch_training(source,c):
 def patch_http(source,c):
     def post(b,i):
         old=f"{c}training_submit(s, d)"
-        new=f"view402 = s.get('training_view', {{}})\nresult402 = {c}training_submit(s, d)\nif result402 == 'lists':\n    self.reply(303, location='/training?' + {c}urllib.parse.urlencode({{'id':view402['account'],'folder':view402['folder'],'page':view402['page']}}))\n    return"
+        new=f"view402 = s.get('training_view', {{}})\nresult402 = {c}training_submit(s, d)\nif result402 == 'lists':\n    self.reply(303, location='/training?' + {c}urllib.parse.urlencode({{'id':view402['account'],'folder':view402['folder'],'page':view402['page'],**({{'q':view402['q']}} if view402.get('q') else {{}})}}))\n    return"
         return line(b,old,new)
-    return edit(source,'do_POST',post)
+    source=edit(source,'do_POST',post)
+    def get(b,i):
+        anchor=next(l.strip() for l in b.splitlines() if 'training_page(s' in l and 'max_num_fields=3' in l)
+        return line(b,anchor,anchor.replace('max_num_fields=3','max_num_fields=4'))
+    return edit(source,'do_GET',get)
 def patch_reconciliation(source,c):
     def rec(b,i):
         b=line(b,"expected = 'INBOX' if intent['kind'] == 'restore' else a['folder']", "expected = evidence['target'] if intent['kind'] == 'trash' else ('INBOX' if intent['kind'] == 'restore' else a['folder'])")
