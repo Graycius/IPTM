@@ -1,0 +1,100 @@
+name: Verify and publish MailGuard 4.3.1
+on:
+  push:
+    branches: [mailguard-431-selection, main]
+    paths: ['mailguard/4.3.1/**', '.github/workflows/mailguard-431.yml']
+permissions:
+  contents: write
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/mailguard-431-selection'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build exact runtime
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.3.1/build_431.py --out /tmp/mg431
+      - name: Native runtime regression
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.3.1/test_runtime_431.py --package /tmp/mg431/MailGuard_Rspamd_4.3.1_UPDATE_SSH.zip
+      - name: Provider spam integration and real HTTP browser flow
+        run: python3 mailguard/4.3.1/test_spam_431.py --package /tmp/mg431/MailGuard_Rspamd_4.3.1_UPDATE_SSH.zip
+      - name: IMAP metadata and policy regression
+        run: python3 mailguard/4.3.1/test_hardening_431.py --package /tmp/mg431/MailGuard_Rspamd_4.3.1_UPDATE_SSH.zip
+      - name: Real TLS and IMAP wire protocol
+        run: python3 mailguard/4.3.1/test_wire_431.py --package /tmp/mg431/MailGuard_Rspamd_4.3.1_UPDATE_SSH.zip
+      - name: Verify installer and root worker
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.3.1/install_431.py --verify-only --package /tmp/mg431/MailGuard_Rspamd_4.3.1_UPDATE_SSH.zip
+          sudo -n python3 mailguard/4.3.1/test_deployment_431.py mailguard/4.0.1/MailGuard_Rspamd_4.0.1_UPDATE_SSH.zip mailguard/4.0.2/MailGuard_Rspamd_4.0.2_UPDATE_SSH.zip mailguard/4.0.3/MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip mailguard/4.1.0/MailGuard_Rspamd_4.1.0_UPDATE_SSH.zip mailguard/4.1.1/MailGuard_Rspamd_4.1.1_UPDATE_SSH.zip mailguard/4.2.0/MailGuard_Rspamd_4.2.0_UPDATE_SSH.zip mailguard/4.3.0/MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip /tmp/mg431/MailGuard_Rspamd_4.3.1_UPDATE_SSH.zip
+      - name: Official full update trust and orchestration
+        run: sudo -n python3 mailguard/4.3.1/test_full_update_431.py
+      - name: Real browser and accessibility checks
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/mg431-qa
+          /tmp/mg431-qa/bin/pip install --disable-pip-version-check 'cryptography==44.0.2' 'playwright==1.51.0'
+          /tmp/mg431-qa/bin/python -m playwright install chromium
+          mkdir /tmp/mg431-axe
+          cd /tmp/mg431-axe
+          npm pack axe-core@4.10.3 --silent
+          tar -xzf axe-core-4.10.3.tgz
+          cd "$GITHUB_WORKSPACE"
+          /tmp/mg431-qa/bin/python mailguard/4.3.1/test_browser_431.py --package /tmp/mg431/MailGuard_Rspamd_4.3.1_UPDATE_SSH.zip --axe /tmp/mg431-axe/package/axe.min.js
+          cp /tmp/mg431/ACCESSIBILITY_431.json mailguard/4.3.1/
+      - name: Assemble verified offline update
+        run: |
+          set -euo pipefail
+          dest=mailguard/4.3.1
+          cp /tmp/mg431/MailGuard_Rspamd_4.3.1*.zip "$dest/"
+          mkdir /tmp/mg431-completo
+          cp "$dest"/{build_431.py,backup_admin.py,install_431.py,update_worker.py,full_update.py,INSTALLA.sh,README.md,MailGuard_Rspamd_4.3.1_UPDATE_SSH.zip} /tmp/mg431-completo/
+          cp mailguard/4.0.1/install_401.py /tmp/mg431-completo/
+          cp -a "$dest/src" /tmp/mg431-completo/src
+          bash -n /tmp/mg431-completo/INSTALLA.sh
+          (cd /tmp/mg431-completo && python3 install_431.py --verify-only)
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          root=Path('/tmp/mg431-completo')
+          dest=Path('mailguard/4.3.1/MailGuard_Rspamd_4.3.1_AGGIORNAMENTO_COMPLETO.zip')
+          with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
+              for p in sorted(root.rglob('*')):
+                  if p.is_file() and '__pycache__' not in p.parts: z.write(p,p.relative_to(root))
+          with zipfile.ZipFile(dest) as z:
+              assert z.testzip() is None
+              assert z.read('MailGuard_Rspamd_4.3.1_UPDATE_SSH.zip')==(root/'MailGuard_Rspamd_4.3.1_UPDATE_SSH.zip').read_bytes()
+          PY
+          (cd "$dest" && sha256sum MailGuard_Rspamd_4.3.1*.zip > RELEASE_SHA256SUMS.txt && sha256sum -c RELEASE_SHA256SUMS.txt)
+      - name: Commit only verified archives
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add mailguard/4.3.1/*.zip mailguard/4.3.1/RELEASE_SHA256SUMS.txt mailguard/4.3.1/ACCESSIBILITY_431.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Commit verified MailGuard 4.3.1 packages"
+            git push origin HEAD:mailguard-431-selection
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MailGuard-4.3.1
+          path: mailguard/4.3.1/
+          if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Publish verified packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd mailguard/4.3.1
+          sha256sum -c RELEASE_SHA256SUMS.txt
+          gh release create mailguard-v4.3.1 MailGuard_Rspamd_4.3.1*.zip RELEASE_SHA256SUMS.txt --target "$GITHUB_SHA" --title "MailGuard 4.3.1 — Selezione e azioni intuitive" --prerelease --notes-file README.md
