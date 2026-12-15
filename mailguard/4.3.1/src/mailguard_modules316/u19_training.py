@@ -471,7 +471,7 @@ def bind(_mg_context316):
     _mg_context316.remember_training_view=remember_training_view
     _mg_context316.consume_training_view=consume_training_view
 
-    _mg_context316.TRAINING_SCRIPT430 = "(()=>{const f=document.querySelector('#training-selection');if(!f)return;const a=f.elements.action,all=f.elements.all,count=f.querySelector('#training-count'),submit=f.querySelector('button[type=submit]'),rows=Array.from(f.querySelectorAll('input[name^=\"item_\"]'));if(!a||!all||!count||!submit)return;const update=()=>{const v=a.value;for(const row of rows){row.disabled=!v||!row.dataset.actions.split(' ').includes(v);if(row.disabled)row.checked=false;}const enabled=rows.filter(row=>!row.disabled),selected=enabled.filter(row=>row.checked);all.disabled=!enabled.length;all.checked=enabled.length>0&&selected.length===enabled.length;all.indeterminate=selected.length>0&&selected.length<enabled.length;count.textContent=selected.length+' selezionati su '+enabled.length+' compatibili';submit.disabled=!selected.length||!f.elements.confirm.checked;};all.addEventListener('change',()=>{for(const row of rows)if(!row.disabled)row.checked=all.checked;update();});f.addEventListener('change',update);f.addEventListener('submit',()=>{all.disabled=true;});update();})();"
+    _mg_context316.TRAINING_SCRIPT430 = "(()=>{for(const f of document.querySelectorAll('form[data-bulk]')){const rows=Array.from(f.elements).filter(x=>x.type==='checkbox'&&x.name.startsWith(f.dataset.bulk)),master=f.querySelector('[data-master]'),count=f.querySelector('[data-count]'),buttons=Array.from(f.querySelectorAll('button[data-bulk-action]')),confirm=f.elements.confirm;const sync=()=>{const checked=rows.filter(x=>x.checked);if(master){master.checked=rows.length>0&&checked.length===rows.length;master.indeterminate=checked.length>0&&checked.length<rows.length;master.disabled=!rows.length;}if(count)count.textContent=checked.length+' / '+rows.length+' selezionati';for(const btn of buttons){const bad=checked.filter(x=>x.dataset.actions!==undefined&&!x.dataset.actions.split(' ').includes(btn.value)).length;btn.disabled=!checked.length||bad>0;btn.title=bad?bad+' messaggi incompatibili: modifica la selezione':'';}if(f.dataset.max){for(const btn of buttons)if(checked.length>Number(f.dataset.max))btn.disabled=true;}for(const x of rows){const tr=x.closest('tr');if(tr)tr.classList.toggle('bulk-selected',x.checked);}};if(master){master.closest('label').hidden=false;master.addEventListener('change',()=>{for(const x of rows)x.checked=master.checked;sync();});}for(const x of rows)x.addEventListener('change',sync);f.addEventListener('change',sync);sync();}})();"
 
     def training_page(session, query=None, message=''):
         query = query or {}
@@ -522,7 +522,7 @@ def bind(_mg_context316):
             list403={'trusted':set(),'blocked':set()}
             for rule403 in c.execute('SELECT p.kind,p.value FROM professional_lists p JOIN operational_lists o ON o.account=p.account AND o.rule=p.id WHERE p.account=? AND p.expires>?',(aid,int(_mg_context316.time.time()))):
                 list403[rule403['kind']].add(_mg_context316.decrypt(rule403['value']))
-        body += '<form id="training-selection" method="post" action="/training">' + _mg_context316.csrf() + '<input type="hidden" name="nonce" value="' + _mg_context316.e(nonce) + '"><div class="scroll" tabindex="0" role="region" aria-label="Messaggi della cartella"><table class="qtable training-table"><caption class="sr-only">Messaggi della cartella selezionata</caption><thead><tr><th scope="col">Seleziona</th><th scope="col">Oggetto e mittente</th><th scope="col">Data</th><th scope="col">Dimensione / esito</th></tr></thead><tbody>'
+        body += '<form id="training-selection" data-bulk="item_" method="post" action="/training">' + _mg_context316.csrf() + '<input type="hidden" name="nonce" value="' + _mg_context316.e(nonce) + '">__MG_BULK_TOOLBAR__<div class="scroll" tabindex="0" role="region" aria-label="Messaggi della cartella"><table class="qtable training-table"><caption class="sr-only">Messaggi della cartella selezionata</caption><thead><tr><th scope="col">Seleziona</th><th scope="col">Oggetto e mittente</th><th scope="col">Data</th><th scope="col">Dimensione / esito</th></tr></thead><tbody>'
         for _, uid, size, title, sender, date in rows:
             enabled = not restricted and 0 < size <= _mg_context316.MAX_BYTES and uid not in trained and uid not in queued403
             if enabled:
@@ -567,15 +567,23 @@ def bind(_mg_context316):
             if junk:
                 conditions410={'junk-restore-ham':bool(view410['uids']),'junk-restore-white':bool(view410['uids'] or view410['ham_uids']),'junk-spam-black':bool(view410['uids'] or view410['spam_uids']),'junk-trash':bool(view410['trash_uids'])}
                 actions403=[pair for pair in actions403 if conditions410.get(pair[0],True)]
-            body += '<label><input type="checkbox" name="all" value="1"> Tutti i messaggi compatibili di questa pagina (oppure seleziona singolarmente)</label><p id="training-count" role="status" aria-live="polite">Seleziona un’azione e i messaggi.</p><label>Azione<select name="action" required><option value="">Scegli un’azione</option>' + ''.join('<option value="'+_mg_context316.e(value)+'">'+_mg_context316.e(label)+'</option>' for value,label in actions403) + '</select></label><p class="muted">Il cestino non elimina definitivamente. Le regole valgono per la casella; la blacklist prevale sui conflitti di lista. Le operazioni già in coda sono escluse. Le regole di dominio valgono per tutti i mittenti del dominio esatto. La whitelist è subordinata all’autenticazione e alla politica antivirus.</p><label><input type="checkbox" name="confirm" value="1" required> Confermo l’azione scelta</label><button type="submit">Applica ai selezionati</button>'
+            direct={'junk-restore','junk-restore-ham','junk-white','junk-black','junk-trash','learn-spam','learn-ham','report-spam'}
+            primary=[pair for pair in actions403 if pair[0] in direct]
+            other=[pair for pair in actions403 if pair[0] not in direct]
+            def action_button(pair):
+                value,label=pair
+                return '<button type="submit" data-bulk-action name="action" value="'+_mg_context316.e(value)+'"'+(' class="bulk-danger"' if value=='junk-trash' else '')+'>'+_mg_context316.e(label)+'</button>'
+            toolbar='<div class="bulk-toolbar" role="group" aria-label="Azioni sui messaggi"><div class="bulk-selection"><label hidden><input type="checkbox" data-master> Seleziona tutti (pagina)</label><span id="training-count" data-count role="status" aria-live="polite">Seleziona i messaggi</span></div><div class="bulk-buttons">'+''.join(action_button(pair) for pair in primary)+'</div>'
+            if other:toolbar+='<details><summary>Altre azioni</summary><div class="bulk-buttons">'+''.join(action_button(pair) for pair in other)+'</div><p class="tiny muted">Le regole di dominio valgono per tutti i mittenti del dominio esatto.</p></details>'
+            toolbar+='<label><input type="checkbox" name="confirm" value="1" required> Confermo l’azione scelta</label><p class="tiny muted">Seleziona prima i messaggi, poi conferma e premi un’azione compatibile. Il cestino non elimina definitivamente. La whitelist è subordinata all’autenticazione e alla politica antivirus.</p></div>'
+            body=body.replace('__MG_BULK_TOOLBAR__',toolbar,1)
         else:
-            body += '<p>Nessun messaggio disponibile per questa operazione.</p>'
+            body=body.replace('__MG_BULK_TOOLBAR__','<p>Nessun messaggio disponibile per questa operazione.</p>',1)
 
         body += '<p><a class="btn secondary" href="/training?'+_mg_context316.e(_mg_context316.urllib.parse.urlencode({'id':aid,'folder':folder,'page':page_no,'q':search,'refresh':'1'}))+'">Aggiorna dal provider</a></p>'
         def nav(p, label):
             return '<a class="btn" href="/training?' + _mg_context316.e(_mg_context316.urllib.parse.urlencode({'id': aid, 'folder': folder, 'page': p, **({'q': search} if search else {})})) + '">' + label + '</a>'
         body += '</form><div class="toolbar">' + (nav(page_no - 1, 'Più recenti') if page_no > 1 else '') + (nav(page_no + 1, 'Più vecchi') if total > page_no * _mg_context316.MANUAL_LIMIT else '') + '</div><p class="tiny muted">La paginazione segue la numerazione corrente IMAP; durante nuove consegne può cambiare. L’azione verifica UIDVALIDITY e UID reali. I messaggi oltre 25 MiB sono esclusi dall’addestramento e dallo spostamento verificato nel cestino; il solo ripristino resta disponibile nei limiti del provider.</p></section>'
-        body += '<script>'+_mg_context316.TRAINING_SCRIPT430+'</script>'
         return _mg_context316.console_page('Spam e addestramento', 'Classifica direttamente i messaggi della tua posta.', body, message)
     _mg_context316.training_page = training_page
 
@@ -1056,8 +1064,8 @@ def bind(_mg_context316):
         body='<section><h2>Ripristini storici con UID ignoto</h2><p>Registrati: '+str(total)+' · Da controllare nel client: '+str(remaining)+' · Verificati: '+str(total-remaining)+'.</p><p class="muted tiny">La conferma registra soltanto il controllo nel client; non certifica un UID di destinazione e non modifica il filtro.</p>'
         if not rows:return body+'<p>Nessun messaggio da verificare.</p></section>'
         if not live:
-            body+='<form id="legacybulk" method="post" action="/diagnostics">'+_mg_context316.csrf()
-            body+='<div class="qbulk"><label><input id="legacyall" type="checkbox"> Seleziona tutti i messaggi visualizzati</label> <span id="legacycount" role="status" aria-live="polite">0 / '+str(len(rows))+' selezionati</span></div>'
+            body+='<form id="legacybulk" data-bulk="legacy_" method="post" action="/diagnostics">'+_mg_context316.csrf()
+            body+='<div class="bulk-toolbar" role="group" aria-label="Verifiche storiche"><div class="bulk-selection"><label hidden><input type="checkbox" data-master> Seleziona tutti (pagina)</label><span data-count role="status" aria-live="polite">Seleziona i messaggi</span></div><label><input type="checkbox" name="confirm" value="1" required> Ho verificato nel client tutti i messaggi selezionati.</label><button type="submit" data-bulk-action name="action" value="legacy-review-bulk">Registra verifiche selezionate</button></div>'
         body+='<div class="scroll" role="region" aria-label="Ripristini storici" tabindex="0"><table class="qtable"><thead><tr>'+('' if live else '<th scope="col">Seleziona</th>')+'<th scope="col">Casella</th><th scope="col">Mittente</th><th scope="col">Oggetto</th><th scope="col">Cartella origine</th><th scope="col">UIDVALIDITY / UID</th></tr></thead><tbody>'
         for q in rows:
             try:title=_mg_context316.decrypt(q['title'])
@@ -1069,8 +1077,7 @@ def bind(_mg_context316):
         body+='</tbody></table></div>'
         if remaining>len(rows):body+='<p>Visualizzati '+str(len(rows))+' di '+str(remaining)+' da controllare. I successivi compariranno dopo la registrazione delle verifiche.</p>'
         if not live:
-            body+='<label><input type="checkbox" name="confirm" value="1" required> Ho verificato nel client tutti i messaggi selezionati.</label>'+_mg_context316.btn('legacy-review-bulk','Registra verifiche selezionate')+'</form>'
-            body+='<script>'+_mg_context316.LEGACY_SCRIPT_V321+'</script>'
+            body+='</form>'
         return body+'</section>'
 
     _mg_context316.LEGACY_SCRIPT_V321 = LEGACY_SCRIPT_V321
