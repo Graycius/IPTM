@@ -1,0 +1,101 @@
+name: IPTM 7.0.27 verified import and publication
+on:
+  push:
+    branches: ['release/iptm-7.0.27', main]
+    paths:
+      - 'IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip'
+      - '.github/workflows/iptm-727-import-publish.yml'
+      - 'releases/IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip'
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'releases/IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: iptm-727-release
+  cancel-in-progress: false
+jobs:
+  import:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/release/iptm-7.0.27'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Require current main ancestry
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          git merge-base --is-ancestor origin/main HEAD || { echo 'Branch needs a non-destructive merge from current main'; exit 1; }
+      - name: Recover immutable binary transfer if archive is not present
+        run: |
+          set -euo pipefail
+          outer=IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip
+          if test ! -f "$outer"; then
+            git fetch --no-tags origin refs/heads/transfer/iptm-7.0.27
+            transfer=19292b57b02736a8ae0813f7f1a1857151ac0381
+            test "$(git rev-parse FETCH_HEAD)" = "$transfer"
+            for n in $(seq -w 0 15); do
+              git show "$transfer:part-$n"
+            done > "$outer"
+          fi
+          test "$(stat -c %s "$outer")" = 8927049
+          test "$(git hash-object "$outer")" = 870cee58a4b7edd8f547e20db728c8d879f061cc
+          printf '%s  %s\n' ae74e6d0d4c61e6490c364345ce9275a7acde02d5d5b8aa60d2a9569111c1ef6 "$outer" | sha256sum -c -
+      - name: Verify exact packages, import only managed IPTM paths
+        run: |
+          set -euo pipefail
+          python3 -B tools/import_iptm_727.py import
+      - name: Commit only audited native files and release assets
+        run: |
+          set -euo pipefail
+          git add -A -- actions assets extensions loader modules runtime CHANGELOG.md native-manifest.json README.md releases/IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip releases/IPTM_7.0.27_UPDATE_ATOM_N450.zip releases/IPTM_7.0.17_BRIDGE_DA_7.0.8.zip releases/IPTM_7.0.27_SHA256SUMS.txt
+          if git ls-files --error-unmatch IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip >/dev/null 2>&1; then git add -u -- IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Import exact audited IPTM 7.0.27 native source and release assets'
+          git push origin HEAD:refs/heads/release/iptm-7.0.27
+      - name: Leave PR ready transition to authenticated publisher
+        run: echo 'Verified import complete. The authenticated publisher will mark PR ready and wait for CI.'
+  validate-pr:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'release/iptm-7.0.27'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check merged candidate source and pinned archives
+        run: python3 -B tools/import_iptm_727.py verify
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify all exact assets and source again
+        run: python3 -B tools/import_iptm_727.py verify
+      - name: Publish new candidate without overwriting any release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd releases
+          sha256sum -c IPTM_7.0.27_SHA256SUMS.txt
+          tag=v7.0.27
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release exists; refusing to overwrite.'
+            exit 1
+          fi
+          gh release create "$tag" IPTM_7.0.27_UPDATE_ATOM_N450.zip IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip IPTM_7.0.17_BRIDGE_DA_7.0.8.zip IPTM_7.0.27_SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'IPTM 7.0.27 - audited native candidate' --prerelease --notes 'Native update from 7.0.17-7.0.26; from 7.0.8 install the exact bridge 7.0.17 first. Manual SHA-256 entry is optional; automatic integrity validation is retained. Physical gateway, complete security and accessibility gates remain open. Does not replace MailGuard, Suricata or unrelated add-ons.'
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '{url,assets:[.assets[].name]}'

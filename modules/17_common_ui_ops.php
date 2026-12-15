@@ -414,7 +414,10 @@ function rules_inject_runtime(string $txt, ?string $kernel = null): array {
             }
             if ($it['t'] === 'rule' && !empty($it['on'])) {
                 $ch = rchain($it['r']);
+                // Compiler-owned chains must never be restored from stale runtime snapshots.
+                if ($tn==='filter'&&preg_match('/^IPTM-(?:DKR-(?:PRE|IN|WG|M[a-f0-9]{12})|WGP-(?:IN|FW|TO))$/D',$ch)) continue;
                 if (runtime_chain($ch)) {
+                    if ($tn==='filter'&&$ch==='DOCKER-USER'&&preg_match('/ -j (?:IPTM-DKR-(?:PRE|IN|WG|M[a-f0-9]{12})|IPTM-WGP-(?:FW|TO))$/D',$it['r'])) continue;
                     $rtRules[$ch][] = $it['r'];
                 } elseif (preg_match('/\s-j\s+(\S+)/', $it['r'], $m) && runtime_chain($m[1])) {
                     // jump da catena normale verso runtime (DOCKER-USER, CROWDSEC, IOT_DNS…)

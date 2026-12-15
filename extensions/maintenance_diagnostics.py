@@ -150,8 +150,42 @@ def catalog():
         result.append({'id':name,'type':typ,'risk':'network' if danger else 'normal'})
     return result
 
+# Fixed synthetic inputs only. These validators require no active firewall,
+# device probes, settings files or privileges. Cache one result per diagnostic run.
+from functools import lru_cache
+
+COMPLEX_SCHEMA_FIXTURES={
+    'lanmap':('192.0.2.0/24=eth0','192.0.2.1/24=eth0'),
+    'hosts4':('192.0.2.1','192.0.2.1/32'),
+    'hosts6':('2001:db8::1','2001:db8::1/128'),
+    'wgcloud4':('10.19.165.2|8.8.8.8|tcp|443','10.19.165.2|192.168.1.1|tcp|443'),
+    'dockerpublished4':('192.0.2.0/24|9002,9442|-','192.0.2.0/24|65536|-'),
+    'vpn_guard4':('192.0.2.0/24','192.0.2.1/24'),
+    'vpn_guard6':('2001:db8::/64','2001:db8::1/64'),
+    'wgprofiles4':('10.19.165.2|22|53|192.0.2.0/24|443|-|1|0|443|123|0','10.19.165.2|65536|53|-|-|-|0|0'),
+}
+
+@lru_cache(maxsize=1)
+def complex_schema_results():
+    script=('require $argv[1]; $data=json_decode(stream_get_contents(STDIN),true,16,JSON_THROW_ON_ERROR); '
+            '$result=[]; foreach($data as $t=>$pair) $result[$t]=[v_ok($t,$pair[0]),v_ok($t,$pair[1])]; '
+            'echo json_encode($result,JSON_THROW_ON_ERROR);')
+    result=capture(['/usr/bin/php','-d','display_errors=0','-r',script,str(RELEASE/'modules/03_rule_generation.php')],
+                   input_data=json.dumps(COMPLEX_SCHEMA_FIXTURES).encode(),timeout=8,stdout_limit=8192,stderr_limit=8192,
+                   env={'PATH':'/usr/bin:/bin','LC_ALL':'C'})
+    if result.returncode:raise ValueError('Validatore PHP non disponibile o non eseguibile')
+    value=json.loads(result.stdout)
+    if not isinstance(value,dict) or set(value)!=set(COMPLEX_SCHEMA_FIXTURES):raise ValueError('Risposta validatore incompleta')
+    return value
+
+
 def schema_probe(typ):
     """Pure in-memory format/boundary probes; does NOT run IPTM business handlers."""
+    if typ in COMPLEX_SCHEMA_FIXTURES:
+        try:result=complex_schema_results().get(typ)
+        except (OSError,ValueError,subprocess.SubprocessError) as exc:raise ValueError('Validatore PHP non verificabile') from exc
+        if result!=[True,False]:raise ValueError('Validazione PHP: esempio positivo o negativo non rispettato')
+        return 'Validatore PHP effettivo: esempio valido accettato, esempio non valido rifiutato (nessuna operazione di rete)'
     if typ=='b':
         samples=[False,True]
         if not all(type(v) is bool for v in samples):raise ValueError('Boolean test failed')

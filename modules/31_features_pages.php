@@ -177,7 +177,7 @@ function pg_zapret_manager(): void {
     }
     if($engine==='classic') {
         echo '<details><summary>Installazione classica manuale, URL + SHA-256</summary><form method="post">'.fh('p=dnsguard').$h.'<input type="hidden" name="action" value="zapret_manage"><input type="hidden" name="zapret_op" value="install">';
-        echo '<label class="fl">URL HTTPS ufficiale<input name="zapret_url" required maxlength="240"></label><label class="fl">SHA-256 indipendente<input name="zapret_sha256" required pattern="[a-f0-9]{64}"></label><button>Installa binario classico</button></form></details>';
+        echo '<label class="fl">URL HTTPS ufficiale<input name="zapret_url" required maxlength="240"></label><label class="fl">SHA-256 indipendente (facoltativo)<input name="zapret_sha256" pattern="[a-f0-9]{64}"></label><button>Installa binario classico</button></form></details>';
     }
     echo '<h4>Profilo Anti-DPI</h4>';
     echo '<form method="post">'.fh('p=dnsguard').$h.'<input type="hidden" name="action" value="zapret_manage"><input type="hidden" name="zapret_op" value="configure">';

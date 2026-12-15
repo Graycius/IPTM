@@ -1,3 +1,207 @@
+## 7.0.27 - SHA-256 manuale facoltativo
+
+- Aggiornamenti URL e console, modelli GGUF, runtime AI e Zapret: impronta esterna facoltativa. Se fornita deve corrispondere.
+- HTTP senza impronta richiede conferma esplicita di provenienza; manifest, hash interni, digest catalogo e protezioni transazionali invariati.
+- Nessuna modifica alle regole firewall.
+
+## 7.0.26 - Validazione versione Native Update
+
+- Identificatori numerici canonici, componenti limitate a cinque cifre e rifiuto delle versioni con zeri iniziali.
+- Nessuna modifica funzionale al generatore firewall, alle blacklist, al motore AI o alle configurazioni dei servizi.
+- Il passaggio alla 7.0.26 usa il worker precedente; la validazione piu rigorosa opera nelle transazioni successive.
+
+## 7.0.25 — Rollback cache and supply-chain assurance
+
+- Registrazione dello ZIP di rollback soltanto dopo commit riuscito; errore di cache post-commit separato dall'esito dell'aggiornamento.
+- Lettura privata, limitata e senza link degli archivi locali; verifica della versione interna prima del rollback.
+- Pulizia automatica: verifica aggiuntiva contro mount/bind mount, enumerazione limitata per la verifica forzata.
+- Nessuna modifica alle regole firewall, blacklist, runtime Atom o limiti hardware. L'updater corretto protegge le transazioni successive alla sua installazione.
+
+## 7.0.24 — Update durability and fault-injection assurance
+
+- Native updater: sincronizzazione dei file e delle directory immutable prima della pubblicazione e prima del cambio loader/helper; sincronizzazione delle directory coinvolte nella rename/exchange.
+- Se il commit restituisce errore dopo la scomparsa del journal, conserva la release pubblicata e segnala esito incerto invece di scambiarla con una precedente non più recuperabile.
+- Nessuna modifica alle regole firewall, blacklist, runtime Atom o limiti hardware. L'updater corretto protegge le transazioni successive alla sua installazione; il passaggio da una versione precedente è eseguito dall'updater già installato.
+
+## 7.0.23 — Assurance hardening
+
+- GGUF: controllo intestazione v2/v3, conteggi e dimensioni minime; verifica anche sul file copiato. Modelli preesistenti non validi rimangono rimovibili, ma non avviabili. Non costituisce validazione integrale dei tensori o certificazione del modello.
+- Upload: annullamento anche senza archivio modelli valido; verifica spazio su filesystem distinti. Cambio configurazione bloccato durante osservazione/richiesta/upload; importazione console coordinata con tutti i processi Advisor.
+- Osservazione: finestre journal includono la parte frazionaria dell’ultimo secondo. Recupero UI quando lo stato non è disponibile.
+- Runtime gestito: ulteriori restrizioni systemd. Il collaudo di queste nuove proprietà sul gateway resta necessario.
+- Nessuna modifica al generatore firewall, alle blacklist, ai limiti RAM/CPU o al binario Atom incluso.
+
+## 7.0.22 — Selettore IA sempre visibile
+
+- Configurazione IA all’inizio della pagina, menu non più nascosto in un riquadro chiuso o durante le attività. Salvataggio sospeso durante attività incompatibili, con indicazione del motivo.
+- Catalogo locale, importazione GGUF e binario, provider e protocolli invariati.
+
+## 7.0.21 — Gestione motore locale accessibile
+
+- Pannello locale prima dei rapporti, indipendente dal provider selezionato. Catalogo e importazioni sempre visibili; operazioni incompatibili disabilitate con motivo e controlli di arresto/annullamento.
+- Installazione e ripristino esplicito del runtime Atom incluso; caricamento browser di runtime ELF amd64 fidati con controllo strutturale e SHA-256, staging privato, sostituzione atomica senza esecuzione durante l'importazione. Nessuna modifica ai modelli installati.
+- Upload GGUF a blocchi, nome suggerito dal file, catalogo selezionabile, preparazione Q4 in un clic e download personalizzato. Mantiene limiti di risorse e soglia RAM per avvio; nessuna apertura firewall o modifica blacklist.
+- Test offline backend e browser (risposte HTTP simulate), non installazione fisica sul gateway. Un binario esterno deve rispettare le opzioni del server e la CPU; l'integrità non ne certifica la compatibilità o l'affidabilità.
+
+## 7.0.20 — Consolidamento e audit di regressione
+
+- Gestione transazionale degli upload GGUF a blocchi: stato esplicito, annullamento anche di metadati corrotti/orfani, permessi verificati, blocco delle operazioni incompatibili e di Native Update in presenza di upload incompleti (dal nuovo updater). Nessuna esposizione di token di upload o digest atteso nello stato UI.
+- Correzione del catalogo diagnostico: 14 opzioni complesse (8 tipi) verificate tramite i validatori PHP effettivi su fixture fisse positive e negative, senza interagire con il kernel.
+- Rifiuto del parere IA su osservazioni senza alcuna fonte valida; mantenuta l'autorizzazione esplicita sul riepilogo. Messaggi HTTP JSON coerenti su errori di autorizzazione, CSRF, concorrenza e upload.
+- Procedura cumulativa da 7.0.8 con transazione ponte 7.0.17 e transazione finale, oppure diretta da 7.0.17/18/19; istruzioni console corrette. Fermare attività IA e annullare eventuali upload incompleti prima di aggiornare dalla versione precedente.
+- Nessuna modifica al generatore firewall, alle blacklist, al runtime Atom o alla politica delle firme. Audit offline e test mirati, non certificazione del kernel o del gateway reale.
+
+## 7.0.19 — Advisor configurazione guidata
+
+- Tre percorsi: nativo, modello gestito, servizio remoto; campi adattivi e azione di preparazione del modello consigliato.
+- Aggiunta di modelli GGUF da file browser a blocchi (1 MiB, SHA-256 atteso, 256 MiB/file) o URL HTTPS Hugging Face diretto con digest (128 MiB). Nessun caricamento di codice eseguibile.
+- Connettori generici IPv4 privato/loopback per API compatibile OpenAI o Ollama con porta configurabile e chiave Bearer legata alla destinazione. Nessun redirect o proxy, consenso e anteprima invariati.
+- Nessuna modifica alle blacklist, ai generatori firewall o al binario Atom. Nessun avvio automatico; limiti risorse invariati.
+
+## 7.0.18
+
+- Cumulative upgrade from 7.0.8 using two validated native transactions in one console bundle; old ZIP parser cannot accept ELF.
+- Encrypted host configuration backup includes only validated non-secret Advisor configuration; older host inventories remain readable.
+- Include Docker-only sessions in Conntrack sampling; preserve all firewall policies.
+- Record completed GGUF and systemd smoke tests in runtime notices. No automatic model startup or change to blacklists.
+
+## 7.0.17 — Advisor: osservazione e confronto avanzati
+
+- Bounded read-only IPv4 hash:ip/hash:net IPSet membership probes; unsupported set types, predicates and targets remain unknown. No list mutations. Manual hypothetical NEW packet comparison between live and draft: known fixed DNAT/SNAT, original tuples, filter chains and MASQUERADE label. Operator supplies post-routing interfaces and filter hook; no full routing/raw/mangle/IPv6 simulation or guarantee of reachability.
+- Conntrack NAT observations and bounded per-neighbour/MAC sample profiles, local only. Sample parsing and replay in a fixed unprivileged UID/GID 65534 child, no supplementary groups, no capabilities, no new privileges. Collector still owns journal aggregation and timing; observation inherits resource and network restrictions. CAP_NET_RAW retained only in the privileged collector for iptables-legacy reads.
+- Local backup/restore of nonsecret provider configuration. Fixed GGUF catalog, explicit admin UI or root-console download, HTTPS restricted to official HF domain suffixes, pinned SHA-256, size/time/storage bounds, no proxy or automatic startup. No credentials in backup; no system-wide backup integration. Download unit participates in update/rollback busy checks.
+- Real Q4_K_M inference/authentication passed with the exact bundled runtime under QEMU qemu64 (run 49605552333, VmHWM 216076 KiB). Independent Linux fixture passed HTTPS model retrieval, isolated legacy firewall/IPSet reads with CAP_NET_RAW, UID/capability separation, authenticated inference and systemd resource caps (run 49607899641). Q5_K_M and physical Atom N450 not inference-tested. Models not bundled. No policy generation, NAT, blacklist, GeoIP or firewall changes; no new permanent daemon.
+
+## 7.0.16 — Advisor: percorso filter IPv4 conservativo
+
+- Replay INPUT/FORWARD/OUTPUT for observed IPv4 log tuples, hypothetical NEW/ORIGINAL, following known user chains, RETURN and base policies with bounded traversal. Unknown predicates/targets (including IPSet membership, NAT tuples, MAC and TCP flags) remain unknown. No historical causality or reachability proof. Local-only evidence, no new export fields.
+- Same runtime and resource limits; no policy generation, NAT, blacklist or firewall changes. No real host test, full NAT simulation or proposal application.
+
+## 7.0.15 — Advisor: replay limitato delle guardie VPN e copertura delle fonti
+
+- Read-only replay of observed VPN tuples as hypothetical NEW IPv4 TCP/UDP packets inside the three managed peer guard chains; unknown predicates/jumps fail to unknown, RETURN is not ACCEPT for the full firewall. No automatic changes, no NAT/IPSet/CrowdSec simulation, no historical causality claim.
+- iptables-save -c snapshots, stable structural digest excluding counters, terminal DROP deltas only across comparable snapshots; reset detection is best effort. Local coverage diagnostics, no additional exported fields. Only observe firewall when relevant areas selected.
+- Same bundled runtime and resource limits; no change to blacklist, firewall generator, NAT or security policy. Target-host validation and separate privileged collector remain pending.
+
+## 7.0.14 — Intelligent Advisor Hardened
+
+- Analisi strutturale conservativa delle forme note generate da IPTM: scope LAN Docker verificato, ordine INPUT e salti MAC diretti, tuple Conntrack IPv4. Non è un interprete completo delle regole o una prova della raggiungibilità effettiva. Campioni EVE periodici e indicazione di dati parziali; nessun payload.
+- Riepilogo IA visibile prima dell’invio, consenso vincolato a digest di dati e motore, nuovo consenso se cambiano; nessun segreto o identificativo nel riepilogo. Interruzione esplicita della richiesta locale; una richiesta già trasmessa non può essere ritirata. HTTP per inserimento chiavi resta disponibile, non cifrato.
+- llama-server gestito con chiave temporanea via systemd LoadCredential, modalità offline, interfaccia web e proxy MCP disabilitati; strumenti generativi non abilitati. Conservato esattamente il binario 7.0.13. Nessun avvio automatico; verifica effettiva della sandbox e inferenza GGUF sul gateway ancora necessarie.
+- Limite modelli 8 file / 512 MiB complessivi, riserva spazio 128 MiB durante importazione, rimozione amministrativa esplicita. Scadenza rapporti inattivi dopo 14 giorni alla successiva apertura Advisor, non cancellazione periodica in background.
+- Lock condiviso con Native Update; blocco delle successive migrazioni e rollback quando una delle tre unità Advisor è attiva. Prima di installare 7.0.14 arrestare manualmente tutte le attività Advisor (il parser 7.0.13 non contiene il nuovo preflight). Politica firme invariata, nessuna nuova chiave richiesta.
+- Sandbox osservazione con AF_INET per lettura iptables-legacy, mantenendo IPAddressDeny=any, divieto bind e limiti di memoria; il worker conserva CAP_NET_ADMIN per letture, separazione raccoglitore/analizzatore non completa. Nessun cambiamento del generatore firewall, delle blacklist o delle policy di rete.
+
+## 7.0.13 — Runtime llama.cpp Atom N450 incluso
+
+- Includes the exact tested GitHub Actions artifact executable, upstream commit ca09e073df9866eed711ddaa029a3d1dd7ca34d0, run 49596683632; SHA-256 9e82ad45828321baa850cc571de05b6c5e5f43d692d1632f399d5347de39ba87. CPU-only x86-64 baseline, no AVX/AVX2/FMA/F16C/BMI2/SSE4; Wuffs architecture-specific code and miniaudio AVX2 disabled. Disassembly audit and QEMU restricted CPU --version/--help passed. A CPUID-gated audio LZCNT path remains. Dynamically links system C/C++ runtime; GLIBC_2.38 required. No real N450 or GGUF inference test.
+- Requires the 7.0.12 bridge parser. Optional admin install via System > Analisi intelligente > Motore locale gestito > Installa motore Atom incluso. No auto-start or model download; GGUF weights must be imported separately. No firewall, blacklist, VPN, NAT, DNS or CrowdSec changes.
+
+## 7.0.12 — Bridge Native Update per runtime Atom
+
+- Supporto strettamente limitato ai due membri opzionali `extensions/llama_server.bin` (ELF amd64, massimo 32 MiB) e `extensions/llama_notices.txt`, solo dalla 7.0.13; obbligatori insieme, hash nel manifest; limite ordinario invariato, nessuna esecuzione automatica. Il limite di trasporto web di 8 MiB non cambia. Importazione amministrativa esplicita, senza percorso o digest controllato dal browser, riuso della copia atomica esistente. Nessun modello o runtime incorporato in questa release ponte.
+- Compilatore: esclusioni Wuffs e miniaudio oltre ai flag CPU. Non sostituisce un collaudo del binario reale. Nessuna modifica alle regole firewall, blacklist, DNS, NAT, WireGuard o CrowdSec.
+
+## 7.0.11 — Advisor Atom and optional API keys
+
+- Admin-only POST save, replace and delete API keys with existing CSRF validation, explicit warning and confirmation, no secret echo or argv transmission. HTTP is not encrypted and allows interception/modification of credentials or session; prefer a trusted SSH/WireGuard tunnel. Root-private 0600 store unchanged (not encrypted at rest). External APIs use TLS and existing consent/aggregate-only prompts. Do not enable HTTP request-body or sudo stdin logging for credential submission.
+- Optional guided llama.cpp build from administrator-verified local source, non-root, single compilation job, conservative x86-64 baseline and Atom tuning, disabling AVX/AVX2/AVX512/SSE4/FMA/F16C/BMI2, CPU variants, accelerators and automatic dependency fetches. Compile command audit and --version test on build host; not a certification of all target instructions. Source tarball could not be retrieved in packaging environment; real llama.cpp binary and model weights are not bundled. No automatic APT or network installation. The compiler profile was tested on a small C program, not llama.cpp itself.
+- Interactive root-console import of explicitly verified amd64 ELF runtime and GGUF models (SHA-256, bounds, no symlinks, atomic replacement). Web UI shows installed model IDs, permits selecting and starting a transient loopback-only llama-server as DynamicUser with requested 512 MiB memory, no swap, one thread, 50% one-core quota, 30-minute cap. Refuse start below 768 MiB available, reject port conflicts and simultaneous native observation. Remote LAN Ollama/llama server support remains optional. Longer timeout and shorter local response limit. Systemd enforcement and actual inference require a target-host test; no third-party binary has been executed by IPTM tests.
+- Native observation records an initial live firewall snapshot from the control process if available before entering its restricted worker; if subsequent reads fail, report explicitly labels baseline-only firewall evidence. Six-hour default retained. No automatic observation or model installation. No changes to firewall generator, blacklist, CrowdSec, WireGuard, DNS, NAT or IoT policies.
+
+## 7.0.10 — IPTM Intelligent Advisor
+
+- New admin-only System > Analisi intelligente page, native read-only observation from conntrack snapshots, firewall rules, bounded kernel journal windows, resource counters, qdisc snapshots and a final bounded Suricata EVE sample. Incremental flow statistics and explicit confidence, local destination evidence, configuration links, no automatic changes. Observation sources may be missing or partial; not a full packet trace, DNS resolver audit or semantic firewall proof.
+- Optional fixed-endpoint HTTPS Groq, Gemini, Mistral, OpenRouter (free model identifiers only), OpenAI adapters; quotas and privacy depend on the provider. Optional Ollama and llama.cpp server, IPv4 loopback or trusted RFC1918, selected model already installed; no automatic installation or model pull. Manual GGUF import instructions. No provider request without explicit consent; synthetic connection test separate from report review.
+- Root-only interactive SSH API key entry, mode 0600 outside web settings. Stored unencrypted on disk; never include keys in report or log. External prompts contain bounded aggregate counts and ports only, not IPs, MACs, domains, raw logs or configuration. Provider responses are untrusted escaped text. TLS verification, no redirects or proxy inheritance. Local HTTP links are not encrypted; use trusted host/network.
+- Bounded transient systemd workers, no persistent daemon, observation network denied, 128 MiB memory and 10% single-CPU quota requested for workers. Local LLM admission requires 768 MiB available on loopback; model server resources are not controlled by IPTM. One report retained until replacement or administrator clear. No changes to firewall generator, blacklist, CrowdSec, WireGuard, DNS, NAT or IoT settings. No live gateway or real provider trial performed by offline packaging.
+
+# IPTM 7.0.9 — 2026-12-15
+
+Aggiornamento dalla 7.0.8. Composizione guidata della policy Docker dedicata: sorgenti LAN verificate e peer IPv4 esclusivi già salvati, pubblicazioni rilevate, passaggio esplicito da inherit, aggiunta senza cancellare righe esistenti. Nessuna autorizzazione INPUT creata. Correzione del collegamento dalla pagina router in modalità dedicata. Compilazione delle sole autorizzazioni Docker effettivamente selezionate in modalità dedicata, unione degli intervalli adiacenti/sovrapposti senza ampliare l’insieme delle porte e conservando esclusione API TCP 2375/2376. Eccezioni UDP discovery e relay per MAC tramite il meccanismo preesistente: solo preparazione del campo, nessun ACCEPT aggiunto, limite 12. Diagnosi statica IoT ampliata; avviso sul conflitto tra discovery e isolamento locale. Preset facoltativo per limitare LOG-DROP a 20/sec burst 40; nessun cambiamento ai valori già salvati o ai log blacklist. Nessuna modifica automatica ai profili, al filtro reverse LAN, ai blocchi DoT/QUIC, alle blacklist, al blocco geografico, a CrowdSec, a NAT o DNS. Verificare le porte Docker anche da LAN e applicare con trial. Non è una prova della disponibilità cloud Dreame.
+
+---
+
+# IPTM 7.0.8 — 2026-12-15
+
+Aggiornamento dalla 7.0.7. Internet TCP/UDP completo per singolo peer IPv4: scelta in evidenza e pulsante dedicato in modalità esclusiva, con visualizzazione separata della configurazione caricata e delle porte scelte nel modulo. Nessuna migrazione automatica o modifica di peer esistenti, LAN, gateway, Docker o cloud exceptions. Utilizza il generatore già presente (range espliciti 1:65535 per TCP e UDP); rimangono i limiti sulle reti private, le autorizzazioni NEW e la precedenza delle restrizioni globali. Correzione SMTP: in modalità esclusiva TCP 25 nel profilo (anche tutti i protocolli) non genera più una deroga implicita al filtro SMTP; rimangono valide le eccezioni esplicite egress_allow. La modalità compatibilità è invariata. Diagnosi delle porte 13267/TCP, 9266/TCP e 9253/UDP senza attribuzione automatica a un'applicazione. Blacklist e geo-block invariati: nessuna eccezione, modifica di set o bypass. NAT, DNS, IoT, CrowdSec e WireGuard invariati. Salvare e applicare con trial da LAN; la disponibilità effettiva dei servizi cloud rimane da verificare.
+
+---
+
+# IPTM 7.0.7 — 2026-12-15
+
+Aggiornamento da 7.0.6. Preset espliciti IPv4 per smartphone e Dreame TCP 19973, con variante MQTT 1883 non cifrato. Pulsante per aggiungere solo 19973 senza sostituire le porte esistenti. Eccezioni cloud IPv4: peer, indirizzo pubblico singolo, protocollo, porta singola; massimo 64; richiedono modalità esclusiva e Internet attivo. Passano per guardia e autorizzazioni tardive, non derogano ai blocchi globali o alle blacklist. Rimozione inclusa nel piano di revoca conntrack mirato già esistente (limiti e servizi esclusi invariati). Diagnosi log porta 19973. Nessuna modifica automatica ai profili salvati, a NAT, DNS, MTU, isolamento MAC IoT, Docker, CrowdSec, relay, blacklist o WireGuard. IP cloud dinamici: eventuali eccezioni vanno verificate; il profilo generale non è una whitelist di applicazioni. Collaudo gateway e browser necessario.
+
+---
+
+# IPTM 7.0.6 — 2026-12-15
+
+Aggiornamento nativo da 7.0.5. Nessuna modifica automatica ai profili salvati, a Docker, IPSet, blacklist, NAT, DNS o MTU.
+
+- VPN esclusiva IPv4: REJECT immediato per nuove richieste TCP/UDP 853 locali non autorizzate se il blocco DoT è attivo. Eccezioni e porte locali esplicitamente autorizzate conservate; non modifica l'autorizzazione dei flussi. Blocchi globali FORWARD invariati.
+- Wizard: profilo smartphone con 5222 e MQTT TLS; preset IoT esplicito con MQTT 1883 non cifrato, avvertimento, pulsante aggiunta 5222 senza sostituzione delle altre porte. Il preset selezionato evita UDP 443 se il blocco globale QUIC IPv4 prevale. Nessuna riscrittura su caricamento. UDP 80 non aperta.
+- Eventi firewall: riepilogo dei DROP WireGuard IPv4 per peer, percorso e porta, con indicazioni non vincolanti; campione storico limitato, nessuna attribuzione certa alle app e nessuna modifica automatica.
+- Ottimizzazioni esistenti: stato configurato e percorso collaudo IPSet isolato più visibili; chiarimento separazione Docker e link dalla pagina VPN. Nessuna attivazione automatica; i feed devono essere popolati prima di aggregarli.
+- Non introduce nuovi processi residenti, non riduce i limiti di log globali e non modifica revoca conntrack, CrowdSec, relay IoT o MailGuard. Nessuna promessa di prestazioni o stabilità senza prova sul gateway.
+
+Verifiche offline: 33 assert PHP su guardie, integrità, rigenerazione, diagnosi eventi e combinazioni con ottimizzazioni facoltative; lint dei sorgenti e validazione del pacchetto nativo. Nessuna prova del kernel o del browser reale in questo ambiente.
+
+---
+
+# IPTM 7.0.5 — 2026-12-15
+
+Aggiornamento cumulativo nativo da 7.0.4; nessuna modifica automatica alle autorizzazioni Docker, alle selezioni delle porte Internet o ai profili IoT.
+
+- Revoca mirata IPv4 TCP/UDP per peer esclusivi: confronta ultima configurazione confermata e nuova, solo dopo commit persistente, annullamento verificato del watchdog e conferma della revisione. Identifica la tupla originale; distingue router, LAN, Internet, reverse e DNAT verso subnet bridge Docker osservate. Nessun flush. Esclude SSH, DNS/DHCP, WireGuard, IPv6, zone conntrack non standard, NAT/topologia ambigui e altre tuple non classificabili. Richiede conntrack, massimo 32 eliminazioni e budget temporale; esito riportato nella UI. Non promette revoca di ogni sessione stabilita, né impedisce ogni possibile riapertura di una connessione in direzione inversa. Se necessario usare la gestione singola delle connessioni. Non revoca automaticamente per modifiche a policy globali o passaggio alla modalità legacy. Nessuna cancellazione in prova.
+- SSH esclusivo: solo il peer che seleziona la porta SSH entra nel percorso dedicato recent/connlimit; rimosso il secondo ACCEPT generico, bloccati nuovi TCP SSH senza SYN. Integrità e precedenza verificate; SSH LAN invariato.
+- Rimossi REJECT delle porte basse irraggiungibili dopo il limite esclusivo VPN e copie EGRESS irraggiungibili in DKR-PRE quando entrambe le interfacce sono non-bridge. Filtri FORWARD ordinari e Docker in uscita conservati.
+- DNS Docker IPv4 facoltativo: autorizza TCP/UDP 53 dalle reti Docker al resolver LAN locale verificato e rifiuta DNS diretto dai bridge verso WAN. Configurare il resolver dei container prima di attivare. Non riscrive NAT; non copre il resolver embedded tramite host OUTPUT, DoH, driver alternativi o IPv6. Disabilitato di default; controllo di integrità e precedenza.
+- Blacklist IPv4 facoltativa con esclusioni limitate a reti locali configurate/connesse e indirizzi tecnici. Le reti private remote non esenti possono essere bloccate dai feed bogon. Modalità precedente conservata di default; verifica esatta delle catene gestite in modalità locale. CrowdSec e blocco manuale indipendenti.
+- Avviso esplicito quando TCP 25 è selezionata dal peer nonostante filtro SMTP; blocchi ulteriori restano attivi. Mantiene l'ordine DoT/QUIC esistente.
+- NAT LAN/VPN, redirect DNS LAN/VPN e MSS invariati. Nessun cambiamento ai servizi CrowdSec, WireGuard, Suricata, relay discovery o MailGuard.
+
+Verifica offline: 79 assert su configurazioni sintetiche, compilazione, rigenerazione, integrità e selezione delle tuple, inclusi i 42 test di regressione 7.0.4. Collaudo dinamico iptables/conntrack, continuità IoT e verifica prolungata sul gateway da eseguire; nessun test reale dichiarato. Applicare mediante trial da LAN e confermare solo dopo le verifiche di accesso.
+
+---
+
+# IPTM 7.0.4 — revisione incrementale 2026-12-15
+
+- Base nativa 7.0.3 verificata. Mantiene configurazione, NAT, DNS, MSS e rollback.
+- VPN: avvisi per peer sui conflitti DoT/QUIC sulle porte inoltrate, senza nuove eccezioni.
+- Docker: elenco dedicato di sorgenti e porte pubblicate, distinto dai servizi INPUT. `inherit` conserva la compatibilità 7.0.3, campo vuoto nega nuove connessioni esterne ai bridge. Sorgente: IP di un peer esclusivo oppure CIDR esatto di una LAN verificata. Formato `sorgente|TCP|UDP`, `-` = nessuna porta. Nessuna apertura automatica. Il passaggio alla modalità dedicata richiede la selezione esplicita di tutte le porte Docker necessarie.
+- Docker: rilevamento UI dei bridge non standard dai salti DOCKER-BRIDGE; inclusione esplicita di bridge Linux verificati, con controlli sulle interfacce fidate. Non copre automaticamente ogni driver o variazione runtime.
+- IPSet MAC: riutilizzo degli stessi set immutabili per gruppi Docker, incluso isolamento DNAT; verifica di integrità, preparazione e recupero preesistenti. Opt-in invariato. Nessuna conversione automatica su hardware non collaudato.
+- Restano da verificare sul gateway reale: permessi revocati nelle sessioni esistenti, altri driver Docker, DNS container, esclusioni blacklist, isolamento L2 e riduzione delle regole SSH/EGRESS. Non eseguire flush conntrack. Nessuna modifica alle policy globali DoT/QUIC/SMTP.
+- Verifiche locali: test del compilatore con topologia sintetica, sintassi e manifest; non costituiscono test kernel o collaudo prolungato.
+
+## 7.0.3 — Candidato di collaudo, 2026-12-15
+
+- Docker: tuple DNAT centralizzate in DKR-IN, niente copie WGP-FW; ingresso solo da bridge standard, indirizzi LAN verificati e indirizzo WireGuard con peer sulla rete direttamente connessa. WAN esclusa.
+- Percorso single NIC bond/eth/en: evitare doppia valutazione dei profili sul transito fisico; fallback per interfacce non riconosciute. CrowdSec non modificato.
+- Docker: gruppi MAC deny-only compatti, ripristino salti blacklist e filtro egress originale dei container (DoT/QUIC/SMTP secondo impostazioni globali); nessuna nuova autorizzazione implicita.
+- UI: selezione esplicita porta pubblicata e origine amministrativa LAN, genera riga servizio da salvare; nessuna ereditarietà dei permessi VPN. I servizi locali selezionati nel peer valgono anche per la corrispondente porta pubblicata.
+- WireGuard: REJECT DoT/QUIC prima dello scarto terminale, eccezioni individuali preservate; TCP 5222 nei preset selezionabili, nessuna migrazione automatica; UI segnala precedenza dei blocchi.
+- Test offline: 24 verifiche su modello sintetico, inclusi generazione/rigenerazione, integrità, blocco manomissioni, IPSet MAC opzionale, blacklist e DNS. Nessun test kernel/namespace o browser effettivo.
+- Limiti: collaudare Portainer LAN/VPN, IoT, trial e rollback, riavvio Docker/CrowdSec e stabilità; driver Docker non standard, revoca sessioni stabilite, blacklist private e duplicazione CrowdSec non completamente revisionati.
+
+# IPTM 7.0.2 — 2026-12-15 — candidato verificato offline
+
+- Profilo VPN individuale: mostra le porte di gestione configurate e quelle pubblicate da Docker rilevate nel NAT; le spunte non modificano i permessi senza salvataggio esplicito. Riepilogo completo delle porte. Nessun indirizzo o porta del cliente codificato nel generatore.
+- Bridge Docker standard (docker+, br-+): guardia preventiva DOCKER-USER con tuple DNAT originali e sorgenti LAN/peer verificate, DROP finale per nuove connessioni non autorizzate. Nessun ACCEPT Docker generato; la decisione finale resta al runtime Docker. Le autorizzazioni locali per porta del gateway valgono anche per eventuali pubblicazioni Docker sulla stessa porta. Non eredita permessi Internet generici. API Docker 2375/2376 non traslate.
+- Protezioni FORWARD selezionate replicate sui bridge standard; verifica integrità della bozza, ordine delle guardie e rifiuto di riferimenti runtime obsoleti. Divieti INPUT espliciti o locali personalizzati sospendono le nuove autorizzazioni Docker esterne al bridge. Eventuali servizi Docker LAN/WAN prima aperti solo da Docker non sono autorizzati automaticamente; aggiungere un permesso LAN specifico per la porta host, o spuntarla per il peer. Le pubblicazioni WAN e i driver/bridge personalizzati richiedono policy dedicate.
+- IoT: isolamento LAN/VPN sui flussi ORIGINAL, preservando la possibilità di risposta a richieste autorizzate; quarantena e blocco totale FORWARD invariati. Compatibilità compattazione MAC e IPSet.
+- Deduplica eccezioni multicast e CIDR NAT/ceiling; logging VPN/Docker limitato quando abilitato; eccezione SMTP individuale coerente con le porte Internet del peer. Il blocco QUIC/DoT globale resta prioritario; nessuna apertura automatica.
+- IPv6, DNS, QoS, CrowdSec, servizi MailGuard/Suricata, configurazioni e schema persistente invariati. Nessun riavvio del firewall introdotto dall'archivio. Rigenerare e applicare tramite trial da LAN, preservando il runtime; verificare nuovamente Docker/CrowdSec dopo riavvio e reboot.
+- Limiti: non revoca connessioni ESTABLISHED già ammesse, non implementa un nuovo controllo egress generale dei container, non cambia le esclusioni private delle blacklist, non replica tutti i controlli personalizzati/temporali sui bridge. Non è un audit completo del kernel o dei driver Docker. Test offline del modello e del pacchetto, non collaudo operativo DietPi.
+
+## 7.0.1 — candidato al collaudo VPN, 2026-12-15
+
+- Profili WireGuard esclusivi: grant generici espliciti rimossi.
+- Selettore servizi locali e sincronizzazione del profilo.
+- Guardia WireGuard in DOCKER-USER; nessuna apertura automatica.
+- Nessuna modifica automatica di NAT, DNS, policy IoT o servizi.
+- Richiede collaudo operativo; non costituisce release stabile.
+
 ## 7.0.0 — candidato al collaudo operativo, 2026-12-14
 
 - Consolida RC50.12 e le relative correzioni di sicurezza.

@@ -55,3 +55,68 @@ if($a==='device_auto_config'){
         catch(Throwable $e){flash('Operazione non riuscita completamente. Verificare stato e archivio dello storico.','err');}
     }
 }
+
+if($a==='advisor_manage'){
+    $back='p=advisor';
+    $uploadJson=is_string($_POST['advisor_op']??null)&&in_array($_POST['advisor_op'],['upload-begin','upload-chunk','upload-finish','upload-cancel'],true)&&($_POST['advisor_json']??null)==='1';
+    try{
+        if(($_SESSION['role']??'viewer')!=='admin')throw new InvalidArgumentException('Accesso riservato.');
+        $op=$_POST['advisor_op']??'';if(!is_string($op)||!in_array($op,['start','stop','clear','configure','infer','test','key-save','key-remove','local-start','local-stop','local-install-bundled','local-remove-model','infer-stop','config-backup','config-restore','simulate','download-start','download-stop','download-custom','local-prepare','custom-key','upload-begin','upload-chunk','upload-finish','upload-cancel'],true))throw new InvalidArgumentException('Operazione non valida.');
+        if(in_array($op,['configure','key-save','key-remove','custom-key','test','config-backup','config-restore'],true))$back='p=advisor#advisor-config';
+        elseif(in_array($op,['local-start','local-stop','local-install-bundled','local-remove-model','local-prepare','download-start','download-custom','download-stop','upload-cancel'],true))$back='p=advisor#advisor-models';
+        $payload=[];
+        if($op==='configure'){
+            foreach(['provider','model','host','port'] as $k)if(!is_string($_POST[$k]??null))throw new InvalidArgumentException('Configurazione incompleta.');
+            if(!ctype_digit($_POST['port'])||strlen($_POST['port'])>5)throw new InvalidArgumentException('Porta non valida.');
+            $payload=['provider'=>$_POST['provider'],'model'=>trim($_POST['model']),'host'=>trim($_POST['host']),'port'=>(int)$_POST['port']];
+        }elseif($op==='custom-key'){
+            if(($_POST['confirm']??null)!=='1'||!is_string($_POST['api_key']??null)||($_POST['api_key']!==''&&!preg_match('/^[!-~]{8,512}$/D',$_POST['api_key'])))throw new InvalidArgumentException('Chiave o conferma non valida.');
+            $payload=['key'=>$_POST['api_key'],'confirm'=>true];unset($_POST['api_key']);
+        }elseif($op==='download-custom'||$op==='upload-begin'){
+            if(($_POST['confirm']??null)!=='1'||!is_string($_POST['local_model']??null)||!preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/D',$_POST['local_model'])||!is_string($_POST['sha256']??'')||(($_POST['sha256']??'')!==''&&!preg_match('/^[a-fA-F0-9]{64}$/D',$_POST['sha256'])))throw new InvalidArgumentException('Nome, SHA-256 o conferma non validi.');
+            $payload=['model'=>$_POST['local_model'],'sha256'=>$_POST['sha256']??'','confirm'=>true];
+            if($op==='download-custom'){if(!is_string($_POST['model_url']??null)||strlen($_POST['model_url'])>1024)throw new InvalidArgumentException('Link non valido.');$payload['url']=$_POST['model_url'];}
+            else{if(!is_string($_POST['size']??null)||!ctype_digit($_POST['size'])||strlen($_POST['size'])>9)throw new InvalidArgumentException('Dimensione non valida.');$payload['size']=(int)$_POST['size'];$kind=$_POST['upload_kind']??'model';if(!is_string($kind)||!in_array($kind,['model','runtime'],true)||($kind==='runtime'&&$payload['model']!=='llama-server'))throw new InvalidArgumentException('Tipo caricamento non valido.');$payload['kind']=$kind;}
+        }elseif($op==='upload-chunk'||$op==='upload-finish'){
+            if(!$uploadJson||!is_string($_POST['token']??null)||!preg_match('/^[a-f0-9]{48}$/D',$_POST['token']))throw new InvalidArgumentException('Sessione upload non valida.');
+            $payload=['token'=>$_POST['token']];
+            if($op==='upload-chunk'){
+                $f=$_FILES['chunk']??null;
+                if(!is_array($f)||($f['error']??null)!==UPLOAD_ERR_OK||!is_int($f['size']??null)||$f['size']<1||$f['size']>1048576||!is_string($f['tmp_name']??null)||!is_uploaded_file($f['tmp_name'])||!is_string($_POST['offset']??null)||!ctype_digit($_POST['offset'])||strlen($_POST['offset'])>9)throw new InvalidArgumentException('Blocco upload non valido.');
+                $raw=file_get_contents($f['tmp_name'],false,null,0,1048577);if(!is_string($raw)||strlen($raw)!==$f['size'])throw new InvalidArgumentException('Lettura blocco fallita.');
+                $payload['offset']=(int)$_POST['offset'];$payload['data']=base64_encode($raw);unset($raw);
+            }
+        }elseif($op==='upload-cancel'){
+            if(($_POST['confirm']??null)!=='1')throw new InvalidArgumentException('Conferma richiesta.');$payload=['confirm'=>true];
+        }elseif(in_array($op,['key-save','key-remove'],true)){
+            if(($_POST['confirm']??null)!=='1'||!is_string($_POST['key_provider']??null)||!in_array($_POST['key_provider'],['groq','gemini','mistral','openrouter','openai'],true))throw new InvalidArgumentException('Conferma o provider non valido.');
+            $payload=['provider'=>$_POST['key_provider'],'confirm'=>true];
+            if($op==='key-save'){
+                if(!is_string($_POST['api_key']??null)||!preg_match('/^[!-~]{8,512}$/D',$_POST['api_key']))throw new InvalidArgumentException('Chiave API non valida.');
+                $payload['key']=$_POST['api_key']; unset($_POST['api_key']);
+            }
+        }elseif(in_array($op,['local-start','local-remove-model','download-start','local-prepare'],true)){
+            if(($_POST['confirm']??null)!=='1'||!is_string($_POST['local_model']??null)||!preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/D',$_POST['local_model']))throw new InvalidArgumentException('Conferma o modello non valido.');
+            $payload=['model'=>$_POST['local_model'],'confirm'=>true];
+        }elseif(in_array($op,['local-stop','local-install-bundled','infer-stop','config-backup','config-restore','download-stop'],true)){
+            if(($_POST['confirm']??null)!=='1')throw new InvalidArgumentException('Conferma richiesta.');
+            $payload=['confirm'=>true];
+        }elseif($op==='simulate'){
+            if(($_POST['confirm']??null)!=='1')throw new InvalidArgumentException('Conferma richiesta.');
+            foreach(['chain','src','dst','proto','port','sport','in','out'] as $k)if(!is_string($_POST[$k]??null)||strlen($_POST[$k])>15)throw new InvalidArgumentException('Tupla non valida.');
+            if(!is_string($_POST['mac']??null)||strlen($_POST['mac'])>17||!ctype_digit($_POST['port'])||($_POST['sport']!==''&&!ctype_digit($_POST['sport'])))throw new InvalidArgumentException('Porta non valida.');
+            $payload=['chain'=>$_POST['chain'],'src'=>$_POST['src'],'dst'=>$_POST['dst'],'proto'=>$_POST['proto'],'port'=>(int)$_POST['port'],'sport'=>$_POST['sport']===''?null:(int)$_POST['sport'],'mac'=>$_POST['mac'],'in'=>$_POST['in'],'out'=>$_POST['out'],'confirm'=>true];
+        }elseif($op==='start'){
+            if(($_POST['confirm']??null)!=='1'||!is_string($_POST['hours']??null)||!ctype_digit($_POST['hours'])||!is_array($_POST['areas']??null))throw new InvalidArgumentException('Conferma, durata o ambiti mancanti.');
+            $payload=['hours'=>(int)$_POST['hours'],'areas'=>array_values($_POST['areas'])];
+        }elseif(in_array($op,['clear','infer','test'],true)){
+            if(($_POST['confirm']??null)!=='1')throw new InvalidArgumentException('Conferma esplicita richiesta.');
+            $payload=$op!=='clear'?['consent'=>true,'preview_digest'=>is_string($_POST['preview_digest']??null)?$_POST['preview_digest']:'']:['confirm'=>true];
+        }
+        if($op!=='upload-chunk'&&!audit('intento advisor '.$op))throw new RuntimeException('Audit non disponibile.');
+        [$rc,$out,$err]=run([BIN_SUDO,'-n',HELPER,'advisor',$op],json_encode((object)$payload,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES),($op==='upload-finish'?180.0:($op==='simulate'?40.0:25.0)),32768);
+        $result=json_decode($out,true);
+        if($rc!==0||!is_array($result)||($result['ok']??false)!==true)throw new RuntimeException(is_array($result)&&is_string($result['error']??null)?substr($result['error'],0,200):'Operazione Advisor non riuscita.');
+        unset($payload);if($uploadJson){header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store, private');echo json_encode($result,JSON_THROW_ON_ERROR);exit;} flash('Operazione Advisor accettata. Aggiorna la pagina per lo stato effettivo.');
+    }catch(Throwable $e){if($uploadJson){header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store, private');http_response_code(422);echo json_encode(['ok'=>false,'error'=>$e->getMessage()],JSON_INVALID_UTF8_SUBSTITUTE);exit;}flash('Advisor: '.$e->getMessage(),'err');}
+}

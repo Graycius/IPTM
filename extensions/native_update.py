@@ -3,15 +3,15 @@
 
 The web entrypoint dispatches only to this verified root worker for native
 archives. No shell installer, tar extraction or arbitrary paths. Manifest SHA256
-checks integrity, not publisher identity; URL-based downloads support HTTP/HTTPS; HTTP requires a trusted external SHA-256.
-Authenticated local ZIP uploads remain possible. Ed25519 signatures are optional even with a root-pinned public key; external SHA-256 remains required for HTTP.
+checks integrity, not publisher identity; URL-based downloads support HTTP/HTTPS; HTTP without an external digest requires explicit acknowledgement in the web UI.
+Authenticated local ZIP uploads remain possible. Ed25519 signatures are optional even with a root-pinned public key; internal snapshot and manifest integrity checks remain mandatory.
 """
 from __future__ import annotations
 import hashlib,json,os,pathlib,re,shutil,stat,subprocess,sys,tempfile,zipfile,tokenize,time,contextlib,io
 from command_transport import strict_json_loads as strict_loads, read_regular
 
-VERSION_RX=re.compile(r'[0-9]+(?:\.[0-9]+){1,3}\Z')
-PATH_RX=re.compile(r'(?:modules/[0-9]{2}_[a-z0-9_]+\.php|actions/[a-z_]+\.php|assets/[a-z]+\.(?:css|js)|extensions/[a-z0-9_]+\.py|runtime/iptm-[a-z-]+(?:\.py)?|loader/iptables-manager\.php|CHANGELOG\.md)\Z')
+VERSION_RX=re.compile(r'(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){1,3}\Z')
+PATH_RX=re.compile(r'(?:modules/[0-9]{2}_[a-z0-9_]+\.php|actions/[a-z_]+\.php|assets/[a-z]+\.(?:css|js)|extensions/[a-z0-9_]+\.py|runtime/iptm-[a-z-]+(?:\.py)?|loader/iptables-manager\.php|CHANGELOG\.md|extensions/llama_server\.bin|extensions/llama_notices\.txt)\Z')
 ROOT=pathlib.Path('/usr/local/lib/iptables-manager')
 RELEASE_BASE=ROOT/'web/releases'
 HELPER=pathlib.Path('/usr/local/sbin/iptm-helper')
@@ -32,6 +32,12 @@ REQUIRED=set(RUNTIME)|{'loader/iptables-manager.php','CHANGELOG.md'}
 WEB_ARCHIVE_LIMIT = 8 * 1024 * 1024
 LOCAL_ARCHIVE_LIMIT = 18 * 1024 * 1024
 EXPANDED_LIMIT = 18 * 1024 * 1024
+BUNDLED_RUNTIME = "extensions/llama_server.bin"
+BUNDLED_NOTICES = "extensions/llama_notices.txt"
+BUNDLED_MAX = 32 * 1024 * 1024
+
+def member_limit(name):
+    return BUNDLED_MAX if name == BUNDLED_RUNTIME else 900000
 DISK_RESERVE = 16 * 1024 * 1024
 
 class UpdateError(Exception):pass
@@ -92,7 +98,7 @@ def software_lock(path=None):
 
 
 def read_verified_archive(path,sha):
-    if not re.fullmatch(r'[a-f0-9]{64}',sha):raise UpdateError('SHA-256 non valido')
+    if sha is not None and not re.fullmatch(r'[a-f0-9]{64}',sha):raise UpdateError('SHA-256 non valido')
     # Hash and parse the same bounded immutable snapshot. Never reopen a
     # pathname after verification (upload replacement / concurrent rename).
     fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC)
@@ -105,7 +111,7 @@ def read_verified_archive(path,sha):
         if len(archive)!=meta.st_size or (meta.st_mtime_ns,meta.st_ctime_ns,meta.st_nlink)!=(end.st_mtime_ns,end.st_ctime_ns,end.st_nlink):
             raise UpdateError('Archivio modificato durante la lettura')
     finally:os.close(fd)
-    if len(archive)>LOCAL_ARCHIVE_LIMIT or hashlib.sha256(archive).hexdigest()!=sha:
+    if len(archive)>LOCAL_ARCHIVE_LIMIT or (sha is not None and hashlib.sha256(archive).hexdigest()!=sha):
         raise UpdateError('Hash archivio differente o dimensione eccessiva')
     return archive
 
@@ -172,13 +178,16 @@ def verify_publisher_signature(archive, key=None):
     return True
 
 def parse_package(path,sha,require_publisher=False):
+    if not isinstance(sha,str):raise UpdateError('SHA-256 interno non valido')
     archive=read_verified_archive(path,sha)
     with zipfile.ZipFile(io.BytesIO(archive),'r') as z:
         infos=z.infolist()
         names=[x.filename for x in infos]
-        if len(names)>128 or len(names)<len(REQUIRED)+1 or len(set(names))!=len(names):raise UpdateError('Membri ZIP mancanti o duplicati')
+        extras = {BUNDLED_RUNTIME, BUNDLED_NOTICES}.intersection(names)
+        if extras and extras != {BUNDLED_RUNTIME, BUNDLED_NOTICES}:raise UpdateError("Runtime Atom o licenze mancanti")
+        if len(names)>128+len(extras) or len(names)<len(REQUIRED)+1 or len(set(names))!=len(names):raise UpdateError('Membri ZIP mancanti o duplicati')
         if 'native-manifest.json' not in names:raise UpdateError('Archivio non native')
-        total=0
+        total=0; ordinary=0
         for info in infos:
             name=info.filename
             if info.orig_filename != name or info.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):
@@ -187,9 +196,10 @@ def parse_package(path,sha,require_publisher=False):
                 raise UpdateError('Percorso archivio non consentito: '+name)
             if (info.external_attr>>16)&0o170000 not in (0,stat.S_IFREG):
                 raise UpdateError('File non regolare nello ZIP')
-            if info.file_size>900000 or info.file_size<1:raise UpdateError('Dimensione membro non valida')
+            if info.file_size>member_limit(name) or info.file_size<1:raise UpdateError('Dimensione membro non valida')
             total+=info.file_size
-            if total>EXPANDED_LIMIT:raise UpdateError('Archivio espanso eccessivo')
+            if name not in extras:ordinary+=info.file_size
+            if ordinary>EXPANDED_LIMIT or total>EXPANDED_LIMIT+sum(member_limit(n) for n in extras):raise UpdateError('Archivio espanso eccessivo')
         if z.testzip() is not None:raise UpdateError('CRC archivio non valido')
         manifest=strict_loads(z.read('native-manifest.json'))
         if not isinstance(manifest,dict) or set(manifest)!= {'format','schema','version','sha256'} or manifest['format']!='iptm-native' or (type(manifest['schema']) is not int or manifest['schema']!=1) or not isinstance(manifest['sha256'],dict):
@@ -205,6 +215,13 @@ def parse_package(path,sha,require_publisher=False):
             content=z.read(name)
             if hashlib.sha256(content).hexdigest()!=expected:raise UpdateError('Hash non valido: '+name)
             data[name]=content
+        if extras:
+            if tuple(map(int,version.split('.'))) < (7,0,13):raise UpdateError('Release non abilitata al runtime incorporato')
+            binary=data[BUNDLED_RUNTIME]
+            if len(binary)<64 or binary[:6]!=b'\x7fELF\x02\x01' or binary[18:20]!=b'\x3e\x00' or binary[16:18] not in (b'\x02\x00',b'\x03\x00'):
+                raise UpdateError('Runtime Atom ELF amd64 non valido')
+            try:data[BUNDLED_NOTICES].decode('utf-8')
+            except UnicodeError:raise UpdateError('Licenze runtime non valide') from None
         loader=data['loader/iptables-manager.php'].decode('utf-8')
         helper=data['runtime/iptm-helper'].decode('utf-8')
         required_modules=set(re.findall(r'modules/[0-9]{2}_[a-z0-9_]+\.php',loader))
@@ -400,6 +417,39 @@ def release_matches(root, data, version):
     except (OSError, ValueError, UpdateError):
         return False
 
+def sync_release_directory(path):
+    """Durably publish directory entries, without following symbolic links."""
+    fd=shared_transport().open_directory(path)
+    try:
+        st=os.fstat(fd)
+        if st.st_uid!=0 or st.st_mode&0o022:raise UpdateError('Directory release non protetta: '+str(path))
+        os.fsync(fd)
+    finally:os.close(fd)
+
+
+def sync_release_tree(root):
+    """Fsync regular immutable files and then directories bottom-up.
+
+    Hash validation alone does not ensure the new release survives a power cut.
+    Caller holds the software lock and has verified the release manifest.
+    """
+    check_dir(root)
+    dirs=[root]
+    for path in root.rglob('*'):
+        st=path.lstat()
+        if path.is_symlink() or st.st_uid!=0 or st.st_mode&0o022:
+            raise UpdateError('Albero release non protetto: '+str(path))
+        if stat.S_ISDIR(st.st_mode):dirs.append(path);continue
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1:raise UpdateError('File release non regolare: '+str(path))
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC)
+        try:
+            actual=os.fstat(fd)
+            if (actual.st_dev,actual.st_ino,actual.st_ctime_ns)!=(st.st_dev,st.st_ino,st.st_ctime_ns):raise UpdateError('File release cambiato: '+str(path))
+            os.fsync(fd)
+        finally:os.close(fd)
+    for path in sorted(dirs,key=lambda p:len(p.parts),reverse=True):sync_release_directory(path)
+
+
 def exchange_release(a, b):
     # Linux renameat2 RENAME_EXCHANGE: no missing active directory window.
     import ctypes
@@ -555,6 +605,20 @@ def migrate(web,archive,sha,force):
     with software_lock():
         return _migrate(web,archive,sha,force)
 
+def preflight_advisor():
+    # Browser upload uses multiple independent HTTP requests; no worker unit
+    # exists between chunks. Shared software lock prevents a new upload during update.
+    upload_dir=pathlib.Path('/var/lib/iptm-advisor-download')
+    if os.path.lexists(upload_dir):
+        check_dir(upload_dir)
+        if any(os.path.lexists(upload_dir/name) for name in ('browser.json','browser.gguf.part')):
+            raise UpdateError('Annullare il caricamento GGUF incompleto nella pagina Advisor prima di aggiornare o ripristinare')
+    for name in ('iptm-advisor','iptm-advisor-ai','iptm-advisor-llama','iptm-advisor-download'):
+        r=subprocess.run(['/usr/bin/systemctl','show',name+'.service','--property=ActiveState,LoadState'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=5)
+        values=dict(line.split('=',1) for line in r.stdout.splitlines() if '=' in line)
+        if values.get('ActiveState') not in ('inactive','failed') or (r.returncode and values.get('LoadState')!='not-found'):
+            raise UpdateError('Arrestare tutte le attività Advisor prima di aggiornare o ripristinare ('+name+')')
+
 def _migrate(web,archive,sha,force):
     if os.geteuid()!=0:raise UpdateError('Aggiornamento consentito solo a root')
     web=pathlib.Path(web)
@@ -587,6 +651,7 @@ def _migrate(web,archive,sha,force):
         raise UpdateError('Journal aggiornamento precedente ancora pendente')
     if not shutil.which('php') or not shutil.which('bash'):raise UpdateError('Validatori PHP/Bash non disponibili')
     preflight_network_transactions(version)
+    preflight_advisor()
     if not pathlib.Path('/etc/systemd/system/iptm-update-recover.service').is_file():
         raise UpdateError('Unità recovery update non presente')
     preflight_storage(web, data, pathlib.Path(archive).stat().st_size)
@@ -619,10 +684,14 @@ def _migrate(web,archive,sha,force):
         for entry in candidate.rglob("*"):
             entry.chmod(0o755 if entry.is_dir() else 0o644)
         if not release_matches(candidate,data,version): raise UpdateError('Staging release non integro')
+        sync_release_tree(candidate)
+        sync_release_directory(stage)
         backup_started=False
         preserved=None
         published=False
         created_release=False
+        commit_started=False
+        cache_status={'ok':False,'detail':'Archivio non ancora registrato'}
         try:
             try:
                 checked_recovery(['stage','--state',str(STATE),'--web',str(web)])
@@ -638,6 +707,12 @@ def _migrate(web,archive,sha,force):
                     os.replace(candidate,new_root)
                     created_release=True
                 published=True
+                # The rename/exchange must be durable before any loader or helper
+                # can reference the newly published directory. Also flush existing
+                # verified trees reused by a forced retry.
+                sync_release_tree(new_root)
+                sync_release_directory(RELEASE_BASE)
+                sync_release_directory(stage)
                 for name,dest in RUNTIME.items():put_file(dest,data[name],0o755 if dest==HELPER else 0o644)
                 put_file(web,data['loader/iptables-manager.php'],0o644)
                 # Smoke test the helper, and verify its version and deployed files.
@@ -664,9 +739,29 @@ def _migrate(web,archive,sha,force):
                     health_mode=health_for_upgrade(web,version,data)
                 cache=ROOT/'packages'
                 check_dir(cache,create=True); cache.chmod(0o700)
-                put_file(cache/(version+'.zip'),read_verified_archive(archive,sha),0o600)
+                # Pin the exact bytes before committing, but do not advertise
+                # an uncommitted candidate as a known local rollback archive.
+                cache_bytes=read_verified_archive(archive,sha)
+                commit_started=True
                 checked_recovery(['commit','--state',str(STATE)])
+                try:
+                    put_file(cache/(version+'.zip'),cache_bytes,0o600)
+                    cache_status={'ok':True,'detail':'Archivio rollback registrato'}
+                except (OSError,ValueError,UpdateError) as exc:
+                    # The loader is already committed. A cache failure is not
+                    # grounds for recovery; keep any previous complete archive.
+                    cache_status={'ok':False,'detail':str(exc)[:300]}
+                    print('IPTM CACHE WARNING: '+cache_status['detail'],file=sys.stderr,flush=True)
+                finally:
+                    del cache_bytes
             except BaseException:
+                # A failed commit command can have removed its journal before
+                # reporting a late error (e.g. directory fsync / cleanup). In
+                # that case recovery cannot establish the previous version.
+                # Never exchange/quarantine a release the new loader may use.
+                if commit_started and not os.path.lexists(STATE/'pending.json'):
+                    print('IPTM COMMIT UNCERTAIN: journal assente; release pubblicata conservata, verificare loader e helper prima di riprovare',file=sys.stderr,flush=True)
+                    raise
                 recovered=False
                 if backup_started:
                     try:
@@ -678,6 +773,7 @@ def _migrate(web,archive,sha,force):
                     recovered=True  # no root worker or loader was replaced
                 if recovered and published and preserved is not None:
                     exchange_release(preserved,new_root)
+                    sync_release_directory(RELEASE_BASE)
                 if recovered and created_release and preserved is None:
                     result=quarantine_failed_release(new_root,web)
                     print('IPTM failed release: '+result,file=sys.stderr,flush=True)
@@ -719,7 +815,7 @@ def _migrate(web,archive,sha,force):
         cleanup={'ok':False,'error':str(exc)[:300],'state':'pending'}
     return {'ok':True,'version':version,'previous':current,'format':'iptm-native',
             'restore':'journal-committed','health_mode':health_mode,'postinstall':migration,
-            'cleanup':post_cleanup,'release_cleanup':cleanup}
+            'cleanup':post_cleanup,'release_cleanup':cleanup,'rollback_cache':cache_status}
 
 
 
@@ -795,7 +891,7 @@ def verified_retired_tree(item):
     expected_dirs={str(p) for n in hashes for p in pathlib.PurePosixPath(n).parents if str(p)!='.'}
     if {str(f.relative_to(item)) for f in entries if f.is_dir()}!=expected_dirs:return False
     if len([n for n in hashes if n.startswith('modules/')])!=43:return False
-    return all((item/n).stat().st_size<=900000 and hashlib.sha256((item/n).read_bytes()).hexdigest()==d for n,d in hashes.items())
+    return all((item/n).stat().st_size<=member_limit(n) and hashlib.sha256((item/n).read_bytes()).hexdigest()==d for n,d in hashes.items())
 
 
 def release_locations():
@@ -842,6 +938,9 @@ def prune_old_releases(current, previous, *, base=RELEASE_BASE, keep=3, cache=No
                 if item.name in release_reference_versions(locations,proc=proc):report['preserved'].append(item.name);continue
                 report['candidates'].append(item.name)
                 if not dry_run:
+                    # Do not recursively remove a version tree containing a
+                    # mount or bind mount, even if its manifest matches.
+                    forced_tree_fingerprint(item)
                     shutil.rmtree(item);report['deleted'].append(item.name)
             except (OSError,ValueError,TypeError,UpdateError) as exc:
                 report['preserved'].append(item.name);report['errors'].append(item.name+': '+str(exc))
@@ -851,11 +950,11 @@ def prune_old_releases(current, previous, *, base=RELEASE_BASE, keep=3, cache=No
             try:
                 if archive.is_symlink() or not archive.is_file() or archive.stat().st_uid or archive.stat().st_mode&0o077 or archive.stat().st_nlink!=1 or archive.stat().st_size>LOCAL_ARCHIVE_LIMIT:
                     report['archives_preserved'].append(version);continue
-                digest=hashlib.sha256(archive.read_bytes()).hexdigest()
+                digest=cached_archive_digest(archive)
                 if parse_package(archive,digest)[0]!=version:report['archives_preserved'].append(version);continue
                 if check_transactions:preflight_network_transactions(current)
                 if version in release_reference_versions(locations,proc=proc):report['archives_preserved'].append(version);continue
-                if hashlib.sha256(archive.read_bytes()).hexdigest()!=digest:raise UpdateError('Archivio cambiato')
+                if cached_archive_digest(archive)!=digest:raise UpdateError('Archivio cambiato')
                 if not dry_run:
                     archive.unlink();report['archives_deleted'].append(version)
             except (OSError,ValueError,TypeError,UpdateError,zipfile.BadZipFile) as exc:
@@ -882,6 +981,12 @@ def cleanup_after_legacy_commit(version):
         return {'reason':'deferred','detail':str(exc)[:300]}
 
 
+def cached_archive_digest(path):
+    """Private, bounded, no-follow snapshot; do not read an untrusted cache unbounded."""
+    return hashlib.sha256(read_regular(path,owner=0,private=True,
+        limit=LOCAL_ARCHIVE_LIMIT,parent_owners={0})).hexdigest()
+
+
 def list_local_releases(*, base=RELEASE_BASE, limit=3, cache=None):
     """Advertise only complete, verified, locally restorable Native archives."""
     cache=pathlib.Path(cache or ROOT/'packages')
@@ -894,7 +999,7 @@ def list_local_releases(*, base=RELEASE_BASE, limit=3, cache=None):
             st=item.stat()
             if st.st_uid or st.st_mode&0o077 or st.st_nlink!=1 or not 1<=st.st_size<=LOCAL_ARCHIVE_LIMIT:continue
             try:
-                digest=hashlib.sha256(item.read_bytes()).hexdigest()
+                digest=cached_archive_digest(item)
                 if parse_package(item,digest)[0]==item.stem:found.append(item.stem)
             except (OSError,ValueError,UpdateError,zipfile.BadZipFile):continue
     except (OSError,UpdateError):return []
@@ -940,10 +1045,15 @@ def rollback_local_release(web, version, force='force'):
     """Reinstall an on-disk release (downgrade/switch) via the normal migrate path."""
     if force!='force':
         raise UpdateError('Il ripristino da release locale richiede force')
+    if not isinstance(version,str) or not VERSION_RX.fullmatch(version):
+        raise UpdateError('Versione rollback non valida')
     archive=ROOT/'packages'/(version+'.zip')
-    if not VERSION_RX.fullmatch(version) or archive.is_symlink() or not archive.is_file() or archive.stat().st_uid or archive.stat().st_mode&0o077:
-        raise UpdateError('Archivio completo non disponibile: usare lo ZIP originale da console')
-    sha=hashlib.sha256(archive.read_bytes()).hexdigest()
+    try:
+        sha=cached_archive_digest(archive)
+        if parse_package(archive,sha)[0]!=version:
+            raise UpdateError('Versione interna archivio rollback incoerente')
+    except (OSError,ValueError,zipfile.BadZipFile) as exc:
+        raise UpdateError('Archivio completo non disponibile o non valido: usare lo ZIP originale da console') from exc
     return migrate(pathlib.Path(web),archive,sha,'force')
 
 
@@ -960,7 +1070,10 @@ def forced_tree_fingerprint(path):
         raw=line.split()[4]
         mountpoints.add(re.sub(r'\\([0-7]{3})',lambda m:chr(int(m.group(1),8)),raw))
     if os.path.ismount(path) or str(path.resolve()) in mountpoints:raise UpdateError('Release montata')
-    for item in [path,*sorted(path.rglob('*'))]:
+    import itertools
+    entries=list(itertools.islice(path.rglob('*'),4096))
+    if len(entries)>=4096:raise UpdateError('Troppi elementi nella release')
+    for item in [path,*sorted(entries)]:
         count+=1
         if count>4096:raise UpdateError('Troppi elementi nella release')
         st=item.lstat()
@@ -1412,8 +1525,27 @@ def main():
         print('versione '+result['previous']+' -> '+result['version']+' [NATIVE-ROLLBACK]')
         print(json.dumps(result))
         return
-    if len(sys.argv)!=5:raise UpdateError('Uso: native-update WEB ZIP SHA256 force|-')
-    result=migrate(pathlib.Path(sys.argv[1]),pathlib.Path(sys.argv[2]),sys.argv[3],sys.argv[4])
+    if len(sys.argv) not in (3,4,5):raise UpdateError('Uso: native-update WEB ZIP [SHA256] [force|-]')
+    web,archive=map(pathlib.Path,sys.argv[1:3])
+    extra=sys.argv[3:]
+    digest=None;force='-'
+    if len(extra)==2:digest,force=extra
+    elif extra:
+        if extra[0] in ('force','-'):force=extra[0]
+        else:digest=extra[0]
+    if force not in ('force','-'):raise UpdateError('Flag aggiornamento non valido')
+    if digest in ('','-'):digest=None
+    if digest is None:
+        if os.geteuid()!=0:raise UpdateError('Root richiesto')
+        import tempfile
+        raw=read_verified_archive(archive,None)
+        digest=hashlib.sha256(raw).hexdigest()
+        with tempfile.TemporaryDirectory(prefix='iptm-native-',dir='/var/tmp') as directory:
+            snapshot=pathlib.Path(directory)/'package.zip'
+            with snapshot.open('xb') as f:f.write(raw)
+            snapshot.chmod(0o600)
+            result=migrate(web,snapshot,digest,force)
+    else:result=migrate(web,archive,digest,force)
     print('versione '+result['previous']+' -> '+result['version']+' [NATIVE]')
     print(json.dumps(result))
 

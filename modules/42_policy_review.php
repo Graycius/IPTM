@@ -532,7 +532,7 @@ function iptm46_index(string $text): array {
 function iptm46_iot_match(string $line): ?array {
     if(preg_match('/^-A INPUT -m mac --mac-source ((?:[0-9a-f]{2}:){5}[0-9a-f]{2})( -m conntrack --ctdir ORIGINAL -p (?:tcp ! --dport 53|udp -m multiport ! --dports 53,67)) -j DROP$/D',$line,$m))return [$m[1],$m[2]];
     if(!preg_match('/^-A FORWARD -m mac --mac-source ((?:[0-9a-f]{2}:){5}[0-9a-f]{2})(.*?) -j DROP$/D',$line,$m))return null;
-    $tail=$m[2];if($tail!==''&&!preg_match('/^ (?:-d [0-9A-Fa-f:.]+(?:\/\d{1,3})?|-o [A-Za-z0-9][A-Za-z0-9_.-]{0,14}|-p (?:tcp|udp) --dport (?:53|853|443|1723)|-p udp -m multiport --dports 500,4500,1194,51820)$/D',$tail))return null;
+    $tail=$m[2];if($tail!==''&&!preg_match('/^ (?:(?:-m conntrack --ctdir ORIGINAL )?-d [0-9A-Fa-f:.]+(?:\/\d{1,3})?|-o [A-Za-z0-9][A-Za-z0-9_.-]{0,14}|-p (?:tcp|udp) --dport (?:53|853|443|1723)|-p udp -m multiport --dports 500,4500,1194,51820)$/D',$tail))return null;
     return [$m[1],$tail];
 }
 /** Recognize only the exact compact representation of a legacy MAC DROP group.

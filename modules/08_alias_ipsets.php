@@ -95,12 +95,26 @@ function iptm_prepare_aggregates(array $S): string {
  * immutable: never swap a set referenced by the previous firewall. */
 function iptm_mac_opt_transform(array &$model): array {
     $ti=tb($model,'filter');if($ti<0)return [];
-    $text=ser($model); if(!str_contains($text,'IPTM46-I-'))return [];
+    $text=ser($model); if(!str_contains($text,'IPTM46-I-')&&!str_contains($text,'IPTM-DKR-M'))return [];
     // Reject malformed compact groups before replacing any match.
     iptm46_expand_compact($text);
-    $items=$model[$ti]['items'];$out=[];$plan=[];
+    $items=$model[$ti]['items'];$out=[];$plan=[];$dockerRegion=false;
     for($i=0,$len=count($items);$i<$len;$i++){
         $row=$items[$i];
+        if($row['t']==='c'){if(str_starts_with($row['x'],'# >>> IPTM:docker-policy-pre - '))$dockerRegion=true;elseif($row['x']==='# <<< IPTM:docker-policy-pre')$dockerRegion=false;}
+        // Docker groups are compiler-owned, contiguous and deny-only; keep
+        // rule order and the immutable membership identity used by rollback.
+        if($dockerRegion&&$row['t']==='rule'&&!empty($row['on'])&&preg_match('/^-A IPTM-DKR-PRE -m mac --mac-source ((?:[0-9a-f]{2}:){5}[0-9a-f]{2}) -j (IPTM-DKR-M[0-9a-f]{12})$/D',$row['r'],$dm)){
+            $child=$dm[2];$macs=[];$j=$i;
+            while($j<$len&&$items[$j]['t']==='rule'&&!empty($items[$j]['on'])&&preg_match('/^-A IPTM-DKR-PRE -m mac --mac-source ((?:[0-9a-f]{2}:){5}[0-9a-f]{2}) -j '.$child.'$/D',$items[$j]['r'],$mm)){$macs[]=$mm[1];$j++;}
+            $valid=count($macs)>=2&&count($macs)<=1024&&count(array_unique($macs))===count($macs)&&!in_array('00:00:00:00:00:00',$macs,true);
+            $body=[];foreach($items as $item)if($item['t']==='rule'&&!empty($item['on'])&&rchain($item['r'])===$child)$body[]=$item['r'];
+            if($valid&&$body&&!array_filter($body,fn($rule)=>!str_ends_with($rule,' -j DROP'))){
+                sort($macs,SORT_STRING);$name='iptm_mac_v1_'.substr(hash('sha256',implode(',',$macs)),0,16);
+                if(isset($plan[$name])&&$plan[$name]!==$macs)throw new RuntimeException('Collisione identità IPSet MAC Docker.');
+                $plan[$name]=$macs;$out[]=['t'=>'rule','on'=>true,'r'=>"-A IPTM-DKR-PRE -m set --match-set $name src -j $child"];$i=$j-1;continue;
+            }
+        }
         if($row['t']!=='c'||!preg_match('/^# >>> IPTM:(iot-g[1-9][0-9]*|iot-local) - /D',$row['x'],$m)){$out[]=$row;continue;}
         $chain='IPTM46-I-'.substr(hash('sha256',$m[1]),0,12);$parent=$m[1]==='iot-local'?'INPUT':'FORWARD';$macs=[];$j=$i+1;
         while($j<$len&&$items[$j]['t']==='rule'&&!empty($items[$j]['on'])&&preg_match('/^-A '.$parent.' -m mac --mac-source ((?:[0-9a-f]{2}:){5}[0-9a-f]{2}) -j '.$chain.'$/D',$items[$j]['r'],$mm)){$macs[]=$mm[1];$j++;}
@@ -126,9 +140,9 @@ function iptm_mac_opt_integrity(string $txt,array $S): string {
         $rows=static function(array $m,string $chain):array{$ti=tb($m,'filter');if($ti<0)return [];return array_values(array_map(fn($r)=>$r['r'],array_filter($m[$ti]['items'],fn($r)=>$r['t']==='rule'&&!empty($r['on'])&&rchain($r['r'])===$chain)));};
         $refs=static function(array $m):array{$out=[];foreach($m as $table)if($table['k']==='table')foreach($table['items'] as $r)if($r['t']==='rule'&&!empty($r['on'])&&str_contains($r['r'],'iptm_mac_v1_'))$out[]=$table['name'].' '.$r['r'];sort($out,SORT_STRING);return $out;};
         if($refs($clean)!==$refs($model))throw new RuntimeException('Riferimenti MAC differenti dalle impostazioni.');
-        foreach(['INPUT','FORWARD'] as $parent){
+        foreach(['INPUT','FORWARD','IPTM-DKR-PRE'] as $parent){
             $canon=$rows($clean,$parent);$live=$rows($model,$parent);$last=-1;
-            foreach($canon as $i=>$line)if(preg_match('/^-A '.$parent.' -m set --match-set iptm_mac_v1_[a-f0-9]{16} src -j (IPTM46-I-[a-f0-9]{12})$/D',$line,$m)){
+            foreach($canon as $i=>$line)if(preg_match('/^-A '.$parent.' -m set --match-set iptm_mac_v1_[a-f0-9]{16} src -j ((?:IPTM46-I-|IPTM-DKR-M)[a-f0-9]{12})$/D',$line,$m)){
                 $last=$i;if($rows($clean,$m[1])!==$rows($model,$m[1]))throw new RuntimeException('Corpo gruppo MAC modificato.');
                 // No extra jump/goto to the managed child anywhere.
                 foreach($model as $table)if($table['k']==='table')foreach($table['items'] as $r)if($r['t']==='rule'&&!empty($r['on'])&&preg_match('/(?:^|\s)(?:-j|-g|--jump|--goto)\s+'.preg_quote($m[1],'/').'(?:\s|$)/D',$r['r'])&&($table['name']!=='filter'||$r['r']!==$line))throw new RuntimeException('Riferimento esterno al gruppo MAC.');
@@ -141,7 +155,7 @@ function iptm_mac_opt_integrity(string $txt,array $S): string {
 function iptm_mac_opt_expand(string $txt,array $S): string {
     if(!str_contains($txt,'iptm_mac_v1_'))return $txt;
     [$clean,$plan]=iptm_mac_opt_canonical($S);
-    return preg_replace_callback('/^-A (INPUT|FORWARD) -m set --match-set (iptm_mac_v1_[a-f0-9]{16}) src -j (IPTM46-I-[a-f0-9]{12})$/mD',static function($m)use($plan){
+    return preg_replace_callback('/^-A (INPUT|FORWARD|IPTM-DKR-PRE) -m set --match-set (iptm_mac_v1_[a-f0-9]{16}) src -j ((?:IPTM46-I-|IPTM-DKR-M)[a-f0-9]{12})$/mD',static function($m)use($plan){
         if(!isset($plan[$m[2]]))throw new RuntimeException('Gruppo MAC non riconciliato.');
         return implode("\n",array_map(fn($mac)=>'-A '.$m[1].' -m mac --mac-source '.$mac.' -j '.$m[3],$plan[$m[2]]));
     },str_replace("\r\n","\n",$txt))??throw new RuntimeException('Espansione MAC fallita.');
@@ -224,7 +238,7 @@ function iptm_ipset_optimization_plan(array $S,string $draft): array {
 }
 function iptm_ipset_optimization_ui(array $S,string $draft): string {
     $plan=iptm_ipset_optimization_plan($S,$draft);
-    $out='<details class="card"><summary><b>Piano di ottimizzazione IPSet</b></summary><p class="mut">Gruppi MAC IPv4 e blacklist: ottimizzazione facoltativa dal modulo Liste; la preparazione avviene durante la prova firewall, dopo collaudo isolato.</p>';
+    $out='<details class="card" open><summary><b>Piano di ottimizzazione IPSet</b></summary><p>Configurazione salvata: aggregazione MAC <b>'.(!empty($S['iot_ipset_mac'])?'attiva':'disattiva').'</b> · aggregazione blacklist <b>'.(!empty($S['bl_aggregate'])?'attiva':'disattiva').'</b> · esclusioni locali <b>'.(!empty($S['bl_local_only'])?'attive':'disattive').'</b>.</p><p class="mut">Questi stati non attestano le regole caricate nel kernel. Prima eseguire il collaudo isolato; poi abilitare una sola opzione, salvare e confermare la prova da LAN. Non attivare aggregazione blacklist con feed assenti o non popolati.</p>';
     if($plan['error']!=='')$out.='<p class="msg warn">'.h($plan['error']).'</p>';
     $out.='<div data-iptm-layout="scroll"><table><thead><tr><th>Tipo</th><th>Gruppo</th><th>Elementi</th></tr></thead><tbody>';
     foreach($plan['blacklists'] as $dir=>$members)$out.='<tr><td>list:set</td><td>'.($dir==='in'?'Sorgenti':'Destinazioni').'</td><td>'.h(implode(', ',$members)?:'Nessuno').'</td></tr>';

@@ -327,7 +327,7 @@ function iptm_managed_policy_integrity(string $text,array $S,string $family): st
         if(($bad=iptm_acl6_integrity($text,$S))!=='')return $bad;
         return iptm_wg6_integrity($text,$S);
     }
-    foreach(['iptm_nat11_integrity','iptm_time_gate4_integrity','iptm_wg_profiles4_integrity','iptm_aggregate_integrity','iptm48_feed_log_integrity','iptm_mac_opt_integrity'] as $verify)
+    foreach(['iptm_nat11_integrity','iptm_time_gate4_integrity','iptm_wg_profiles4_integrity','iptm_docker_policy_integrity','iptm_aggregate_integrity','iptm48_feed_log_integrity','iptm705_blacklist_integrity','iptm_mac_opt_integrity'] as $verify)
         if(($bad=$verify($text,$S))!=='')return $bad;
     return '';
 }
@@ -943,6 +943,108 @@ function iptm_stage_settings(array $settings,string $draft4,?string $draft6=null
     try{iptm_stage_configuration($settings,$draft4,$draft6);}finally{iptm_release_apply_lock($lock);}
 }
 function iptm_stage_configuration(array $settings,string $draft4,?string $draft6=null): void {iptm_stage_transaction($settings,$draft4,$draft6);}
+/** Revoke only confirmed, now-disallowed IPv4 TCP/UDP tuples. No flush, no
+ * changes during trial, no inference from a NAT destination alone. */
+function iptm705_conntrack_tuples(string $raw): array {
+    $out=[];
+    foreach(explode("\n",$raw) as $line){
+        if(!preg_match('/^(?:ipv4\s+2\s+)?(tcp|udp)\s+\d+\s+\d+\s+/D',trim($line),$head))continue;
+        if(preg_match('/\bzone(?:-orig|-reply)?=(?!0(?:\s|$))\d+/',$line))continue; // a zone-qualified tuple cannot be deleted safely by an unqualified command
+        preg_match_all('/\b(src|dst|sport|dport)=([^\s]+)/',$line,$matches,PREG_SET_ORDER);
+        if(count($matches)!==8)continue;
+        $tuples=[];foreach($matches as $i=>$m){if($m[1]!==['src','dst','sport','dport'][$i%4])continue 2;$tuples[]=$m[2];}
+        foreach([0,1,4,5] as $i)if(!filter_var($tuples[$i],FILTER_VALIDATE_IP,FILTER_FLAG_IPV4))continue 2;
+        foreach([2,3,6,7] as $i)if(!ctype_digit($tuples[$i])||(int)$tuples[$i]<1||(int)$tuples[$i]>65535)continue 2;
+        [$src,$dst,$sp,$dp,$rs,$rd,$rsp,$rdp]=$tuples;
+        $key=implode('|',[$head[1],$src,$dst,$sp,$dp]);
+        $out[$key]=['proto'=>$head[1],'src'=>$src,'dst'=>$dst,'sp'=>$sp,'dp'=>$dp,'reply_src'=>$rs,'reply_sp'=>$rsp];
+    }
+    return array_values($out);
+}
+function iptm705_host_in(string $ip,array $nets): bool {
+    foreach($nets as $net)if(iptm_prefix_contains_host($net,$ip))return true;
+    return false;
+}
+/** Compute permission from a selected peer profile, not from a generic grant.
+ * null means not safely classified; those tuples are never deleted. */
+function iptm705_peer_permission(array $S,array $profiles,array $docker,array $tuple,array $context): ?bool {
+    $src=$tuple['src'];$dst=$tuple['dst'];$proto=$tuple['proto'];$port=(int)$tuple['dp'];
+    $p=$profiles[$src]??null;$vpn=iptm705_host_in($src,$context['peers']);
+    $reverse=iptm705_host_in($dst,$context['peers']);
+    $dnat=$tuple['reply_src']!==$dst||(int)$tuple['reply_sp']!==$port;
+    if($vpn){
+        if($dnat){
+            // Recognize a host-published bridge tuple only: original local IP
+            // and translated reply source in an observed Docker bridge subnet.
+            if(!in_array($dst,$context['trustedLocal'],true)||!iptm705_host_in($tuple['reply_src'],$context['bridges']))return null;
+            if($proto==='tcp'&&in_array($port,[2375,2376],true))return false;
+            if($p===null)return false;
+            if(($S['docker_published4']??'inherit')==='inherit')return iptm_port_list_contains($p[$proto==='tcp'?'lt':'lu'],$port);
+            return iptm_port_list_contains($docker[$src][$proto]??'',$port);
+        }
+        if(in_array($dst,$context['trustedLocal'],true))return $p!==null&&iptm_port_list_contains($p[$proto==='tcp'?'lt':'lu'],$port);
+        if(in_array($dst,$context['allLocal'],true))return null;
+        if(iptm705_host_in($dst,$context['lan']))return $p!==null&&iptm705_host_in($dst,$p['nets'])&&iptm_port_list_contains($p[$proto==='tcp'?'ft':'fu'],$port);
+        if(iptm705_host_in($dst,$context['private']))return null;
+        if($p===null||$p['internet']!=='1')return false;
+        $ports=$p[$proto==='tcp'?'it':'iu'];if($ports===null||iptm_port_list_contains($ports,$port))return true;
+        foreach(iptm707_cloud_parse((string)($S['wg_cloud4']??'')) as $row)if($row===[$src,$dst,$proto,$port])return true;
+        return false;
+    }
+    if($reverse&&!$dnat&&!in_array($src,$context['allLocal'],true)&&iptm705_host_in($src,$context['lan']))return isset($profiles[$dst])&&$profiles[$dst]['reverse']==='1';
+    return null;
+}
+function iptm705_revocation_topology_same(array $old,array $new): bool {
+    foreach(['wg_if','wan_if','lan_if','lan_nets','wg_net','lan_ingress_map','single_nic','dns_ip','dns_redirect','wg_dns','wg_dns_ip','docker_extra_bridges4','inactive_nets','inactive_ifs','fwd','nat11','guest_nets','iso_nets','internet_ifs','masq_ifs'] as $k)
+        if(($old[$k]??null)!==($new[$k]??null))return false;
+    return true;
+}
+function iptm705_revocation_plan(array $old,array $new,string $raw,array $known): array {
+    if(!iptm_wg_direct($old)||!iptm_wg_direct($new))return [];
+    // Never infer a tuple across topology/route/NAT changes.
+    if(!iptm705_revocation_topology_same($old,$new))return [];
+    if(($old['wg_profiles4']??'')===($new['wg_profiles4']??'')&&($old['docker_published4']??'inherit')===($new['docker_published4']??'inherit')&&($old['wg_cloud4']??'')===($new['wg_cloud4']??''))return [];
+    $a=iptm_wg_profiles4_parse($old['wg_profiles4']);$b=iptm_wg_profiles4_parse($new['wg_profiles4']);
+    $da=iptm_docker_published_parse($old['docker_published4']??'inherit');$db=iptm_docker_published_parse($new['docker_published4']??'inherit');
+    $context=['peers'=>iptm_vpn_networks((string)$old['wg_net']),'lan'=>[],'allLocal'=>[],'trustedLocal'=>[],'bridges'=>[],'private'=>['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169.254.0.0/16','172.16.0.0/12','192.168.0.0/16','224.0.0.0/3']];
+    foreach(iptm_vpn_networks((string)$new['lan_nets']) as $net){$ingress=iptm_ingress_for_source($net,$new);if($ingress!==''&&$ingress!=='-i '.$new['wg_if'])$context['lan'][]=$net;}
+    $context['private']=array_merge($context['private'],$context['lan'],$context['peers'],iptm_vpn_networks((string)($new['guest_nets']??'')),iptm_vpn_networks((string)($new['iso_nets']??'')));
+    $extra=explode(',',(string)($new['docker_extra_bridges4']??''));
+    foreach($known as $iface=>$addresses)foreach((array)$addresses as $address){
+        if(!is_string($address)||!v_ok('nets',$address))continue;
+        $ip=explode('/',$address)[0];$context['allLocal'][]=$ip;
+        if($iface===$new['wg_if']||iptm705_host_in($ip,$context['lan'])&&iptm_ingress_for_source($ip,$new)==='-i '.$iface)$context['trustedLocal'][]=$ip;
+        if(str_starts_with($iface,'docker')||str_starts_with($iface,'br-')||in_array($iface,$extra,true))$context['bridges'][]=net_of($address);
+    }
+    if(!$context['peers']||!$context['trustedLocal'])return [];
+    $result=[];
+    foreach(iptm705_conntrack_tuples($raw) as $tuple){
+        // Do not tear down the operator's SSH/DNS/control-plane flows; those
+        // remain available for explicit termination in the connection UI.
+        $port=(int)$tuple['dp'];
+        if(in_array($port,[53,67,68],true)||($tuple['proto']==='tcp'&&in_array($port,[22,(int)($old['ssh_acc_port']??22),(int)($new['ssh_acc_port']??22)],true))||($tuple['proto']==='udp'&&in_array($port,[(int)($old['wg_port']??51820),(int)($new['wg_port']??51820)],true)))continue;
+        if(iptm705_peer_permission($old,$a,$da,$tuple,$context)===true&&iptm705_peer_permission($new,$b,$db,$tuple,$context)===false)$result[]=[$tuple['proto'],$tuple['src'],$tuple['dst'],$tuple['sp'],$tuple['dp']];
+    }
+    return $result;
+}
+function iptm705_revoke_confirmed_peers(array $cfg): void {
+    if(!iptm_wg_direct($cfg))return;
+    try{
+        $raw=iptm_read_local_state(DATA_DIR.'/last-good.json',2097152);
+        if($raw===null)return;
+        $old=json_decode($raw,true,512,JSON_THROW_ON_ERROR);if(!is_array($old))return;
+        $old=settings_with_defaults($old);$new=settings_with_defaults($cfg);
+        if(!iptm_wg_direct($old)||(($old['wg_profiles4']??'')===($new['wg_profiles4']??'')&&($old['docker_published4']??'inherit')===($new['docker_published4']??'inherit')&&($old['wg_cloud4']??'')===($new['wg_cloud4']??'')))return;
+        if(!iptm705_revocation_topology_same($old,$new)){flash('VPN: topologia o NAT cambiati, revoca automatica delle sessioni non eseguita per sicurezza.','warn');return;}
+        [$rc,$data]=priv('conns');if($rc!==0){flash('VPN: revoca selettiva non eseguita, inventario conntrack non disponibile. Le nuove regole sono confermate.','warn');return;}
+        $plan=iptm705_revocation_plan($old,$new,$data,sys_ifaces());
+        if(!$plan)return;
+        $closed=0;$failed=0;$deadline=hrtime(true)+8000000000;
+        foreach(array_slice($plan,0,32) as $tuple){if(hrtime(true)>=$deadline)break;[$rc]=priv('conn-kill',null,$tuple);if($rc===0)$closed++;else $failed++;}
+        flash('VPN: revoca conntrack mirata dopo conferma: '.$closed.' chiuse, '.$failed.' non confermate, '.(count($plan)-$closed-$failed).' non elaborate. Nessun flush. Le tuple ambigue e i servizi di controllo sono esclusi.',$closed===count($plan)?'ok':'warn');
+    }catch(Throwable $e){flash('VPN: revoca conntrack non completata. Regole confermate; verifica le connessioni attive.','warn');}
+}
+
 function confirm_pending(?string $healthToken=null,?string $confirmedSettingsHash=null): string {
     $GLOBALS['_iptm_firewall_committed']=false;
     try { $applyLock=iptm_acquire_apply_lock(); } catch (RuntimeException $e) { return $e->getMessage(); }
@@ -1032,6 +1134,8 @@ function confirm_pending(?string $healthToken=null,?string $confirmedSettingsHas
         if ($persistRc!==0) flash('Regole confermate; salvataggio IPSet non verificato, copia precedente conservata. '.herr($persistErr.$persistOut),'err');
         $currentSettings = @file_get_contents(DATA_DIR . '/settings.json');
         if (is_string($currentSettings) && !empty($confirmedSettingsHash??$p['settings_hash']) && hash_equals((string)($confirmedSettingsHash??$p['settings_hash']),hash('sha256',$currentSettings))) {
+            // Irreversible session cleanup only after persistence, watchdog cancellation and matching settings.
+            iptm705_revoke_confirmed_peers($cfg);
             if (atomic_data_write(DATA_DIR . '/last-good.json',$currentSettings,0600))
                 atomic_data_write(DATA_DIR . '/last-good.time',(string)time(),0600);
         }
@@ -1506,7 +1610,7 @@ function minimal_settings(array $keep = []): array {
     $S = S_def();
     // topologia / identità di rete
     foreach (['inactive_ifs','inactive_nets','iot_ipset_mac','wan_if', 'lan_if', 'lan_ingress_map', 'external_ifs', 'wan_rfc1918_spoof', 'lan_nets', 'mgmt_nets', 'ui_nets', 'mgmt_ports', 'ssh_acc', 'ssh_nets', 'ssh_acc_port', 'ssh_conn', 'ssh_hits', 'ssh_secs', 'guest_on', 'guest_nets', 'guest_ports', 'guest_allow', 'iso_on', 'iso_nets', 'iot_policies', 'iot_local_ports', 'internet_ifs', 'masq_ifs', 'nat_zone_map', 'host_egress_tcp', 'host_egress_udp', 'host_egress_allow', 'host_egress_tcp6', 'host_egress_udp6', 'host_egress_allow6', 'host_egress_allow_tcp', 'host_egress_allow_udp', 'host_egress_allow_tcp6', 'host_egress_allow_udp6', 'single_nic', 'nat_masq', 'mss', 'dns_redirect', 'dns_ip', 'dot_block', 'dot_except4', 'dot_except6',
-              'wg_profiles4', 'wg_profiles_enabled', 'wg_profiles_direct', 'wg_dns', 'wg_dns_ip', 'wg_on', 'wg_if', 'wg_port', 'wg_input', 'wg_lan', 'wg_net', 'wg_internet', 'wg_local_tcp', 'wg_local_udp', 'wg_fwd_nets', 'wg_fwd_tcp', 'wg_fwd_udp', 'wg_lan_to_vpn', 'drop_chain'] as $k) {
+              'wg_profiles4', 'wg_cloud4', 'wg_profiles_enabled', 'wg_profiles_direct', 'wg_dns', 'wg_dns_ip', 'wg_on', 'wg_if', 'wg_port', 'wg_input', 'wg_lan', 'wg_net', 'wg_internet', 'wg_local_tcp', 'wg_local_udp', 'wg_fwd_nets', 'wg_fwd_tcp', 'wg_fwd_udp', 'wg_lan_to_vpn', 'drop_chain'] as $k) {
         if (array_key_exists($k, $keep) && $keep[$k] !== '' && $keep[$k] !== null) $S[$k] = $keep[$k];
     }
     // nucleo sempre attivo: SPI, anti-spoof, invalid, drop finale

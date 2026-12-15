@@ -72,3 +72,38 @@
   },()=>{if(status)status.textContent='Stato audit temporaneamente non disponibile.';});
  }
 })();
+
+// Advisor configuration: hide irrelevant fields without dropping server-required values.
+(function(){
+ function init(){
+  const connect=document.getElementById('advisor-connect');
+  if(connect){
+   const provider=connect.querySelector('#advisor-provider'),model=connect.querySelector('#advisor-model'),host=connect.querySelector('#advisor-host'),port=connect.querySelector('#advisor-port'),help=connect.querySelector('#advisor-provider-help');
+   const local=new Set(['ollama','llama','compatible','compatible-ollama']);
+   const sync=(changed)=>{
+    const p=provider.value;connect.querySelector('[data-advisor-model]').hidden=p==='native';connect.querySelector('[data-advisor-address]').hidden=!local.has(p);model.required=p!=='native';
+    if(changed){model.value=p==='openrouter'?'openrouter/free':'';if(p==='native'||!local.has(p)){host.value='127.0.0.1';port.value='11434';}else{port.value=p==='ollama'||p==='compatible-ollama'?'11434':'8080';}}
+    help.textContent=p==='native'?'Non serve altro: salva e avvia l’osservazione.':local.has(p)?'Inserisci indirizzo, porta e nome esatto del modello già installato sul server. Dopo il salvataggio, collauda la connessione.':'Copia il nome esatto del modello dal tuo account presso il fornitore; salva, inserisci la chiave API e collauda la connessione.';
+   };provider.addEventListener('change',()=>sync(true));sync(false);
+  }
+  for(const upload of document.querySelectorAll('[data-advisor-upload]')){
+   const kind=upload.dataset.advisorUpload, runtime=kind==='runtime';
+   const form=upload.closest('form'),file=upload.querySelector('input[type=file]'),name=upload.querySelector('[name=local_model]'),progress=upload.querySelector('progress'),status=upload.querySelector('[role=status]'),button=form.querySelector('button[type=submit]');let running=false;
+   if(name)file.addEventListener('change',()=>{if(file.files[0]&&!name.value)name.value=file.files[0].name.replace(/\.gguf$/i,'').replace(/[^A-Za-z0-9_-]/g,'-').replace(/^[^A-Za-z0-9]+/,'').slice(0,48);});
+   form.addEventListener('submit',async e=>{
+    e.preventDefault();if(running||button.matches(':disabled'))return;const f=file.files[0],max=(runtime?128:256)*1024*1024;if(!f||f.size<(runtime?64:24)||f.size>max){status.textContent=runtime?'Scegli un binario ELF amd64 fino a 128 MiB.':'Scegli un file GGUF fino a 256 MiB.';return;}
+    const original=new FormData(form),base=new FormData();for(const k of ['csrf','rev','back','action','advisor_json']){const v=original.get(k);if(v!==null)base.set(k,v);}
+    async function request(op,fields,chunk){const body=new FormData();for(const [k,v] of base)body.set(k,v);body.set('advisor_op',op);for(const [k,v] of Object.entries(fields))body.set(k,String(v));if(chunk)body.set('chunk',chunk,'part.bin');const response=await fetch('?p=advisor',{method:'POST',body,credentials:'same-origin',cache:'no-store',redirect:'error'});let j;try{j=await response.json();}catch(_){throw Error('Risposta non valida: verifica sessione e limiti di upload PHP.');}if(!response.ok||j.ok!==true)throw Error(j.error||'Operazione non riuscita');return j;}
+    running=true;button.disabled=true;progress.hidden=false;progress.value=0;status.textContent='Preparazione del caricamento…';let token;
+    try{
+     const start=await request('upload-begin',{upload_kind:kind,local_model:original.get('local_model'),sha256:original.get('sha256'),confirm:original.get('confirm'),size:f.size});token=start.token;
+     if(!/^[a-f0-9]{48}$/.test(token))throw Error('Sessione upload non valida');
+     let offset=0;while(offset<f.size){const next=Math.min(f.size,offset+1024*1024);const part=await request('upload-chunk',{token,offset},f.slice(offset,next));if(part.offset!==next)throw Error('Sequenza del caricamento non confermata');offset=next;progress.value=Math.floor(100*offset/f.size);status.textContent=`Caricamento: ${progress.value}%`;}
+     status.textContent='Verifica SHA-256 e importazione…';await request('upload-finish',{token});status.textContent=runtime?'Binario importato. Aggiorna la pagina; nessun avvio automatico.':'Modello importato. Aggiorna la pagina per selezionarlo.';progress.value=100;file.value='';
+    }catch(err){status.textContent='Caricamento interrotto: '+(err.message||'errore')+'. Aggiorna stato e, se presente, annulla il caricamento incompleto prima di riprovare.';}
+    finally{running=false;button.disabled=false;}
+   });
+  }
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();

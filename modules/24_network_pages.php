@@ -602,6 +602,36 @@ function iptm_log_snapshot(string $journal, string $q = ""): array {
     }
     arsort($sources);arsort($ports);return ['rows'=>$rows,'sources'=>$sources,'ports'=>$ports];
 }
+/** Classify sampled WireGuard drops by direction and destination port.
+ * Logs are historical packets, not proof of a service or live policy. */
+function iptm706_vpn_drop_summary(string $journal,string $iface,string $q=''): array {
+    if(!iptm_policy_interface($iface))return [];
+    $groups=[];$q=substr(trim($q),0,80);
+    foreach(explode("\n",substr($journal,-2097152)) as $line){
+        if(strlen($line)>8192||!str_contains($line,'IPTM-WG-DROP:')||($q!==''&&stripos($line,$q)===false))continue;
+        preg_match_all('/\b([A-Z]+)=(\S*)/',$line,$pairs);$v=array_combine($pairs[1],$pairs[2]);
+        if(($v['IN']??'')!==$iface||!filter_var($v['SRC']??'',FILTER_VALIDATE_IP,FILTER_FLAG_IPV4)||!filter_var($v['DST']??'',FILTER_VALIDATE_IP,FILTER_FLAG_IPV4))continue;
+        $proto=$v['PROTO']??'';$port=$v['DPT']??'';
+        if(!in_array($proto,['TCP','UDP'],true)||!ctype_digit($port)||(int)$port<1||(int)$port>65535)continue;
+        $port=(int)$port;$scope=($v['OUT']??'')===''?'Gateway':'Transito';$key=implode('|',[$v['SRC'],$scope,$proto,$port]);
+        if(!isset($groups[$key])){if(count($groups)>=256)continue;
+            $hint=match($proto.'/'.$port){
+                'TCP/1134'=>$scope==='Gateway'?'Verificare indirizzo e porta: Rspamd usa normalmente 11334.':'Verificare applicazione e destinazione.',
+                'TCP/853','UDP/853'=>'DNS cifrato: verificare DNS privato del client; mantenere il blocco se previsto.',
+                'TCP/5222'=>$scope==='Transito'?'Possibile messaggistica: se la destinazione è Internet, valutare la porta nel relativo profilo.':'Verificare il servizio locale richiesto.',
+                'TCP/1883'=>'Possibile MQTT non cifrato: valutare una eccezione cloud per destinazione, solo se necessario.',
+                'TCP/19973'=>'Possibile cloud Dreame: verificare durante apertura app, poi valutare preset o eccezione cloud del peer.',
+                'TCP/8883'=>'Possibile MQTT TLS: verificare il servizio.',
+                'TCP/13267','TCP/9266','UDP/9253'=>'Porta applicativa osservata: se il peer è uno smartphone fidato, valutare Internet TCP/UDP completo; non identificare il servizio dalla sola porta.',
+                'UDP/443'=>'Possibile QUIC: verificare il blocco globale.',
+                'UDP/80'=>'Protocollo applicativo non identificato: non aprire automaticamente.',
+                default=>'Verificare servizio, destinazione e autorizzazioni del peer.'};
+            $groups[$key]=[$v['SRC'],$scope,$proto.' '.$port,0,$hint];
+        }
+        $groups[$key][3]++;
+    }
+    $rows=array_values($groups);usort($rows,fn($a,$b)=>$b[3]<=>$a[3]?:strcmp(implode('|',$a),implode('|',$b)));return array_slice($rows,0,30);
+}
 function pg_log() {
     [$rc,$out,$err]=priv('journal');
     iptm_view_start('Eventi del firewall','Campione del journal kernel con prefisso IPT; non rappresenta l’intero traffico.');
@@ -612,6 +642,9 @@ function pg_log() {
     $top=static function(array $data):array{$rows=[];foreach(array_slice($data,0,10,true) as $k=>$v)$rows[]=[$k,$v];return $rows;};
     iptm_view_table(['Sorgente','Eventi'],$top($snapshot['sources']),'Sorgenti più frequenti');
     iptm_view_table(['Protocollo/porta','Eventi'],$top($snapshot['ports']),'Porte destinazione più frequenti');
+    $S=S_get();$vpn=iptm706_vpn_drop_summary($out,(string)($S['wg_if']??'wg0'),$q);
+    if($vpn){echo '<p class="mut">Blocchi VPN osservati nel campione: i nomi dei servizi sono ipotesi basate sulle porte. I contatori includono ritrasmissioni e regole precedenti; nessuna apertura automatica. <a href="?p=vpn">Controlla i profili VPN</a>.</p>';
+        iptm_view_table(['Peer','Percorso','Porta','Pacchetti','Indicazione'],$vpn,'Diagnosi blocchi VPN (massimo 30 gruppi)');}
     iptm_view_end();iptm_view_start('Dettaglio','Ultimi 100 eventi riconosciuti.');
     iptm_view_table(['Ora','Tipo','IN','Origine','Destinazione','Protocollo','Porta origine','Porta destinazione'],array_slice($snapshot['rows'],0,100),'Eventi kernel');iptm_view_end();
 }
@@ -737,7 +770,7 @@ function pg_security() {
         ['closeports', 'r', 'Scarta le porte privilegiate non autorizzate', 'Vale per le porte che nessuna regola sopra ha accettato.'], ['close_range', 't', 'Intervallo', 'es. 1:1023'],
         ['final_drop', 'r', 'Scarta tutto il resto (INPUT e FORWARD)', 'Imposta policy DROP sulle catene INPUT e FORWARD; OUTPUT resta ACCEPT.'],
         ['logdrop_on', 'r', 'Gestisci la catena di scarto con log', 'Crea il log con limiti per sorgente (utile a CrowdSec). Il nome della catena è in Setup.'],
-        ['ld_src_rate', 't', 'Log: soglia per sorgente'], ['ld_src_burst', 't', 'Log: burst per sorgente'], ['ld_glob_rate', 't', 'Log: tetto globale'], ['ld_glob_burst', 't', 'Log: burst globale'], ['ld_prefix', 't', 'Prefisso nel log', '', '200px']]) .
+        ['ld_src_rate', 't', 'Log: soglia per sorgente'], ['ld_src_burst', 't', 'Log: burst per sorgente'], ['ld_glob_rate', 't', 'Log: tetto globale'], ['ld_glob_burst', 't', 'Log: burst globale'], ['ld_prefix', 't', 'Prefisso nel log', '', '200px']]) . '<p><button type="button" class="s" data-iptm-log-light>Prepara limite log leggero (20/sec, burst 40)</button> <span class=mut>Solo LOG-DROP: riduce la visibilità degli eventi, anche per CrowdSec; non modifica gli scarti. Valori esistenti invariati finché non scegli e salvi.</span></p>' .
         '</div></details><details class=fw-acc open><summary><span>Anti-lockout e hardening avanzato</span><small>Port scan, SYNPROXY, stealth e protezioni host</small></summary><div class=fw-acc-body><p class=mut>Ispirate a pfSense/OPNsense, alle guide CIS e a iptables-essentials. Le opzioni «dal WAN» richiedono la WAN definita in Setup.</p>' . opt_rows($S, [
         ['lockout_on', 'r', 'Anti-lockout (gestione sempre raggiungibile)', 'Mantiene aperte le porte solo dalle reti amministrative; SSH protetto mantiene i propri limiti.'], ['mgmt_nets', 't', 'Reti amministrative', 'CIDR separati da virgola. Necessarie con più LAN o VLAN; non includere reti ospiti.', '300px'], ['mgmt_ports', 't', 'Porte di gestione', 'es. 22,80,443', '200px'],
         ['drop_frag', 'r', 'Scarta i frammenti IP', 'Raro nel traffico legittimo; usato in alcuni attacchi.'],
@@ -782,11 +815,34 @@ function svc_table(string $pk, array $rows, bool $fwd): string {
     foreach ($rows as $i => $r) $t .= $row($i, $r);
     return $t . '</table></div><template id=' . $pk . 'tpl>' . $row('__i__', ['on' => 1]) . '</template><p><button type=button class=s data-tpl="#' . $pk . 'tpl" data-into="#' . $pk . 'tab">＋ Aggiungi riga</button></p>';
 }
+/** Read-only Docker inventory; only user-selected rows become service grants. */
+function iptm_docker_service_picker(array $S): string {
+    if(($S['docker_published4']??'inherit')!=='inherit')return '<p class=msg>Policy Docker separata attiva. Le righe INPUT qui sotto non aprono i container. Usa <a href="?p=vpn#iptm-docker-published">Autorizzazioni Docker nella pagina VPN</a>.</p>';
+    $live=live_dump();$ports=[];$sources=[];
+    if(!empty($live['ok']))foreach($live['rules'] as $r){
+        if($r['t']!=='nat'||$r['c']!=='DOCKER')continue;
+        if(!preg_match('/ -p (tcp|udp) .*?--dport ([0-9]{1,5}) .*?-j DNAT(?: |$)/D',$r['raw'],$m)||(int)$m[2]<1||(int)$m[2]>65535)continue;
+        $ports[$m[1].':'.$m[2]]=[$m[1],(int)$m[2]];
+    }
+    try{$local=iptm_docker_local_addresses($S);}catch(Throwable $e){return '<p class=mut>Inventario indirizzi Docker non verificabile.</p>';}
+    foreach(iptm_management_nets($S) as $net){
+        $ingress=iptm_ingress_for_source($net,$S);
+        if($ingress===''||$ingress==='-i '.($S['wg_if']??''))continue;
+        $iface=substr($ingress,3);
+        foreach($local as $ip=>$owner)if($owner===$iface)$sources[$iface.'|'.$net.'|'.$ip]=[$iface,$net,$ip];
+    }
+    if(!$ports||!$sources)return '<p class=mut>Inventario Docker o rete amministrativa non disponibile; inserire manualmente i servizi autorizzati.</p>';
+    $html='<fieldset data-docker-picker><legend>Autorizza una porta pubblicata da Docker dalla LAN</legend><p class=mut>Seleziona porta e origine amministrativa. Il pulsante prepara una riga nella bozza; verifica e salva con la procedura abituale.</p><div class=ops><label>Porta pubblicata<select data-docker-port><option value="">Seleziona porta</option>';
+    foreach(array_slice($ports,0,100,true) as $key=>[$proto,$port])$html.='<option value="'.h($key).'">'.h(strtoupper($proto).' '.$port).'</option>';
+    $html.='</select></label><label>Origine amministrativa e destinazione<select data-docker-source><option value="">Seleziona rete e IP</option>';
+    foreach($sources as $key=>[$iface,$net,$ip])$html.='<option value="'.h($key).'">'.h($net.' → '.$ip.' ('.$iface.')').'</option>';
+    return $html.'</select></label><button type=button class=s data-docker-add>Prepara servizio LAN</button></div><p role=status data-docker-status></p></fieldset>';
+}
 function pg_router(): void {
     global $M; $S=S_get();
     iptm_view_start('Accesso al router e transito','Distingui i servizi locali dalle connessioni tra LAN, VPN e WAN. Una subnet da sola non identifica l’interfaccia di ingresso.');
     echo '<p>'.iptm_view_link('setup','Controlla interfacce').' '.iptm_view_link('rulesaudit','Analizza bozza').'</p>';
-    $body='<h3>Servizi locali (INPUT)</h3><p>Traffico verso questo host. I blocchi prioritari e le eccezioni di controllo precedono i servizi. DROP/REJECT espliciti prevalgono sulle aperture di servizio, anche SSH e anti-lockout; stato vuoto: NEW. I divieti espliciti su ESTABLISHED o RELATED precedono lo SPI. Verifica accesso amministrativo prima di applicare.</p>'.svc_table('s_in',$S['svc_in'],false).'<h3>Transito (FORWARD)</h3><p>Traffico tra interfacce, VPN, LAN e WAN. I divieti di servizio precedono le autorizzazioni di servizio e di zona, dopo le eccezioni di controllo. Le revoche esplicite su ESTABLISHED/RELATED precedono lo SPI. L’ordine è conservato all’interno di ciascun gruppo.</p>'.svc_table('s_fw',$S['svc_fwd'],true);
+    $body='<h3>Servizi locali (INPUT)</h3><p class=mut>Per le porte Docker pubblicate, usa la policy separata nella pagina VPN. Soltanto in modalità inherit le autorizzazioni INPUT idonee sono ereditate; il controllo usa la porta originale, non quella interna del container. I permessi VPN non si estendono alla LAN.</p><p>Traffico verso questo host. I blocchi prioritari e le eccezioni di controllo precedono i servizi. DROP/REJECT espliciti prevalgono sulle aperture di servizio, anche SSH e anti-lockout; stato vuoto: NEW. I divieti espliciti su ESTABLISHED o RELATED precedono lo SPI. Verifica accesso amministrativo prima di applicare.</p>'.iptm_docker_service_picker($S).svc_table('s_in',$S['svc_in'],false).'<h3>Transito (FORWARD)</h3><p>Traffico tra interfacce, VPN, LAN e WAN. I divieti di servizio precedono le autorizzazioni di servizio e di zona, dopo le eccezioni di controllo. Le revoche esplicite su ESTABLISHED/RELATED precedono lo SPI. L’ordine è conservato all’interno di ciascun gruppo.</p>'.svc_table('s_fw',$S['svc_fwd'],true);
     $body.='<fieldset><legend>Limiti temporali del transito IPv4</legend><label class="fl">Un criterio per riga<textarea name="time_gate4" rows="5" maxlength="8192" spellcheck="false">'.h(is_string($S['time_gate4']??'')?($S['time_gate4']??''):'').'</textarea></label><p class="mut">Formato: host LAN|destinazione originale|tcp o udp|porta|inizio UTC|fine UTC. Esempio: <code>192.168.1.10|192.0.2.20|tcp|443|2027-01-01T08:00|2027-01-01T18:00</code>. Fine esclusiva. Non crea un permesso: configurare separatamente il servizio. Fuori finestra blocca entrambe le direzioni della tupla conntrack anche prima dello SPI. Non cancella la connessione, non riguarda INPUT, IPv6 o traffico non attraversante IPTM. NAT: usare la destinazione originale precedente al DNAT. Orologio corretto necessario.</p><label><input type="checkbox" name="time_gate4_confirm" value="1"> Confermo eventuali modifiche ai limiti esistenti</label></fieldset>';
     $body.='<fieldset><legend>Limiti temporali dei servizi locali IPv4</legend><label class="fl">Un criterio per riga<textarea name="time_gate_local4" rows="5" maxlength="8192" spellcheck="false">'.h(is_string($S['time_gate_local4']??'')?($S['time_gate_local4']??''):'').'</textarea></label><p class="mut">Formato: host LAN|indirizzo del router|tcp o udp|porta|inizio UTC|fine UTC. Limita INPUT e risposte OUTPUT per la tupla originale anche se la sessione è già stabilita. Nessun ACCEPT, loopback escluso. Non usare per il solo accesso amministrativo disponibile: la scadenza può interromperlo anche dopo la conferma.</p><label><input type="checkbox" name="time_gate_local4_confirm" value="1"> Confermo eventuali modifiche ai limiti locali esistenti</label></fieldset>';
     $body.='<fieldset><legend>Quarantena preventiva dei dispositivi su VLAN</legend><label class="fl">VLAN e MAC autorizzati<input name="quarantine_vlan" maxlength="4096" value="'.h(is_string($S['quarantine_vlan']??'')?($S['quarantine_vlan']??''):'').'"></label><p class="mut">Formato: <code>vlan20|02:00:00:00:00:01,02:00:00:00:00:02</code>. Vuoto disattiva; VLAN seguita da | senza MAC blocca tutto il transito in ingresso da quella VLAN. I MAC approvati restano soggetti alle normali regole. Solo VLAN distinta dalle interfacce di gestione, WAN e VPN. IPv6: rigenerare e applicare prima la protezione IPv6 se attiva. Non è autenticazione MAC, non blocca accessi al router o traffico L2.</p><label><input type="checkbox" name="quarantine_confirm" value="1"> Confermo la modifica della quarantena</label></fieldset>';

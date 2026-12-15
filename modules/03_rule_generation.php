@@ -4,13 +4,13 @@
 //   # >>> IPTM:<id> ...   /   # <<< IPTM:<id>
 // dentro rules.v4. Il resto del file (le tue regole) non viene toccato.
 function S_def(): array {
-    return ['inactive_ifs'=>'', 'inactive_nets'=>'', 'tuya_bindings'=>[], 'iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'time_gate4'=>'', 'time_gate_local4'=>'', 'wg_egress4'=>'', 'wg_egress6'=>'', 'wg_profiles4' => '', 'wg_profiles_enabled' => 0, 'wg_profiles_direct' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'nat11'=>'', 'nat11_hairpin'=>0, 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
+    return ['inactive_ifs'=>'', 'inactive_nets'=>'', 'tuya_bindings'=>[], 'iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'time_gate4'=>'', 'time_gate_local4'=>'', 'wg_egress4'=>'', 'wg_egress6'=>'', 'wg_profiles4' => '', 'wg_cloud4'=>'', 'docker_published4'=>'inherit', 'docker_extra_bridges4'=>'', 'docker_dns_guard4'=>0, 'wg_profiles_enabled' => 0, 'wg_profiles_direct' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'nat11'=>'', 'nat11_hairpin'=>0, 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
         'spi' => 0, 'antispoof' => 0, 'antispoof_mc' => 0, 'spoof_on' => 0, 'spoof_if' => '', 'spoof_nets' => '', 'invalid' => 0, 'blockping' => 0, 'ident' => 0, 'multicast' => 0,
         'icmp_limit' => 0, 'icmp_echo_rate' => '2/sec', 'icmp_echo_burst' => 5, 'icmp_other_rate' => '5/sec', 'icmp_other_burst' => 10, 'igmp_accept' => 0,
         'lan_tcp_accept' => 0, 'docker_accept' => 0, 'docker_nets' => '172.16.0.0/12', 'bcast_accept' => 0, 'dhcp_accept' => 1, 'coap_accept' => 0, 'lan_out_fwd' => 0, 'cs_set_match' => 0,
         'dos' => 0, 'dos_name' => 'synflood', 'dos_syn' => 50, 'dos_burst' => 100, 'ssh_limit' => 0, 'ssh_port' => 22, 'telnet_limit' => 0, 'telnet_port' => 23, 'lim_hits' => 4, 'lim_secs' => 60,
         'ssh_acc' => 0, 'ssh_nets' => '', 'ssh_acc_port' => 22, 'ssh_conn' => 10, 'ssh_hits' => 15, 'ssh_secs' => 60, 'ssh_name' => 'sshbf',
-        'crowdsec' => 0, 'cs_set' => '', 'cs_in' => CS_CHAIN, 'cs_fwd' => CS_CHAIN, 'cs_docker' => 1, 'conn_limit' => 0, 'cl_max' => 50, 'rpfilter' => 0, 'bw_on' => 0, 'bw_up' => 2000, 'bw_down' => 10000, 'mac_only' => 0, 'mac_allow' => '', 'alg_ftp' => 0, 'alg_tftp' => 0, 'alg_sip' => 0, 'alg_destinations' => '', 'fqdn_rules' => '', 'wg_dns' => 0, 'wg_dns_ip' => '', 'wg_on' => 0, 'wg_port' => 51820, 'wg_if' => 'wg0', 'wg_input' => 0, 'wg_lan' => 1, 'wg_internet' => 0, 'wg_net' => '', 'wg_local_tcp' => '', 'wg_local_udp' => '', 'wg_fwd_nets' => '', 'wg_fwd_tcp' => '', 'wg_fwd_udp' => '', 'iso_on' => 0, 'iso_nets' => '', 'guest_on' => 0, 'guest_nets' => '', 'guest_ports' => '53,67', 'guest_allow' => '', 'mac_block' => '', 'quarantine_vlan'=>'', 'quic_block' => 0, 'lan_cl' => 0, 'lan_cl_max' => 1000, 'svc_ban' => 0, 'sb_ports' => '22,23,3389,5900', 'sb_hits' => 6, 'sb_secs' => 60, 'sb_ban' => 3600, 'ui_nets' => '', 'bad_mss' => 0, 'udp_rl' => 0, 'ul_rate' => 200, 'ul_burst' => 400, 'web_rl' => 0, 'wl_rate' => 50, 'wl_burst' => 100, 'wl_ports' => '80,443', 'amp_block' => 0, 'bl_log' => 0, 'bl_aggregate' => 0, 'manual_allow' => '',
+        'crowdsec' => 0, 'cs_set' => '', 'cs_in' => CS_CHAIN, 'cs_fwd' => CS_CHAIN, 'cs_docker' => 1, 'conn_limit' => 0, 'cl_max' => 50, 'rpfilter' => 0, 'bw_on' => 0, 'bw_up' => 2000, 'bw_down' => 10000, 'mac_only' => 0, 'mac_allow' => '', 'alg_ftp' => 0, 'alg_tftp' => 0, 'alg_sip' => 0, 'alg_destinations' => '', 'fqdn_rules' => '', 'wg_dns' => 0, 'wg_dns_ip' => '', 'wg_on' => 0, 'wg_port' => 51820, 'wg_if' => 'wg0', 'wg_input' => 0, 'wg_lan' => 1, 'wg_internet' => 0, 'wg_net' => '', 'wg_local_tcp' => '', 'wg_local_udp' => '', 'wg_fwd_nets' => '', 'wg_fwd_tcp' => '', 'wg_fwd_udp' => '', 'iso_on' => 0, 'iso_nets' => '', 'guest_on' => 0, 'guest_nets' => '', 'guest_ports' => '53,67', 'guest_allow' => '', 'mac_block' => '', 'quarantine_vlan'=>'', 'quic_block' => 0, 'lan_cl' => 0, 'lan_cl_max' => 1000, 'svc_ban' => 0, 'sb_ports' => '22,23,3389,5900', 'sb_hits' => 6, 'sb_secs' => 60, 'sb_ban' => 3600, 'ui_nets' => '', 'bad_mss' => 0, 'udp_rl' => 0, 'ul_rate' => 200, 'ul_burst' => 400, 'web_rl' => 0, 'wl_rate' => 50, 'wl_burst' => 100, 'wl_ports' => '80,443', 'amp_block' => 0, 'bl_log' => 0, 'bl_aggregate' => 0, 'bl_local_only'=>0, 'manual_allow' => '',
         'closeports' => 0, 'close_range' => '1:1023', 'final_drop' => 0, 'logdrop_on' => 0, 'ld_src_rate' => '10/sec', 'ld_src_burst' => 20, 'ld_glob_rate' => '200/sec', 'ld_glob_burst' => 400, 'ld_prefix' => 'IPT-DROP: ',
         'raw_lo' => 0, 'raw_drop' => 0, 'raw_tcp' => '135,137,138,139,445', 'raw_udp' => '135,137,138,139,445,1900',
         'log_in' => 0, 'log_out' => 0, 'log_drop' => 0, 'log_rate' => '10/min', 'loopback' => 0, 'dmz_on' => 0, 'dmz_ip' => '', 'dmz_excl' => '22', 'fwd' => [], 'acl' => [], 'svc_in' => [], 'svc_fwd' => [], 'apps' => [],
@@ -603,6 +603,8 @@ function settings_with_defaults(array $s): array {
     $d = S_def();
     if (!array_key_exists('wg_profiles_enabled',$s)) $s['wg_profiles_enabled'] = !empty($s['wg_profiles4']) ? 1 : 0;
     $s = array_merge($d, $s);
+    // Invalid imported Docker permissions must never restore legacy inheritance.
+    if(!is_string($s['docker_published4']))$s['docker_published4']='';
     // JSON imports and legacy settings can contain arrays where scalars are
     // expected. Do not let them reach str_starts_with(), interpolated rules,
     // or numeric comparisons. Retain defaults rather than throwing during UI.
@@ -1123,6 +1125,8 @@ function v_ok(string $t, string $v): bool {
         case 'ifs': return $v === '' || (bool)preg_match('/^[A-Za-z0-9_.+-]{1,15}(,[A-Za-z0-9_.+-]{1,15})*$/D', $v);
         case 'lanmap': return iptm_lan_ingress_map_valid($v);
         case 'vpn_guard4': case 'vpn_guard6': try {iptm_vpn_guard_scopes($v,$t==='vpn_guard4'?4:6);return true;}catch(InvalidArgumentException $e){return false;}
+        case 'dockerpublished4': try {iptm_docker_published_parse($v);return true;}catch(InvalidArgumentException $e){return false;}
+        case 'wgcloud4': try {iptm707_cloud_parse($v);return true;}catch(InvalidArgumentException $e){return false;}
         case 'wgprofiles4': try {iptm_wg_profiles4_parse($v);return true;}catch(InvalidArgumentException $e){return false;}
         case 'hosts4': case 'hosts6': try {iptm_protocol_exception_hosts($v,$t==='hosts4'?4:6);return true;}catch(InvalidArgumentException $e){return false;}
         case 'chain': return $v === '' || (preg_match('/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,27}$/D', $v) && !in_array($v, CHAIN_RESERVED, true));   // niente "-" iniziale né nomi di target/catene built-in
@@ -1245,6 +1249,8 @@ function iptm_wg_grants_from_guard(array $bodies,string $wg,string $prefix): arr
             $head='-A '.$chain.' ';
             if(!str_starts_with($line,$head)||!str_ends_with($line,' -j RETURN'))continue;
             $body=substr($line,strlen($head),-strlen(' -j RETURN'));
+            // Published Docker tuples are checked in DOCKER-USER before Docker's own grant.
+            if($suffix==='FW'&&str_contains($body,'--ctorigdstport ')&&preg_match('/ -o (?:docker|br-)\+ /D',$body))continue;
             if(!str_contains($body,'--ctstate NEW'))throw new RuntimeException('VPN: autorizzazione non limitata a NEW.');
             $grants[$base][]='-A '.$base.' '.$direction.' '.$body.' -j ACCEPT';
         }
@@ -1255,6 +1261,16 @@ function iptm_wg_direct_grants4(array $S): array {
     if(!iptm_wg_direct($S))return ['INPUT'=>[],'FORWARD'=>[]];
     $b=[];foreach(iptm_wg_profiles4_plan($S) as [$id,$chain,$rules])$b[$chain]=$rules;
     $grants=iptm_wg_grants_from_guard($b,$S['wg_if'],'IPTM-WGP-');
+    if(!empty($S['ssh_acc'])){
+        $ssh=(int)($S['ssh_acc_port']??22);$rows=[];
+        foreach($grants['INPUT'] as $rule){
+            if(preg_match('/^(.* -p tcp )(?:--dport |\-m multiport --dports )([0-9,:]+) -j ACCEPT$/D',$rule,$m)){
+                [$ports]=iptm_input_port_partition($m[2],[$ssh]);
+                foreach(iptm_wg_port_chunks(implode(',',$ports)) as $chunk)$rows[]=$m[1].port_opt($chunk).' -j ACCEPT';
+            }else $rows[]=$rule;
+        }
+        $grants['INPUT']=$rows;
+    }
     foreach(iptm_wg_profiles4_checked($S) as $p)if(($p['discovery']??'0')==='1'){
         [$iface,$net,$local]=iptm_wg_discovery_lan($S,$p);
         $grants['INPUT'][]="-A INPUT -i $iface -s $net -d $local/32 -p udp --dport 62090:62097 -m conntrack --ctstate NEW -j ACCEPT";
@@ -1283,10 +1299,42 @@ function iptm_wg_discovery_destinations(array $S): array {
     foreach((array)(sys_ifaces()[$S['wg_if']]??[]) as $cidr){$ip=explode('/',$cidr)[0];if(filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4))foreach([1900,3702,5353] as $port)$dest[]=[$ip,$port];}
     return $dest;
 }
+/** Explicit Internet exceptions: one peer, one globally routable IPv4 host,
+ * one protocol and one port. No CIDR/wildcard/DNS auto-learning. */
+function iptm707_cloud_parse(string $raw): array {
+    if(trim($raw)==='')return [];
+    if(strlen($raw)>8192)throw new InvalidArgumentException('VPN cloud: dimensione eccessiva.');
+    $rows=preg_split('/[;\r\n]+/',trim($raw));if(count($rows)>64)throw new InvalidArgumentException('VPN cloud: massimo 64 eccezioni.');
+    $out=[];
+    foreach($rows as $row){
+        $parts=array_map('trim',explode('|',$row));
+        if(count($parts)!==4)throw new InvalidArgumentException('VPN cloud: formato peer|IP pubblico|tcp/udp|porta.');
+        [$peer,$dst,$proto,$port]=$parts;
+        $flags=FILTER_FLAG_IPV4|FILTER_FLAG_NO_PRIV_RANGE|FILTER_FLAG_NO_RES_RANGE;
+        if(defined('FILTER_FLAG_GLOBAL_RANGE'))$flags|=constant('FILTER_FLAG_GLOBAL_RANGE');
+        if(!filter_var($peer,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4)||$peer==='0.0.0.0'||!filter_var($dst,FILTER_VALIDATE_IP,$flags)||!in_array($proto,['tcp','udp'],true)||!v_ok('port',$port)||$port==='')throw new InvalidArgumentException('VPN cloud: peer, IPv4 pubblico, protocollo o porta non validi.');
+        foreach(['0.0.0.0/8','100.64.0.0/10','192.0.0.0/24','192.0.2.0/24','198.18.0.0/15','198.51.100.0/24','203.0.113.0/24','224.0.0.0/3'] as $net)if(iptm_scope_within_lan($dst,$net))throw new InvalidArgumentException('VPN cloud: destinazione speciale non ammessa.');
+        $key=implode('|',$parts);if(isset($out[$key]))throw new InvalidArgumentException('VPN cloud: eccezione duplicata.');
+        $out[$key]=[$peer,$dst,$proto,(int)$port];
+    }
+    return array_values($out);
+}
+function iptm707_cloud_checked(array $S,array $profiles): array {
+    $raw=$S['wg_cloud4']??'';if(!is_string($raw))throw new InvalidArgumentException('VPN cloud: formato non valido.');
+    $rows=iptm707_cloud_parse($raw);if(!$rows)return [];
+    if(!iptm_wg_direct($S))throw new InvalidArgumentException('VPN cloud: richiede modalità esclusiva IPv4.');
+    $nets=[];foreach(['lan_nets','wg_net','guest_nets','iso_nets','inactive_nets'] as $key)array_push($nets,...iptm_vpn_networks((string)($S[$key]??'')));
+    foreach(sys_ifaces() as $addresses)foreach((array)$addresses as $address)if(v_ok('nets',(string)$address))$nets[]=net_of($address);
+    foreach($rows as [$peer,$dst,$proto,$port]){
+        if(($profiles[$peer]['internet']??'0')!=='1')throw new InvalidArgumentException('VPN cloud: peer non presente o Internet disattivato: '.$peer);
+        foreach($nets as $net)if($net!==''&&iptm_scope_within_lan($dst,$net))throw new InvalidArgumentException('VPN cloud: destinazione locale o direttamente connessa non ammessa.');
+    }
+    return $rows;
+}
 function iptm_wg_profiles4_checked(array $S): array {
     if(!in_array($S['wg_profiles_direct']??0,[0,1,'0','1',false,true],true)||(!empty($S['wg_profiles_direct'])&&!iptm_wg_profiles4_enabled($S)))throw new InvalidArgumentException('VPN: modalità esclusiva richiede profili attivi.');
     $raw=$S['wg_profiles4']??'';if(!is_string($raw))throw new InvalidArgumentException('Profili VPN: valore non valido.');
-    $profiles=iptm_wg_profiles4_parse($raw);if(!iptm_wg_profiles4_enabled($S))return [];
+    $profiles=iptm_wg_profiles4_parse($raw);iptm707_cloud_checked($S,$profiles);if(!iptm_wg_profiles4_enabled($S))return [];
     if(empty($S['wg_on'])||!iptm_wg_interface_valid($S)||empty($S['spi'])||empty($S['invalid']))throw new InvalidArgumentException('Profili VPN: richiedono WireGuard, SPI e filtro INVALID attivi.');
     $peerNets=iptm_vpn_networks((string)($S['wg_net']??''));$wg=$S['wg_if'];
     foreach($profiles as $ip=>$profile){
@@ -1303,23 +1351,353 @@ function iptm_wg_profiles4_plan(array $S): array {
     $profiles=iptm_wg_profiles4_checked($S);if(!iptm_wg_profiles4_enabled($S))return [];
     $wg=$S['wg_if'];$wan=(string)$S['wan_if'];$ci='IPTM-WGP-IN';$cf='IPTM-WGP-FW';$cr='IPTM-WGP-TO';
     $in=[];$fw=[];$to=[];$localNets=array_values(array_unique(array_merge(['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169.254.0.0/16','172.16.0.0/12','192.168.0.0/16','224.0.0.0/3'],iptm_vpn_networks((string)$S['lan_nets']),iptm_vpn_networks((string)$S['wg_net']),iptm_vpn_networks((string)($S['guest_nets']??'')),iptm_vpn_networks((string)($S['iso_nets']??'')))));
+    $cloud=iptm707_cloud_checked($S,$profiles);
     foreach($profiles as $ip=>$p){
         $src="-s $ip/32 -m conntrack --ctstate NEW";
+        // Same global policy, fast negative verdict before the peer ceiling.
+        // Explicit exception hosts retain the ordinary peer permission checks.
+        if(iptm_wg_direct($S))foreach(['dot'=>853,'quic'=>443] as $kind=>$port){
+            if(empty($S[$kind.'_block'])||in_array($ip,iptm_protocol_exception_hosts((string)($S[$kind.'_except4']??''),4),true))continue;
+            foreach($kind==='dot'?['tcp','udp']:['udp'] as $proto)
+                $fw[]="-A $cf $src -p $proto --dport $port -j REJECT --reject-with ".($proto==='tcp'?'tcp-reset':'icmp-port-unreachable');
+        }
+        // A denied local DoT request should fail promptly. Preserve explicit
+        // local services and exceptions; this is not a new local DNS policy.
+        if(iptm_wg_direct($S)&&!empty($S['dot_block'])&&!in_array($ip,iptm_protocol_exception_hosts((string)($S['dot_except4']??''),4),true)){
+            foreach(['tcp'=>'lt','udp'=>'lu'] as $proto=>$key)if(!iptm_port_list_contains($p[$key],853))
+                $in[]="-A $ci $src -p $proto --dport 853 -j REJECT --reject-with ".($proto==='tcp'?'tcp-reset':'icmp-port-unreachable');
+        }
+        if(iptm_wg_direct($S)&&!empty($S['ssh_acc'])&&iptm_port_list_contains($p['lt'],(int)$S['ssh_acc_port']))
+            $in[]="-A $ci $src -p tcp --dport {$S['ssh_acc_port']} ! --syn -j DROP";
         foreach(['tcp'=>'lt','udp'=>'lu'] as $proto=>$key)foreach(iptm_wg_port_chunks($p[$key]) as $chunk)$in[]="-A $ci $src -p $proto ".port_opt($chunk).' -j RETURN';
-        if(($p['discovery']??'0')==='1')foreach(iptm_wg_discovery_destinations($S) as [$dest,$port])$in[]="-A $ci $src -d $dest/32 -p udp --dport $port -j RETURN";
+        if(($p['discovery']??'0')==='1')foreach(iptm_wg_discovery_destinations($S) as [$dest,$port])if(!iptm_port_list_contains($p['lu'],$port))$in[]="-A $ci $src -d $dest/32 -p udp --dport $port -j RETURN";
         foreach($p['nets'] as $net){$out=substr(iptm_ingress_for_source($net,$S),3);foreach(['tcp'=>'ft','udp'=>'fu'] as $proto=>$key)foreach(iptm_wg_port_chunks($p[$key]) as $chunk)$fw[]="-A $cf $src -o $out -d $net -p $proto ".port_opt($chunk).' -j RETURN';}
+        // Docker DNAT is authorized only in the bridge-specific early gate; ordinary FORWARD stays fail-closed.
         if($p['internet']==='1'){
-            foreach($localNets as $net)$fw[]="-A $cf -s $ip/32 -d $net -j DROP";
+            foreach(iptm48_egress_exclusions($localNets) as $net)$fw[]="-A $cf -s $ip/32 -d $net -j DROP";
+            // Exact host exceptions remain behind the private-network ceiling
+            // and early DoT/QUIC denies. Late ACCEPTs are generated by the same
+            // canonical path, after ordinary blacklists and egress controls.
+            foreach($cloud as [$peer,$dst,$proto,$port])if($peer===$ip){
+                $ports=$p[$proto==='tcp'?'it':'iu'];
+                if($ports===null||iptm_port_list_contains($ports,$port))continue;
+                $fw[]="-A $cf $src -o $wan -d $dst/32 -p $proto --dport $port -j RETURN";
+            }
             array_push($fw,...iptm_wg_internet_ceiling_rules($cf,$src,$wan,$p));
         }
         if($p['reverse']==='1')foreach(iptm_vpn_networks((string)$S['lan_nets']) as $net){$ingress=iptm_ingress_for_source($net,$S);if($ingress!==''&&$ingress!=='-i '.$wg)$to[]="-A $cr $ingress -s $net -d $ip/32 -m conntrack --ctstate NEW -j RETURN";}
     }
+    if(!empty($S['log_drop']))foreach([&$in,&$fw,&$to] as $idx=>&$rows){$chain=[$ci,$cf,$cr][$idx];$rows[]="-A $chain -m limit --limit 5/min --limit-burst 5 -j LOG --log-prefix \"IPTM-WG-DROP: \" --log-level 4";}unset($rows);
     $in[]="-A $ci -j DROP";$fw[]="-A $cf -j DROP";$to[]="-A $cr -j DROP";
-    return [
+    $plan=[
         ['wg-profile-in','INPUT',["-A INPUT -i $wg -m conntrack --ctstate NEW,UNTRACKED -j $ci"]],
         ['wg-profile-fw','FORWARD',["-A FORWARD -i $wg -m conntrack --ctstate NEW,UNTRACKED -j $cf","-A FORWARD -o $wg -m conntrack --ctstate NEW,UNTRACKED -j $cr"]],
         ['wg-profile-in-body',$ci,$in],['wg-profile-fw-body',$cf,$fw],['wg-profile-to-body',$cr,$to]
     ];
+    // Docker can terminate FORWARD before the ordinary peer guard. Reuse its
+    // ceilings in DOCKER-USER; RETURN never authorizes or bypasses CrowdSec.
+    // No implicit access to a DNAT container address is added.
+    if(iptm_wg_direct($S))$plan[]=['wg-profile-docker','DOCKER-USER',iptm_wg_docker_guard_rules($wg,$S)];
+    return $plan;
+}
+
+/** Return true only for an explicitly selected port (including a range). */
+function iptm_port_list_contains(string $ports,int $port): bool {
+    foreach(explode(',',$ports) as $part){
+        if(!preg_match('/^([0-9]{1,5})(?::([0-9]{1,5}))?$/D',$part,$m))continue;
+        if((int)$m[1]<=$port&&$port<=(int)($m[2]??$m[1]))return true;
+    }return false;
+}
+/** Local addresses actually bound to trusted LAN/VPN interfaces. Never use
+ * the shared WAN address or a whole CIDR as an original destination grant. */
+function iptm_docker_local_addresses(array $S): array {
+    if(!function_exists('sys_ifaces'))return [];
+    $out=[];$wg=(string)($S['wg_if']??'');
+    foreach(sys_ifaces() as $iface=>$addresses){
+        if(!is_string($iface)||!iptm_policy_interface($iface))continue;
+        foreach((array)$addresses as $address){
+            $ip=explode('/',(string)$address,2)[0];
+            if(!filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4))continue;
+            if($iface===$wg){
+                if(empty($S['wg_on'])||!iptm_wg_interface_valid($S))continue;
+                $connected=false;
+                foreach(iptm_vpn_networks((string)($S['wg_net']??'')) as $peerNet)
+                    if(iptm_scope_within_lan($peerNet,(string)$address)){$connected=true;break;}
+                if(!$connected)continue;
+            }
+            elseif(!iptm_scope_within_lan($ip,(string)($S['lan_nets']??''))||iptm_ingress_for_source($ip,$S)!=='-i '.$iface)continue;
+            $out[$ip]=$iface;
+        }
+    }
+    if(count($out)>16)throw new RuntimeException('Docker: troppi indirizzi locali, ridurre la configurazione prima di applicare.');
+    ksort($out,SORT_STRING);return $out;
+}
+function iptm_docker_port_returns(string $chain,string $scope,string $proto,string $ports,array $addresses,string $dest=''): array {
+    if($ports==='')return [];
+    $rules=[];
+    foreach(iptm_wg_port_chunks($ports) as $chunk)foreach(explode(',',$chunk) as $port){
+        // Never translate a general local range into an implicit Docker API grant.
+        $parts=explode(':',$port);$lo=(int)$parts[0];$hi=(int)($parts[1]??$parts[0]);
+        $ranges=[[$lo,$hi]];
+        if($proto==='tcp'&&$lo<=2376&&$hi>=2375){$ranges=[];if($lo<2375)$ranges[]=[$lo,2374];if($hi>2376)$ranges[]=[2377,$hi];}
+        foreach($ranges as [$a,$b])foreach($addresses as $ip=>$iface){
+            if($dest!==''&&!iptm_scope_within_lan($ip,str_contains($dest,'/')?$dest:$dest.'/32'))continue;
+            $range=$a===$b?(string)$a:$a.':'.$b;
+            $rules[]="-A $chain $scope -p $proto -m conntrack --ctstate NEW --ctdir ORIGINAL --ctorigdst $ip/32 --ctorigdstport $range -m conntrack --ctstate DNAT -j RETURN";
+            if(count($rules)>2048)throw new RuntimeException('Docker: troppe autorizzazioni per le porte pubblicate.');
+        }
+    }
+    return array_values(array_unique($rules));
+}
+/** Dedicated host-published service grants. Legacy is explicit and unchanged on upgrade.
+ * Rows: peer IPv4 or exact verified LAN CIDR | TCP | UDP. Empty list denies new external bridge connections. */
+function iptm_docker_published_parse(string $raw): array {
+    if($raw==='inherit'||$raw==='')return [];
+    if(strlen($raw)>8192)throw new InvalidArgumentException('Docker: elenco troppo lungo.');
+    $result=[];
+    foreach(preg_split('/[;\r\n]+/',trim($raw),-1,PREG_SPLIT_NO_EMPTY) as $row){
+        $parts=array_map('trim',explode('|',$row));
+        if(count($parts)!==3)throw new InvalidArgumentException('Docker: usare sorgente|TCP|UDP.');
+        [$source,$tcp,$udp]=$parts;
+        if(!preg_match('~^([0-9.]+)(?:/([0-9]{1,2}))?$~D',$source,$m)||!filter_var($m[1],FILTER_VALIDATE_IP,FILTER_FLAG_IPV4)||isset($m[2])&&((int)$m[2]<1||(int)$m[2]>32)||isset($result[$source]))throw new InvalidArgumentException('Docker: sorgente non valida o duplicata.');
+        foreach([&$tcp,&$udp] as &$ports){if($ports==='-')$ports='';iptm_wg_port_chunks($ports);}unset($ports);
+        if($tcp===''&&$udp==='')throw new InvalidArgumentException('Docker: rimuovere le righe senza porte.');
+        $result[$source]=['tcp'=>$tcp,'udp'=>$udp];
+        if(count($result)>64)throw new InvalidArgumentException('Docker: massimo 64 sorgenti.');
+    }
+    return $result;
+}
+/** Merge an already validated port list to equivalent disjoint intervals.
+ * Original DNAT tuple, source and destination constraints remain unchanged. */
+function iptm709_docker_intervals(string $ports): string {
+    if($ports==='')return '';
+    iptm_wg_port_chunks($ports);$ranges=[];
+    foreach(explode(',',$ports) as $part){$b=explode(':',$part);$ranges[]=[(int)$b[0],(int)($b[1]??$b[0])];}
+    usort($ranges,fn($a,$b)=>$a[0]<=>$b[0]?:$a[1]<=>$b[1]);$merged=[];
+    foreach($ranges as [$lo,$hi]){$i=count($merged)-1;if($i>=0&&$lo<=$merged[$i][1]+1)$merged[$i][1]=max($merged[$i][1],$hi);else $merged[]=[$lo,$hi];}
+    return implode(',',array_map(fn($r)=>$r[0]===$r[1]?(string)$r[0]:$r[0].':'.$r[1],$merged));
+}
+function iptm_docker_published_rules(array $S,string $chain): array {
+    $raw=$S['docker_published4']??'inherit';
+    if(!is_string($raw))throw new InvalidArgumentException('Docker: configurazione non valida.');
+    if($raw==='inherit')return [];
+    $profiles=iptm_wg_direct($S)?iptm_wg_profiles4_checked($S):[];
+    $addresses=iptm_docker_local_addresses($S);$rules=[];$wg=(string)($S['wg_if']??'');
+    foreach(iptm_docker_published_parse($raw) as $source=>$ports){
+        if(isset($profiles[$source])){$scope="-i $wg -s $source/32";$local=$addresses;}
+        else{
+            $ingress=iptm_ingress_for_source($source,$S);
+            if(!str_contains($source,'/')||net_of($source)!==$source||!in_array($source,iptm_vpn_networks((string)($S['lan_nets']??'')),true)||$ingress===''||$ingress==="-i $wg")throw new InvalidArgumentException('Docker: sorgente non corrisponde a un peer esclusivo o a una LAN verificata: '.$source);
+            $scope="$ingress -s $source";$local=array_filter($addresses,fn($iface)=>$iface!==$wg);
+        }
+        foreach($ports as $proto=>$list){$compact=iptm709_docker_intervals($list);array_push($rules,...iptm_docker_port_returns($chain,$scope,$proto,strlen($compact)<=255?$compact:$list,$local));}
+    }
+    return array_values(array_unique($rules));
+}
+function iptm_docker_peer_returns(array $S,string $ip,array $p,string $chain): array {
+    $addresses=iptm_docker_local_addresses($S);$rules=[];
+    foreach(['tcp'=>'lt','udp'=>'lu'] as $proto=>$key)array_push($rules,...iptm_docker_port_returns($chain,"-s $ip/32",$proto,$p[$key],$addresses));
+    return $rules;
+}
+/** Factor consecutive MAC DROP runs into compiler-owned deny-only groups.
+ * No set dependency and no change of predicate order for a matching MAC. */
+function iptm_docker_compact_mac(array $rules,bool $forSet=false): array {
+    $out=[];$groups=[];$i=0;$n=count($rules);
+    while($i<$n){
+        $start=$i;$by=[];
+        while($i<$n&&preg_match('/^-A IPTM-DKR-PRE -m mac --mac-source ((?:[0-9a-f]{2}:){5}[0-9a-f]{2})(.*?) -j DROP$/D',$rules[$i],$m)){
+            $by[$m[1]][]=$m[2];$i++;
+        }
+        if($i===$start){$out[]=$rules[$i++];continue;}
+        // Different per-MAC predicates are kept separate; all are terminal DROP only.
+        $buckets=[];foreach($by as $mac=>$tails){$tails=array_values(array_unique($tails));$key=json_encode($tails);$buckets[$key]['tails']=$tails;$buckets[$key]['macs'][]=$mac;}
+        foreach($buckets as $group){$tails=$group['tails'];$macs=$group['macs'];
+            if(count($macs)<2||(!$forSet&&count($macs)*count($tails)<=count($macs)+count($tails))){foreach($macs as $mac)foreach($tails as $tail)$out[]="-A IPTM-DKR-PRE -m mac --mac-source $mac$tail -j DROP";continue;}
+            $chain='IPTM-DKR-M'.substr(hash('sha256',json_encode([$tails,$macs])),0,12);
+            foreach($macs as $mac)$out[]="-A IPTM-DKR-PRE -m mac --mac-source $mac -j $chain";
+            $groups[$chain]=array_map(fn($tail)=>"-A $chain$tail -j DROP",$tails);
+        }
+    }
+    return [$out,$groups];
+}
+
+/** Guard standard Docker bridges before Docker may issue a terminal ACCEPT.
+ * Uses only explicit, verified LAN service grants and exclusive peer ports.
+ * No destination is inferred from Internet or generic LAN forwarding grants.
+ * Other container network drivers require separate policy; no new daemon. */
+function iptm_docker_bridge_patterns(array $S): array {
+    $raw=$S['docker_extra_bridges4']??'';
+    if(!is_string($raw)||strlen($raw)>512)throw new InvalidArgumentException('Docker: elenco bridge non valido.');
+    $patterns=['docker+','br-+'];if($raw==='')return $patterns;
+    $reserved=array_unique(array_merge(['lo',(string)($S['wg_if']??''),(string)($S['lan_if']??''),(string)($S['wan_if']??'')],array_keys(iptm_trusted_ingress_interfaces($S)),iptm_internet_egress_ifaces($S),explode(',',(string)($S['external_ifs']??''))));
+    foreach(explode(',',$raw) as $name){
+        if(!preg_match('/^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$/D',$name)||in_array($name,$reserved,true))throw new InvalidArgumentException('Docker: bridge in conflitto con interfacce fidate o non valido: '.$name);
+        if(str_starts_with($name,'docker')||str_starts_with($name,'br-'))continue;
+        if(!is_dir('/sys/class/net/'.$name.'/bridge'))throw new InvalidArgumentException('Docker: bridge aggiuntivo non presente come bridge Linux: '.$name);
+        $patterns[]=$name;
+    }
+    return array_values(array_unique($patterns));
+}
+/** Explicit opt-in local resolver access, restricted to configured bridge subnets.
+ * Docker's own embedded DNS and host OUTPUT are outside this routed guard. */
+function iptm705_docker_dns_local(array $S): array {
+    if(empty($S['docker_dns_guard4']))return [];
+    $ip=(string)($S['dns_ip']??'');$local=iptm_docker_local_addresses($S);
+    if(empty($S['dns_redirect'])||!isset($local[$ip])||$local[$ip]===($S['wg_if']??'')||!iptm_internet_egress_ifaces($S))
+        throw new RuntimeException('DNS Docker: richiede un resolver IPv4 locale LAN verificato e uscita Internet configurata.');
+    $nets=iptm_vpn_networks((string)($S['docker_nets']??''));
+    if(!$nets)throw new RuntimeException('DNS Docker: definire le reti dei container.');
+    $rules=[];
+    foreach(iptm_docker_bridge_patterns($S) as $bridge)foreach($nets as $net)foreach(['tcp','udp'] as $proto)
+        $rules[]="-A INPUT -i $bridge -s $net -d $ip/32 -p $proto --dport 53 -m conntrack --ctstate NEW -j ACCEPT";
+    if(count($rules)>128)throw new RuntimeException('DNS Docker: troppe reti o bridge.');
+    return $rules;
+}
+function iptm_docker_policy_sections(array $S,array $sections): array {
+    if(empty($S['final_drop'])&&!iptm_wg_direct($S)){if(($S['docker_published4']??'inherit')!=='inherit'||!empty($S['docker_extra_bridges4'])||!empty($S['docker_dns_guard4']))throw new InvalidArgumentException('Docker: la policy separata o i bridge aggiuntivi richiedono final_drop o VPN esclusiva.');return [];}
+    $pre='IPTM-DKR-PRE';$in='IPTM-DKR-IN';$hooks=[];$checks=[];$grants=[];$addresses=iptm_docker_local_addresses($S);$localDeny=false;
+    $bridges=iptm_docker_bridge_patterns($S);$dedicated=($S['docker_published4']??'inherit')!=='inherit';
+    foreach($bridges as $bridge){
+        foreach(['i','o'] as $dir)$hooks[]="-A DOCKER-USER -$dir $bridge -j $pre";
+        $hooks[]="-A DOCKER-USER -o $bridge -m conntrack --ctstate NEW,UNTRACKED -j $in";
+    }
+    // Mirror known restrictions, never a generic ACCEPT, into a bridge-only preflight.
+    $safeIds=['inactive-forward','invalid-forward','antispoof-core-forward','antispoof-forward','wan-rfc1918-forward','spoof-forward','bogon-forward','mac-forward','mac-only','quarantine-hook','wg-egress-guard','time-gate4','bl-jump-fw','bl-jump-fw-d','manual-fw','cs-set-fw','dot','quic','isolate','guest-fw','egress','svc-deny-fwd','svc-revoke-fwd'];
+    $jumpTargets=['IPTM-BL','IPTM-BLD','IPTM-EGRESS','IPTM-GUEST-FW'];
+    $dropTarget=(string)($S['drop_chain']??'');
+    $checks[]="-A $pre -m conntrack --ctstate INVALID -j DROP";
+    foreach($sections as $section){
+        if($section['t']!=='filter')continue;
+        $id=$section['id'];$c=$section['c'];
+        if($c==='INPUT'&&$section['rules']&&(preg_match('/^(?:svc-(?:deny|revoke)-in-|time-gate-local-input|cust-)/D',$id)))$localDeny=true;
+        if($c==='FORWARD'&&(in_array($id,$safeIds,true)||preg_match('/^iot-(?:[0-9a-f]{12}|g[1-9][0-9]*)$/D',$id))){
+            foreach($section['rules'] as $rule){
+                // DKR-PRE is entered only on a bridge path. An egress jump
+                // constrained to two exact non-bridge interfaces cannot match.
+                if($id==='egress'&&preg_match('/^-A FORWARD -i ([A-Za-z0-9_.-]+) -s \S+ -o ([A-Za-z0-9_.-]+) -j IPTM-EGRESS$/D',$rule,$interfaces)){
+                    $isBridge=static function(string $iface)use($bridges):bool{foreach($bridges as $pattern)if(str_ends_with($pattern,'+')?str_starts_with($iface,substr($pattern,0,-1)):$iface===$pattern)return true;return false;};
+                    if(!$isBridge($interfaces[1])&&!$isBridge($interfaces[2]))continue;
+                }
+                if(!preg_match('/^-A FORWARD(?: (.*?))? -j ([A-Za-z0-9_.:-]+)(?: (.*))?$/D',$rule,$m))continue;
+                $target=$m[2];
+                if(!in_array($target,['DROP','REJECT',...$jumpTargets],true)&&!($dropTarget!==''&&$target===$dropTarget&& !empty($S['logdrop_on'])))continue;
+                $checks[]='-A '.$pre.($m[1]!==''?' '.$m[1]:'').' -j '.$target.(isset($m[3])?' '.$m[3]:'');
+            }
+        }
+        // Pure LAN service grants only. Translate to the original destination tuple.
+        if(!$dedicated&&$c==='INPUT'&&in_array($id,['apps','svc-in-a','svc-in-b'],true))foreach($section['rules'] as $rule){
+            $g=iptm47_service_grant($rule);if($g===null||!$g['ports']||$g['p']===''||$g['i']===($S['wg_if']??''))continue;
+            if(!iptm_scope_within_lan($g['s'],(string)($S['lan_nets']??''))||iptm_ingress_for_source($g['s'],$S)!=='-i '.$g['i'])continue;
+            $local=array_filter($addresses,fn($iface)=>$iface!==($S['wg_if']??''));
+            array_push($grants,...iptm_docker_port_returns($in,'-i '.$g['i'].' -s '.$g['s'],$g['p'],implode(',',$g['ports']),$local,$g['d']));
+        }
+    }
+    // A LAN-isolated or forwarding-isolated IoT device must not reach host-published containers.
+    foreach((array)($S['iot_policies']??[]) as $mac=>$flags)if(is_string($mac)&&preg_match('/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/D',$mac)&&is_array($flags)&&array_intersect(['lan','forward'],$flags))
+        $checks[]="-A $pre -m mac --mac-source $mac -m conntrack --ctdir ORIGINAL -m conntrack --ctstate DNAT -j DROP";
+    // Reuse global egress restrictions for connections initiated by containers.
+    // Do not block replies to allowed published services (ctdir REPLY).
+    foreach($bridges as $bridge)foreach(iptm_internet_egress_ifaces($S) as $wan){
+        $scope="-i $bridge -o $wan -m conntrack --ctdir ORIGINAL";
+        if(!empty($S['docker_dns_guard4']))foreach(['tcp','udp'] as $proto)$checks[]="-A $pre $scope -p $proto --dport 53 -j REJECT --reject-with ".($proto==='tcp'?'tcp-reset':'icmp-port-unreachable');
+        if(in_array('dot',array_column($sections,'id'),true))foreach(['tcp','udp'] as $proto)$checks[]="-A $pre $scope -p $proto --dport 853 -j REJECT --reject-with ".($proto==='tcp'?'tcp-reset':'icmp-port-unreachable');
+        if(in_array('quic',array_column($sections,'id'),true))$checks[]="-A $pre $scope -p udp --dport 443 -j REJECT --reject-with icmp-port-unreachable";
+        if(in_array('egress',array_column($sections,'id'),true))$checks[]="-A $pre $scope -j IPTM-EGRESS";
+    }
+    [$checks,$macGroups]=iptm_docker_compact_mac($checks,!empty($S['iot_ipset_mac'])||!empty($S['_iptm47_compact_for_set']));
+    // Bridge-to-bridge traffic remains subject to Docker's own isolation.
+    $body=["-A $in -m conntrack --ctstate UNTRACKED -j DROP"];
+    foreach($bridges as $bridge)$body[]="-A $in -i $bridge -j RETURN";
+    if(!$localDeny&&!$dedicated&&iptm_wg_direct($S))foreach(iptm_wg_profiles4_checked($S) as $ip=>$p)foreach(iptm_docker_peer_returns($S,$ip,$p,$in) as $rule)$body[]=str_replace("-A $in -s ","-A $in -i {$S['wg_if']} -s ",$rule);
+    if(!$localDeny)array_push($body,...($dedicated?iptm_docker_published_rules($S,$in):$grants));
+    elseif($dedicated)iptm_docker_published_rules($S,$in); // validate even while grants are suspended
+    if(!empty($S['log_drop']))$body[]="-A $in -m limit --limit 5/min --limit-burst 5 -j LOG --log-prefix \"IPTM-DKR-DROP: \" --log-level 4";
+    $body[]="-A $in -j DROP";
+    if(count($body)+count($checks)+array_sum(array_map('count',$macGroups))>3000)throw new RuntimeException('Docker: piano protezioni oltre il limite; bozza precedente conservata.');
+    $result=[
+        ['id'=>'docker-policy-hooks','title'=>'Docker: protezioni prima dei permessi runtime','t'=>'filter','c'=>'DOCKER-USER','an'=>'top','pr'=>-100,'rules'=>array_values(array_unique($hooks))],
+        ['id'=>'docker-policy-pre','title'=>'Docker: controlli di sicurezza per bridge','t'=>'filter','c'=>$pre,'an'=>'top','pr'=>0,'rules'=>array_values(array_unique($checks))],
+        ['id'=>'docker-policy-in','title'=>'Docker: porte pubblicate e sorgenti autorizzate','t'=>'filter','c'=>$in,'an'=>'top','pr'=>0,'rules'=>array_values(array_unique($body))],
+    ];
+    if(iptm_wg_direct($S))$result[]=['id'=>'docker-policy-wg','title'=>'Docker: selezione percorso VPN','t'=>'filter','c'=>'IPTM-DKR-WG','an'=>'top','pr'=>0,'rules'=>iptm_docker_wg_dispatch($S)];
+    foreach($macGroups as $chain=>$rules)$result[]=['id'=>'docker-policy-mac-'.substr($chain,10),'title'=>'Docker: gruppo IoT condiviso','t'=>'filter','c'=>$chain,'an'=>'top','pr'=>0,'rules'=>$rules];
+    return $result;
+}
+/** Validate the reserved Docker guard and ordering of runtime entry hooks. */
+function iptm_docker_policy_integrity(string $text,array $S): string {
+    if(empty($S['final_drop'])&&!iptm_wg_direct($S))return '';
+    try{
+        [$sections]=gen_sections($S);$expected=[];
+        foreach($sections as $s)if(str_starts_with($s['id'],'docker-policy-'))$expected[$s['c']]=$s['rules'];
+        if(!empty($S['iot_ipset_mac'])){
+            [$clean,$plan]=iptm_mac_opt_canonical($S);$canonical=iptm46_index(ser($clean))['filter'];
+            $expected['IPTM-DKR-PRE']=$canonical['IPTM-DKR-PRE']['rules']??[];
+        }
+        $filter=iptm46_index($text)['filter'];
+        if(!empty($S['docker_dns_guard4'])){
+            $actualInput=$filter['INPUT']['rules']??[];$localRules=iptm705_docker_dns_local($S);
+            foreach($localRules as $rule)if(count(array_keys($actualInput,$rule,true))!==1)throw new RuntimeException('accesso DNS Docker assente o duplicato');
+            $cleanDns=parse_rules(zero_skeleton());regen($cleanDns,$S);
+            $canonical=iptm46_index(ser($cleanDns))['filter']['INPUT']['rules']??[];
+            foreach($localRules as $rule){
+                $idx=array_search($rule,$actualInput,true);$ci=array_search($rule,$canonical,true);
+                if($idx===false||$ci===false)throw new RuntimeException('accesso DNS Docker non verificabile');
+                $prefix=array_slice($actualInput,0,$idx);
+                foreach(array_slice($canonical,0,$ci) as $before)
+                    if(!preg_match('/ -j (?:ACCEPT|LOG|NFLOG|RETURN)(?: |$)/',$before)&&!in_array($before,$prefix,true))throw new RuntimeException('precedenza protezioni DNS Docker');
+            }
+        }
+        foreach($expected as $c=>$rules)if($c!=='DOCKER-USER'&&(($filter[$c]['rules']??[])!==$rules||($filter[$c]['policy']??'')!=='-'))throw new RuntimeException('contenuto '.$c);
+        // Ingress chain assumes the bridge output matcher in the only allowed callers.
+        foreach($filter as $chain=>$data)foreach($data['rules'] as $rule){
+            if(preg_match('/(?: -j | -g | --jump | --goto )(IPTM-DKR-[A-Za-z0-9-]+)(?: |$)/D',$rule,$m)){
+                $target=$m[1];$allowed=$expected[$chain]??[];
+                if($chain==='DOCKER-USER'&&$target==='IPTM-DKR-WG'&&iptm_wg_direct($S))$allowed=array_merge($allowed,iptm_wg_docker_guard_rules($S['wg_if'],$S));
+                if(!in_array($rule,$allowed,true))throw new RuntimeException('riferimento esterno a '.$target);
+            }
+        }
+        $actual=$filter['DOCKER-USER']['rules']??[];$hooks=$expected['DOCKER-USER']??[];
+        // A CrowdSec jump is allowed to precede the guard only if deny-only.
+        while($actual&&preg_match('/^-A DOCKER-USER -j (CROWDSEC[A-Za-z0-9_.:-]*)$/D',$actual[0],$m)&&iptm_antispoof_deny_chain($m[1],$filter))array_shift($actual);
+        if(!$hooks||array_slice($actual,0,count($hooks))!==$hooks)throw new RuntimeException('precedenza DOCKER-USER');
+        foreach($hooks as $hook)if(count(array_keys($actual,$hook,true))!==1)throw new RuntimeException('salto Docker duplicato');
+        $forward=$filter['FORWARD']['rules']??[];$seen=false;
+        foreach($forward as $rule){
+            if($rule==='-A FORWARD -j DOCKER-USER')$seen=true;
+            elseif(preg_match('/(?: -j | -g )DOCKER(?:-[A-Z0-9-]+)?(?: |$)/D',$rule)&&!$seen)throw new RuntimeException('Docker prima di DOCKER-USER');
+        }
+        return '';
+    }catch(Throwable $e){return 'Docker: bozza non verificabile ('.$e->getMessage().'). Rigenerare e conservare runtime. Nessuna applicazione.';}
+}
+
+/** Only a verified shared physical uplink may skip the early peer scan.
+ * Standard Docker bridge traffic is already checked by IPTM-DKR-IN. All other
+ * interfaces retain the original ceiling, and FORWARD retains its own guard. */
+function iptm_docker_shared_physical(array $S): string {
+    $wan=(string)($S['wan_if']??'');
+    if(!iptm_is_shared_wan($S)||!iptm_policy_interface($wan)||!preg_match('/^(?:bond[0-9]+|eth[0-9]+|en[a-z0-9]+)$/D',$wan)||!isset(sys_ifaces()[$wan]))return '';
+    if(iptm_internet_egress_ifaces($S)!==[$wan])return '';
+    foreach(iptm_vpn_networks((string)($S['lan_nets']??'')) as $net){
+        $i=iptm_ingress_for_source($net,$S);
+        if($i!==''&&$i!=='-i '.$wan&&$i!=='-i '.($S['wg_if']??''))return '';
+    }
+    return $wan;
+}
+function iptm_wg_docker_guard_rules(string $wg,array $S): array {
+    $wan=iptm_docker_shared_physical($S);
+    return [
+        "-A DOCKER-USER -i $wg -m conntrack --ctstate INVALID -j DROP",
+        "-A DOCKER-USER -o $wg -m conntrack --ctstate INVALID -j DROP",
+        "-A DOCKER-USER -i $wg -m conntrack --ctstate NEW,UNTRACKED -j IPTM-DKR-WG",
+        "-A DOCKER-USER -o $wg".($wan!==''?" ! -i $wan":'')." -m conntrack --ctstate NEW,UNTRACKED -j IPTM-WGP-TO"
+    ];
+}
+function iptm_docker_wg_dispatch(array $S): array {
+    $rules=[];foreach(iptm_docker_bridge_patterns($S) as $bridge)$rules[]='-A IPTM-DKR-WG -o '.$bridge.' -j RETURN';
+    $wan=iptm_docker_shared_physical($S);
+    if($wan!=='')$rules[]="-A IPTM-DKR-WG -o $wan -j RETURN";
+    $rules[]='-A IPTM-DKR-WG -j IPTM-WGP-FW';
+    return $rules;
 }
 
 /** The VPN must not alias a configured physical or external ingress. */
@@ -1462,7 +1840,7 @@ function iptm_compile_iot_policies(array $policies,array $lan,bool $single,strin
             foreach($flags as $flag){
                 switch($flag){
                     case 'internet':if($single||!iptm_policy_interface($wan))$warnings[]="IoT $mac: WAN non separata o non valida; blocco Internet non generato.";else $rules[]="$base -o $wan -j DROP";break;
-                    case 'lan':if(!$nets)$warnings[]="IoT $mac: nessuna subnet LAN specifica valida.";foreach($nets as $net)$rules[]="$base -d $net -j DROP";break;
+                    case 'lan':if(!$nets)$warnings[]="IoT $mac: nessuna subnet LAN specifica valida.";foreach($nets as $net)$rules[]="$base -m conntrack --ctdir ORIGINAL -d $net -j DROP";break;
                     case 'dns':case 'dot':$port=$flag==='dns'?53:853;foreach(['tcp','udp'] as $proto)$rules[]="$base -p $proto --dport $port -j DROP";break;
                     case 'quic':$rules[]="$base -p udp --dport 443 -j DROP";break;
                     case 'vpn':$rules[]="$base -p udp -m multiport --dports 500,4500,1194,51820 -j DROP";$rules[]="$base -p tcp --dport 1723 -j DROP";break;
@@ -1822,6 +2200,7 @@ function iptm_settings_cross_validate(array $S): array {
     try{iptm_nat_zone_map($S);}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
     foreach([4,6] as $family)try{iptm_vpn_guard_plan($S,$family);}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
     try{if(isset($S['wg_profiles4'])&&!is_string($S['wg_profiles4']))throw new InvalidArgumentException('Profili VPN: valore non valido.');iptm_wg_profiles4_checked(settings_with_defaults($S));}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
+    try{if(($S['docker_published4']??'inherit')!=='inherit')iptm_docker_published_rules(settings_with_defaults($S),'IPTM-DKR-IN');}catch(InvalidArgumentException|RuntimeException $e){$err[]=$e->getMessage();}
     foreach([4,6] as $family)try{iptm_host_egress_plan($S,$family);}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
     foreach(['host_egress_tcp6'=>'ports','host_egress_udp6'=>'ports','host_egress_allow6'=>'hosts6'] as $key=>$kind)if(isset($S[$key])&&(!is_string($S[$key])||!v_ok($kind,$S[$key])))$err[]=$key.' (valore non valido)';
     foreach(['dot','quic'] as $id)foreach([4,6] as $family){
@@ -2334,6 +2713,28 @@ function iptm48_egress_exclusions(array $nets): array {
 }
 /** Independent feed matching, shared log budget per direction. No match
  * aggregation, no change to feed selection, no dependency on new IPSet types. */
+function iptm705_blacklist_exclusions(array $S,array $lan,?array $known=null): array {
+    $technical=['127.0.0.0/8','169.254.0.0/16','224.0.0.0/4'];
+    $private=['10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','100.64.0.0/10'];
+    if(empty($S['bl_local_only']))return [$private[0],$private[1],$private[2],$technical[0],$technical[1],$private[3],$technical[2]];
+    $known=$known??sys_ifaces();if(!$known)throw new RuntimeException('Blacklist: reti connesse non verificabili; bozza conservata.');
+    $ex=array_merge($technical,$lan,iptm_vpn_networks((string)($S['wg_net']??'')),iptm_vpn_networks((string)($S['guest_nets']??'')),iptm_vpn_networks((string)($S['iso_nets']??'')));
+    foreach($known as $iface=>$addresses)foreach((array)$addresses as $address){
+        if(!is_string($address)||!v_ok('nets',$address))continue;
+        $net=net_of($address);if($net!==''&&iptm_scope_within_lan($net,implode(',',$private)))$ex[]=$net;
+    }
+    return iptm48_egress_exclusions($ex);
+}
+function iptm705_blacklist_integrity(string $text,array $S): string {
+    if(empty($S['bl_local_only']))return '';
+    try{
+        [$sections]=gen_sections($S);$expected=[];
+        foreach($sections as $section)if($section['t']==='filter'&&in_array($section['c'],['IPTM-BL','IPTM-BLD'],true))$expected[$section['c']][]=$section;
+        $clean=parse_rules(zero_skeleton());regen($clean,$S);$canonical=iptm46_index(ser($clean))['filter'];$actual=iptm46_index($text)['filter'];
+        foreach($expected as $chain=>$unused)if(($actual[$chain]['policy']??'')!=='-'||($actual[$chain]['rules']??[])!==($canonical[$chain]['rules']??[]))throw new RuntimeException('esclusioni o feed modificati: '.$chain);
+        return '';
+    }catch(Throwable $e){return 'Blacklist modalità locale: '.$e->getMessage().'. Rigenerare la bozza.';}
+}
 function iptm48_feed_log_plan(array $S): array {
     $plan=[];
     if(empty($S['bl_log'])||!empty($S['bl_aggregate']))return $plan;
@@ -2408,7 +2809,10 @@ function gen_sections(array $S): array {
     if(isset($S['internet_ifs'])&&!is_string($S['internet_ifs']))throw new RuntimeException('Uscite Internet non valide.');
     if (!empty($S['lan_ingress_map']) && ($ingressErrors=iptm_ingress_map_errors($S))) throw new RuntimeException(implode('; ',$ingressErrors).'. Bozza precedente conservata.');
     if(!empty($S['internet_ifs'])&&!iptm_internet_egress_ifaces($S))throw new RuntimeException('Uscite Internet non valide. Bozza precedente conservata.');
+    foreach(['docker_dns_guard4','bl_local_only'] as $flag)if(array_key_exists($flag,$S)&&!in_array($S[$flag],[0,1,'0','1',false,true],true))throw new RuntimeException('Impostazione firewall non valida: '.$flag);
     if(isset($S['wg_profiles4'])&&!is_string($S['wg_profiles4']))throw new RuntimeException('Profili VPN: valore non valido.');
+    if(array_key_exists('docker_published4',$S)&&!is_string($S['docker_published4']))throw new RuntimeException('Docker: configurazione non valida.');
+    if(array_key_exists('docker_extra_bridges4',$S)&&!is_string($S['docker_extra_bridges4']))throw new RuntimeException('Docker: elenco bridge non valido.');
     iptm_nat_zone_map($S);
     iptm_host_egress_plan($S,4);iptm_host_egress_plan($S,6);
     $sec = []; $warn = []; $S = iptm_safe_settings(settings_with_defaults($S), $warn); $mgmt = iptm_management_nets($S); $lan = array_values(array_filter(explode(',', $S['lan_nets']))); $single = !empty($S['single_nic']) || ($S['wan_if']!=='' && $S['wan_if']===$S['lan_if']); $S['single_nic']=(int)$single; $ready = wan_ready($S); $wanc = [];
@@ -2467,7 +2871,20 @@ function gen_sections(array $S): array {
     if($quarantine)$warn[]='Quarantena VLAN: i MAC non approvati non possono iniziare o continuare transito in uscita dalla VLAN. Non protegge INPUT o L2 e non autentica i MAC.';
     $guard4=iptm_vpn_guard_plan($S,4);
     if($guard4){$add('wg-egress-guard','VPN: limite uscita per sorgente','filter','FORWARD','top',0,$guard4);$warn[]='Limite uscita tunnel: blocca anche i flussi già stabiliti fuori dal tunnel. Non crea route o permessi. Verificare IPv6, DNS locale e indirizzi dei client.';}
-    if(iptm_wg_profiles4_enabled($S))$warn[]=iptm_wg_direct($S)?'WireGuard: modalità esclusiva IPv4, autorizzazioni per singolo peer dopo i blocchi di sicurezza. Verificare IPv6, DNS, NAT e rotte. Le connessioni già stabilite non vengono revocate.':'WireGuard: profili IPv4 legacy, limiti aggiuntivi alle autorizzazioni generali. Verificare IPv6; le sessioni già stabilite restano intatte.';
+    if(iptm_wg_profiles4_enabled($S))$warn[]=iptm_wg_direct($S)?'WireGuard: modalità esclusiva IPv4, autorizzazioni per singolo peer dopo i blocchi di sicurezza. Verificare IPv6, DNS, NAT e rotte. La revoca dopo conferma è mirata alle tuple IPv4 TCP/UDP riconosciute; non tutte le sessioni già stabilite sono interrompibili automaticamente.':'WireGuard: profili IPv4 legacy, limiti aggiuntivi alle autorizzazioni generali. Verificare IPv6; le sessioni già stabilite restano intatte.';
+    if(iptm_wg_direct($S))foreach(iptm_wg_profiles4_checked($S) as $ip=>$profile){
+        foreach(['dot'=>853,'quic'=>443] as $kind=>$port){
+            if(empty($S[$kind.'_block'])||in_array($ip,iptm_protocol_exception_hosts((string)($S[$kind.'_except4']??''),4),true))continue;
+            $keys=$kind==='dot'?['it','iu','ft','fu']:['iu','fu'];$conflict=false;
+            foreach($keys as $key){if(in_array($key,['it','iu'],true)&&$profile['internet']!=='1')continue;if(in_array($key,['ft','fu'],true)&&!$profile['nets'])continue;if($profile[$key]===null||iptm_port_list_contains($profile[$key],$port))$conflict=true;}
+            if($conflict)$warn[]='VPN '.$ip.': '.strtoupper($kind).' prevale sulla porta '.$port.' inoltrata selezionata (LAN/Internet). Nessuna eccezione automatica.';
+        }
+    }
+    foreach(iptm707_cloud_checked($S,iptm_wg_profiles4_parse((string)($S['wg_profiles4']??''))) as [$peer,$dst,$proto,$port]){
+        $kind=$port===853?'dot':($proto==='udp'&&$port===443?'quic':'');
+        if($kind!==''&&!empty($S[$kind.'_block'])&&!in_array($peer,iptm_protocol_exception_hosts((string)($S[$kind.'_except4']??''),4),true))$warn[]='VPN cloud '.$peer.' → '.$dst.': '.strtoupper($kind).' prevale sulla porta '.$port.'; nessuna deroga automatica.';
+        if($proto==='tcp'&&$port===25&&!empty($S['egress_smtp']))$warn[]='VPN cloud '.$peer.' → '.$dst.': TCP 25 resta soggetta al filtro SMTP globale; nessuna deroga automatica.';
+    }
     // $W: regole "solo dal/verso il lato WAN" (segnaposto {W}). Interfacce separate -> -i/-o WAN; interfaccia unica -> catena IPTM-WAN-* con RETURN per le LAN.
     $W = function (string $id, string $title, string $t, string $c, string $an, int $pr, array $bodies, string $d = 'i') use (&$wanc, $S, $single, $add) {
         if (!$single && $S['wan_if']==='') return;
@@ -2537,7 +2954,8 @@ function gen_sections(array $S): array {
     // ---------- CrowdSec: nessuna regola generata. Gli agganci (INPUT/FORWARD/DOCKER-USER -> CROWDSEC_CHAIN) li crea e li reinserisce il bouncer a ogni avvio:
     // salti scritti qui lo costringerebbero a fallire («Too many links») e lascerebbero INPUT senza protezione. L'app gli indica le catene (cs_sync) e lo riavvia dopo «Applica».
     // ---------- liste, GeoIP, blocco manuale. Le reti private/LAN sono SEMPRE escluse: firehol_level1 contiene i «bogons» e bloccherebbe la tua LAN
-    $PRIV = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '127.0.0.0/8', '169.254.0.0/16', '100.64.0.0/10', '224.0.0.0/4']; $nlr = [];
+    $PRIV = iptm705_blacklist_exclusions($S,$lan); $nlr = [];
+    if(!empty($S['bl_local_only']))$warn[]='Blacklist: esclusioni limitate a reti locali configurate/connesse e indirizzi tecnici. Le reti private remote possono essere bloccate dai feed bogon.';
     $NL = function (string $chain, string $flag) use (&$add, &$nlr, $lan, $PRIV) {   // catena "solo traffico non locale"
         if (isset($nlr[$chain])) return; $nlr[$chain] = 1; $ex = $PRIV; foreach ($lan as $n) if (!iptm_scope_within_lan($n,implode(',',$ex))) $ex[] = $n;
         $add($chain . '-ret', "Esclusioni LAN e reti private ($chain)", 'filter', $chain, 'top', 0, array_map(fn($n) => "-A $chain $flag $n -j RETURN", $ex));
@@ -2803,6 +3221,7 @@ function gen_sections(array $S): array {
     foreach($iot['warnings'] as $warning)$warn[]=$warning;
     foreach($iot['sections'] as $section)$add($section['id'],$section['label'],'filter','FORWARD','top',1,$section['rules']);
     $localIoT=iptm_iot_local_restrictions((array)($S['iot_policies']??[]),(array)($S['iot_local_ports']??[]));
+    if($localIoT&&iptm_wg_direct($S))foreach(iptm_wg_profiles4_checked($S) as $p)if(($p['discovery']??'0')==='1'){$warn[]='Discovery VPN: isolamento IoT verso il gateway prioritario; verificare le eccezioni UDP per MAC (mDNS, CoAP, SSDP e porte del relay). Nessuna apertura automatica.';break;}
     if($localIoT)$add('iot-local','IoT: isolamento TCP/UDP verso router, DNS/DHCP ed eccezioni locali escluse','filter','INPUT','top',1,$localIoT);
     $macs = array_values(array_filter(explode(',', (string)$S['mac_block'])));
     if ($macs) foreach (['INPUT', 'FORWARD'] as $c) $add('mac-' . strtolower($c), "Quarantena dispositivi per MAC ($c)", 'filter', $c, 'top', 2, array_map(fn($m) => "-A $c -m mac --mac-source $m -j DROP", $macs));
@@ -2874,6 +3293,13 @@ function gen_sections(array $S): array {
             "-A INPUT -p tcp --syn -m conntrack --ctstate NEW -m hashlimit --hashlimit-name globnew --hashlimit-mode dstip --hashlimit-above {$gr}/sec --hashlimit-burst $gb -j $DT"]);
     }
     if ($S['lan_flood']) $add('lanflood', 'Limite di nuove connessioni per client', 'filter', 'FORWARD', 'est', 15, ["-A FORWARD -p tcp --syn -m hashlimit --hashlimit-name lanflood --hashlimit-mode srcip --hashlimit-above {$S['lf_rate']}/sec --hashlimit-burst {$S['lf_burst']} -j $DT"]);
+    if(iptm_wg_direct($S))foreach(iptm_wg_profiles4_checked($S) as $peer=>$profile){
+        if($profile['internet']==='1'&&$profile['it']!==null&&iptm_port_list_contains($profile['it'],443)&&!iptm_port_list_contains($profile['it'],5222))
+            $warn[]='VPN '.$peer.': TCP 5222 non selezionata per Internet; alcune app di messaggistica possono richiederla. Aggiungere solo se necessaria.';
+    }
+    if(iptm_wg_direct($S)&&!empty($S['egress_smtp']))foreach(iptm_wg_profiles4_checked($S) as $peer=>$profile){
+        if($profile['internet']==='1'&&($profile['it']===null||iptm_port_list_contains($profile['it'],25)))$warn[]='VPN '.$peer.': TCP 25 compresa nel profilo Internet ma soggetta al filtro SMTP globale; solo le eccezioni SMTP esplicite restano valide.';
+    }
     if ($S['egress_smtp'] || $S['egress_ports'] !== '') {
         $r=[];$jumps=[];
         $outs=array_values(array_unique(array_merge(iptm_internet_egress_ifaces($S),array_filter(explode(',',(string)($S['masq_ifs']!==''?$S['masq_ifs']:$S['wan_if']))))));
@@ -2894,7 +3320,9 @@ function gen_sections(array $S): array {
         if ($S['egress_smtp']) {
             $exceptions=[];
             if(!empty($S['wg_on'])&&iptm_wg_interface_valid($S))foreach(iptm_vpn_networks((string)$S['wg_net']) as $peer)
-                $exceptions[]="-A IPTM-SMTP -i {$S['wg_if']} -s $peer -j RETURN";
+                if(!iptm_wg_direct($S))$exceptions[]="-A IPTM-SMTP -i {$S['wg_if']} -s $peer -j RETURN";
+            // Exclusive peer port ceilings must not imply a global SMTP exemption.
+            // Only the existing explicit egress_allow list can grant that exception.
             foreach(iptm_vpn_networks((string)$S['egress_allow']) as $net) {
                 $ingress=iptm_ingress_for_source($net,$S);
                 if ($ingress==='') throw new RuntimeException('SMTP: ingresso eccezione non verificabile: '.$net);
@@ -2921,7 +3349,7 @@ function gen_sections(array $S): array {
     $add('svc-in-a', 'Servizi del router (INPUT)', 'filter', 'INPUT', 'end', 40, $inA);
     $sshInMgmt=in_array((string)$S['ssh_acc_port'],
         array_map('trim',explode(',',(string)($S['mgmt_ports']??''))),true);
-    if ($S['ssh_acc'] && ($S['ssh_nets'] !== '' || ($S['lockout_on'] && $sshInMgmt && $mgmt))) {
+    if ($S['ssh_acc'] && ($S['ssh_nets'] !== '' || ($S['lockout_on'] && $sshInMgmt && $mgmt) || iptm_wg_direct($S))) {
         // The fixed conntrack skeleton already accepts return packets.
         $r = [];
         $sshTrusted=array_values(array_filter(explode(',', $S['ssh_nets'])));
@@ -2942,6 +3370,14 @@ function gen_sections(array $S): array {
                     if($scope!=='')$sshScopes[$mi.' '.$scope]=[$mi,$scope];
                 }
             }else $sshScopes[$mi.' '.$n]=[$mi,$n];
+        }
+        if(iptm_wg_direct($S)){
+            // An exclusive peer's selected SSH port is sufficient to enter the protected path;
+            // generic SSH networks may not supply a second or broader permit.
+            foreach($sshScopes as $key=>[$mi,$n])if($mi==='-i '.$S['wg_if'])unset($sshScopes[$key]);
+            foreach(iptm_wg_profiles4_checked($S) as $ip=>$profile)if(iptm_port_list_contains($profile['lt'],(int)$S['ssh_acc_port'])){
+                $mi='-i '.$S['wg_if'];$n=$ip.'/32';$sshScopes[$mi.' '.$n]=[$mi,$n];
+            }
         }
         foreach($sshScopes as [$mi,$n]){
             $b = "-A INPUT ".trim($mi." -s $n")." -p tcp --dport {$S['ssh_acc_port']} -m conntrack --ctstate NEW --syn";
@@ -2964,9 +3400,11 @@ function gen_sections(array $S): array {
     if(array_intersect(['mysql','redis','wg_easy','webmin','cockpit','portainer'],(array)$S['apps'])){
         $warn[]=trim((string)$S['mgmt_nets'])===''?'Porte software sensibili: definire reti amministrative esplicite per limitare i profili database e gestione.':'Porte software sensibili limitate alle reti amministrative; verificare anche regole di servizio personalizzate.';
     }
+    if($dockerDns=iptm705_docker_dns_local($S)){$add('docker-dns-local','Docker: accesso al resolver IPv4 locale','filter','INPUT','end',64,$dockerDns);$warn[]='DNS Docker: accesso al resolver locale e blocco DNS diretto in uscita via bridge; configurare il resolver dei container. DNS embedded/host OUTPUT e DoH non coperti.';}
     if (function_exists('apps_rules') && ($ar = apps_rules($S))) $add('apps', 'Porte software (programmi abilitati)', 'filter', 'INPUT', 'end', 65, $ar);
     if ($S['closeports'] && $S['close_range'] !== '') {
         $r=[];foreach ($lan as $n) if (($ingress=iptm_ingress_for_source($n,$S))!=='') {
+            if(iptm_wg_direct($S)&&$ingress==='-i '.$S['wg_if'])continue;
             $r[]="-A INPUT $ingress -s $n -p tcp ".port_opt($S['close_range'])." -j REJECT --reject-with tcp-reset";
             $r[]="-A INPUT $ingress -s $n -p udp ".port_opt($S['close_range'])." -j REJECT --reject-with icmp-port-unreachable";
         }
@@ -3011,7 +3449,7 @@ function gen_sections(array $S): array {
             elseif($peers&&(!empty($S['wg_internet'])||!empty($S['wg_lan'])))$sources=array_merge($sources,$peers);
             $sources=array_values(array_unique($sources));
             if($sources&&$outs){
-                $add('nat-masq-ret','NAT: esclusione reti locali e VPN','nat','IPTM-MASQ','top',0,array_map(fn($n)=>"-A IPTM-MASQ -d $n -j RETURN",$local));
+                $add('nat-masq-ret','NAT: esclusione reti locali e VPN','nat','IPTM-MASQ','top',0,array_map(fn($n)=>"-A IPTM-MASQ -d $n -j RETURN",iptm48_egress_exclusions($local)));
                 $rows=[];foreach($sources as $src)foreach($outs as $out)$rows[]="-A IPTM-MASQ -s $src -o $out -j MASQUERADE";
                 $add('nat-masq-do','NAT: sorgenti e uscite Internet esplicite','nat','IPTM-MASQ','top',10,$rows);
                 $add('nat-masq','NAT: salto dalle reti autorizzate','nat','POSTROUTING','end',10,array_map(fn($n)=>"-A POSTROUTING -s $n -j IPTM-MASQ",$sources));
@@ -3138,6 +3576,8 @@ function gen_sections(array $S): array {
             throw new RuntimeException('Catena log-drop in conflitto con altra sezione: '.$section['id']);
     }
     $sec=iptm_normalize_filter_sections($sec,$S,$warn);
+    $docker=iptm_docker_policy_sections($S,$sec);
+    if($docker){array_push($sec,...$docker);$warn[]=(($S['docker_published4']??'inherit')==='inherit'?'Docker: compatibilità attiva; le porte locali possono essere ereditate. Passare alla policy separata nella pagina VPN.':'Docker: policy separata attiva; nessuna ereditarietà dalle porte INPUT del router.').' Nuove connessioni ai bridge standard solo con tuple DNAT autorizzate. Divieti INPUT espliciti o locali personalizzati sospendono le nuove autorizzazioni. Verificare bridge personalizzati, CrowdSec e trial.';}
     return [array_values(array_filter($sec,fn($x)=>!empty($x['rules']))),array_values(array_unique($warn))];
 }
 
@@ -3256,6 +3696,8 @@ function iptm_filter_phase(string $id): int {
         'cs-set-in' => IptmFilterPhase::THREAT_BLOCK,
         'cs-set-fw' => IptmFilterPhase::THREAT_BLOCK,
         'cs-set-du' => IptmFilterPhase::THREAT_BLOCK,
+        'wg-profile-docker' => IptmFilterPhase::EARLY_CHECK,
+        'docker-policy-hooks' => IptmFilterPhase::EARLY_CHECK,
         'mac-input' => IptmFilterPhase::THREAT_BLOCK,
         'mac-forward' => IptmFilterPhase::THREAT_BLOCK,
         'mac-only' => IptmFilterPhase::THREAT_BLOCK,
@@ -3338,6 +3780,7 @@ function iptm_filter_phase(string $id): int {
         'svc-in-a' => IptmFilterPhase::SERVICE_OR_CUSTOM,
         'svc-in-b' => IptmFilterPhase::SERVICE_OR_CUSTOM,
         'apps' => IptmFilterPhase::SERVICE_OR_CUSTOM,
+        'docker-dns-local' => IptmFilterPhase::SERVICE_OR_CUSTOM,
         'fwd-acc' => IptmFilterPhase::SERVICE_OR_CUSTOM,
         'dmz-acc' => IptmFilterPhase::SERVICE_OR_CUSTOM,
         'ps-det-jump' => IptmFilterPhase::CLOSE,
@@ -3371,6 +3814,20 @@ function iptm_bound_vpn_grant(string $rule,array $S): array {
         $intersection=iptm_scope_within_lan($a,$b)?$a:(iptm_scope_within_lan($b,$a)?$b:'');
         if($intersection!=='')$out[]=preg_replace('/(?<= )-s '.preg_quote($m[1],'/').'(?= |$)/','-s '.$intersection,$rule,1);
     }return array_values(array_unique($out));
+}
+/** Suppress only generated positive grants explicitly scoped to WireGuard.
+ * Preserve LAN rules, explicit deny/revoke rules, custom rules and SSH tracking.
+ * The verified peer guard and its late grants remain the authority. */
+function iptm_wg_shadowed_generic_accept(string $id,string $chain,string $rule,array $S): bool {
+    if(!iptm_wg_direct($S)||empty($S['wg_on'])||!preg_match('/ -j ACCEPT(?: |$)/',$rule))return false;
+    $ids=$chain==='INPUT'?['lockout','svc-in-a','svc-in-b','apps','icmp-lan','coap-mdns','bcast','lan-tcp']:
+        ($chain==='FORWARD'?['svc-fwd']:[]);
+    if(!in_array($id,$ids,true))return false;
+    $wg=(string)($S['wg_if']??'');
+    if($wg==='')return false;
+    preg_match_all('/(?:^|\s)(!\s+)?-([io])\s+(\S+)/',$rule,$matches,PREG_SET_ORDER);
+    foreach($matches as $m)if($m[1]===''&&$m[3]===$wg&&($chain==='FORWARD'||$m[2]==='i'))return true;
+    return false;
 }
 function iptm_normalize_filter_sections(array $sections,array $S,array &$warn): array {
     foreach($sections as &$section) {
@@ -3406,6 +3863,10 @@ function iptm_normalize_filter_sections(array $sections,array $S,array &$warn): 
                 }
             }
             if ($r!=='') {
+                if($table==='filter'&&iptm_wg_shadowed_generic_accept($id,$chain,$r,$S)){
+                    $warn[]='WireGuard esclusivo: permessi generici '.$id.' non applicati al tunnel. Selezionare i servizi nel profilo individuale.';
+                    continue;
+                }
                 if($table==='filter'&&$chain==='INPUT'&&in_array($id,['lockout','ssh-acc','svc-in-a','svc-in-b','apps','icmp-lan','coap-mdns','bcast','lan-tcp'],true)){
                     $bounded=iptm_bound_vpn_grant($r,$S);
                     if($bounded!==[$r])$warn[]='Permesso '.$id.' su WireGuard limitato ai peer configurati.';
@@ -3621,10 +4082,26 @@ function iptm_wg_profiles4_integrity(string $txt,array $S): string {
         $rows=static function(array $m,string $chain):array{$ti=tb($m,'filter');if($ti<0)return [];return array_values(array_map(fn($r)=>$r['r'],array_filter($m[$ti]['items'],fn($r)=>$r['t']==='rule'&&!empty($r['on'])&&rchain($r['r'])===$chain)));};
         foreach($expected as [$id,$chain,$rules]){
             $actual=$rows($model,$chain);$canonical=$rows($clean,$chain);
-            if(in_array($chain,['INPUT','FORWARD'],true)){
+            if(in_array($chain,['INPUT','FORWARD','DOCKER-USER'],true)){
                 $idx=array_search(end($rules),$canonical,true);if($idx===false||array_slice($actual,0,$idx+1)!==array_slice($canonical,0,$idx+1))throw new RuntimeException('precedenza guardia '.$chain);
                 foreach($rules as $rule)if(count(array_keys($actual,$rule,true))!==1)throw new RuntimeException('salto duplicato '.$chain);
             }elseif($actual!==$rules)throw new RuntimeException('contenuto guardia '.$chain);
+        }
+        if(iptm_wg_direct($S)&&!empty($S['ssh_acc'])){
+            $actual=$rows($model,'INPUT');$canonical=$rows($clean,'INPUT');$port=(int)($S['ssh_acc_port']??22);
+            foreach(iptm_wg_profiles4_checked($S) as $ip=>$profile){
+                if(!iptm_port_list_contains($profile['lt'],$port))continue;
+                $prefix="-A INPUT -i {$S['wg_if']} -s $ip/32 -p tcp --dport $port -m conntrack --ctstate NEW --syn ";
+                $checks=array_values(array_filter($canonical,fn($rule)=>str_starts_with($rule,$prefix)));
+                if(count($checks)!==3)throw new RuntimeException('percorso SSH individuale non verificabile');
+                $last=-1;
+                foreach($checks as $rule){
+                    $idx=array_search($rule,$actual,true);$ci=array_search($rule,$canonical,true);
+                    if($idx===false||$ci===false||$idx<=$last||count(array_keys($actual,$rule,true))!==1)throw new RuntimeException('ordine o presenza protezioni SSH individuali');
+                    foreach(array_slice($canonical,0,$ci) as $before)if(!preg_match('/ -j (?:ACCEPT|LOG|NFLOG|RETURN)(?: |$)/',$before)&&!in_array($before,array_slice($actual,0,$idx),true))throw new RuntimeException('precedenza SSH individuale');
+                    $last=$idx;
+                }
+            }
         }
         if(iptm_wg_direct($S))foreach(iptm_wg_direct_grants4($S) as $chain=>$grants){
             $actual=$rows($model,$chain);$canonical=$rows($clean,$chain);
