@@ -1,0 +1,74 @@
+name: Verify and publish MailGuard retention 3
+on:
+  push:
+    branches: [mailguard-403-retention, main]
+    paths: ['mailguard/4.0.3/retention/**', '.github/workflows/mailguard-403-retention.yml']
+permissions:
+  contents: write
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/mailguard-403-retention'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Verify unchanged official runtime and installer
+        run: |
+          set -euo pipefail
+          (cd mailguard/4.0.3 && sha256sum -c RELEASE_SHA256SUMS.txt)
+          python3 mailguard/4.0.3/retention/install_retention.py --verify-only --base-package mailguard/4.0.2/MailGuard_Rspamd_4.0.2_UPDATE_SSH.zip --package mailguard/4.0.3/MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip
+      - name: Real filesystem retention and rollback fault injection
+        run: |
+          sudo -n python3 mailguard/4.0.3/retention/test_retention.py mailguard/4.0.1/MailGuard_Rspamd_4.0.1_UPDATE_SSH.zip mailguard/4.0.2/MailGuard_Rspamd_4.0.2_UPDATE_SSH.zip mailguard/4.0.3/MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip
+      - name: Assemble verified offline package
+        run: |
+          set -euo pipefail
+          dest=mailguard/4.0.3/retention
+          mkdir /tmp/mg403-retention
+          cp "$dest"/{backup_admin.py,install_retention.py,INSTALLA.sh,README.md} /tmp/mg403-retention/
+          cp mailguard/4.0.3/{build_403.py,MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip} /tmp/mg403-retention/
+          cp mailguard/4.0.1/install_401.py /tmp/mg403-retention/
+          cp mailguard/4.0.2/MailGuard_Rspamd_4.0.2_UPDATE_SSH.zip /tmp/mg403-retention/BASE_402.zip
+          bash -n /tmp/mg403-retention/INSTALLA.sh
+          (cd /tmp/mg403-retention && python3 install_retention.py --verify-only)
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          root=Path('/tmp/mg403-retention')
+          dest=Path('mailguard/4.0.3/retention/MailGuard_Rspamd_4.0.3_AGGIORNAMENTO_BACKUP3.zip')
+          with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
+              for p in sorted(root.iterdir()):
+                  if p.is_file(): z.write(p,p.name)
+          with zipfile.ZipFile(dest) as z:
+              assert z.testzip() is None
+              assert z.read('MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip')==(root/'MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip').read_bytes()
+          PY
+          (cd "$dest" && sha256sum MailGuard_Rspamd_4.0.3_AGGIORNAMENTO_BACKUP3.zip > SHA256SUMS_BACKUP3.txt && sha256sum -c SHA256SUMS_BACKUP3.txt)
+      - name: Commit verified archive
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add mailguard/4.0.3/retention/*.zip mailguard/4.0.3/retention/SHA256SUMS_BACKUP3.txt
+          if ! git diff --cached --quiet; then
+            git commit -m "Commit verified MailGuard retention three archive"
+            git push origin HEAD:mailguard-403-retention
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MailGuard-4.0.3-backup3
+          path: mailguard/4.0.3/retention/
+          if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Add verified retention package to existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd mailguard/4.0.3/retention
+          sha256sum -c SHA256SUMS_BACKUP3.txt
+          gh release upload mailguard-v4.0.3 MailGuard_Rspamd_4.0.3_AGGIORNAMENTO_BACKUP3.zip SHA256SUMS_BACKUP3.txt
