@@ -1,0 +1,60 @@
+name: Atom runtime GGUF inference smoke test
+on:
+  push:
+    branches: ['build/llama-atom-n450']
+    paths: ['.github/workflows/llama-atom-inference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Recover audited runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 49596683632 --repo Graycius/IPTM --name llama-server-atom-n450-amd64 --dir runtime
+          chmod 755 runtime/llama-server
+          echo '9e82ad45828321baa850cc571de05b6c5e5f43d692d1632f399d5347de39ba87  runtime/llama-server' | sha256sum -c -
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user
+      - name: Fetch explicitly pinned model content
+        run: |
+          set -euo pipefail
+          curl -q --fail --location --max-redirs 5 --proto '=https' --proto-redir '=https' --max-filesize 134217728 --max-time 300 --output model.gguf -- 'https://huggingface.co/backpack-run/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q4_K_M.gguf'
+          echo 'dd18a11b8634d1684448986b8c166f75319f52082d759654aaa8fe5bd2f057e3  model.gguf' | sha256sum -c -
+      - name: Restricted CPU real inference and endpoint authentication
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p result
+          umask 077
+          key="$(openssl rand -hex 32)"
+          printf '%s\n' "$key" > key.txt
+          qemu-x86_64 -cpu qemu64 runtime/llama-server -m model.gguf --alias smollm2-test --offline --no-webui --no-webui-mcp-proxy --api-key-file key.txt --host 127.0.0.1 --port 8080 -t 1 -c 2048 -b 64 -ub 32 -np 1 -ngl 0 >result/server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; rm -f key.txt' EXIT
+          for i in $(seq 1 180); do
+            kill -0 "$pid"
+            if curl -fsS --max-time 2 http://127.0.0.1:8080/health > /dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS --max-time 4 http://127.0.0.1:8080/health
+          body='{"model":"smollm2-test","messages":[{"role":"user","content":"Say hello."}],"max_tokens":8,"temperature":0,"stream":false}'
+          code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$body" http://127.0.0.1:8080/v1/chat/completions)"
+          test "$code" = 401
+          curl -fsS --max-time 240 -H "Authorization: Bearer $key" -H 'Content-Type: application/json' -d "$body" http://127.0.0.1:8080/v1/chat/completions > result/response.json
+          python3 -c 'import json; d=json.load(open("result/response.json")); assert d["choices"][0]["message"]["content"].strip(); assert d["usage"]["completion_tokens"]>0; print("GGUF inference completed on restricted virtual CPU")'
+          grep -E 'VmHWM|VmRSS' /proc/"$pid"/status | tee result/memory.txt
+          ! grep -qi 'illegal instruction' result/server.log
+      - name: Preserve smoke evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: atom-gguf-inference-evidence
+          path: result/
+          if-no-files-found: warn
