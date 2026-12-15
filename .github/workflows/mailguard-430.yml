@@ -24,6 +24,8 @@ jobs:
         run: python3 mailguard/4.3.0/test_spam_430.py --package /tmp/mg430/MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip
       - name: IMAP metadata and policy regression
         run: python3 mailguard/4.3.0/test_hardening_430.py --package /tmp/mg430/MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip
+      - name: Real TLS and IMAP wire protocol
+        run: python3 mailguard/4.3.0/test_wire_430.py --package /tmp/mg430/MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip
       - name: Verify installer and root worker
         run: |
           set -euo pipefail
