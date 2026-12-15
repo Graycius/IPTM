@@ -316,7 +316,7 @@ def install_tools():
     # Only root-controlled, private destination; never overwrite symlinks.
     INSTALL_DIR.mkdir(mode=0o700,parents=True,exist_ok=True)
     private(INSTALL_DIR,True)
-    for name in ('backup_admin.py','install_401.py'):
+    for name in ('backup_admin.py','install_401.py','full_update.py'):
         src=Path(__file__).with_name(name)
         if name=='install_401.py' and not src.is_file():src=HERE.parent/'4.0.1'/name
         dst=INSTALL_DIR/name
@@ -427,7 +427,10 @@ def take_request():
 def dispatch(req):
     need(isinstance(req,dict),'Richiesta non valida')
     action=req.get('action')
-    if action=='rollback410' and set(req)=={'action','copy'}:
+    if action=='official430' and set(req)=={'action','version'}:
+        import full_update
+        full_update.schedule(req['version'])
+    elif action=='rollback410' and set(req)=={'action','copy'}:
         rollback(0,True,req['copy'])
     elif action=='prune410' and set(req)=={'action'}:
         v,_,_=current_payload()
@@ -442,8 +445,10 @@ def dispatch(req):
 def worker():
     # Called by existing dedicated update.timer, not by an HTTP thread.
     if not (m.STATE/'update-request.json').exists():return
+    import full_update
     with admin_lock():
         load_registry()
+        if full_update.pending():return
         if (m.UPDATE/'maintenance').exists() or (m.STATE/'maintenance-v317').exists() or m.BACKUP_GUARD.exists() or (m.UPDATE/'pending.json').exists():
             return
         journal=INSTALL_DIR/'request420.json'
@@ -474,9 +479,13 @@ def main():
     if a.action=='web-worker':worker();return
     with admin_lock():
         load_registry()
+        import full_update
+        if a.action!='stato':need(not full_update.pending(),'Aggiornamento web completo già in corso')
         if a.action=='stato':
             for p in (operation_file(),INSTALL_DIR/'request420.json'):
                 if p.exists():private(p);print(p.name,p.read_text())
+            job=full_update.read_job()
+            if job:print('full-job430',json.dumps({k:v for k,v in job.items() if k!='token'}))
         elif a.action=='lista':show();publish_index()
         elif a.action=='pulisci':
             v,_,_=current_payload()
@@ -487,6 +496,7 @@ def main():
             dispatch({'action':'install410'})
         else:rollback(a.numero,a.conferma)
 if __name__=='__main__':
+    sys.modules.setdefault('backup_admin',sys.modules[__name__])
     os.umask(0o077)
     signal.signal(signal.SIGTERM,lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:main()
