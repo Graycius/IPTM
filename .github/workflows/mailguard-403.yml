@@ -2,7 +2,7 @@ name: Verify and publish MailGuard 4.0.3
 on:
   push:
     branches: [mailguard-4.0.3-hardening, main]
-    paths: ['mailguard/4.0.3/*.py', 'mailguard/4.0.3/INSTALLA.sh', 'mailguard/4.0.3/README.md', 'mailguard/4.0.3/RELEASE_SHA256SUMS.txt', '.github/workflows/mailguard-402.yml']
+    paths: ['mailguard/4.0.3/*.py', 'mailguard/4.0.3/INSTALLA.sh', 'mailguard/4.0.3/README.md', 'mailguard/4.0.3/RELEASE_SHA256SUMS.txt', '.github/workflows/mailguard-403.yml']
 permissions:
   contents: write
 jobs:
@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Build from exact 4.0.1 package
+      - name: Build from exact 4.0.2 package
         run: |
           set -euo pipefail
           python3 mailguard/4.0.3/build_403.py --base-package mailguard/4.0.2/MailGuard_Rspamd_4.0.2_UPDATE_SSH.zip --out /tmp/mg403
@@ -20,7 +20,7 @@ jobs:
         run: |
           set -euo pipefail
           sed 's/4\.0\.1/4.0.3/g' mailguard/4.0.1/test_runtime_401.py > /tmp/test_runtime_403_regression.py
-          PYTHONPATH="$PWD/mailguard/4.0.1" python3 /tmp/test_runtime_402_regression.py --package /tmp/mg403/MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip
+          PYTHONPATH="$PWD/mailguard/4.0.1" python3 /tmp/test_runtime_403_regression.py --package /tmp/mg403/MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip
       - name: Provider spam integration (simulated IMAP)
         run: python3 mailguard/4.0.3/test_spam_403.py --package /tmp/mg403/MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip
       - name: Real stdlib IMAP and security regression
