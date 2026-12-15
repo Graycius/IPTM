@@ -21,9 +21,8 @@ def bind(_mg_context316):
         return '<nav class="pager" aria-label="Paginazione">' + (link(page_no - 1, 'Precedente') if page_no > 1 else '<span></span>') + '<span>Pagina ' + _mg_context316.e(page_no) + ' / ' + _mg_context316.e(pages) + ' · ' + _mg_context316.e(total) + ' record</span>' + (link(page_no + 1, 'Successiva') if page_no < pages else '<span></span>') + '</nav>'
     _mg_context316.pager = pager
 
-    def activity_page(query=None, session=None):
+    def activity_page(query=None):
         query = query or {}
-        size = _mg_context316.page_size(session, query, 'activity')
         page_no = _mg_context316.view_page_number(query)
         kind = _mg_context316.field(query, 'kind', 16, False) or 'all'
         account = _mg_context316.field(query, 'account', 20, False)
@@ -44,9 +43,9 @@ def bind(_mg_context316):
         with _mg_context316.db() as c:
             accounts = c.execute('SELECT id,label FROM accounts ORDER BY label,id').fetchall()
             count = c.execute('SELECT COUNT(*)' + base, args).fetchone()[0]
-            page_no = min(page_no, max(1, (count + size - 1) // size))
-            rows = c.execute("SELECT ev.*,COALESCE(a.label,'Account rimosso') AS label" + base + ' ORDER BY ev.id DESC LIMIT ? OFFSET ?', args + [size, (page_no - 1) * size]).fetchall()
-        body = '<section><h2>Filtra attività</h2><form class="filter-form" method="get" action="/activity"><label>Casella<select name="account">' + _mg_context316.select_options([('', 'Tutte')] + [(str(a['id']), a['label']) for a in accounts], account) + '</select></label><label>Tipo<select name="kind">' + _mg_context316.select_options(list(_mg_context316.EVENT_VIEWS.items()), kind) + '</select></label><label>Cerca esito, casella o UID<input name="q" maxlength="100" value="' + _mg_context316.e(search) + '"></label>' + _mg_context316.page_size_select(size) + '<button>Filtra</button></form><p><a href="/activity">Azzera filtri</a></p><p class="muted tiny">Registro locale con conservazione configurabile in Manutenzione, non uno storico completo delle email. Gli esiti MOVE rappresentano la risposta IMAP; gli eventi di tentativo non sono spostamenti confermati.</p></section><section><h2>Risultati</h2>'
+            page_no = min(page_no, max(1, (count + 49) // 50))
+            rows = c.execute("SELECT ev.*,COALESCE(a.label,'Account rimosso') AS label" + base + ' ORDER BY ev.id DESC LIMIT 50 OFFSET ?', args + [(page_no - 1) * 50]).fetchall()
+        body = '<section><h2>Filtra attività</h2><form class="filter-form" method="get" action="/activity"><label>Casella<select name="account">' + _mg_context316.select_options([('', 'Tutte')] + [(str(a['id']), a['label']) for a in accounts], account) + '</select></label><label>Tipo<select name="kind">' + _mg_context316.select_options(list(_mg_context316.EVENT_VIEWS.items()), kind) + '</select></label><label>Cerca esito, casella o UID<input name="q" maxlength="100" value="' + _mg_context316.e(search) + '"></label><button>Filtra</button></form><p><a href="/activity">Azzera filtri</a></p><p class="muted tiny">Registro locale con conservazione configurabile in Manutenzione, non uno storico completo delle email. Gli esiti MOVE rappresentano la risposta IMAP; gli eventi di tentativo non sono spostamenti confermati.</p></section><section><h2>Risultati</h2>'
         if rows:
             body += '<div class="scroll" tabindex="0" role="region" aria-label="Registro attività"><table><thead><tr><th scope="col">Data UTC</th><th scope="col">Casella</th><th scope="col">UID</th><th scope="col">Score</th><th scope="col">Esito</th></tr></thead><tbody>'
             for r in rows:
@@ -54,13 +53,12 @@ def bind(_mg_context316):
             body += '</tbody></table></div>'
         else:
             body += '<p class="empty-state">Nessun evento corrispondente.</p>'
-        return _mg_context316.console_page('Registro attività', 'Consulta e filtra gli eventi registrati senza accedere al corpo delle email.', body + _mg_context316.pager('/activity', {'account': account, 'kind': kind, 'q': search, 'per_page': size}, page_no, count, size) + '</section>')
+        return _mg_context316.console_page('Registro attività', 'Consulta e filtra gli eventi registrati senza accedere al corpo delle email.', body + _mg_context316.pager('/activity', {'account': account, 'kind': kind, 'q': search}, page_no, count) + '</section>')
     _mg_context316.activity_page = activity_page
     _mg_context316.OP_STATES = ('In attesa', 'In corso', 'Completato', 'Da verificare', 'Annullato')
 
-    def operations_page(message='', query=None, session=None):
+    def operations_page(message='', query=None):
         query = query or {}
-        size = _mg_context316.page_size(session, query, 'operations')
         page_no = _mg_context316.view_page_number(query)
         state = _mg_context316.field(query, 'state', 30, False)
         batch = _mg_context316.field(query, 'batch', 64, False)
@@ -82,12 +80,12 @@ def bind(_mg_context316):
             blocks318 = c.execute('SELECT account,phase,target,done,reason FROM restore_batch_v318 ORDER BY account').fetchall()
             waiting319, eligible319, recovered319 = _mg_context316.recovery_stats_v319(c)
             count = c.execute('SELECT COUNT(*) FROM manual_tasks' + where, args).fetchone()[0]
-            page_no = min(page_no, max(1, (count + size - 1) // size))
-            rows = c.execute('SELECT id,batch,kind,payload,state,result,created FROM manual_tasks' + where + ' ORDER BY id DESC LIMIT ? OFFSET ?', args + [size, (page_no - 1) * size]).fetchall()
+            page_no = min(page_no, max(1, (count + 49) // 50))
+            rows = c.execute('SELECT id,batch,kind,payload,state,result,created FROM manual_tasks' + where + ' ORDER BY id DESC LIMIT 50 OFFSET ?', args + [(page_no - 1) * 50]).fetchall()
             labels = {r['id']: r['label'] for r in c.execute('SELECT id,label FROM accounts')}
             recovery319 = _mg_context316.recovery_history_v319(c, rows)
             absent323 = _mg_context316.absent_history_v323(c,rows)
-        body = '<div class="status-strip">' + ''.join((_mg_context316.indicator(k, counts.get(k, 0), '/operations?' + _mg_context316.urllib.parse.urlencode({'state': k}), k == 'Da verificare') for k in _mg_context316.OP_STATES)) + '</div><section><h2>Filtra operazioni</h2><form method="get" action="/operations" class="filter-form"><label>Stato<select name="state">' + _mg_context316.select_options([('', 'Tutti')] + [(k, k) for k in _mg_context316.OP_STATES], state) + '</select></label><label>ID lotto (anche prefisso)<input name="batch" maxlength="64" value="' + _mg_context316.e(batch) + '"></label>' + _mg_context316.page_size_select(size) + '<button>Filtra</button></form><p><a href="/operations">Azzera filtri</a> · <a href="/training">Addestramento</a> · <a href="/quarantine">Quarantena</a></p></section><section><h2>Esiti delle operazioni</h2><p class="muted">Se il servizio si arresta durante un’azione, questa non viene ripetuta automaticamente. Verifica gli esiti incerti nel client di posta.</p>'
+        body = '<div class="status-strip">' + ''.join((_mg_context316.indicator(k, counts.get(k, 0), '/operations?' + _mg_context316.urllib.parse.urlencode({'state': k}), k == 'Da verificare') for k in _mg_context316.OP_STATES)) + '</div><section><h2>Filtra operazioni</h2><form method="get" action="/operations" class="filter-form"><label>Stato<select name="state">' + _mg_context316.select_options([('', 'Tutti')] + [(k, k) for k in _mg_context316.OP_STATES], state) + '</select></label><label>ID lotto (anche prefisso)<input name="batch" maxlength="64" value="' + _mg_context316.e(batch) + '"></label><button>Filtra</button></form><p><a href="/operations">Azzera filtri</a> · <a href="/training">Addestramento</a> · <a href="/quarantine">Quarantena</a></p></section><section><h2>Esiti delle operazioni</h2><p class="muted">Se il servizio si arresta durante un’azione, questa non viene ripetuta automaticamente. Verifica gli esiti incerti nel client di posta.</p>'
         total = sum(counts.values())
         finished = sum(counts.get(k, 0) for k in ('Completato', 'Da verificare', 'Annullato'))
         with _mg_context316.PERF_LOCK:
@@ -143,7 +141,7 @@ def bind(_mg_context316):
             body += '</tbody></table></div>'
         else:
             body += '<p class="empty-state">Nessuna operazione corrispondente.</p>'
-        return _mg_context316.console_page('Operazioni multiple', 'Avanzamento, esiti e recupero delle operazioni per messaggio.', body + _mg_context316.pager('/operations', {'state': state, 'batch': batch, 'per_page': size}, page_no, count, size) + '</section>', message)
+        return _mg_context316.console_page('Operazioni multiple', 'Avanzamento, esiti e recupero delle operazioni per messaggio.', body + _mg_context316.pager('/operations', {'state': state, 'batch': batch}, page_no, count) + '</section>', message)
     _mg_context316.operations_page = operations_page
     _mg_context316.FAST_ALLOWED = _mg_context316.contextvars.ContextVar('fast_allowed', default=False)
     _mg_context316.NO_SHARED_BAYES = _mg_context316.contextvars.ContextVar('no_shared_bayes', default=False)
@@ -282,16 +280,11 @@ def bind(_mg_context316):
             if d.get('confirm') != ['1']:
                 raise ValueError('Conferma richiesta')
             page = _mg_context316.diagnostic_page_number(d)
-            size = _mg_context316.page_size(None,d,'diagnostics') if d.get('per_page') else 20
             with _mg_context316.db() as c:
-                rows = c.execute('SELECT f.*,a.rev FROM failed_messages f JOIN accounts a ON a.id=f.account ORDER BY f.created,f.account,f.folder,f.validity,f.uid LIMIT ? OFFSET ?', (size,(page - 1) * size)).fetchall()
+                rows = c.execute('SELECT f.*,a.rev FROM failed_messages f JOIN accounts a ON a.id=f.account ORDER BY f.created,f.account,f.folder,f.validity,f.uid LIMIT 20 OFFSET ?', ((page - 1) * 20,)).fetchall()
             if d.get('selected') == ['1']:
                 chosen = {k[5:] for k, v in d.items() if k.startswith('item_') and v == ['1']}
                 rows = [r for r in rows if _mg_context316.retry_key(r) in chosen]
-                if len(rows)!=len(chosen): raise ValueError('Selezione cambiata: ricarica Diagnostica')
-            elif d.get('per_page'):
-                raise ValueError('Seleziona gli errori da riesaminare')
-            if len(rows)>20: raise ValueError('Massimo 20 errori per operazione')
             if not rows:
                 raise ValueError('Nessun errore selezionato')
             _mg_context316.manual_enqueue('retry', [dict(account=r['account'], folder=r['folder'], validity=r['validity'], uid=r['uid'], rev=r['rev'], action='retry') for r in rows])
@@ -314,12 +307,11 @@ def bind(_mg_context316):
         return _mg_context316.hmac.new(_mg_context316.CSRF.get().encode(), _mg_context316.json.dumps(list(row), separators=(',', ':')).encode(), _mg_context316.hashlib.sha256).hexdigest()
     _mg_context316.intent_key = intent_key
 
-    def diagnostics_page(live=False, page=1, message='', query=None, session=None):
-        size = _mg_context316.page_size(session, query or {}, 'diagnostics')
+    def diagnostics_page(live=False, page=1, message=''):
         used, limit = _mg_context316.cgroup_usage()
         quota, throttled, throttle_seconds = _mg_context316.cgroup_cpu()
         with _mg_context316.db() as c:
-            rows = c.execute('SELECT f.*,a.label FROM failed_messages f JOIN accounts a ON a.id=f.account ORDER BY f.created,f.account,f.folder,f.validity,f.uid LIMIT ? OFFSET ?', (size,(page - 1) * size)).fetchall()
+            rows = c.execute('SELECT f.*,a.label FROM failed_messages f JOIN accounts a ON a.id=f.account ORDER BY f.created,f.account,f.folder,f.validity,f.uid LIMIT 20 OFFSET ?', ((page - 1) * 20,)).fetchall()
             total = c.execute('SELECT count(*) FROM failed_messages').fetchone()[0]
             accounts = c.execute('SELECT a.label,a.status,a.enabled,a.active,r.failures,r.next_try FROM accounts a LEFT JOIN account_retry r ON r.account=a.id AND r.rev=a.rev ORDER BY a.id').fetchall()
             restricted = c.execute('SELECT count(*) FROM institutional_accounts').fetchone()[0]
@@ -358,11 +350,10 @@ def bind(_mg_context316):
         body += '<p>Componenti opzionali: installazione esplicita da SSH come root. ClamAV disattivato per default. <code>--av-light</code> (solo clamscan + freshclam); <code>--av-daemon</code> (solo clamd + clamdscan); <code>--av-off</code> (disattiva la scansione MailGuard senza fermare il demone condiviso); <code>--qr</code> (zbarimg). Nessuna installazione automatica dalla UI. <a href="/antivirus">Configura antivirus dal web</a>.</p>'
         body += '<p>Bayes: ' + ('namespace distinto per account; apprendimento condiviso precedente conservato ma non applicato' if _mg_context316.bayes_isolated() else 'modello precedente condiviso; installare il pacchetto SSH per isolamento') + '.</p>'
         body += '<p>IMAP IDLE: notifica in sola lettura ove supportata, con polling di riserva. Campagne locali apprese: ' + _mg_context316.e(campaigns) + '. Antivirus ClamAV: ' + _mg_context316.e(_mg_context316.av_health()) + '. Le euristiche restano segnali. Le politiche che richiedono antivirus pulito e le eccezioni whitelist che richiedono tale esito non vengono aggirate quando ClamAV è spento.</p>'
-        body += '</section><section><h2>Messaggi non elaborati (' + _mg_context316.e(total) + ')</h2><p>Gli errori definitivi sono conteggiati dopo tre tentativi; i tentativi in corso sono indicati nello stato della cartella. Registrati dalla 2.7.1; lo storico precedente non è ricostruibile. Riesame in sola lettura, senza arretrare il cursore, senza spostare o addestrare. Massimo 20 per operazione.</p>'
-        body += '<form method="get" action="/diagnostics" class="filter-form">'+('<input type="hidden" name="live" value="1">' if live else '')+_mg_context316.page_size_select(size)+'<button>Visualizza</button></form>'
+        body += '</section><section><h2>Messaggi non elaborati (' + _mg_context316.e(total) + ')</h2><p>Gli errori definitivi sono conteggiati dopo tre tentativi; i tentativi in corso sono indicati nello stato della cartella. Registrati dalla 2.7.1; lo storico precedente non è ricostruibile. Riesame in sola lettura, senza arretrare il cursore, senza spostare o addestrare. Primi 20 per operazione.</p>'
         if rows:
             if not live:
-                body += '<form id="retryform" data-bulk="item_" data-max="20" class="bulk-fixed" method="post" action="/diagnostics">' + _mg_context316.csrf() + '<input type="hidden" name="page" value="' + _mg_context316.e(page) + '"><input type="hidden" name="per_page" value="' + str(size) + '"><input type="hidden" name="selected" value="1"><div class="bulk-toolbar" role="group" aria-label="Riesame errori"><div class="bulk-selection"><label hidden><input type="checkbox" data-master> Seleziona fino a 20 (pagina)</label><span data-count role="status" aria-live="polite">Seleziona gli errori</span></div><label><input type="checkbox" name="confirm" value="1" required> Confermo il riesame in sola lettura</label><button type="submit" data-bulk-action name="action" value="retry">Riesamina selezionati</button></div></form>'
+                body += '<form id="retryform" data-bulk="item_" class="bulk-fixed" method="post" action="/diagnostics">' + _mg_context316.csrf() + '<input type="hidden" name="page" value="' + _mg_context316.e(page) + '"><input type="hidden" name="selected" value="1"><div class="bulk-toolbar" role="group" aria-label="Riesame errori"><div class="bulk-selection"><label hidden><input type="checkbox" data-master> Seleziona tutti (pagina)</label><span data-count role="status" aria-live="polite">Seleziona gli errori</span></div><label><input type="checkbox" name="confirm" value="1" required> Confermo il riesame in sola lettura</label><button type="submit" data-bulk-action name="action" value="retry">Riesamina selezionati</button></div></form>'
             body += '<div class="scroll" tabindex="0" role="region" aria-label="Dati tabellari scorrevoli"><table><thead><tr>' + ('' if live else '<th>Seleziona</th>') + '<th>Casella</th><th>Cartella</th><th>UIDVALIDITY / UID</th><th>Motivo</th></tr></thead><tbody>'
             for r in rows:
                 selection = '' if live else '<td><input type="checkbox" form="retryform" name="item_' + _mg_context316.retry_key(r) + '" value="1" aria-label="Seleziona UID ' + _mg_context316.e(r['uid']) + '"></td>'
@@ -370,9 +361,9 @@ def bind(_mg_context316):
             body += '</tbody></table></div>'
         body += '<p>Pagina ' + _mg_context316.e(page) + ' · ' + _mg_context316.e(total) + ' record. '
         if page > 1:
-            body += '<a class="btn" href="/diagnostics?page=' + _mg_context316.e(page - 1) + '&amp;per_page=' + str(size) + ('&amp;live=1' if live else '') + '">Precedente</a> '
-        if total > page * size:
-            body += '<a class="btn" href="/diagnostics?page=' + _mg_context316.e(page + 1) + '&amp;per_page=' + str(size) + ('&amp;live=1' if live else '') + '">Successiva</a>'
+            body += '<a class="btn" href="/diagnostics?page=' + _mg_context316.e(page - 1) + ('&amp;live=1' if live else '') + '">Precedente</a> '
+        if total > page * 20:
+            body += '<a class="btn" href="/diagnostics?page=' + _mg_context316.e(page + 1) + ('&amp;live=1' if live else '') + '">Successiva</a>'
         body += '</p>'
         body += '<p><a href="/operations">Esito operazioni</a></p></section>'
         body += _mg_context316.reference_panel_v323(live)

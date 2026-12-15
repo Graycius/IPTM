@@ -200,7 +200,7 @@ def bind(_mg_context316):
                     if path == '/reports.csv':
                         self.csv_reply(_mg_context316.report_csv(query))
                         return
-                    self.reply(200, _mg_context316.professional_route(path, query, s.pop('professional_notice', ''), session=s))
+                    self.reply(200, _mg_context316.professional_route(path, query, s.pop('professional_notice', '')))
                     return
                 except (ValueError, TypeError, _mg_context316.sqlite3.Error):
                     self.reply(400, _mg_context316.console_page('Richiesta non valida', 'Verifica i filtri.', '<p><a href="/professional">Centro Professional</a></p>'))
@@ -228,7 +228,7 @@ def bind(_mg_context316):
                 return
             if self.path.partition('?')[0] == '/training':
                 try:
-                    self.reply(200, _mg_context316.training_page(s, _mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=6)))
+                    self.reply(200, _mg_context316.training_page(s, _mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=5)))
                 except _mg_context316.AccountBusy:
                     self.reply(409, _mg_context316.console_page('Consultazione temporaneamente occupata', 'Consultazione della stessa casella, due letture già attive, rinnovo OAuth o backup. Se disponibili, vengono mostrati i dati in cache.', '<p><a href="'+_mg_context316.e(self.path)+'">Riprova la stessa cartella</a></p>'))
                 except Exception as exc:
@@ -238,15 +238,15 @@ def bind(_mg_context316):
                 return
             if self.path.partition('?')[0] == '/diagnostics':
                 try:
-                    q = _mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=3)
-                    self.reply(200, _mg_context316.diagnostics_page(q.get('live') == ['1'], _mg_context316.diagnostic_page_number(q), s.pop('diagnostics_notice',''), query=q, session=s))
+                    q = _mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=2)
+                    self.reply(200, _mg_context316.diagnostics_page(q.get('live') == ['1'], _mg_context316.diagnostic_page_number(q), s.pop('diagnostics_notice','')))
                 except (ValueError, TypeError):
                     self.reply(400, _mg_context316.console_page('Diagnostica', 'Pagina non valida.', '<p><a href="/diagnostics">Riprova</a></p>'))
                 return
             if self.path.partition('?')[0] in ('/activity', '/operations'):
                 try:
-                    q = _mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=5)
-                    self.reply(200, _mg_context316.activity_page(q, session=s) if self.path.partition('?')[0] == '/activity' else _mg_context316.operations_page(query=q, session=s))
+                    q = _mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=4)
+                    self.reply(200, _mg_context316.activity_page(q) if self.path.partition('?')[0] == '/activity' else _mg_context316.operations_page(query=q))
                 except (ValueError, TypeError):
                     self.reply(400, _mg_context316.console_page('Filtro non valido', 'Riapri la pagina e controlla i filtri.', '<p><a href="/activity">Registro attività</a> · <a href="/operations">Operazioni</a></p>'))
                 return
@@ -258,7 +258,7 @@ def bind(_mg_context316):
                 return
             if self.path == '/quarantine' or self.path.startswith('/quarantine?'):
                 try:
-                    self.reply(200, _mg_context316.quarantine_page(s.pop('quarantine_notice', ''), query=_mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=8), session=s))
+                    self.reply(200, _mg_context316.quarantine_page(s.pop('quarantine_notice', ''), query=_mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=7), session=s))
                 except ValueError:
                     self.reply(400, _mg_context316.quarantine_page('Filtro non valido'))
                 return
