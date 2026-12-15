@@ -119,13 +119,24 @@ def schedule(version):
     except BaseException:
         save(d,'failed','Impossibile avviare il servizio di aggiornamento completo.')
         raise
+def cancel():
+    d=read_job()
+    need(d and pending(),'Nessun aggiornamento completo pendente')
+    need(not m.active(JOB_UNIT+'.service') and not m.active(JOB_UNIT+'.timer'),'Unità aggiornamento ancora attiva')
+    need(not (m.UPDATE/'maintenance').exists() and not (m.STATE/'maintenance-v317').exists() and not (admin.INSTALL_DIR/'admin-txn420').exists(),'Manutenzione incompleta: recupero manuale necessario')
+    admin.check_journal()
+    version=admin.current_payload()[0]
+    need(m.wait_health(version),'Runtime non sano: recupero manuale necessario')
+    save(d,'failed','Richiesta interrotta annullata da root; nessuna ripetizione automatica.')
+
 def apply():
     need(os.geteuid()==0,'Eseguire da root')
-    d=None;hold=None
+    d=None;hold=None;owned=False
     try:
         with admin.admin_lock():
             d=read_job()
             need(d and d['phase']=='scheduled','Nessun aggiornamento programmato; nessun replay automatico')
+            owned=True
             admin.load_registry()
             need(admin.current_payload()[0]==d['source'],'Runtime cambiato')
             admin.check_journal()
@@ -146,7 +157,7 @@ def apply():
         need(admin.version(m.APP.read_bytes())==d['version'] and m.wait_health(d['version']),'Health check finale non superato')
         save(d,'complete','Aggiornamento completo terminato e servizio verificato.')
     except BaseException:
-        if d and d.get('phase') in ('scheduled','downloading','installing'):
+        if owned and d and d.get('phase') in ('scheduled','downloading','installing'):
             # No exception details or credentials in web status; transaction
             # recovery is handled by the installer and its persistent journal.
             save(d,'failed','Aggiornamento completo non concluso. Verifica stato e journal da SSH; nessun nuovo tentativo automatico.')
