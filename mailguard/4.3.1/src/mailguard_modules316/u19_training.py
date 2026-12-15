@@ -45,14 +45,30 @@ def bind(_mg_context316):
         return sorted(result, key=lambda x: (x != 'INBOX', x != destination, x.casefold(), x))
     _mg_context316.training_folders = training_folders
 
-    def browse_headers(client, folder, page):
+    def page_size(session, query, key):
+        sizes = tuple(range(100, 1001, 100))
+        raw = _mg_context316.field(query, 'per_page', 4, False)
+        size = int(raw) if raw else (session or {}).get('page_size_' + key, 100)
+        if size not in sizes:
+            raise ValueError('Numero di elementi non valido')
+        if session is not None:
+            session['page_size_' + key] = size
+        return size
+    _mg_context316.page_size = page_size
+
+    def page_size_select(size):
+        return '<label>Elementi per pagina<select name="per_page">' + ''.join('<option value="'+str(n)+'"'+(' selected' if n==size else '')+'>'+str(n)+'</option>' for n in range(100,1001,100)) + '</select></label>'
+    _mg_context316.page_size_select = page_size_select
+
+    def browse_headers(client, folder, page, size=None):
+        size = _mg_context316.MANUAL_LIMIT if size is None else size
         total = _mg_context316.selected_count(client.select(_mg_context316.quote(folder), readonly=True))
         validity = _mg_context316.response_int(client, 'UIDVALIDITY')
-        last = total - (page - 1) * _mg_context316.MANUAL_LIMIT
+        last = total - (page - 1) * size
         if last <= 0:
             return (total, validity, [])
-        first = max(1, last - _mg_context316.MANUAL_LIMIT + 1)
-        rows = _mg_context316.ok(client.fetch(f'{first}:{last}', '(UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)]<0.8192>)'))
+        first = max(1, last - size + 1)
+        rows = (part for start in range(first,last+1,50) for part in _mg_context316.ok(client.fetch(f'{start}:{min(start+49,last)}', '(UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)]<0.8192>)'))
         result = []
         uids = set()
         seqs = set()
@@ -70,7 +86,7 @@ def bind(_mg_context316):
             u = int(uid[0])
             n = int(seq[1])
             z = int(size[0])
-            if not 1 <= u <= 4294967295 or not first <= n <= last or u in uids or (n in seqs) or (len(raw) > 8192) or (z < 0) or (len(result) >= _mg_context316.MANUAL_LIMIT):
+            if not 1 <= u <= 4294967295 or not first <= n <= last or u in uids or (n in seqs) or (len(raw) > 8192) or (z < 0) or (len(result) >= size):
                 raise ValueError('Identità IMAP non valida')
             uids.add(u)
             seqs.add(n)
@@ -88,8 +104,9 @@ def bind(_mg_context316):
                 'junk-unwhite-domain', 'junk-unblack-domain', 'junk-trash',
                 'junk-restore-white', 'junk-spam-black')
 
-    def junk_search_headers_v402(client, folder, page, query):
-        """Server-side IMAP search, bounded UID list and 20 headers, no BODY download."""
+    def junk_search_headers_v402(client, folder, page, query, size=None):
+        """Server-side IMAP search, bounded UID list and batched headers, no BODY download."""
+        size = _mg_context316.MANUAL_LIMIT if size is None else size
         from datetime import date
         query=query.strip()
         if not 1<=len(query)<=120 or any(ord(x)<32 or ord(x)==127 for x in query):
@@ -134,10 +151,11 @@ def bind(_mg_context316):
         uids=[int(x) for x in parts]
         if len(set(uids))!=len(uids):
             raise ValueError('UID SEARCH duplicati')
-        wanted=set(sorted(uids,reverse=True)[(page-1)*_mg_context316.MANUAL_LIMIT:page*_mg_context316.MANUAL_LIMIT])
+        wanted=set(sorted(uids,reverse=True)[(page-1)*size:page*size])
         if not wanted:
             return len(uids),validity,[]
-        rows=_mg_context316.ok(client.uid('FETCH',','.join(map(str,sorted(wanted))), '(UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)]<0.8192>)'))
+        ordered=sorted(wanted)
+        rows=(part for start in range(0,len(ordered),50) for part in _mg_context316.ok(client.uid('FETCH',','.join(map(str,ordered[start:start+50])), '(UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)]<0.8192>)'))
         result=[];seen=set()
         for part in rows:
             if part is None or isinstance(part,bytes) and part.strip()==b')':
@@ -398,9 +416,10 @@ def bind(_mg_context316):
     _mg_context316.BROWSE_CACHE_FRESH=8
     _mg_context316.BROWSE_CACHE_STALE=120
 
-    def browse_cached(a,folder,page,search,refresh=False):
+    def browse_cached(a,folder,page,search,refresh=False,size=None):
+        size = _mg_context316.MANUAL_LIMIT if size is None else size
         _mg_context316.manual_guard()
-        key=(_mg_context316.account_key(a),a['rev'],a['host'],a['username'],a['auth'],a['folder'],folder,page,_mg_context316.hashlib.sha256(search.encode()).hexdigest())
+        key=(_mg_context316.account_key(a),a['rev'],a['host'],a['username'],a['auth'],a['folder'],folder,page,size,_mg_context316.hashlib.sha256(search.encode()).hexdigest())
         now=_mg_context316.time.monotonic()
         with _mg_context316.BROWSE_CACHE_LOCK:
             for old,(stamp,_) in list(_mg_context316.BROWSE_CACHE.items()):
@@ -425,7 +444,7 @@ def bind(_mg_context316):
                 if selected==a['folder'] and selected.upper()!='INBOX' and selected not in folders:
                     raise ValueError('Cartella Spam configurata non disponibile: rileva nuovamente la cartella dalla Panoramica')
                 if selected not in folders:raise ValueError('Cartella non disponibile')
-                total,validity,rows=_mg_context316.junk_search_headers_v402(client,selected,page,search) if search else _mg_context316.browse_headers(client,selected,page)
+                total,validity,rows=_mg_context316.junk_search_headers_v402(client,selected,page,search,size) if search else _mg_context316.browse_headers(client,selected,page,size)
         except (_mg_context316.AccountBusy,OSError,_mg_context316.imaplib.IMAP4.abort):
             _mg_context316.manual_guard()
             value=cached()
@@ -434,12 +453,12 @@ def bind(_mg_context316):
         value=(folders,selected,total,validity,rows)
         try:
             encoded=_mg_context316.json.dumps(value,ensure_ascii=False,separators=(',',':'))
-            if len(encoded.encode())<=65536:
+            if len(encoded.encode())<=262144:
                 token=_mg_context316.encrypt(encoded)
                 with _mg_context316.BROWSE_CACHE_LOCK:
                     _mg_context316.BROWSE_CACHE[key]=(_mg_context316.time.monotonic(),token)
                     _mg_context316.BROWSE_CACHE.move_to_end(key)
-                    while len(_mg_context316.BROWSE_CACHE)>64:_mg_context316.BROWSE_CACHE.popitem(last=False)
+                    while len(_mg_context316.BROWSE_CACHE)>16:_mg_context316.BROWSE_CACHE.popitem(last=False)
         except (ValueError,TypeError,OSError):pass
         return (*value,False,0)
 
@@ -471,7 +490,7 @@ def bind(_mg_context316):
     _mg_context316.remember_training_view=remember_training_view
     _mg_context316.consume_training_view=consume_training_view
 
-    _mg_context316.TRAINING_SCRIPT430 = "(()=>{for(const f of document.querySelectorAll('form[data-bulk]')){const rows=Array.from(f.elements).filter(x=>x.type==='checkbox'&&x.name.startsWith(f.dataset.bulk)),master=f.querySelector('[data-master]'),count=f.querySelector('[data-count]'),buttons=Array.from(f.querySelectorAll('button[data-bulk-action]')),confirm=f.elements.confirm;const sync=()=>{const checked=rows.filter(x=>x.checked);if(master){master.checked=rows.length>0&&checked.length===rows.length;master.indeterminate=checked.length>0&&checked.length<rows.length;master.disabled=!rows.length;}let incompatible=false;for(const btn of buttons){const bad=checked.filter(x=>x.dataset.actions!==undefined&&!x.dataset.actions.split(' ').includes(btn.value)).length;if(bad)incompatible=true;btn.disabled=!checked.length||bad>0;btn.title=bad?bad+' messaggi incompatibili: modifica la selezione':'';}if(count)count.textContent=checked.length+' / '+rows.length+' selezionati'+(f.dataset.max&&checked.length>Number(f.dataset.max)?' · massimo '+f.dataset.max:incompatible?' · alcune azioni non compatibili con la selezione':'');if(f.dataset.max){for(const btn of buttons)if(checked.length>Number(f.dataset.max))btn.disabled=true;}for(const x of rows){const tr=x.closest('tr');if(tr)tr.classList.toggle('bulk-selected',x.checked);}};if(master){master.closest('label').hidden=false;master.addEventListener('change',()=>{for(const x of rows)x.checked=master.checked;sync();});}for(const x of rows)x.addEventListener('change',sync);f.addEventListener('change',sync);sync();}})();"
+    _mg_context316.TRAINING_SCRIPT430 = "(()=>{for(const f of document.querySelectorAll('form[data-bulk]')){const rows=Array.from(f.elements).filter(x=>x.type==='checkbox'&&x.name.startsWith(f.dataset.bulk)),master=f.querySelector('[data-master]'),count=f.querySelector('[data-count]'),buttons=Array.from(f.querySelectorAll('button[data-bulk-action]')),confirm=f.elements.confirm;const sync=()=>{const checked=rows.filter(x=>x.checked);if(master){master.checked=rows.length>0&&checked.length===rows.length;master.indeterminate=checked.length>0&&checked.length<rows.length;master.disabled=!rows.length;}let incompatible=false;for(const btn of buttons){const bad=checked.filter(x=>x.dataset.actions!==undefined&&!x.dataset.actions.split(' ').includes(btn.value)).length;if(bad)incompatible=true;btn.disabled=!checked.length||bad>0;btn.title=bad?bad+' messaggi incompatibili: modifica la selezione':'';}if(count)count.textContent=checked.length+' / '+rows.length+' selezionati'+(f.dataset.max&&checked.length>Number(f.dataset.max)?' · massimo '+f.dataset.max:incompatible?' · alcune azioni non compatibili con la selezione':'');if(f.dataset.max){for(const btn of buttons)if(checked.length>Number(f.dataset.max))btn.disabled=true;}for(const x of rows){const tr=x.closest('tr');if(tr)tr.classList.toggle('bulk-selected',x.checked);}};if(master){master.closest('label').hidden=false;master.addEventListener('change',()=>{const max=Number(f.dataset.max)||rows.length;let n=0;for(const x of rows)x.checked=master.checked&&n++<max;sync();});}for(const x of rows)x.addEventListener('change',sync);f.addEventListener('change',sync);sync();}})();"
 
     def training_page(session, query=None, message=''):
         query = query or {}
@@ -485,6 +504,7 @@ def bind(_mg_context316):
         with _mg_context316.db() as c:
             accounts = c.execute('SELECT id,label,username,folder FROM accounts ORDER BY label,id').fetchall()
             a = c.execute('SELECT * FROM accounts WHERE id=?', (aid,)).fetchone() if aid else None
+        size = _mg_context316.page_size(session, query, 'training')
         refresh420=_mg_context316.field(query,'refresh',1,False)=='1'
         body = '<section><h2>Sfoglia la casella</h2><p>Legge le cartelle direttamente dal provider su una connessione separata, anche durante la scansione automatica o con il filtro in pausa. La sola consultazione non segna come letto e non sposta messaggi. In INBOX, Segnala spam addestra e sposta esplicitamente nello spam del provider. Addestramento Bayes per casella quando è attivo il namespace dedicato; disabilitato per le caselle istituzionali.</p><form method="get" action="/training" class="filter-form"><label>Casella<select name="id" required><option value="">Seleziona</option>' + ''.join(('<option value="' + _mg_context316.e(r['id']) + '"' + (' selected' if aid == r['id'] else '') + '>' + _mg_context316.e(r['label']) + ' · ' + _mg_context316.e(r['username']) + '</option>' for r in accounts)) + '</select></label><button>Apri casella</button></form><p><a href="/operations">Esiti delle operazioni multiple</a></p>'
         if aid and (not a):
@@ -498,12 +518,12 @@ def bind(_mg_context316):
                 body += '<a class="btn secondary" href="/training?id='+str(account410['id'])+'&amp;folder=INBOX">INBOX · '+_mg_context316.e(account410['label'])+'</a>'
             body += '</div><p><a href="/quarantine">Registro quarantena locale</a> · <a href="/policies">Whitelist e blacklist</a></p>'
             return _mg_context316.console_page('Spam e addestramento', 'Classifica direttamente i messaggi della tua posta.', body + '</section>', message)
-        folders,folder,total,validity,rows,stale420,age420=_mg_context316.browse_cached(a,folder,page_no,search,refresh420)
+        folders,folder,total,validity,rows,stale420,age420=_mg_context316.browse_cached(a,folder,page_no,search,refresh420,size)
         junk = folder == a['folder'] and folder.upper() != 'INBOX'
         body += '<div class="toolbar"><a class="btn" href="/training?id='+str(aid)+'&amp;folder=INBOX">INBOX</a> <a class="btn secondary" href="/quarantine?account='+str(aid)+'">Quarantena locale</a> <a href="/policies">Liste e politiche</a></div>'
         if a['folder'] in folders and a['folder'].upper() != 'INBOX':
             body += '<p><a class="btn" href="/training?' + _mg_context316.e(_mg_context316.urllib.parse.urlencode({'id':aid,'folder':a['folder']})) + '">Apri Spam del provider</a></p>'
-        body += '<form method="get" action="/training" class="filter-form"><input type="hidden" name="id" value="' + _mg_context316.e(aid) + '"><label>Cartella<select name="folder">' + ''.join(('<option value="' + _mg_context316.e(f) + '"' + (' selected' if f == folder else '') + '>' + _mg_context316.e(f) + '</option>' for f in folders)) + '</select></label><label>Cerca nella cartella (mittente, oggetto, dominio o data AAAA-MM-GG)<input name="q" maxlength="120" value="' + _mg_context316.e(search) + '"></label><button>Sfoglia</button></form></section><section><h2>Messaggi · ' + _mg_context316.e(folder) + '</h2><p>' + _mg_context316.e(total) + ' presenti · pagina ' + _mg_context316.e(page_no) + ' · massimo 20 per pagina</p>'
+        body += '<form method="get" action="/training" class="filter-form"><input type="hidden" name="id" value="' + _mg_context316.e(aid) + '"><label>Cartella<select name="folder">' + ''.join(('<option value="' + _mg_context316.e(f) + '"' + (' selected' if f == folder else '') + '>' + _mg_context316.e(f) + '</option>' for f in folders)) + '</select></label><label>Cerca nella cartella (mittente, oggetto, dominio o data AAAA-MM-GG)<input name="q" maxlength="120" value="' + _mg_context316.e(search) + '"></label>' + _mg_context316.page_size_select(size) + '<button>Sfoglia</button></form></section><section><h2>Messaggi · ' + _mg_context316.e(folder) + '</h2><p>' + _mg_context316.e(total) + ' presenti · pagina ' + _mg_context316.e(page_no) + ' · massimo ' + str(size) + ' per pagina</p>'
         nonce = _mg_context316.secrets.token_urlsafe(24)
         eligible = []
         restricted = _mg_context316.restricted_account(a) or stale420
@@ -522,7 +542,7 @@ def bind(_mg_context316):
             list403={'trusted':set(),'blocked':set()}
             for rule403 in c.execute('SELECT p.kind,p.value FROM professional_lists p JOIN operational_lists o ON o.account=p.account AND o.rule=p.id WHERE p.account=? AND p.expires>?',(aid,int(_mg_context316.time.time()))):
                 list403[rule403['kind']].add(_mg_context316.decrypt(rule403['value']))
-        body += '<form id="training-selection" data-bulk="item_" method="post" action="/training">' + _mg_context316.csrf() + '<input type="hidden" name="nonce" value="' + _mg_context316.e(nonce) + '">' 
+        body += '<form id="training-selection" data-bulk="item_" data-max="50" method="post" action="/training">' + _mg_context316.csrf() + '<input type="hidden" name="nonce" value="' + _mg_context316.e(nonce) + '">' 
         toolbar_pos=len(body)
         body += '<div class="scroll" tabindex="0" role="region" aria-label="Messaggi della cartella"><table class="qtable training-table"><caption class="sr-only">Messaggi della cartella selezionata</caption><thead><tr><th scope="col">Seleziona</th><th scope="col">Oggetto e mittente</th><th scope="col">Data</th><th scope="col">Dimensione / esito</th></tr></thead><tbody>'
         for _, uid, size, title, sender, date in rows:
@@ -551,7 +571,7 @@ def bind(_mg_context316):
                 if 0<size<=_mg_context316.MAX_BYTES:actions_row.append('junk-trash')
             body += '<tr><td>' + ('<label><input type="checkbox" name="item_' + str(uid) + '" value="1" data-actions="' + _mg_context316.e(' '.join(actions_row)) + '" aria-label="Seleziona messaggio ' + _mg_context316.e((title or str(uid))[:120]) + '"></label>' if (enabled or (junk and not restricted and uid not in queued403)) else '—') + '</td><td><strong>' + _mg_context316.e(title or '(Oggetto non disponibile)') + '</strong><br>' + _mg_context316.e(sender or 'Mittente non disponibile') + (' <a href="/training/preview?uid=' + str(uid) + '&amp;nonce=' + _mg_context316.e(nonce) + '">Anteprima testo</a>' if not stale420 and uid not in queued403 and 0 < size <= _mg_context316.MAX_BYTES else '') + '</td><td>' + _mg_context316.e(date) + '</td><td>' + _mg_context316.e(round(size / 1024, 1)) + ' KiB<br>' + _mg_context316.e(state403) + '</td></tr>'
         body += '</tbody></table></div>'
-        view420 = {'nonce': nonce, 'expires': _mg_context316.time.monotonic() + 900, 'account': aid, 'rev': a['rev'], 'folder': folder, 'validity': validity, 'uids': eligible, 'visible': [r[1] for r in rows], 'page': page_no}
+        view420 = {'nonce': nonce, 'expires': _mg_context316.time.monotonic() + 900, 'account': aid, 'rev': a['rev'], 'folder': folder, 'validity': validity, 'uids': eligible, 'visible': [r[1] for r in rows], 'page': page_no, 'per_page': size}
         view420['junk'] = junk
         view420['q'] = search
         view420['visible'] = [r[1] for r in rows if r[1] not in queued403]
@@ -576,17 +596,17 @@ def bind(_mg_context316):
             def action_button(pair):
                 value,label=pair
                 return '<button type="submit" data-bulk-action name="action" value="'+_mg_context316.e(value)+'"'+(' class="bulk-danger"' if value=='junk-trash' else '')+'>'+_mg_context316.e(label)+'</button>'
-            toolbar='<div class="bulk-toolbar" role="group" aria-label="Azioni sui messaggi"><div class="bulk-selection"><label hidden><input type="checkbox" data-master> Seleziona tutti (pagina)</label><span id="training-count" data-count role="status" aria-live="polite">Seleziona i messaggi</span></div><div class="bulk-buttons">'+''.join(action_button(pair) for pair in primary)+'</div>'
+            toolbar='<div class="bulk-toolbar" role="group" aria-label="Azioni sui messaggi"><div class="bulk-selection"><label hidden><input type="checkbox" data-master> Seleziona fino a 50 (pagina)</label><span id="training-count" data-count role="status" aria-live="polite">Seleziona i messaggi</span></div><div class="bulk-buttons">'+''.join(action_button(pair) for pair in primary)+'</div>'
             if other:toolbar+='<details><summary>Altre azioni</summary><div class="bulk-buttons">'+''.join(action_button(pair) for pair in other)+'</div><p class="tiny muted">Le regole di dominio valgono per tutti i mittenti del dominio esatto.</p></details>'
             toolbar+='<label><input type="checkbox" name="confirm" value="1" required> Confermo l’azione scelta</label><p class="tiny muted">Seleziona prima i messaggi, poi conferma e premi un’azione compatibile. Il cestino non elimina definitivamente. La whitelist è subordinata all’autenticazione e alla politica antivirus.</p></div>'
             body=body[:toolbar_pos]+toolbar+body[toolbar_pos:]
         else:
             body=body[:toolbar_pos]+'<p>Nessun messaggio disponibile per questa operazione.</p>'+body[toolbar_pos:]
 
-        body += '<p><a class="btn secondary" href="/training?'+_mg_context316.e(_mg_context316.urllib.parse.urlencode({'id':aid,'folder':folder,'page':page_no,'q':search,'refresh':'1'}))+'">Aggiorna dal provider</a></p>'
+        body += '<p><a class="btn secondary" href="/training?'+_mg_context316.e(_mg_context316.urllib.parse.urlencode({'id':aid,'folder':folder,'page':page_no,'per_page':size,'q':search,'refresh':'1'}))+'">Aggiorna dal provider</a></p>'
         def nav(p, label):
-            return '<a class="btn" href="/training?' + _mg_context316.e(_mg_context316.urllib.parse.urlencode({'id': aid, 'folder': folder, 'page': p, **({'q': search} if search else {})})) + '">' + label + '</a>'
-        body += '</form><div class="toolbar">' + (nav(page_no - 1, 'Più recenti') if page_no > 1 else '') + (nav(page_no + 1, 'Più vecchi') if total > page_no * _mg_context316.MANUAL_LIMIT else '') + '</div><p class="tiny muted">La paginazione segue la numerazione corrente IMAP; durante nuove consegne può cambiare. L’azione verifica UIDVALIDITY e UID reali. I messaggi oltre 25 MiB sono esclusi dall’addestramento e dallo spostamento verificato nel cestino; il solo ripristino resta disponibile nei limiti del provider.</p></section>'
+            return '<a class="btn" href="/training?' + _mg_context316.e(_mg_context316.urllib.parse.urlencode({'id': aid, 'folder': folder, 'page': p, 'per_page': size, **({'q': search} if search else {})})) + '">' + label + '</a>'
+        body += '</form><div class="toolbar">' + (nav(page_no - 1, 'Più recenti') if page_no > 1 else '') + (nav(page_no + 1, 'Più vecchi') if total > page_no * size else '') + '</div><p class="tiny muted">La paginazione segue la numerazione corrente IMAP; durante nuove consegne può cambiare. L’azione verifica UIDVALIDITY e UID reali. I messaggi oltre 25 MiB sono esclusi dall’addestramento e dallo spostamento verificato nel cestino; il solo ripristino resta disponibile nei limiti del provider.</p></section>'
         return _mg_context316.console_page('Spam e addestramento', 'Classifica direttamente i messaggi della tua posta.', body, message)
     _mg_context316.training_page = training_page
 
@@ -628,7 +648,7 @@ def bind(_mg_context316):
                             break
                     except (ValueError, TypeError, LookupError, UnicodeError):
                         continue
-        back = '/training?' + _mg_context316.urllib.parse.urlencode({'id': f['account'], 'folder': f['folder'], 'page': f['page']})
+        back = '/training?' + _mg_context316.urllib.parse.urlencode({'id': f['account'], 'folder': f['folder'], 'page': f['page'], 'per_page': f.get('per_page',100), 'q': f.get('q','')})
         if f.get('q'):
             back += '&' + _mg_context316.urllib.parse.urlencode({'q':f['q']})
         body = '<section><p><a class="btn" href="' + _mg_context316.e(back) + '">Torna alla cartella</a></p><h2>' + _mg_context316.e(str(msg.get('Subject', ''))[:300] or '(Oggetto non disponibile)') + '</h2><p>' + _mg_context316.e(str(msg.get('From', ''))[:300]) + '</p><p class="muted">Solo testo semplice, massimo 4.000 caratteri. Si acquisiscono al massimo 512 KiB del messaggio; l’anteprima può essere parziale. Nessun link attivo, contenuto remoto o allegato aperto; nessuna modifica al messaggio.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit">' + _mg_context316.e(text or 'Anteprima testuale non disponibile.') + '</pre></section>'
