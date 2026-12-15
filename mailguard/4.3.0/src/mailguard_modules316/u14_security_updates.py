@@ -36,6 +36,19 @@ def bind(_mg_context316):
         return False
     _mg_context316.verify_totp = verify_totp
 
+    def full_status430():
+        path=_mg_context316.UPDATE_ROOT/'full-status430.json'
+        try:
+            st=path.lstat()
+        except FileNotFoundError:return {}
+        if not _mg_context316.stat.S_ISREG(st.st_mode) or st.st_uid!=0 or st.st_mode&0o022 or not 1<=st.st_size<=4096:
+            raise ValueError('Stato aggiornamento completo non valido')
+        data=_mg_context316.json.loads(path.read_text())
+        if not isinstance(data,dict) or data.get('phase') not in ('scheduled','downloading','installing','complete','failed'):
+            raise ValueError('Stato aggiornamento completo non valido')
+        return data
+    _mg_context316.full_status430=full_status430
+
     def update_page(message=''):
         body='<section><h2>Versione installata · '+_mg_context316.e(_mg_context316.VERSION)+'</h2><p>Un solo inventario: ultime tre copie riconosciute. I backup ordinari dei dati sono separati. Il rollback non modifica il database corrente o la posta remota.</p>'
         try:
@@ -64,7 +77,17 @@ def bind(_mg_context316):
             body+='<p class="warning">Inventario non disponibile. Da SSH esegui mailguard-backup lista per verificare il servizio.</p>'
         if (_mg_context316.STATE/'update-request.json').exists() or _mg_context316.maintenance():
             body+='<p role="status">Operazione in attesa o in corso. Ricarica la pagina dopo il completamento.</p>'
-        body+='<p>Per i pacchetti completi offline usa INSTALLA.sh da SSH. Non vengono eseguiti ZIP arbitrari con privilegi root. <a href="/">Torna alla panoramica</a></p></section>'
+        body+='</section><section><h2>Aggiornamento completo ufficiale</h2><p>Indica la versione pubblicata nella <a href="https://github.com/Graycius/IPTM/releases">pagina delle release GitHub</a>. Il server scarica soltanto dal repository ufficiale tramite HTTPS, verifica il digest e applica il pacchetto completo. Nessun URL, ZIP arbitrario o SHA da inserire.</p>'
+        try:
+            full=full_status430()
+            if full:body+='<p role="status">'+_mg_context316.e(str(full.get('version',''))[:20])+' · '+_mg_context316.e(str(full.get('message',''))[:300])+'</p>'
+            busy=full.get('phase') in ('scheduled','downloading','installing') or _mg_context316.maintenance() or (_mg_context316.STATE/'update-request.json').exists()
+            if not busy:
+                body+='<form method="post" action="/updates">'+_mg_context316.csrf()+'<label>Versione da installare<input name="version" placeholder="4.3.1" maxlength="11" pattern="[0-9]+[.][0-9]+[.][0-9]+" required></label><label><input type="checkbox" name="confirm" value="1" required> Confermo download e installazione dal repository ufficiale; la coda manuale è in pausa.</label><button name="action" value="official430">Verifica e installa</button></form>'
+            else:body+='<p role="status">Aggiornamento in corso; ricarica questa pagina.</p>'
+        except (OSError,ValueError,TypeError):
+            body+='<p class="warning">Stato aggiornamento non disponibile: verifica da SSH.</p>'
+        body+='<p>Per installazione completamente offline resta disponibile INSTALLA.sh da SSH. <a href="/">Torna alla panoramica</a></p></section>'
         return _mg_context316.console_page('Aggiornamenti software','Aggiornamenti e copie di ripristino',body,message)
     _mg_context316.update_page = update_page
 
@@ -94,13 +117,19 @@ def bind(_mg_context316):
     _mg_context316.multipart = multipart
 
     def enqueue_update(d, package=None):
-        if package is not None or set(d)-{'csrf','action','copy','confirm'} or d.get('confirm')!=['1']:
+        if package is not None or set(d)-{'csrf','action','copy','confirm','version'} or d.get('confirm')!=['1']:
             raise ValueError('Usa un pacchetto ufficiale predisposto da root; conferma richiesta')
         action=_mg_context316.field(d,'action',20)
-        if action not in ('rollback410','prune410','install410'):
+        if action not in ('rollback410','prune410','install410','official430'):
             raise ValueError('Azione non disponibile: usa INSTALLA.sh da SSH')
         request={'action':action}
-        if action=='rollback410':
+        if action=='official430':
+            version=_mg_context316.field(d,'version',11)
+            if 'copy' in d or not _mg_context316.re.fullmatch(r'(?:[1-9][0-9]{0,2}|0)\.(?:[1-9][0-9]{0,2}|0)\.(?:[1-9][0-9]{0,2}|0)',version) or tuple(map(int,version.split('.')))<=tuple(map(int,_mg_context316.VERSION.split('.'))):
+                raise ValueError('Versione ufficiale non valida o non successiva')
+            request['version']=version
+        elif 'version' in d:raise ValueError('Campo inatteso')
+        elif action=='rollback410':
             ident=_mg_context316.field(d,'copy',100)
             if not _mg_context316.re.fullmatch(r'mailguard-pre-[0-9]{3}-[0-9]{8}-[0-9]{6}-[0-9]{6}',ident):
                 raise ValueError('Copia non valida')
@@ -108,7 +137,7 @@ def bind(_mg_context316):
         elif 'copy' in d:raise ValueError('Campo inatteso')
         with _mg_context316.AUTH_LOCK:
             target=_mg_context316.STATE/'update-request.json'
-            if _mg_context316.maintenance() or target.exists():
+            if _mg_context316.maintenance() or target.exists() or full_status430().get('phase') in ('scheduled','downloading','installing'):
                 raise ValueError('Operazione già in corso')
             fd,name=_mg_context316.tempfile.mkstemp(prefix='.backup410-',dir=_mg_context316.STATE)
             try:
