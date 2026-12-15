@@ -105,8 +105,37 @@ def main():
                 require(qr.first.is_checked() and qr.last.is_checked(),'quarantine select all')
                 require(q.locator('button[value=restore]').is_enabled() and q.locator('button[value=learn-spam]').is_disabled(),'quarantine mixed classification safety')
                 audit('quarantine desktop')
+                with m.db() as c:
+                    c.execute("INSERT INTO failed_messages(account,folder,validity,uid,created) VALUES(1,'INBOX',17,200,1)")
+                    c.execute("INSERT INTO failed_messages(account,folder,validity,uid,created) VALUES(1,'INBOX',17,201,2)")
+                    c.execute("INSERT INTO quarantine(account,folder,validity,uid,state) VALUES(1,'Spam',17,103,'Ripristinato · UID non noto')")
                 page.goto(url+'/diagnostics')
+                retry=page.locator('#retryform')
+                rr=page.locator('input[form=retryform][name^=item_]')
+                require(retry.is_visible() and rr.count()==2,'diagnostic selection present')
+                retry.locator('[data-master]').check()
+                require(rr.first.is_checked() and rr.last.is_checked(),'diagnostic master selects explicit rows')
+                require(retry.locator('input[name=selected]').get_attribute('value')=='1','no implicit whole-page retry')
+                require(retry.locator('button[value=retry]').is_enabled(),'diagnostic action ready')
+                legacy=page.locator('#legacybulk')
+                require(legacy.is_visible(),'legacy selection present')
+                legacy.locator('[data-master]').check()
+                require(legacy.locator('input[name^=legacy_]').first.is_checked(),'historical master works')
+                require(legacy.locator('button[value=legacy-review-bulk]').is_enabled(),'historical action above table')
                 audit('diagnostics desktop')
+                @contextlib.contextmanager
+                def fixture_mailbox(a):
+                    yield None
+                m.browse_mailbox=fixture_mailbox
+                m.folder_inventory=lambda client,junk:['INBOX','Archivio','Lavoro']
+                page.goto(url+'/folders?id=1')
+                folders=page.locator('form[data-bulk="folder_"]')
+                require(folders.is_visible() and folders.locator('input[name^=folder_]').count()==3,'folder selection present')
+                folders.locator('[data-master]').check()
+                require(all(x.is_checked() for x in folders.locator('input[name^=folder_]').all()),'folder master checks every row')
+                require(folders.locator('button[value=save]').is_enabled(),'save visible and available')
+                audit('folders desktop')
+                require(not errors,'no JS runtime errors across bulk pages: '+repr(errors))
                 browser.close()
         finally:
             server.shutdown();server.server_close();th.join(5)
