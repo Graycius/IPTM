@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Actual candidate runtime checks, local SQLite and simulated IMAP only."""
+import argparse, contextlib, importlib.util, io, json, os, sqlite3, sys, tempfile, types, zipfile
+from pathlib import Path
+import build_402 as b
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'4.0.1'))
+legacy=types.ModuleType('legacy402')
+legacy.__file__=str(ROOT/'4.0.1'/'test_runtime_401.py')
+exec(compile(Path(legacy.__file__).read_text().replace('4.0.1','4.0.2'),legacy.__file__,'exec'),legacy.__dict__)
+RAW=b'From: Sender <sender@example.org>\r\nSubject: sample\r\n\r\nmessage\r\n'
+HEADER=RAW.split(b'\r\n\r\n',1)[0]+b'\r\n\r\n'
+def require(v,msg):
+    if not v: raise AssertionError(msg)
+def exercise(path):
+    m=legacy.load(path)
+    m.cipher=lambda:object()
+    m.av_mode=lambda:'off'
+    m.bayes_isolated=lambda:False
+    m.encrypt=lambda v:'enc:v1:'+v
+    m.decrypt=lambda v:v.removeprefix('enc:v1:')
+    m.memory_available=lambda:True
+    m.restricted_account=lambda a:False
+    m.campaign_identity=lambda a:'00'*32
+    m.move_fingerprint=lambda a,raw:'ab'*32
+    m.init()
+    with m.db() as c:
+        c.execute("INSERT INTO accounts(label,host,username,auth,secret,client_id,client_secret,folder,threshold,online,history,enabled,active,rev) VALUES('Test','imap.example.org','u@example.org','password','enc:v1:old','','','Spam',8,1,1,0,0,10)")
+    def sql(q,p=()):
+        with m.db() as c:return c.execute(q,p).fetchall()
+    def account():return dict(sql('SELECT * FROM accounts WHERE id=1')[0])
+    class Fake:
+        def __init__(self):
+            self.folder='';self.pending=None;self.fail=False;self.present=True;self.moves=0
+        def list(self):
+            return ('OK',[b'(\\HasNoChildren \\Junk) "/" Spam',b'(\\HasNoChildren \\Trash) "/" Trash',b'(\\HasNoChildren) "/" INBOX'])
+        def select(self,name,readonly=False):
+            self.folder=name.strip('"')
+            return ('OK',[b'1'])
+        def response(self,name):
+            if name=='UIDVALIDITY':return (name,[b'17' if self.folder=='Spam' else b'19'])
+            if name=='UIDNEXT':return (name,[b'201'])
+            if name=='COPYUID':
+                old=self.pending;self.pending=None
+                return (name,[old])
+            return (name,[None])
+        def capability(self):return ('OK',[b'IMAP4rev1 MOVE UIDPLUS'])
+        def fetch(self,seq,query):
+            return ('OK',[(f'1 (UID 101 RFC822.SIZE {len(RAW)} BODY[HEADER.FIELDS (FROM SUBJECT DATE)]<0> {{{len(HEADER)}}}'.encode(),HEADER),b')'])
+        def uid(self,cmd,uid,*args):
+            if cmd=='FETCH':
+                return ('OK',[(f'1 (UID {uid} BODY[HEADER.FIELDS (FROM SUBJECT)]<0> {{{len(HEADER)}}}'.encode(),HEADER),b')']) if self.present else ('OK',[None])
+            if cmd=='MOVE':
+                require(self.folder=='Spam' and args[0].strip('"')=='Trash','MOVE destination')
+                require(bool(sql('SELECT 1 FROM move_intent WHERE account=1')),'journal before MOVE')
+                self.moves+=1;self.present=False
+                if self.fail:raise m.imaplib.IMAP4.abort('synthetic timeout after MOVE')
+                self.pending=b'19 101 201'
+                return ('OK',[b'MOVE done'])
+            raise AssertionError(cmd)
+    fake=Fake()
+    @contextlib.contextmanager
+    def mailbox(a):
+        yield fake
+    m.mailbox=mailbox
+    m.verify_junk=lambda client,a:17
+    m.message_size=lambda client,uid,cache:len(RAW)
+    m.fetch_full_verified=lambda client,uid,size:RAW
+    m.exact_uid_search=lambda client,first,last,limit:[101] if fake.present else []
+    m.csrf=lambda:'<input name="csrf" value="test">'
+    # Verify actual rendered page and nonce-bound selection.
+    s={}
+    html=m.training_page(s,{'id':['1']}).decode()
+    require('Apri Spam del provider' in html and 'Ripristina in INBOX' in html and 'Sposta nel cestino' in html,'actual spam UI')
+    require(s['training_view']['folder']=='Spam' and s['training_view']['visible']==[101],'default provider spam and UID')
+    def form(action):return {'action':[action],'nonce':[s['training_view']['nonce']],'confirm':['1'],'item_101':['1'],'csrf':['test']}
+    wrong=form('junk-white');wrong['nonce']=['bad']
+    try:m.training_submit(s,wrong)
+    except ValueError:pass
+    else:raise AssertionError('stale nonce accepted')
+    require(not sql('SELECT * FROM professional_lists'),'stale nonce mutation')
+    require(m.training_submit(s,form('junk-white'))=='lists','whitelist action')
+    require(sql('SELECT kind FROM professional_lists')[0][0]=='trusted','real list')
+    require(bool(sql('SELECT * FROM operational_lists')),'operational list')
+    m.training_page(s,{'id':['1']})
+    require(m.training_submit(s,form('junk-black-domain'))=='lists','blacklist domain')
+    require(len(sql('SELECT * FROM professional_lists'))==2,'per-address and domain lists')
+    m.training_page(s,{'id':['1']})
+    require(m.training_submit(s,form('junk-unwhite'))=='lists','remove whitelist')
+    require([r[0] for r in sql('SELECT kind FROM professional_lists')]==['blocked'],'remove exact rule')
+    m.training_page(s,{'id':['1']})
+    require(m.training_submit(s,form('junk-restore')),'restore batch')
+    task=sql('SELECT * FROM manual_tasks')[0]
+    p=json.loads(task['payload'])
+    require(task['kind']=='quarantine' and p['action']=='restore' and p['identity'][2:]==['Spam',17,101],'existing restore pipeline')
+    with m.db() as c:c.execute('DELETE FROM manual_tasks')
+    m.training_page(s,{'id':['1']})
+    require(m.training_submit(s,form('junk-trash')),'trash batch')
+    task=sql('SELECT * FROM manual_tasks')[0];p=json.loads(task['payload'])
+    require(task['kind']=='training' and p['action']=='junk-trash','queue route')
+    require('cestino' in m.junk_trash_v402(p),'trash execution')
+    require(fake.moves==1 and not sql('SELECT * FROM move_intent'),'successful MOVE journal cleared')
+    require(sql('SELECT state FROM quarantine')[0][0]=='Nel cestino','trash state')
+    require(account()['enabled']==0 and account()['active']==0,'paused state preserved')
+    # Timeout after MOVE retains durable evidence, no automatic repetition.
+    with m.db() as c:
+        c.execute('DELETE FROM manual_tasks')
+        c.execute("UPDATE quarantine SET state='Disponibile'")
+    fake.present=True;fake.fail=True
+    try:m.junk_trash_v402(p)
+    except m.imaplib.IMAP4.abort:pass
+    else:raise AssertionError('timeout ignored')
+    require(fake.moves==2 and sql('SELECT kind FROM move_intent')[0][0]=='trash','uncertain MOVE journal')
+    require(bool(sql('SELECT * FROM professional_move_evidence')),'reconciliation evidence')
+    try:m.junk_trash_v402(p)
+    except ValueError:pass
+    else:raise AssertionError('uncertain MOVE retried')
+    require(fake.moves==2,'never repeated')
+    print(path.parent.name+': provider spam UI, list mutations, queue and trash journal verified',flush=True)
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--package',type=Path,required=True)
+    args=parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix='mg402-runtime-') as td:
+        with zipfile.ZipFile(args.package) as z:
+            code=z.read('mailguard.py');mods=z.read('mailguard_modules316.zip')
+        for mode in ('monolithic','modular'):
+            root=Path(td)/mode;root.mkdir();path=root/'mailguard.py';path.write_bytes(code)
+            if mode=='modular':(root/'mailguard_modules316.zip').write_bytes(mods)
+            exercise(path)
+if __name__=='__main__':main()
