@@ -140,9 +140,13 @@ def exercise(path):
         def writer():
             with m.LOCK.shared():held.set();done.wait(10)
         worker=threading.Thread(target=writer,daemon=True);worker.start();require(held.wait(3),'shared policy held')
-        try:require(call('POST','/training',form)[0]==409,'fast contention refusal')
+        try:require(call('POST','/training',form)[0]==303,'fast contention queues authorization')
         finally:done.set();worker.join(3)
-        require(not sql('SELECT * FROM professional_lists'),'busy refusal has no mutation')
+        require(not sql('SELECT * FROM professional_lists'),'busy submission has no immediate mutation')
+        require(json.loads(sql('SELECT payload FROM manual_tasks')[0][0])['action']=='junk-deferred','busy submission durably queued')
+        with m.db() as c:c.execute('DELETE FROM manual_tasks')
+        require(call('GET','/training?id=1&folder=Spam&q=sender')[0]==200,'refresh after queued submission')
+        form['nonce']=session['training_view']['nonce']
         status,location,_=call('POST','/training',form)
         require(status==303 and location=='/training?id=1&folder=Spam&page=1&q=sender','whitelist POST redirects to same search')
         require(sql('SELECT kind FROM professional_lists')[0][0]=='trusted','real HTTP committed whitelist')
