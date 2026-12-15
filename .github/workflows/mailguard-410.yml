@@ -1,0 +1,84 @@
+name: Verify and publish MailGuard 4.1.0
+on:
+  push:
+    branches: [mailguard-410-consolidation, main]
+    paths: ['mailguard/4.1.0/**', '.github/workflows/mailguard-410.yml']
+permissions:
+  contents: write
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/mailguard-410-consolidation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build exact runtime
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.1.0/build_410.py --base-package mailguard/4.0.3/MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip --out /tmp/mg410
+      - name: Existing runtime regression (monolithic and modular)
+        run: |
+          set -euo pipefail
+          sed 's/4\.0\.1/4.1.0/g' mailguard/4.0.1/test_runtime_401.py > /tmp/test_runtime_410_regression.py
+          PYTHONPATH="$PWD/mailguard/4.0.1" python3 /tmp/test_runtime_410_regression.py --package /tmp/mg410/MailGuard_Rspamd_4.1.0_UPDATE_SSH.zip
+      - name: Provider spam integration and real HTTP browser flow
+        run: python3 mailguard/4.1.0/test_spam_410.py --package /tmp/mg410/MailGuard_Rspamd_4.1.0_UPDATE_SSH.zip
+      - name: IMAP metadata and policy regression
+        run: python3 mailguard/4.1.0/test_hardening_410.py --package /tmp/mg410/MailGuard_Rspamd_4.1.0_UPDATE_SSH.zip
+      - name: Verify installer and root worker
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.1.0/install_410.py --verify-only --base-package mailguard/4.0.3/MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip --package /tmp/mg410/MailGuard_Rspamd_4.1.0_UPDATE_SSH.zip
+          sudo -n python3 mailguard/4.1.0/test_deployment_410.py mailguard/4.0.1/MailGuard_Rspamd_4.0.1_UPDATE_SSH.zip mailguard/4.0.2/MailGuard_Rspamd_4.0.2_UPDATE_SSH.zip mailguard/4.0.3/MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip /tmp/mg410/MailGuard_Rspamd_4.1.0_UPDATE_SSH.zip
+      - name: Assemble verified offline update
+        run: |
+          set -euo pipefail
+          dest=mailguard/4.1.0
+          cp /tmp/mg410/MailGuard_Rspamd_4.1.0*.zip "$dest/"
+          mkdir /tmp/mg410-completo
+          cp "$dest"/{build_410.py,backup_admin.py,install_410.py,update_worker.py,INSTALLA.sh,README.md,MailGuard_Rspamd_4.1.0_UPDATE_SSH.zip} /tmp/mg410-completo/
+          cp mailguard/4.0.1/install_401.py /tmp/mg410-completo/
+          cp mailguard/4.0.3/MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip /tmp/mg410-completo/BASE_403.zip
+          bash -n /tmp/mg410-completo/INSTALLA.sh
+          (cd /tmp/mg410-completo && python3 install_410.py --verify-only)
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          root=Path('/tmp/mg410-completo')
+          dest=Path('mailguard/4.1.0/MailGuard_Rspamd_4.1.0_AGGIORNAMENTO_COMPLETO.zip')
+          with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
+              for p in sorted(root.iterdir()):
+                  if p.is_file(): z.write(p,p.name)
+          with zipfile.ZipFile(dest) as z:
+              assert z.testzip() is None
+              assert z.read('MailGuard_Rspamd_4.1.0_UPDATE_SSH.zip')==(root/'MailGuard_Rspamd_4.1.0_UPDATE_SSH.zip').read_bytes()
+          PY
+          (cd "$dest" && sha256sum MailGuard_Rspamd_4.1.0*.zip > RELEASE_SHA256SUMS.txt && sha256sum -c RELEASE_SHA256SUMS.txt)
+      - name: Commit only verified archives
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add mailguard/4.1.0/*.zip mailguard/4.1.0/RELEASE_SHA256SUMS.txt
+          if ! git diff --cached --quiet; then
+            git commit -m "Commit verified MailGuard 4.1.0 packages"
+            git push origin HEAD:mailguard-410-consolidation
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MailGuard-4.1.0
+          path: mailguard/4.1.0/
+          if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Publish verified packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd mailguard/4.1.0
+          sha256sum -c RELEASE_SHA256SUMS.txt
+          gh release create mailguard-v4.1.0 MailGuard_Rspamd_4.1.0*.zip RELEASE_SHA256SUMS.txt --target "$GITHUB_SHA" --title "MailGuard 4.1.0 — Consolidamento" --prerelease --notes-file README.md
