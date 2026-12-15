@@ -516,8 +516,8 @@ def bind(_mg_context316):
 
     def ai_protection_toggle_v441(d):
         if set(d)!={'csrf','action'} or d.get('action') not in (['enable-ai'],['disable-ai']):raise ValueError('Azione non valida')
-        _mg_context316.manual_guard()
         enabled=d['action']==['enable-ai']
+        if _mg_context316.maintenance() or (_mg_context316.STATE/'update-request.json').exists():raise ValueError('Aggiornamento in corso')
         with _mg_context316.AUTH_LOCK:
             with _mg_context316.db() as c:
                 c.execute('BEGIN IMMEDIATE')
