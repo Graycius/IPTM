@@ -848,6 +848,52 @@ def aflow(raw):
     return n,unanswered,dns,dns_unanswered
 
 
+def advisor_coverage(r):
+    """Explain absence of recommendations, including reports from older releases.
+
+    This is sample coverage, never proof that an area is healthy. A firewall
+    baseline alone is not a successful live observation. Unknown legacy metric
+    counts are not inferred from the number of loop iterations.
+    """
+    def count(k):
+        n=r.get(k,0)
+        return n if type(n) is int and n>=0 else 0
+    specs={
+        'firewall':(('firewall','journal','flow'),3),
+        'vpn':(('firewall','journal','flow'),3),
+        'iot':(('firewall','flow','isolated'),3),
+        'docker':(('firewall','flow','isolated'),3),
+        'dns':(('flow',),3), 'qos':(('qos',),3), 'ids':(('ids',),1),
+        'resources':(('memory','conntrack'),3),
+    }
+    names={'firewall':'Fotografie firewall','journal':'Journal kernel','flow':'Conntrack (flussi)',
+           'isolated':'Analizzatore isolato','qos':'Code tc','ids':'Suricata EVE',
+           'memory':'Memoria disponibile','conntrack':'Contatori Conntrack'}
+    areas=r.get('areas',[]);rows=[]
+    for area,(sources,minimum) in specs.items():
+        if area not in areas:
+            rows.append({'area':area,'state':'not_selected','sources':[]});continue
+        evidence=[]
+        for source in sources:
+            good=count(source+'_samples');bad=count(source+'_unavailable')
+            if source=='ids' and r.get('ids_sample') is True:good=max(good,1)
+            if source=='firewall' and r.get('firewall_baseline'):good=max(0,good-1)
+            unknown=source in ('memory','conntrack') and source+'_samples' not in r
+            # Firewall photos are taken once per five samples; do not require three photos.
+            required=1 if source in ('firewall','ids','isolated') else minimum
+            state='unknown' if unknown else 'missing' if not good else 'partial' if bad or good<required else 'sampled'
+            evidence.append({'name':names[source],'samples':good,'unavailable':bad,'state':state})
+        states={v['state'] for v in evidence}
+        state='sampled' if states=={'sampled'} else 'missing' if states=={'missing'} else 'partial'
+        if area=='iot' and count('neighbour_unavailable'):state='partial'
+        rows.append({'area':area,'state':state,'sources':evidence})
+    selected=[v for v in rows if v['state']!='not_selected']
+    complete=bool(selected) and all(v['state']=='sampled' for v in selected) and not count('partial_samples') and not r.get('firewall_baseline')
+    return {'areas':rows,'coverage_ok':complete,'selected':len(selected),
+            'sampled':sum(v['state']=='sampled' for v in selected),
+            'incomplete':sum(v['state']!='sampled' for v in selected)}
+
+
 def arecommend(report):
     rec=[];areas=report.get('areas',[])
     def add(area,level,title,evidence,action,route):
@@ -882,10 +928,10 @@ def arecommend(report):
     if report.get('qos_backlog_samples',0)>=3:add('qos','bassa','Code persistenti rilevate','Backlog non nullo in almeno tre campioni tc.','Controllare CAKE, latenza e rate effettivi prima di ricalibrare.','qos')
     if report.get('blacklist_events',0):add('firewall','alta','Traffico bloccato da liste IP',str(report['blacklist_events'])+' log osservati; conteggio limitato dal rate limit.','Solo informazione: blacklist e GeoIP non modificabili dall’Advisor.','security')
     if report.get('ids_alerts',0):add('ids','bassa','Alert Suricata presenti',str(report['ids_alerts'])+' alert nei campioni EVE periodici (copertura non completa)','Correlare con i log di CrowdSec e il traffico; non trasformare alert isolati in blocchi.','operations')
-    return rec[:24]
+    return sorted(rec,key=lambda x:{'alta':0,'media':1,'bassa':2}.get(x['confidence'],3))[:24]
 
 
-# 7.0.27: bounded, read-only collection and a privilege-separated policy analyzer.
+# 7.0.28: bounded, read-only collection and a privilege-separated policy analyzer.
 # Only single IPv4 address hash:ip/net sets are probed, without dumping members.
 def sample_ipsets(raw,scenarios,draft=''):
     from command_transport import capture
@@ -1011,8 +1057,14 @@ def observe():
     try:
         while time.monotonic()<deadline:
             m=metrics();r['samples']+=1;flows=None;mapping={}
-            if m.get('available_mb',9999)<256:r['lowmem_samples']+=1
-            if m.get('conntrack_max',0)>0:r['ct_peak_pct']=max(r['ct_peak_pct'],round(100*m.get('conntrack_count',0)/m['conntrack_max'],1))
+            if 'available_mb' in m:
+                r['memory_samples']=r.get('memory_samples',0)+1
+                if m['available_mb']<256:r['lowmem_samples']+=1
+            else:r['memory_unavailable']=r.get('memory_unavailable',0)+1
+            if m.get('conntrack_max',0)>0 and 'conntrack_count' in m:
+                r['conntrack_samples']=r.get('conntrack_samples',0)+1
+                r['ct_peak_pct']=max(r['ct_peak_pct'],round(100*m['conntrack_count']/m['conntrack_max'],1))
+            else:r['conntrack_unavailable']=r.get('conntrack_unavailable',0)+1
             if set(r['areas'])&{'vpn','iot','dns','resources','firewall','docker'}:
                 mode,raw=kernel_data()
                 if mode in ('kernel','netlink'):
@@ -1076,7 +1128,7 @@ def observe():
             r['blacklist_events']=sum(n for k,n in r['blocks'].items() if k.startswith('blacklist|'))
             r['updated']=int(time.time());r['recommendations']=arecommend(r);asave('report.json',r)
             time.sleep(max(0,min(60,deadline-time.monotonic())))
-        r['status']='complete' if (r['flow_samples'] or r['journal_samples'] or r['firewall_samples'] or r['qos_samples'] or r.get('ids_sample')) else 'error'
+        r['status']='complete' if report_has_evidence(r) else 'error'
     except Exception:r['status']='error';r['diagnostic']='Raccolta interrotta da errore; verificare disponibilità delle sorgenti e risorse.'
     r['updated']=int(time.time());r['recommendations']=arecommend(r);asave('report.json',r)
 
@@ -1607,7 +1659,7 @@ def require_no_browser_upload():
 
 
 def report_has_evidence(r):
-    return any(type(r.get(k))==int and r[k]>0 for k in ('flow_samples','journal_samples','firewall_samples','qos_samples','ids_samples')) or r.get('ids_sample') is True
+    return any(type(r.get(k))==int and r[k]>0 for k in ('flow_samples','journal_samples','firewall_samples','qos_samples','ids_samples','memory_samples','conntrack_samples')) or r.get('ids_sample') is True
 
 
 def upload_model(op,d):
@@ -1684,7 +1736,7 @@ def _advisor_main(op):
         c=aconfig(aload('config.json') or DEFAULT);r=aload('report.json');a=aload('ai.json')
         for item,unit in ((r,'iptm-advisor'),(a,'iptm-advisor-ai')):
             if item.get('status') in ('queued','running') and not aactive(unit):item['status']='interrupted'
-        summary=preview_summary(c,r);return {'ok':True,'config':c,'report':r,'ai':a,'simulation':aload('simulation.json'),'download':download,'download_active':download_active,'upload':browser_upload_status(),'preview':summary,'preview_digest':preview_digest(c,summary),'test_digest':preview_digest(c,preview_summary(c,r,True)),'keys':sorted(k for k in aload('keys.json') if k in PROVIDERS),'custom_key_present':bool(custom_key(c)),'config_backup_at':aload('config-backup.json').get('created',0),'hardware':metrics(),'ollama_installed':bool(shutil.which('ollama')),'llama_installed':bool(shutil.which('llama-server')),'local':dict(local_inventory(),active=aactive(LOCAL_UNIT),state=aload('local-state.json'),bundled=bundled_runtime_info())}
+        summary=preview_summary(c,r);return {'ok':True,'config':c,'report':r,'coverage':advisor_coverage(r),'ai':a,'simulation':aload('simulation.json'),'download':download,'download_active':download_active,'upload':browser_upload_status(),'preview':summary,'preview_digest':preview_digest(c,summary),'test_digest':preview_digest(c,preview_summary(c,r,True)),'keys':sorted(k for k in aload('keys.json') if k in PROVIDERS),'custom_key_present':bool(custom_key(c)),'config_backup_at':aload('config-backup.json').get('created',0),'hardware':metrics(),'ollama_installed':bool(shutil.which('ollama')),'llama_installed':bool(shutil.which('llama-server')),'local':dict(local_inventory(),active=aactive(LOCAL_UNIT),state=aload('local-state.json'),bundled=bundled_runtime_info())}
     with domain_lock(ADIR/'control.lock',nonblocking=True):
         if op=='key':
             if aactive('iptm-advisor-ai'):raise ValueError('Richiesta IA in corso')
@@ -1806,7 +1858,7 @@ def _advisor_main(op):
         if op=='start':
             if aactive(LOCAL_UNIT):raise ValueError('Arrestare prima il motore locale gestito per preservare le risorse del gateway')
             if set(d)!= {'hours','areas'} or type(d['hours'])!=int or d['hours'] not in DURATIONS or not isinstance(d['areas'],list) or not d['areas'] or len(d['areas'])>len(AREAS) or any(x not in AREAS for x in d['areas']):raise ValueError('Durata o ambiti non validi')
-            r={k:0 for k in ('samples','flow_samples','journal_samples','partial_samples','flow_mean','flow_peak','flow_anomalies','dns_bad_samples','ct_peak_pct','lowmem_samples','qos_samples','qos_backlog_samples','blacklist_events','firewall_samples','ids_alerts')}
+            r={k:0 for k in ('samples','flow_samples','journal_samples','partial_samples','flow_mean','flow_peak','flow_anomalies','dns_bad_samples','ct_peak_pct','lowmem_samples','qos_samples','qos_backlog_samples','blacklist_events','firewall_samples','ids_alerts','memory_samples','memory_unavailable','conntrack_samples','conntrack_unavailable')}
             r.update(status='queued',started=int(time.time()),hours=d['hours'],areas=list(dict.fromkeys(d['areas'])),blocks={},vpn_destinations={},recommendations=[])
             if set(r['areas'])&{'firewall','docker','iot','vpn'}:
                 st,raw=bounded_output(['/usr/sbin/iptables-save','-c'],524288,5)
