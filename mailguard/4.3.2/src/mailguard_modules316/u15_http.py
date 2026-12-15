@@ -238,7 +238,7 @@ def bind(_mg_context316):
                 return
             if self.path.partition('?')[0] == '/diagnostics':
                 try:
-                    q = _mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=3)
+                    q = _mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=5)
                     self.reply(200, _mg_context316.diagnostics_page(q.get('live') == ['1'], _mg_context316.diagnostic_page_number(q), s.pop('diagnostics_notice',''), query=q, session=s))
                 except (ValueError, TypeError):
                     self.reply(400, _mg_context316.console_page('Diagnostica', 'Pagina non valida.', '<p><a href="/diagnostics">Riprova</a></p>'))
