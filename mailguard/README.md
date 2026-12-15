@@ -1,13 +1,13 @@
-# MailGuard — versione corrente 4.3.8
+# MailGuard — versione corrente 4.4.0
 
-**Prerelease pubblicata e collaudata automaticamente.** Aggiornamento cumulativo per installazioni ufficiali 4.0.1–4.3.7 (4.0.1, 4.0.2, 4.0.3, 4.1.0, 4.1.1, 4.2.0, 4.3.0–4.3.7). Non è un installatore autonomo per un host pulito. Non modifica IPTM né i servizi Rspamd, Redis, CrowdSec e Suricata.
+**Prerelease pubblicata e collaudata automaticamente.** Aggiornamento cumulativo per installazioni ufficiali 4.0.1–4.3.8 (4.0.1, 4.0.2, 4.0.3, 4.1.0, 4.1.1, 4.2.0, 4.3.0–4.3.8). Non è un installatore autonomo per un host pulito. Non modifica IPTM né i servizi Rspamd, Redis, CrowdSec e Suricata.
 
 ## Download
 
-- [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.3.8/MailGuard_Rspamd_4.3.8_AGGIORNAMENTO_COMPLETO.zip)
-- [Runtime SSH](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.3.8/MailGuard_Rspamd_4.3.8_UPDATE_SSH.zip)
-- [Sorgenti](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.3.8/MailGuard_Rspamd_4.3.8_SOURCE.zip)
-- [Impronte SHA-256](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.3.8/RELEASE_SHA256SUMS.txt)
+- [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.0/MailGuard_Rspamd_4.4.0_AGGIORNAMENTO_COMPLETO.zip)
+- [Runtime SSH](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.0/MailGuard_Rspamd_4.4.0_UPDATE_SSH.zip)
+- [Sorgenti](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.0/MailGuard_Rspamd_4.4.0_SOURCE.zip)
+- [Impronte SHA-256](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.0/RELEASE_SHA256SUMS.txt)
 
 ## Aggiornamento automatico da SSH
 
@@ -17,7 +17,7 @@ Mettere in pausa la coda manuale e verificare che non vi siano operazioni in cor
 cd /root
 bash <<'BASH'
 set -euo pipefail
-VERSION=4.3.8
+VERSION=4.4.0
 BASE="https://github.com/Graycius/IPTM/releases/download/mailguard-v$VERSION"
 PKG="MailGuard_Rspamd_${VERSION}_AGGIORNAMENTO_COMPLETO.zip"
 TMP=$(mktemp -d)
@@ -30,7 +30,7 @@ test -s verifica.txt
 sha256sum -c verifica.txt
 python3 -m zipfile -e "$PKG" setup
 cd setup
-python3 install_438.py --verify-only
+python3 install_440.py --verify-only
 bash INSTALLA.sh
 grep '^VERSION =' /opt/iptm-mailguard/mailguard.py
 systemctl is-active iptm-mailguard.service
@@ -58,13 +58,17 @@ Il passaggio da 4.3.6 può conservare un lotto cestino pendente soltanto se evid
 
 Con coda manuale non sospesa, il worker tenta il recupero a intervalli di 60 secondi, una casella per turno. Gli apprendimenti incerti coerenti sono isolati automaticamente: l'impronta e l'esito originale rimangono nel database, senza riaddestramento né dichiarazione di successo. I MOVE sono verificati in sola lettura. I lotti interrotti recuperabili sono liberati se non restano intenti incerti, la casella è in pausa e la revisione coincide. Gli altri task continuano; il filtro non viene riattivato. Non è necessario aprire Diagnostica per ogni evento recuperabile. Esiti realmente non dimostrabili o evidenze incoerenti restano da verificare. L'installer dalla 4.3.7 conserva anche gli intenti Bayes validi non ancora archiviati.
 
+## Analisi intelligente
+
+La pagina Analisi intelligente offre un'istantanea nativa dei contatori locali, con proposte e indicatori di feedback. Rspamd e recupero deterministico restano invariati. Seconda opinione opzionale solo su esplicita richiesta, coda manuale libera e RAM sufficiente, con invio dei soli contatori aggregati al backend locale. IPTM (127.0.0.1:8080) richiede una credenziale systemd autorizzata; Ollama locale (11434) e API compatibile (8000) sono alternative. Non vengono avviati altri runtime da MailGuard. La [guida della versione](4.4.0/README.md#analisi-intelligente-440) descrive l'autorizzazione e la rotazione della credenziale. Nessuna classificazione generativa di singoli messaggi, nessuna modifica automatica da IA, nessuna stima certificata di falsi positivi o analisi storica. Collaudo con backend simulato; nessun benchmark sul DietPi reale.
+
 ## Verifiche e limiti
 
-- [Sorgente canonico](4.3.8/src/mailguard_modules316/) e [README incluso nella release](4.3.8/README.md).
-- [Pull request #48](https://github.com/Graycius/IPTM/pull/48), merge `e60ff0b040272a9c85f7eb73dc90be4224cc2907`.
-- [Collaudo automatico riuscito](https://github.com/Graycius/IPTM/actions/runs/49664370145), [pubblicazione e verifica archivi riuscite](https://github.com/Graycius/IPTM/actions/runs/49664594093).
-- [Report accessibilità](4.3.8/ACCESSIBILITY_438.json).
+- [Sorgente canonico](4.4.0/src/mailguard_modules316/) e [README incluso nella release](4.4.0/README.md).
+- [Pull request #50](https://github.com/Graycius/IPTM/pull/50), merge `db11720ba716ff024245e38d7535eb3640de3d92`.
+- [Collaudo automatico riuscito](https://github.com/Graycius/IPTM/actions/runs/49668933731), [pubblicazione e verifica archivi riuscite](https://github.com/Graycius/IPTM/actions/runs/49669204477).
+- [Report accessibilità](4.4.0/ACCESSIBILITY_440.json).
 
 I test di regressione, integrazione IMAP simulata, TLS/IMAP locale, installer, browser e accessibilità sono superati; non equivalgono a un benchmark su DietPi fisico, Gmail/PEC reali o a una certificazione WCAG. Lo stato degli alert CodeQL aperti deve essere verificato separatamente.
 
-**Precisazione sulla documentazione storica:** i paragrafi ereditati dalla 4.3.5 sul MOVE individuale descrivono il percorso precedente e il fallback, non il percorso Gmail multiplo della 4.3.8. Il divieto assoluto di aggiornamento con lotti multipli pendenti della 4.3.6 è stato sostituito dalle condizioni di compatibilità sopra descritte. I file e gli SHA della release pubblicata restano immutati.
+**Precisazione sulla documentazione storica:** i paragrafi ereditati dalla 4.3.5 sul MOVE individuale descrivono il percorso precedente e il fallback, non il percorso Gmail multiplo della 4.4.0. Il divieto assoluto di aggiornamento con lotti multipli pendenti della 4.3.6 è stato sostituito dalle condizioni di compatibilità sopra descritte. I file e gli SHA della release pubblicata restano immutati.
