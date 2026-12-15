@@ -1,0 +1,33 @@
+name: Verify MailGuard 4.0.2 candidate
+on:
+  push:
+    branches: [mailguard-4.0.2-spam-management]
+    paths: ['mailguard/4.0.2/**', '.github/workflows/mailguard-402.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build from exact 4.0.1 package
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.0.2/build_402.py --base-package mailguard/4.0.1/MailGuard_Rspamd_4.0.1_UPDATE_SSH.zip --out /tmp/mg402
+      - name: Existing runtime regression (monolithic and modular)
+        run: |
+          set -euo pipefail
+          sed 's/4\.0\.1/4.0.2/g' mailguard/4.0.1/test_runtime_401.py > /tmp/test_runtime_402_regression.py
+          PYTHONPATH="$PWD/mailguard/4.0.1" python3 /tmp/test_runtime_402_regression.py --package /tmp/mg402/MailGuard_4.0.2_CANDIDATE_RUNTIME.zip
+      - name: Provider spam integration (simulated IMAP)
+        run: python3 mailguard/4.0.2/test_runtime_402.py --package /tmp/mg402/MailGuard_4.0.2_CANDIDATE_RUNTIME.zip
+      - name: Record package hashes
+        run: |
+          cd /tmp/mg402
+          sha256sum *.zip > SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MailGuard-4.0.2-candidate
+          path: /tmp/mg402/
+          if-no-files-found: error
