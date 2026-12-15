@@ -201,9 +201,9 @@ def bind(_mg_context316):
             raise ValueError('Mittente ambiguo o non valido')
         return domain if domain_only else addr
 
-    def junk_trash_folder_v402(client):
+    def junk_trash_folder_v402(client, listing=None):
         candidates = set()
-        for row in _mg_context316.ok(client.list()):
+        for row in (_mg_context316.ok(client.list()) if listing is None else listing):
             if not isinstance(row, bytes) or len(row)>4096:
                 continue
             m = _mg_context316.re.fullmatch(rb'\(([^)]*)\) (?:(?:"(?:[^"\\]|\\.)*")|NIL) (.+)', row)
@@ -396,15 +396,14 @@ def bind(_mg_context316):
                 caps = b' '.join(_mg_context316.ok(client.capability())).upper().split()
                 if b'MOVE' not in caps:
                     raise ValueError('MOVE non supportato')
-                target = _mg_context316.junk_trash_folder_v402(client)
+                listing = _mg_context316.ok(client.list())
+                target = _mg_context316.junk_trash_folder_v402(client,listing)
                 if target.casefold() in (folder.casefold(), 'inbox'):
                     raise ValueError('Cestino IMAP non valido')
                 _mg_context316.ok(client.select(_mg_context316.quote(target), readonly=True))
                 tv = _mg_context316.response_int(client, 'UIDVALIDITY')
                 floor = _mg_context316.response_int(client, 'UIDNEXT')
-                _mg_context316.verify_junk(client, a)
-                _mg_context316.ok(client.select(_mg_context316.quote(folder), readonly=False))
-                if _mg_context316.response_int(client, 'UIDVALIDITY') != validity:
+                if _mg_context316.verify_junk(client,a,readonly=False,listing=listing) != validity:
                     raise ValueError('UIDVALIDITY cambiata')
                 if not _mg_context316.exact_uid_search(client,uid,uid,1):
                     raise ValueError('Cestino: sorgente assente prima del MOVE; nessuno spostamento inviato')
