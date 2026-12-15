@@ -4,6 +4,7 @@ on:
     branches: ['release/iptm-7.0.27', main]
     paths:
       - 'IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip'
+      - '.github/workflows/iptm-727-import-publish.yml'
       - 'releases/IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip'
   pull_request:
     branches: [main]
@@ -32,6 +33,21 @@ jobs:
           set -euo pipefail
           git fetch origin main
           git merge-base --is-ancestor origin/main HEAD || { echo 'Branch needs a non-destructive merge from current main'; exit 1; }
+      - name: Recover immutable binary transfer if archive is not present
+        run: |
+          set -euo pipefail
+          outer=IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip
+          if test ! -f "$outer"; then
+            git fetch --no-tags origin refs/heads/transfer/iptm-7.0.27
+            transfer=19292b57b02736a8ae0813f7f1a1857151ac0381
+            test "$(git rev-parse FETCH_HEAD)" = "$transfer"
+            for n in $(seq -w 0 15); do
+              git show "$transfer:part-$n"
+            done > "$outer"
+          fi
+          test "$(stat -c %s "$outer")" = 8927049
+          test "$(git hash-object "$outer")" = 870cee58a4b7edd8f547e20db728c8d879f061cc
+          printf '%s  %s\n' ae74e6d0d4c61e6490c364345ce9275a7acde02d5d5b8aa60d2a9569111c1ef6 "$outer" | sha256sum -c -
       - name: Verify exact packages, import only managed IPTM paths
         run: |
           set -euo pipefail
@@ -39,7 +55,8 @@ jobs:
       - name: Commit only audited native files and release assets
         run: |
           set -euo pipefail
-          git add -A -- actions assets extensions loader modules runtime CHANGELOG.md native-manifest.json README.md IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip releases/IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip releases/IPTM_7.0.27_UPDATE_ATOM_N450.zip releases/IPTM_7.0.17_BRIDGE_DA_7.0.8.zip releases/IPTM_7.0.27_SHA256SUMS.txt
+          git add -A -- actions assets extensions loader modules runtime CHANGELOG.md native-manifest.json README.md releases/IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip releases/IPTM_7.0.27_UPDATE_ATOM_N450.zip releases/IPTM_7.0.17_BRIDGE_DA_7.0.8.zip releases/IPTM_7.0.27_SHA256SUMS.txt
+          if git ls-files --error-unmatch IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip >/dev/null 2>&1; then git add -u -- IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m 'Import exact audited IPTM 7.0.27 native source and release assets'
