@@ -47,8 +47,11 @@ def main():
                 page.goto(url+'/')
                 require(page.get_by_role('heading',name='Accedi al pannello').count()==1,'actual login page')
                 audit('login desktop')
-                page.locator('input[name=password]').fill(password);page.locator('button[type=submit],form button').first.click()
-                page.wait_for_url(url+'/')
+                page.locator('input[name=password]').fill(password)
+                with page.expect_response(lambda r:r.url==url+'/login' and r.request.method=='POST') as login:
+                    page.locator('form[action="/login"] button').click()
+                require(login.value.status==303,'browser login POST status '+str(login.value.status))
+                page.wait_for_url(url+'/',timeout=5000)
                 require(page.get_by_role('link',name='Spam e addestramento').count()==1,'authenticated navigation')
                 audit('dashboard desktop')
                 page.goto(url+'/training?id=1&folder=Spam')
