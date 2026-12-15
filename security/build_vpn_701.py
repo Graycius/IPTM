@@ -49,7 +49,7 @@ def main():
     native=b.zipbytes(data);b.validate_zip(native,'native-manifest.json')
     b.write('releases/'+NATIVE,native)
     for path in ('installer/setup/install.py','installer/setup/test_setup.py','installer/LEGGIMI.txt'):
-        raw=b.read(path).decode().replace('7.0.0',NEW)
+        raw=re.sub(r'(?<![0-9.])7\.0\.0(?![0-9.]|-RC)',NEW,b.read(path).decode())
         if path.endswith('/install.py'):
             raw,n=re.subn(r"(?m)^SHA='[0-9a-f]{64}'$",f"SHA='{b.sha(native)}'",raw)
             b.require(n==1,'setup digest anchor')
