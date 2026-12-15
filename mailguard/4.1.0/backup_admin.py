@@ -184,6 +184,7 @@ def install_tools():
     private(INSTALL_DIR,True)
     for name in ('backup_admin.py','install_401.py'):
         src=Path(__file__).with_name(name)
+        if name=='install_401.py' and not src.is_file():src=HERE.parent/'4.0.1'/name
         dst=INSTALL_DIR/name
         if dst.exists() or dst.is_symlink():private(dst)
         m.atom(dst,src.read_bytes(),type('Meta',(),{'st_mode':0o600,'st_uid':0,'st_gid':0})())
