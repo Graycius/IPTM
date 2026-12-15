@@ -53,10 +53,10 @@ def cleanup_guard():
     try:
         need(not m.conflict(),'Backup/aggiornamento concorrente')
         for p in (m.UPDATE/'maintenance',m.STATE/'maintenance-v317'):
-            try:fd=os.open(p,os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_WRONLY,0o644)
+            try:fd=os.open(p,os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_WRONLY,0o600)
             except FileExistsError:raise RuntimeError('Manutenzione concorrente: pulizia sospesa') from None
             try:
-                os.fchmod(fd,0o644);st=os.fstat(fd);markers.append((p,st.st_dev,st.st_ino))
+                os.fchmod(fd,0o600);st=os.fstat(fd);markers.append((p,st.st_dev,st.st_ino))
             finally:os.close(fd)
         need(not m.conflict(),'Backup/aggiornamento concorrente')
         yield
@@ -191,9 +191,9 @@ def runtime_deploy(source_version,target,payload,rollback=False):
     operation_status('preparing',source_version,target)
     try:
         for path in (m.UPDATE/'maintenance',m.STATE/'maintenance-v317'):
-            fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o644)
+            fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
             try:
-                os.fchmod(fd,0o644);st=os.fstat(fd);markers.append((path,st.st_dev,st.st_ino))
+                os.fchmod(fd,0o600);st=os.fstat(fd);markers.append((path,st.st_dev,st.st_ino))
             finally:os.close(fd)
         if watchdog:m.cmd('systemctl','stop',m.WATCHDOG_TIMER)
         if m.active(m.WATCHDOG_SERVICE):m.cmd('systemctl','stop',m.WATCHDOG_SERVICE)
