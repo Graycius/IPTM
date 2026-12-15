@@ -102,6 +102,10 @@ def main():
             check(health('4.1.0'),'preflight rejection safe')
             # Root worker consumes actual unprivileged request format, checks identity, executes allowlisted rollback.
             req=m.STATE/'update-request.json'
+            req.write_bytes(b'x'*2048);req.chmod(0o600)
+            reject(a.worker);check(not req.exists(),'oversized legacy request consumed safely')
+            req.symlink_to(m.DB)
+            reject(a.worker);check(not req.is_symlink() and m.DB.is_file(),'symlink rejected without modifying target')
             req.write_text(json.dumps({'action':'rollback410','copy':ident}));req.chmod(0o600)
             a.worker()
             check(not req.exists() and health(target),'web-worker rollback complete')
