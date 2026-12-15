@@ -472,7 +472,7 @@ def bind(_mg_context316):
 
     def advisor_auto_result_v441():
         import stat,os
-        path=_mg_context316.UPDATE/'advisor-result-v441.json'
+        path=_mg_context316.UPDATE_ROOT/'advisor-result-v441.json'
         try:
             fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
             try:
