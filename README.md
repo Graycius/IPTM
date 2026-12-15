@@ -1,39 +1,64 @@
 # IPTM — Firewall & QoS Manager
 
-## IPTM 7.0.27
-
-Candidato al collaudo controllato (Atom N450). [Release e download](https://github.com/Graycius/IPTM/releases/tag/v7.0.27) · [Documentazione](docs/releases/7.0.27.md). MailGuard e gli altri add-on non sono sostituiti dall'aggiornamento nativo.
-
-
 Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/VLAN, DNS e QoS CAKE/IFB.
 
-## Download — IPTM 7.0.0 / MailGuard 4.0.1
+## Versioni e download
 
-**MailGuard corrente: 4.0.1 (risorse fisse).** [Pacchetti e aggiornamento](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.0.1) · [Documentazione](mailguard/4.0.1/README.md). La versione 4.0.0 inclusa nello ZIP storico IPTM 7.0.0 è superata per MailGuard; usare l'aggiornamento separato 4.0.1. IPTM 7.0.0 invariato.
+| Componente | Versione | Stato |
+|---|---|---|
+| IPTM | **7.0.27** | Candidato verificato su GitHub, [PR #38](https://github.com/Graycius/IPTM/pull/38); non ancora pubblicato come release |
+| IPTM | 7.0.0 | [Release pubblicata e setup storico](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
+| MailGuard | **4.3.2** | [Release separata](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.3.2) · [Guida e aggiornamento SSH](https://github.com/Graycius/IPTM/blob/main/mailguard/4.3.2/README.md) |
+| Suricata | 8.0.8 Atom3 | [Setup dedicato](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
+| IoT Discovery | 1.0.2 | [Add-on opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
 
+### IPTM 7.0.27 — aggiornamenti
 
-Versioni numeriche finali, pubblicate come candidate al collaudo operativo. Add-on separati, non attivati automaticamente. [Perimetro e criteri per il rilascio stabile](docs/releases/7.0.0.md).
+Gli archivi seguenti sono disponibili direttamente dal commit verificato della PR #38. Non sono ancora asset di una GitHub Release v7.0.27.
 
-| Pacchetto | Download |
+| Pacchetto | Base di partenza | Download |
+|---|---|---|
+| Aggiornamento nativo | 7.0.17–7.0.26 | [ZIP](https://raw.githubusercontent.com/Graycius/IPTM/537d9b395769f19e16ceb54d2fda119dc67216f2/releases/IPTM_7.0.27_UPDATE_ATOM_N450.zip) |
+| Aggiornamento cumulativo | 7.0.8 | [ZIP](https://raw.githubusercontent.com/Graycius/IPTM/537d9b395769f19e16ceb54d2fda119dc67216f2/releases/IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip) |
+| Ponte 7.0.17 | 7.0.8 | [ZIP](https://raw.githubusercontent.com/Graycius/IPTM/537d9b395769f19e16ceb54d2fda119dc67216f2/releases/IPTM_7.0.17_BRIDGE_DA_7.0.8.zip) |
+| Impronte SHA-256 | Verifica esterna facoltativa | [Checksum](https://raw.githubusercontent.com/Graycius/IPTM/537d9b395769f19e16ceb54d2fda119dc67216f2/releases/IPTM_7.0.27_SHA256SUMS.txt) |
+
+[Documentazione 7.0.27](https://github.com/Graycius/IPTM/blob/537d9b395769f19e16ceb54d2fda119dc67216f2/docs/releases/7.0.27.md) · [Importazione CI](https://github.com/Graycius/IPTM/actions/runs/49642283830) · [Validazione CI](https://github.com/Graycius/IPTM/actions/runs/49642496076).
+
+Da 7.0.17–7.0.26: backup e console di emergenza, quindi caricare lo ZIP nativo nella pagina aggiornamenti IPTM. Da 7.0.8: estrarre il cumulativo e installare prima il ponte 7.0.17, poi il nativo 7.0.27. Non usare il setup per host pulito come aggiornamento. L'updater precedente può ancora richiedere l'impronta al primo passaggio.
+
+### Novità della 7.0.27
+
+- SHA-256 manuale facoltativo negli aggiornamenti web e da console, nei download/upload AI e nei percorsi Zapret interessati. Se fornito viene verificato; i controlli automatici di integrità restano attivi. HTTP senza checksum esterno non autentica il distributore e richiede conferma di provenienza.
+- Advisor con motore nativo, runtime locale llama.cpp per Atom N450, gestione modelli GGUF e binari alternativi; nessuna attivazione automatica delle integrazioni. Il binario è stato verificato in ambiente virtuale e sandbox; il collaudo fisico resta necessario. Il runtime incluso richiede GLIBC 2.38 o successiva (non disponibile su Debian 12 standard).
+- Aggiornamenti transazionali, recovery e gestione delle copie precedenti; nessuna modifica automatica alle policy firewall, WireGuard, DNS, QoS o blacklist.
+- Importazione e verifica CI completate: 129 componenti, 125 controlli sintattici e controllo dei parser nativi. Collaudi completi di sicurezza, accessibilità, blackout e stabilità sul gateway ancora aperti.
+
+### MailGuard 4.3.2
+
+Aggiornamento cumulativo autonomo dalla 4.0.1 alla 4.3.1 ufficiali, non un setup per host pulito. Limiti di risorse fissi, selezione immediata dei messaggi, paginazione configurabile 100–1000, preferenze persistenti e conservazione delle ultime tre copie valide. Nessun SHA manuale nel nuovo flusso ufficiale; verifica automatica tramite repository e HTTPS. MailGuard non viene aggiornato dal pacchetto nativo IPTM.
+
+[Pacchetti MailGuard 4.3.2](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.3.2) · [Istruzioni e Bash diretto](https://github.com/Graycius/IPTM/blob/main/mailguard/4.3.2/README.md).
+
+### Archivio 7.0.0 e installazione iniziale
+
+| Pacchetto storico | Download |
 |---|---|
-| Installer completo IPTM per host pulito | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_SETUP_COMPLETO.zip) |
-| Aggiornamento nativo da RC50.12 | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_UPDATE_DA_RC50.12.zip) |
-| Sorgenti e add-on | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_SORGENTI.zip) |
-| MailGuard 4.0.0 aggiornamento completo | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/MailGuard_Rspamd_4.0.0_AGGIORNAMENTO_COMPLETO.zip) |
-| MailGuard 4.0.0 runtime SSH | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/MailGuard_Rspamd_4.0.0_UPDATE_SSH.zip) |
-| Relay IoT Discovery 1.0.2 | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_IOT_DISCOVERY_1.0.2.run) |
-| Relay IoT Discovery ZIP | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_IOT_DISCOVERY_1.0.2.zip) |
-| Suricata 8.0.8 Atom3 — setup DietPi | [Download](https://github.com/Graycius/IPTM/releases/download/suricata-8.0.8-atom3-setup/Suricata_8.0.8_Atom3_DietPi_SETUP_COMPLETO.zip) |
-| Impronte SHA-256 | [Download](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_SHA256SUMS.txt) |
+| Installer completo IPTM per host pulito | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_SETUP_COMPLETO.zip) |
+| Aggiornamento da RC50.12 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_UPDATE_DA_RC50.12.zip) |
+| Sorgenti e add-on | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_SORGENTI.zip) |
+| Relay IoT Discovery 1.0.2 | [RUN](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_IOT_DISCOVERY_1.0.2.run) · [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_IOT_DISCOVERY_1.0.2.zip) |
+| Suricata 8.0.8 Atom3 — setup DietPi | [ZIP](https://github.com/Graycius/IPTM/releases/download/suricata-8.0.8-atom3-setup/Suricata_8.0.8_Atom3_DietPi_SETUP_COMPLETO.zip) |
+| Impronte SHA-256 storiche | [Checksum](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_SHA256SUMS.txt) |
 
-[Release](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) · [Rapporto sicurezza](security/CODEQL-REMEDIATION.md)
+Il setup storico contiene componenti MailGuard superati: per installazioni MailGuard esistenti usare gli aggiornamenti separati previsti dalla relativa guida. Non è stato dichiarato un setup completo 7.0.27 né un percorso diretto da 7.0.0 a 7.0.27. [Criteri di rilascio 7.0.0](docs/releases/7.0.0.md) · [Rapporto sicurezza](security/CODEQL-REMEDIATION.md).
 
 ![Architettura](docs/images/architecture.svg)
 
-## Novità e sicurezza
+## Sicurezza e integrazioni — note storiche 7.0.0
 
 - Integrità di rete e servizi: rilevazione delle unità MailGuard, Rspamd, Redis dedicato e Discovery; RAM, swap e PSI CPU/memoria/I/O. Nessuna modifica ai servizi.
-- MailGuard 4.0.0 limita le nuove scansioni in caso di contesa CPU o I/O, senza interrompere mutazioni IMAP già avviate.
+- Il profilo adattivo di MailGuard 4.0.0 appartiene allo storico: la 4.3.2 usa limiti di risorse fissi.
 
 - TLS 1.2 minimo esplicito nei download HTTPS dei feed, senza indebolire la verifica dei certificati.
 - Risposta pubblica credenziali Pi-hole con campi consentiti e messaggi d'errore fissi; audit sudoers con solo metadati.
@@ -52,12 +77,13 @@ Versioni numeriche finali, pubblicate come candidate al collaudo operativo. Add-
 | DNS | Pi-hole, Unbound, controlli DNS e diagnostica |
 | Sicurezza | CrowdSec, Suricata, feed, anti-spoofing, diagnostica |
 | Manutenzione | Backup, retention, osservatori, IPFIX e aggiornamenti nativi |
+| Advisor (7.0.27) | Analisi assistita, motore nativo, AI locale e connettori configurabili |
 
 ![Prova firewall](docs/images/firewall-workflow.svg)
 
 ![QoS](docs/images/qos.svg)
 
-## Installazione su sistema pulito
+## Installazione su sistema pulito — setup storico 7.0.0
 
 DietPi/Debian 12 o 13 x86_64, systemd, Python 3.11+, Apache/mod_php, PHP 8.1+, accesso root, repository APT e console/SSH. Host dedicato; non sovrascrive una precedente installazione. Le dipendenze non sono incluse offline.
 
@@ -79,7 +105,7 @@ Aprire http://127.0.0.1:8080/iptables-manager.php. Per accesso LAN scegliere esp
 Il codice iniziale si legge con sudo cat /var/lib/iptables-manager/setup-token.txt.
 HTTP non cifra credenziali o sessioni: non esporre IPTM su Internet. Il setup non applica nuove policy firewall o shaping; le integrazioni esterne richiedono configurazione.
 
-## Aggiornamento da RC50.12
+## Aggiornamento storico da RC50.12 a 7.0.0
 
 Verificare che sia installata 6.99.50.12, salvare backup e completare eventuali prove o update pendenti. Scaricare il Native Update e verificare:
 
@@ -145,7 +171,11 @@ Disabilitare anche il flag Discovery IoT e applicare con prova protetta. Prima d
 
 actions/, modules/, assets/, extensions/, runtime/, loader/: sorgenti nativi; installer/: setup e test; discovery/: relay opzionale; releases/: archivi; mailguard/: progetto indipendente invariato.
 
-## IPTM MailGuard 3.1.7 — aggiornamento SSH
+## Storico MailGuard — versioni precedenti
+
+Le versioni in questa sezione sono conservate per consultazione; per gli aggiornamenti correnti fare riferimento alla 4.3.2.
+
+### IPTM MailGuard 3.1.7 — aggiornamento SSH
 
 Nuovo pacchetto cumulativo del runtime MailGuard, separato dal firewall IPTM. [Sorgenti, installer, ZIP e istruzioni](mailguard/3.1.7/README.md).
 
