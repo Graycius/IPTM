@@ -245,8 +245,8 @@ def bind(_mg_context316):
                 return
             if self.path.partition('?')[0] in ('/activity', '/operations'):
                 try:
-                    q = _mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=4)
-                    self.reply(200, _mg_context316.activity_page(q) if self.path.partition('?')[0] == '/activity' else _mg_context316.operations_page(query=q))
+                    q = _mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=5)
+                    self.reply(200, _mg_context316.activity_page(q, session=s) if self.path.partition('?')[0] == '/activity' else _mg_context316.operations_page(query=q, session=s))
                 except (ValueError, TypeError):
                     self.reply(400, _mg_context316.console_page('Filtro non valido', 'Riapri la pagina e controlla i filtri.', '<p><a href="/activity">Registro attività</a> · <a href="/operations">Operazioni</a></p>'))
                 return
