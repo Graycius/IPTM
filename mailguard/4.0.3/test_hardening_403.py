@@ -17,7 +17,7 @@ def exercise(path):
     m=legacy.load(path)
     # Use actual stdlib response behavior, not a fake response() returning a constant.
     client=object.__new__(imaplib.IMAP4)
-    client.state='SELECTED';client.untagged_responses={'UIDVALIDITY':[b'17'],'UIDNEXT':[b'22']}
+    client.debug=0;client.state='SELECTED';client.untagged_responses={'UIDVALIDITY':[b'17'],'UIDNEXT':[b'22']}
     check(m.response_int(client,'UIDVALIDITY')==17,'UID validity first read')
     check(m.response_int(client,'UIDVALIDITY')==17,'UID validity repeat')
     check(client.untagged_responses['UIDVALIDITY']==[b'17'],'non-consuming')
