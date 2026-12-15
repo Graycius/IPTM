@@ -1,0 +1,22 @@
+[
+  {
+    "page": "login desktop",
+    "violations": []
+  },
+  {
+    "page": "dashboard desktop",
+    "violations": []
+  },
+  {
+    "page": "spam desktop",
+    "violations": []
+  },
+  {
+    "page": "spam mobile",
+    "violations": []
+  },
+  {
+    "page": "updates mobile",
+    "violations": []
+  }
+]
