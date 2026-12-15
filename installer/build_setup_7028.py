@@ -76,7 +76,8 @@ def build(out, test_root):
         for name in ("install.sh", "uninstall.sh", "setup/iptm-update-rescue.py"):
             (stage / name).write_bytes(read_source("installer/" + name))
         source = read_source("installer/setup/install.py").decode()
-        source = source.replace("7.0.0", VERSION)
+        source = replace_once(source, "VERSION='7.0.0'", f"VERSION='{VERSION}'")
+        source = source.replace("IPTM 7.0.0", f"IPTM {VERSION}")
         source, n = re.subn(r"(?m)^SHA='[0-9a-f]{64}'$", f"SHA='{sha(native.read_bytes())}'", source)
         require(n == 1, "Installer archive digest anchor missing")
         source = replace_once(source, "s.st_size>2*1024*1024", "not 1<=s.st_size<=18*1024*1024")
@@ -84,7 +85,9 @@ def build(out, test_root):
         end=os.fstat(f.fileno())
         if s.st_nlink!=1 or len(raw)!=s.st_size or (s.st_size,s.st_ctime_ns,s.st_mtime_ns,s.st_nlink)!=(end.st_size,end.st_ctime_ns,end.st_mtime_ns,end.st_nlink): raise ValueError('Archivio nativo modificato durante la lettura')""")
         (setup / "install.py").write_text(source)
-        tests = read_source("installer/setup/test_setup.py").decode().replace("7.0.0", VERSION)
+        tests = read_source("installer/setup/test_setup.py").decode()
+        tests = replace_once(tests, "7.0.0/extensions/notification_worker.py", VERSION + "/extensions/notification_worker.py")
+        tests = replace_once(tests, "manifest['version'],'7.0.0'", f"manifest['version'],'{VERSION}'")
         tests = replace_once(tests, "self.assertEqual(len(data),127)", "self.assertEqual(len(data),129)")
         (setup / "test_setup.py").write_text(tests)
         for name, raw in entries.items():
