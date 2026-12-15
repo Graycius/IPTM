@@ -1,0 +1,24 @@
+name: IPTM 7.0.1 VPN candidate gate
+on:
+  push:
+    branches: [iptm-7.0.1-vpn-policy-audit]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Check and build isolated candidate
+        run: python3 -B security/build_701_candidate.py --out out --root-tests
+      - name: Verify package checksums
+        run: cd out && sha256sum -c IPTM_7.0.1_SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: IPTM-7.0.1-VPN-CANDIDATE
+          path: out/IPTM_7.0.1_*
+          if-no-files-found: error
