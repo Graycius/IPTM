@@ -85,7 +85,8 @@ def browse_mailbox(a):
 """
     # Export into the modular runtime context.
     if c:new+=f"{c}browse_mailbox = browse_mailbox\n"
-    return once(s,a,textwrap.indent(new,p)+'\n'+a)
+    s=once(s,a,textwrap.indent(new,p)+'\n'+a)
+    return once(s,f'BoundedIMAP(a[\'host\'], 993, ssl_context={c}TLS, timeout=25)',f'BoundedIMAP(a[\'host\'], 993, ssl_context={c}TLS, timeout=10 if {c}BROWSE_CONTEXT.get() else 25)')
 def read_lane(b,c):
     old=f"with {c}ACCOUNT_LEASES.hold({c}account_key(a)):"
     # Keep indentation / scope (preview parsing remains tracked by reader lease).
