@@ -75,15 +75,18 @@ Ogni 60 secondi il worker manuale può controllare una casella con esiti pendent
 
 ## Analisi intelligente 4.4.0
 
-Aprire Analisi intelligente dalla navigazione avanzata o dalla panoramica. Il motore nativo osserva soltanto contatori di caselle, coda, intenti, errori, RAM e salute worker; propone verifiche senza cambiare configurazione, avviare IMAP o richiedere modelli. L'analisi è istantanea, non un monitor storico. La seconda opinione è facoltativa, esplicitamente autorizzata per ogni richiesta, solo con coda manuale libera e RAM sufficiente. Nessun contenuto, oggetto, mittente, account o credenziale entra nel prompt. Risposte testuali, non eseguibili. Nessuna IA nel percorso Rspamd.
+Aprire Analisi intelligente dalla navigazione avanzata o dalla panoramica. Il motore nativo osserva soltanto contatori di caselle, coda, intenti, errori, RAM, salute worker, feedback ham/spam e campagne già registrate; propone verifiche senza cambiare configurazione, avviare IMAP o richiedere modelli. L'analisi è istantanea, non un monitor storico. La seconda opinione è facoltativa, esplicitamente autorizzata per ogni richiesta, solo con coda manuale libera e RAM sufficiente. Nessun contenuto, oggetto, mittente, account o credenziale entra nel prompt. Risposte testuali, non eseguibili. Nessuna IA nel percorso Rspamd.
 
 IPTM: avviare da IPTM il modello locale già installato (llama.cpp, 127.0.0.1:8080, un solo slot). Per autorizzare il collegamento, creare da root un drop-in systemd dedicato, dopo avere sospeso la coda e verificato l'assenza di operazioni in corso:
 
 ```bash
+test -s /var/lib/iptm-advisor/local-api.key
+install -d -m 0700 /etc/iptm-mailguard-advisor
+install -m 0600 -o root -g root /var/lib/iptm-advisor/local-api.key /etc/iptm-mailguard-advisor/api.key
 install -d -m 0755 /etc/systemd/system/iptm-mailguard.service.d
-printf '[Service]\nLoadCredential=iptm-advisor-api:/var/lib/iptm-advisor/local-api.key\n' > /etc/systemd/system/iptm-mailguard.service.d/90-advisor-credential.conf
+printf '[Service]\nLoadCredential=iptm-advisor-api:/etc/iptm-mailguard-advisor/api.key\n' > /etc/systemd/system/iptm-mailguard.service.d/90-advisor-credential.conf
 systemctl daemon-reload
 systemctl restart iptm-mailguard.service
 ```
 
-La credenziale resta gestita da systemd, non viene letta direttamente dal percorso IPTM né mostrata nel pannello. Quando IPTM ruota la chiave, il servizio deve essere riavviato in condizioni sicure per ricaricarla. Rimuovere il drop-in per disabilitare il collegamento; non rendere il file IPTM leggibile al servizio. Nessun modello o runtime duplicato, nessun avvio automatico da MailGuard. Alternative solo su loopback: API compatibile sulla porta 8000, Ollama sulla 11434 con modello locale esplicito; non sono supportati endpoint remoti. La soglia di ammissione è 256 MiB disponibili per IPTM già avviato, 768 MiB per alternative; non modifica i limiti fissi di scansione. Non sono ancora integrati classificazione IA del singolo messaggio, correlazioni di lungo periodo o falsi positivi basati su IA: l'Advisor è diagnostico. Test con backend simulato, non benchmark sul gateway.
+La credenziale resta gestita da systemd, non viene letta direttamente dal percorso IPTM né mostrata nel pannello. La copia root privata evita che l'arresto del modello IPTM (che può cancellare la chiave originale) impedisca l'avvio di MailGuard. Quando IPTM ruota la chiave, ripetere il collegamento in condizioni sicure per ricaricarla; non riavviare durante operazioni in corso. Per disabilitare, rimuovere soltanto il drop-in dedicato e la copia privata, quindi daemon-reload e riavvio controllato. Non rendere il file IPTM leggibile al servizio. Nessun modello o runtime duplicato, nessun avvio automatico da MailGuard. Alternative solo su loopback: API compatibile sulla porta 8000, Ollama sulla 11434 con modello locale esplicito; non sono supportati endpoint remoti. La soglia di ammissione è 256 MiB disponibili per IPTM già avviato, 768 MiB per alternative; non modifica i limiti fissi di scansione. Non sono ancora integrati classificazione IA del singolo messaggio, osservazione storica o stima dei falsi positivi: l'Advisor è diagnostico e mostra soltanto feedback già registrato. Test con backend simulato, non benchmark sul gateway.
