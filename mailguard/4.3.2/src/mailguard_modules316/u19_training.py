@@ -90,13 +90,13 @@ def bind(_mg_context316):
                 raise ValueError('Risposta IMAP non interpretabile')
             meta, raw = part
             uid = _mg_context316.re.findall(b'\\bUID\\s+(\\d+)\\b', meta)
-            size = _mg_context316.re.findall(b'\\bRFC822\\.SIZE\\s+(\\d+)\\b', meta)
+            size_fields = _mg_context316.re.findall(b'\\bRFC822\\.SIZE\\s+(\\d+)\\b', meta)
             seq = _mg_context316.re.match(b'^(\\d+)\\s+\\(', meta)
-            if len(uid) != 1 or len(size) != 1 or (not seq):
+            if len(uid) != 1 or len(size_fields) != 1 or (not seq):
                 raise ValueError('Metadati IMAP non validi')
             u = int(uid[0])
             n = int(seq[1])
-            z = int(size[0])
+            z = int(size_fields[0])
             if not 1 <= u <= 4294967295 or not first <= n <= last or u in uids or (n in seqs) or (len(raw) > 8192) or (z < 0) or (len(result) >= size):
                 raise ValueError('Identità IMAP non valida')
             uids.add(u)
