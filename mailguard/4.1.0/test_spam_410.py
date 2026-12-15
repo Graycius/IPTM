@@ -93,7 +93,7 @@ def exercise(path):
         require(call('GET','/training')[0]==200,'authenticated training landing')
         require('Apri Spam del provider · Test' in call('GET','/training')[2],'direct spam account link')
         require(call('GET','/training?id=1&folder=Spam')[0]==200,'direct spam open')
-        require('Spam e addestramento' in call('GET','/training?id=1&folder=Spam')[2],'main navigation')
+        require('href="/training" aria-current="page">Spam e addestramento' in call('GET','/training?id=1&folder=Spam')[2],'accessible active navigation')
         require(call('GET','/training?id=1&folder=missing')[0]==400,'missing folder not silently switched')
         status,_,html=call('GET','/training?id=1&folder=Spam&q=sender')
         require(status==200 and 'name="nonce"' in html,'actual spam search')
