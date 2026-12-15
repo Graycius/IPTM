@@ -1,8 +1,0 @@
-MAILGUARD RSPAMD 3.0.2 — REVISIONE SCHEDULER E IMAP IDLE
-Base: sorgenti recuperati 3.0.1, SHA256 mailguard.py ab2e0e1daebb9a9626e286dff08daceea5595144aacf899265c296f9f2da6710.
-Correzioni:
-- Le richieste persistenti di scansione sono riconosciute una volta per revisione e timestamp; una richiesta invariata non azzera continuamente il termine di pianificazione. La persistenza SQLite e la ripresa al riavvio restano attive. Nuove richieste esplicite restano distinte.
-- Gli slot IMAP IDLE privilegiano gli account in attesa da più tempo invece dell'ordine fisso degli ID. Il polling rimane disponibile per tutte le caselle.
-- EOF ed errori di connessione IMAP IDLE non sono classificati come normale timeout: gli errori usano il ritardo esistente di 300 secondi, evitando riconnessioni aggressive.
-- Nessuna modifica alle politiche MOVE, credenziali, LDAP, HTTP, cron, firewall, IPTM, configurazioni o quote CPU/RAM. Worker root invariato; installer cumulativo accetta anche la 3.0.1 originale. In caso di aggiornamento SSH 3.0.1 interrotto completarlo con il suo installer prima di usare 3.0.2.
-Test: 148 unittest superati, inclusi 4 nuovi casi (coalescenza, equità, EOF, reset connessione). Test IMAP simulati; nessun benchmark reale Atom, riavvio fisico, test su caselle reali o pentest completo. Non implementati in questa revisione fuzzy distribuito, apprendimento da altri client, notifiche email programmate o ripristino root da UI. Vedere AUDIT_301.txt per limiti precedenti.

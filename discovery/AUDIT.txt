@@ -1,4 +1,0 @@
-IPTM IoT Discovery 1.0.1 / IPTM RC50.11
-CodeQL #12: wildcard UDP bind intentional for multicast and broadcast, after verified SO_BINDTODEVICE. The socket is not an unrestricted all-interface listener. IP_PKTINFO ingress, authorized peer and destination checks remain mandatory. No change to multicast scope, return ports, routing, firewall or QoS. Installer lock requires a single link. No automatic service activation by IPTM update.
-The service runs with DynamicUser, no ambient capabilities and MemoryMax=48M. Only IPv4 query proxy, one private LAN, max eight peers, bounded request/response windows. No spontaneous announcements or universal discovery. On topology or peer changes stop and remove/reinstall the service; do not directly edit the protected config. No target DietPi/Android end-to-end test.
-Tests are in tests/test_relay.py; see release test log.
