@@ -23,6 +23,7 @@ def bind(_mg_context316):
 
     def activity_page(query=None):
         query = query or {}
+        size = _mg_context316.page_size(None, query, 'activity')
         page_no = _mg_context316.view_page_number(query)
         kind = _mg_context316.field(query, 'kind', 16, False) or 'all'
         account = _mg_context316.field(query, 'account', 20, False)
@@ -43,9 +44,9 @@ def bind(_mg_context316):
         with _mg_context316.db() as c:
             accounts = c.execute('SELECT id,label FROM accounts ORDER BY label,id').fetchall()
             count = c.execute('SELECT COUNT(*)' + base, args).fetchone()[0]
-            page_no = min(page_no, max(1, (count + 49) // 50))
-            rows = c.execute("SELECT ev.*,COALESCE(a.label,'Account rimosso') AS label" + base + ' ORDER BY ev.id DESC LIMIT 50 OFFSET ?', args + [(page_no - 1) * 50]).fetchall()
-        body = '<section><h2>Filtra attività</h2><form class="filter-form" method="get" action="/activity"><label>Casella<select name="account">' + _mg_context316.select_options([('', 'Tutte')] + [(str(a['id']), a['label']) for a in accounts], account) + '</select></label><label>Tipo<select name="kind">' + _mg_context316.select_options(list(_mg_context316.EVENT_VIEWS.items()), kind) + '</select></label><label>Cerca esito, casella o UID<input name="q" maxlength="100" value="' + _mg_context316.e(search) + '"></label><button>Filtra</button></form><p><a href="/activity">Azzera filtri</a></p><p class="muted tiny">Registro locale con conservazione configurabile in Manutenzione, non uno storico completo delle email. Gli esiti MOVE rappresentano la risposta IMAP; gli eventi di tentativo non sono spostamenti confermati.</p></section><section><h2>Risultati</h2>'
+            page_no = min(page_no, max(1, (count + size - 1) // size))
+            rows = c.execute("SELECT ev.*,COALESCE(a.label,'Account rimosso') AS label" + base + ' ORDER BY ev.id DESC LIMIT ? OFFSET ?', args + [size, (page_no - 1) * size]).fetchall()
+        body = '<section><h2>Filtra attività</h2><form class="filter-form" method="get" action="/activity"><label>Casella<select name="account">' + _mg_context316.select_options([('', 'Tutte')] + [(str(a['id']), a['label']) for a in accounts], account) + '</select></label><label>Tipo<select name="kind">' + _mg_context316.select_options(list(_mg_context316.EVENT_VIEWS.items()), kind) + '</select></label><label>Cerca esito, casella o UID<input name="q" maxlength="100" value="' + _mg_context316.e(search) + '"></label>' + _mg_context316.page_size_select(size) + '<button>Filtra</button></form><p><a href="/activity">Azzera filtri</a></p><p class="muted tiny">Registro locale con conservazione configurabile in Manutenzione, non uno storico completo delle email. Gli esiti MOVE rappresentano la risposta IMAP; gli eventi di tentativo non sono spostamenti confermati.</p></section><section><h2>Risultati</h2>'
         if rows:
             body += '<div class="scroll" tabindex="0" role="region" aria-label="Registro attività"><table><thead><tr><th scope="col">Data UTC</th><th scope="col">Casella</th><th scope="col">UID</th><th scope="col">Score</th><th scope="col">Esito</th></tr></thead><tbody>'
             for r in rows:
@@ -53,12 +54,13 @@ def bind(_mg_context316):
             body += '</tbody></table></div>'
         else:
             body += '<p class="empty-state">Nessun evento corrispondente.</p>'
-        return _mg_context316.console_page('Registro attività', 'Consulta e filtra gli eventi registrati senza accedere al corpo delle email.', body + _mg_context316.pager('/activity', {'account': account, 'kind': kind, 'q': search}, page_no, count) + '</section>')
+        return _mg_context316.console_page('Registro attività', 'Consulta e filtra gli eventi registrati senza accedere al corpo delle email.', body + _mg_context316.pager('/activity', {'account': account, 'kind': kind, 'q': search, 'per_page': size}, page_no, count, size) + '</section>')
     _mg_context316.activity_page = activity_page
     _mg_context316.OP_STATES = ('In attesa', 'In corso', 'Completato', 'Da verificare', 'Annullato')
 
     def operations_page(message='', query=None):
         query = query or {}
+        size = _mg_context316.page_size(None, query, 'operations')
         page_no = _mg_context316.view_page_number(query)
         state = _mg_context316.field(query, 'state', 30, False)
         batch = _mg_context316.field(query, 'batch', 64, False)
@@ -80,12 +82,12 @@ def bind(_mg_context316):
             blocks318 = c.execute('SELECT account,phase,target,done,reason FROM restore_batch_v318 ORDER BY account').fetchall()
             waiting319, eligible319, recovered319 = _mg_context316.recovery_stats_v319(c)
             count = c.execute('SELECT COUNT(*) FROM manual_tasks' + where, args).fetchone()[0]
-            page_no = min(page_no, max(1, (count + 49) // 50))
-            rows = c.execute('SELECT id,batch,kind,payload,state,result,created FROM manual_tasks' + where + ' ORDER BY id DESC LIMIT 50 OFFSET ?', args + [(page_no - 1) * 50]).fetchall()
+            page_no = min(page_no, max(1, (count + size - 1) // size))
+            rows = c.execute('SELECT id,batch,kind,payload,state,result,created FROM manual_tasks' + where + ' ORDER BY id DESC LIMIT ? OFFSET ?', args + [size, (page_no - 1) * size]).fetchall()
             labels = {r['id']: r['label'] for r in c.execute('SELECT id,label FROM accounts')}
             recovery319 = _mg_context316.recovery_history_v319(c, rows)
             absent323 = _mg_context316.absent_history_v323(c,rows)
-        body = '<div class="status-strip">' + ''.join((_mg_context316.indicator(k, counts.get(k, 0), '/operations?' + _mg_context316.urllib.parse.urlencode({'state': k}), k == 'Da verificare') for k in _mg_context316.OP_STATES)) + '</div><section><h2>Filtra operazioni</h2><form method="get" action="/operations" class="filter-form"><label>Stato<select name="state">' + _mg_context316.select_options([('', 'Tutti')] + [(k, k) for k in _mg_context316.OP_STATES], state) + '</select></label><label>ID lotto (anche prefisso)<input name="batch" maxlength="64" value="' + _mg_context316.e(batch) + '"></label><button>Filtra</button></form><p><a href="/operations">Azzera filtri</a> · <a href="/training">Addestramento</a> · <a href="/quarantine">Quarantena</a></p></section><section><h2>Esiti delle operazioni</h2><p class="muted">Se il servizio si arresta durante un’azione, questa non viene ripetuta automaticamente. Verifica gli esiti incerti nel client di posta.</p>'
+        body = '<div class="status-strip">' + ''.join((_mg_context316.indicator(k, counts.get(k, 0), '/operations?' + _mg_context316.urllib.parse.urlencode({'state': k}), k == 'Da verificare') for k in _mg_context316.OP_STATES)) + '</div><section><h2>Filtra operazioni</h2><form method="get" action="/operations" class="filter-form"><label>Stato<select name="state">' + _mg_context316.select_options([('', 'Tutti')] + [(k, k) for k in _mg_context316.OP_STATES], state) + '</select></label><label>ID lotto (anche prefisso)<input name="batch" maxlength="64" value="' + _mg_context316.e(batch) + '"></label>' + _mg_context316.page_size_select(size) + '<button>Filtra</button></form><p><a href="/operations">Azzera filtri</a> · <a href="/training">Addestramento</a> · <a href="/quarantine">Quarantena</a></p></section><section><h2>Esiti delle operazioni</h2><p class="muted">Se il servizio si arresta durante un’azione, questa non viene ripetuta automaticamente. Verifica gli esiti incerti nel client di posta.</p>'
         total = sum(counts.values())
         finished = sum(counts.get(k, 0) for k in ('Completato', 'Da verificare', 'Annullato'))
         with _mg_context316.PERF_LOCK:
@@ -141,7 +143,7 @@ def bind(_mg_context316):
             body += '</tbody></table></div>'
         else:
             body += '<p class="empty-state">Nessuna operazione corrispondente.</p>'
-        return _mg_context316.console_page('Operazioni multiple', 'Avanzamento, esiti e recupero delle operazioni per messaggio.', body + _mg_context316.pager('/operations', {'state': state, 'batch': batch}, page_no, count) + '</section>', message)
+        return _mg_context316.console_page('Operazioni multiple', 'Avanzamento, esiti e recupero delle operazioni per messaggio.', body + _mg_context316.pager('/operations', {'state': state, 'batch': batch, 'per_page': size}, page_no, count, size) + '</section>', message)
     _mg_context316.operations_page = operations_page
     _mg_context316.FAST_ALLOWED = _mg_context316.contextvars.ContextVar('fast_allowed', default=False)
     _mg_context316.NO_SHARED_BAYES = _mg_context316.contextvars.ContextVar('no_shared_bayes', default=False)
