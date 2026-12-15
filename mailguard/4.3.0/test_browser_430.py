@@ -52,7 +52,7 @@ def main():
                     page.locator('form[action="/login"] button').click()
                 require(login.value.status==303,'browser login POST status '+str(login.value.status))
                 page.wait_for_url(url+'/',timeout=5000)
-                require(page.get_by_role('link',name='Spam e addestramento').count()==1,'authenticated navigation')
+                require(page.locator('nav[aria-label="Navigazione principale"] a[href="/training"]').count()==1,'authenticated navigation: '+page.title())
                 audit('dashboard desktop')
                 page.goto(url+'/training?id=1&folder=Spam')
                 require(page.get_by_text('<img src=x onerror=alert(1)>',exact=True).count()==1,'escaped provider content')
