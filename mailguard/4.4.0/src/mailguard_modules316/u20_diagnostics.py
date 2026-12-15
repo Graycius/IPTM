@@ -342,6 +342,10 @@ def bind(_mg_context316):
                 'isolated_learning':count('SELECT COUNT(*) FROM professional_learn_uncertain WHERE acknowledged>0'),
                 'review_batches':count("SELECT COUNT(*) FROM restore_batch_v318 WHERE phase='review'"),
                 'failed_messages':count('SELECT COUNT(*) FROM failed_messages'),
+                'feedback_ham':count("SELECT COUNT(*) FROM professional_feedback WHERE classification='ham'"),
+                'feedback_spam':count("SELECT COUNT(*) FROM professional_feedback WHERE classification='spam'"),
+                'protected_messages':count('SELECT COUNT(*) FROM professional_protected'),
+                'learned_campaigns':count('SELECT COUNT(*) FROM campaign_v292'),
                 'manual_paused':bool(_mg_context316.manual_paused(c))}
         data['ram_available_mib']=max(0,_mg_context316.available_kib()//1024)
         data['worker_healthy']=bool(_mg_context316.worker_is_healthy())
@@ -361,6 +365,8 @@ def bind(_mg_context316):
         elif d['pending'] and not d['running']:add('Media','queue','Coda in attesa','Fotografia istantanea: controllare avanzamento e ritardi, non è prova di blocco.','/operations')
         if d['failed_messages']:add('Media','failed','Analisi da riesaminare',str(d['failed_messages'])+' messaggi nel registro errori.','/diagnostics')
         if d['uncertain_tasks'] or d['isolated_learning']:add('Info','history','Esiti storici conservati','Gli esiti incerti non sono automaticamente successi e non vanno ripetuti.','/operations')
+        if not d['feedback_ham'] and not d['feedback_spam']:add('Info','feedback','Feedback classificazione non disponibile','Non ci sono ancora evidenze locali di correzioni registrate; non stimare la precisione del filtro.','/training')
+        elif d['feedback_ham']:add('Info','feedback','Correzioni non spam registrate',str(d['feedback_ham'])+' evidenze ham. Non equivalgono a un conteggio certificato di falsi positivi; consultare le protezioni e le classificazioni precedenti.','/professional')
         if not out:add('Info','none','Nessuna anomalia nei controlli disponibili','Istantanea dei registri locali; non certifica il filtro, il provider o i falsi positivi.','/diagnostics')
         return out
     _mg_context316.advisor_findings_v440=advisor_findings_v440
@@ -458,7 +464,7 @@ def bind(_mg_context316):
         findings=_mg_context316.advisor_findings_v440(d)
         e=_mg_context316.e
         body='<section><h2>Analisi nativa</h2><p>Fotografia dei registri locali. Nessun download IMAP, nessuna IA necessaria, nessuna modifica automatica.</p><div class="status-strip">'
-        for key,label in (('accounts','Caselle'),('pending','In attesa'),('uncertain_moves','MOVE incerti'),('uncertain_learning','Bayes incerti'),('ram_available_mib','RAM disponibile MiB')):
+        for key,label in (('accounts','Caselle'),('pending','In attesa'),('uncertain_moves','MOVE incerti'),('uncertain_learning','Bayes incerti'),('ram_available_mib','RAM disponibile MiB'),('feedback_ham','Feedback non spam'),('feedback_spam','Feedback spam'),('protected_messages','Messaggi protetti'),('learned_campaigns','Campagne registrate')):
             body+='<p><strong>'+e(d[key])+'</strong> '+e(label)+'</p>'
         body+='</div></section><section><h2>Risultati e proposte</h2>'
         for f in findings:body+='<article><h3>'+e(f['level'])+' · '+e(f['title'])+'</h3><p>'+e(f['detail'])+'</p><p><a href="'+e(f['link'])+'">Apri sezione</a></p></article>'
