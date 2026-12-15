@@ -1,1 +1,0 @@
-706ee501edfbaa117dc138b7f7cde6e3ed1a4624b9fef3a210d50d5fec1ac9b5  IPTM_IOT_DISCOVERY_1.0.1.run

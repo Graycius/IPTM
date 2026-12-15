@@ -1,9 +1,0 @@
-{
-  "format": "mailguard-ssh-runtime-v1",
-  "version": "3.1.7",
-  "base": "3.1.6",
-  "sha256": {
-    "mailguard.py": "f314eabea0b8820986cb53d1992d4e520c331f35d4efccbfaa9ebf4432009fcf",
-    "mailguard_modules316.zip": "fdf06941557fe096f9d35d78ece2afaf6efc71046fc1f4c288c02fd390099142"
-  }
-}
