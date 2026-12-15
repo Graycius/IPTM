@@ -200,7 +200,7 @@ def bind(_mg_context316):
                     if path == '/reports.csv':
                         self.csv_reply(_mg_context316.report_csv(query))
                         return
-                    self.reply(200, _mg_context316.professional_route(path, query, s.pop('professional_notice', '')))
+                    self.reply(200, _mg_context316.professional_route(path, query, s.pop('professional_notice', ''), session=s))
                     return
                 except (ValueError, TypeError, _mg_context316.sqlite3.Error):
                     self.reply(400, _mg_context316.console_page('Richiesta non valida', 'Verifica i filtri.', '<p><a href="/professional">Centro Professional</a></p>'))
@@ -238,8 +238,8 @@ def bind(_mg_context316):
                 return
             if self.path.partition('?')[0] == '/diagnostics':
                 try:
-                    q = _mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=2)
-                    self.reply(200, _mg_context316.diagnostics_page(q.get('live') == ['1'], _mg_context316.diagnostic_page_number(q), s.pop('diagnostics_notice','')))
+                    q = _mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=3)
+                    self.reply(200, _mg_context316.diagnostics_page(q.get('live') == ['1'], _mg_context316.diagnostic_page_number(q), s.pop('diagnostics_notice',''), query=q, session=s))
                 except (ValueError, TypeError):
                     self.reply(400, _mg_context316.console_page('Diagnostica', 'Pagina non valida.', '<p><a href="/diagnostics">Riprova</a></p>'))
                 return
