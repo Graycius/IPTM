@@ -61,7 +61,7 @@ if($a==='advisor_manage'){
     $uploadJson=is_string($_POST['advisor_op']??null)&&in_array($_POST['advisor_op'],['upload-begin','upload-chunk','upload-finish','upload-cancel'],true)&&($_POST['advisor_json']??null)==='1';
     try{
         if(($_SESSION['role']??'viewer')!=='admin')throw new InvalidArgumentException('Accesso riservato.');
-        $op=$_POST['advisor_op']??'';if(!is_string($op)||!in_array($op,['start','stop','clear','configure','infer','test','key-save','key-remove','local-start','local-stop','local-install-bundled','local-remove-model','infer-stop','config-backup','config-restore','simulate','download-start','download-stop','download-custom','local-prepare','custom-key','upload-begin','upload-chunk','upload-finish','upload-cancel'],true))throw new InvalidArgumentException('Operazione non valida.');
+        $op=$_POST['advisor_op']??'';if(!is_string($op)||!in_array($op,['start','resume','stop','clear','configure','infer','test','key-save','key-remove','local-start','local-stop','local-install-bundled','local-remove-model','infer-stop','config-backup','config-restore','simulate','download-start','download-stop','download-custom','local-prepare','custom-key','upload-begin','upload-chunk','upload-finish','upload-cancel'],true))throw new InvalidArgumentException('Operazione non valida.');
         if(in_array($op,['configure','key-save','key-remove','custom-key','test','config-backup','config-restore'],true))$back='p=advisor#advisor-config';
         elseif(in_array($op,['local-start','local-stop','local-install-bundled','local-remove-model','local-prepare','download-start','download-custom','download-stop','upload-cancel'],true))$back='p=advisor#advisor-models';
         $payload=[];
@@ -108,7 +108,11 @@ if($a==='advisor_manage'){
             $payload=['chain'=>$_POST['chain'],'src'=>$_POST['src'],'dst'=>$_POST['dst'],'proto'=>$_POST['proto'],'port'=>(int)$_POST['port'],'sport'=>$_POST['sport']===''?null:(int)$_POST['sport'],'mac'=>$_POST['mac'],'in'=>$_POST['in'],'out'=>$_POST['out'],'confirm'=>true];
         }elseif($op==='start'){
             if(($_POST['confirm']??null)!=='1'||!is_string($_POST['hours']??null)||!ctype_digit($_POST['hours'])||!is_array($_POST['areas']??null))throw new InvalidArgumentException('Conferma, durata o ambiti mancanti.');
-            $payload=['hours'=>(int)$_POST['hours'],'areas'=>array_values($_POST['areas'])];
+            if(isset($_POST['resume_after_boot'])&&$_POST['resume_after_boot']!=='1')throw new InvalidArgumentException('Opzione ripresa non valida.');
+            $payload=['hours'=>(int)$_POST['hours'],'areas'=>array_values($_POST['areas']),'resume_after_boot'=>($_POST['resume_after_boot']??null)==='1'];
+        }elseif($op==='resume'){
+            if(($_POST['confirm']??null)!=='1')throw new InvalidArgumentException('Conferma richiesta.');
+            $payload=['confirm'=>true];
         }elseif(in_array($op,['clear','infer','test'],true)){
             if(($_POST['confirm']??null)!=='1')throw new InvalidArgumentException('Conferma esplicita richiesta.');
             $payload=$op!=='clear'?['consent'=>true,'preview_digest'=>is_string($_POST['preview_digest']??null)?$_POST['preview_digest']:'']:['confirm'=>true];

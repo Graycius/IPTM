@@ -931,7 +931,7 @@ def arecommend(report):
     return sorted(rec,key=lambda x:{'alta':0,'media':1,'bassa':2}.get(x['confidence'],3))[:24]
 
 
-# 7.0.28: bounded, read-only collection and a privilege-separated policy analyzer.
+# 7.0.29: bounded, read-only collection and a privilege-separated policy analyzer.
 # Only single IPv4 address hash:ip/net sets are probed, without dumping members.
 def sample_ipsets(raw,scenarios,draft=''):
     from command_transport import capture
@@ -1051,9 +1051,78 @@ def analyzer_entry():
     return r
 
 
+RESUME_SCHEMA=1
+RESUME_TIMER='iptm-advisor-resume.timer'
+RESUME_SERVICE='iptm-advisor-resume.service'
+
+def advisor_boot_id():
+    value=Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    if not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',value):raise ValueError('Identificativo boot non valido')
+    return value
+
+def resume_remaining(r):
+    hours=r.get('hours')
+    seconds=r.get('observed_seconds')
+    if r.get('resume_schema')!=RESUME_SCHEMA or type(hours)!=int or hours not in DURATIONS or type(seconds)!=int or not 0<=seconds<=hours*3600:return 0
+    return hours*3600-seconds
+
+def resume_eligible(r,boot,automatic):
+    if r.get('status') not in ('queued','running','interrupted') or resume_remaining(r)<=0:return False
+    if automatic and (r.get('resume_after_boot') is not True or r.get('boot_id')==boot):return False
+    return True
+
+def ensure_resume_timer():
+    # Fixed root-owned unit, stable helper path across supported updates.
+    base=Path('/etc/systemd/system')
+    service=("[Unit]\nDescription=IPTM resume opted-in observation after boot\n"
+             "Wants=network-online.target\nAfter=network-online.target iptm-update-recover.service\n"
+             "[Service]\nType=oneshot\nExecStart=/usr/local/sbin/iptm-helper advisor boot-resume\n"
+             "StandardInput=null\nTimeoutStartSec=45\nUMask=0077\n")
+    timer=("[Unit]\nDescription=IPTM optional observation recovery at boot\n"
+           "[Timer]\nOnBootSec=120s\nAccuracySec=15s\nUnit="+RESUME_SERVICE+"\n"
+           "[Install]\nWantedBy=timers.target\n")
+    for name,content in ((RESUME_SERVICE,service),(RESUME_TIMER,timer)):
+        path=base/name;raw=content.encode()
+        if os.path.lexists(path):
+            st=path.lstat()
+            if not stat.S_ISREG(st.st_mode) or st.st_uid!=0 or st.st_nlink!=1 or st.st_mode&0o022 or path.read_bytes()!=raw:
+                raise ValueError('Unità ripresa già presente ma non riconosciuta')
+        else:durable_replace(path,raw,mode=0o644,create_only=True)
+    subprocess.run(['/usr/bin/systemctl','daemon-reload'],check=True,timeout=8,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    # Only enable for future boots; never start the timer immediately.
+    subprocess.run(['/usr/bin/systemctl','enable',RESUME_TIMER],check=True,timeout=8,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+
+def resume_observation(r,automatic=False):
+    boot=advisor_boot_id()
+    if not resume_eligible(r,boot,automatic):
+        if automatic:return {'ok':True,'resumed':False}
+        raise ValueError('Nessuna osservazione interrotta con checkpoint compatibile')
+    if os.path.lexists('/var/lib/iptm-update-recovery/pending.json'):
+        raise ValueError('Aggiornamento pendente: ripresa non consentita')
+    require_no_browser_upload()
+    if any(aactive(u) for u in ('iptm-advisor','iptm-advisor-ai',LOCAL_UNIT,DOWNLOAD_UNIT)):
+        raise ValueError('Altra attività Advisor in corso')
+    r.update(status='queued',boot_id=boot,resumes=int(r.get('resumes',0))+1,updated=int(time.time()))
+    r.pop('diagnostic',None)
+    asave('report.json',r)
+    try:alaunch('iptm-advisor','observe',resume_remaining(r)+120)
+    except Exception:
+        r.update(status='error',diagnostic='Ripresa non riuscita; nessun tentativo automatico ripetuto.')
+        asave('report.json',r);raise
+    return {'ok':True,'resumed':True}
+
 def observe():
-    r=aload('report.json');r['status']='running';asave('report.json',r)
-    deadline=time.monotonic()+r['hours']*3600;last=int(time.time())-1;eve_last=r['started'];mean=0.0;m2=0.0;valid=0
+    r=aload('report.json')
+    remaining=resume_remaining(r)
+    if r.get('status')!='queued' or remaining<=0:raise ValueError('Checkpoint osservazione non valido')
+    r['status']='running';asave('report.json',r)
+    base=r['observed_seconds'];segment_start=time.monotonic()
+    deadline=segment_start+remaining;last=int(time.time())-1;eve_last=int(time.time()) if r.get('resumes',0) else r['started']
+    valid,mean,m2=r.get('flow_statistics',[0,0.0,0.0])
+    def checkpoint():
+        r['observed_seconds']=min(r['hours']*3600,base+max(0,int(time.monotonic()-segment_start)))
+        r['flow_statistics']=[valid,mean,m2]
+
     try:
         while time.monotonic()<deadline:
             m=metrics();r['samples']+=1;flows=None;mapping={}
@@ -1126,11 +1195,11 @@ def observe():
                 try:r=isolated_sample(payload);r['isolated_samples']=r.get('isolated_samples',0)+1
                 except (OSError,ValueError,subprocess.SubprocessError):r['partial_samples']+=1;r['isolated_unavailable']=r.get('isolated_unavailable',0)+1
             r['blacklist_events']=sum(n for k,n in r['blocks'].items() if k.startswith('blacklist|'))
-            r['updated']=int(time.time());r['recommendations']=arecommend(r);asave('report.json',r)
+            checkpoint();r['updated']=int(time.time());r['recommendations']=arecommend(r);asave('report.json',r)
             time.sleep(max(0,min(60,deadline-time.monotonic())))
         r['status']='complete' if report_has_evidence(r) else 'error'
     except Exception:r['status']='error';r['diagnostic']='Raccolta interrotta da errore; verificare disponibilità delle sorgenti e risorse.'
-    r['updated']=int(time.time());r['recommendations']=arecommend(r);asave('report.json',r)
+    checkpoint();r['updated']=int(time.time());r['recommendations']=arecommend(r);asave('report.json',r)
 
 
 def external_summary(r):
@@ -1738,6 +1807,9 @@ def _advisor_main(op):
             if item.get('status') in ('queued','running') and not aactive(unit):item['status']='interrupted'
         summary=preview_summary(c,r);return {'ok':True,'config':c,'report':r,'coverage':advisor_coverage(r),'ai':a,'simulation':aload('simulation.json'),'download':download,'download_active':download_active,'upload':browser_upload_status(),'preview':summary,'preview_digest':preview_digest(c,summary),'test_digest':preview_digest(c,preview_summary(c,r,True)),'keys':sorted(k for k in aload('keys.json') if k in PROVIDERS),'custom_key_present':bool(custom_key(c)),'config_backup_at':aload('config-backup.json').get('created',0),'hardware':metrics(),'ollama_installed':bool(shutil.which('ollama')),'llama_installed':bool(shutil.which('llama-server')),'local':dict(local_inventory(),active=aactive(LOCAL_UNIT),state=aload('local-state.json'),bundled=bundled_runtime_info())}
     with domain_lock(ADIR/'control.lock',nonblocking=True):
+        if op=='boot-resume':
+            if arequest()!={}:raise ValueError('Richiesta boot non valida')
+            return resume_observation(aload('report.json'),automatic=True)
         if op=='key':
             if aactive('iptm-advisor-ai'):raise ValueError('Richiesta IA in corso')
             if not sys.stdin.isatty() or not sys.stderr.isatty():raise ValueError('Configurare la chiave da terminale SSH root, non da HTTP')
@@ -1755,7 +1827,7 @@ def _advisor_main(op):
             if not isinstance(d,dict):raise ValueError('Blocco non valido')
         else:d=arequest()
         if op in ('upload-begin','upload-chunk','upload-finish','upload-cancel'):return upload_model(op,d)
-        if op in ('start','infer','test','local-prepare','local-start','local-install-bundled','local-remove-model','download-start','download-custom','config-restore'):require_no_browser_upload()
+        if op in ('start','resume','infer','test','local-prepare','local-start','local-install-bundled','local-remove-model','download-start','download-custom','config-restore'):require_no_browser_upload()
         if op=='download-stop':
             if d!={'confirm':True}:raise ValueError('Conferma richiesta')
             if aactive(DOWNLOAD_UNIT):subprocess.run(['/usr/bin/systemctl','stop',DOWNLOAD_UNIT+'.service'],check=True,timeout=12,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -1826,11 +1898,14 @@ def _advisor_main(op):
             if state.get('status') in ('running','queued'):
                 state['status']='stopped';state['updated']=int(time.time());asave('ai.json',state)
             return {'ok':True}
+        if op=='resume':
+            if d!={'confirm':True}:raise ValueError('Conferma richiesta')
+            return resume_observation(aload('report.json'))
         if op=='stop':
             if aactive('iptm-advisor'):
                 subprocess.run(['/usr/bin/systemctl','stop','iptm-advisor.service'],check=True,timeout=12,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             r=aload('report.json')
-            if r.get('status') in ('running','queued'):r['status']='stopped';r['recommendations']=arecommend(r);asave('report.json',r)
+            if r.get('status') in ('running','queued','interrupted'):r['status']='stopped';r['resume_after_boot']=False;r['updated']=int(time.time());r['recommendations']=arecommend(r);asave('report.json',r)
             return {'ok':True}
         if aactive('iptm-advisor') or aactive('iptm-advisor-ai'):raise ValueError('Analisi già in corso')
         if op=='local-install-bundled':
@@ -1857,9 +1932,11 @@ def _advisor_main(op):
             asave('report.json',{});asave('ai.json',{});asave('simulation.json',{});return {'ok':True}
         if op=='start':
             if aactive(LOCAL_UNIT):raise ValueError('Arrestare prima il motore locale gestito per preservare le risorse del gateway')
-            if set(d)!= {'hours','areas'} or type(d['hours'])!=int or d['hours'] not in DURATIONS or not isinstance(d['areas'],list) or not d['areas'] or len(d['areas'])>len(AREAS) or any(x not in AREAS for x in d['areas']):raise ValueError('Durata o ambiti non validi')
+            if set(d) not in ({'hours','areas'},{'hours','areas','resume_after_boot'}) or type(d.get('resume_after_boot',False)) is not bool or type(d['hours'])!=int or d['hours'] not in DURATIONS or not isinstance(d['areas'],list) or not d['areas'] or len(d['areas'])>len(AREAS) or any(x not in AREAS for x in d['areas']):raise ValueError('Durata o ambiti non validi')
             r={k:0 for k in ('samples','flow_samples','journal_samples','partial_samples','flow_mean','flow_peak','flow_anomalies','dns_bad_samples','ct_peak_pct','lowmem_samples','qos_samples','qos_backlog_samples','blacklist_events','firewall_samples','ids_alerts','memory_samples','memory_unavailable','conntrack_samples','conntrack_unavailable')}
-            r.update(status='queued',started=int(time.time()),hours=d['hours'],areas=list(dict.fromkeys(d['areas'])),blocks={},vpn_destinations={},recommendations=[])
+            auto=d.get('resume_after_boot',False)
+            if auto:ensure_resume_timer()
+            r.update(status='queued',started=int(time.time()),hours=d['hours'],areas=list(dict.fromkeys(d['areas'])),blocks={},vpn_destinations={},recommendations=[],resume_schema=RESUME_SCHEMA,resume_after_boot=auto,boot_id=advisor_boot_id(),observed_seconds=0,resumes=0,flow_statistics=[0,0.0,0.0])
             if set(r['areas'])&{'firewall','docker','iot','vpn'}:
                 st,raw=bounded_output(['/usr/sbin/iptables-save','-c'],524288,5)
                 if st=='ok':
