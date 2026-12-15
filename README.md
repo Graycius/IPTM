@@ -1,5 +1,10 @@
 # IPTM — Firewall & QoS Manager
 
+## IPTM 7.0.27
+
+Candidato al collaudo controllato (Atom N450). [Release e download](https://github.com/Graycius/IPTM/releases/tag/v7.0.27) · [Documentazione](docs/releases/7.0.27.md). MailGuard e gli altri add-on non sono sostituiti dall'aggiornamento nativo.
+
+
 Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/VLAN, DNS e QoS CAKE/IFB.
 
 ## Download — IPTM 7.0.0 / MailGuard 4.0.1

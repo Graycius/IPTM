@@ -54,6 +54,7 @@ function iptm_page_description(string $page): string {
         'deviceinsights'=>'Attività dei dispositivi della rete.',
         'log'=>'Eventi rilevati dal firewall.',
         'diag'=>'Errori, controlli e risultati dei test.',
+        'advisor'=>'Analisi passiva e consigli del motore IA.',
         'impact'=>'Confronta gli effetti delle regole.',
         'postcheck'=>'Verifica lo stato dopo un’applicazione.',
         'health'=>'Controlla salute e accessibilità del sistema.',
@@ -76,7 +77,7 @@ $MENU = [
     'protection' => ['Sicurezza', ['crowdsec'=>'CrowdSec','ips'=>'Suricata','lists'=>'Liste e GeoIP','harden'=>'Hardening','avscan'=>'Antivirus','traffic'=>'Analisi HTTPS','attacks'=>'Attacchi','advise'=>'Consigli']],
     'clients' => ['Dispositivi', ['devices'=>'Dispositivi','zones'=>'Zone e isolamento','access'=>'Permessi di accesso']],
     'services' => ['Servizi', ['router'=>'Routing e servizi','apps'=>'Servizi e porte','system'=>'Servizi di sistema','progs'=>'Programmi']],
-    'system' => ['Sistema', ['update'=>'Aggiornamenti','config'=>'Backup e ripristino','history'=>'Versioni e backup','retention'=>'Pulizia','admin'=>'Account e utenti','operations'=>'Operazioni','diag'=>'Diagnostica','health'=>'Salute sistema','guide'=>'Guida']],
+    'system' => ['Sistema', ['update'=>'Aggiornamenti','config'=>'Backup e ripristino','history'=>'Versioni e backup','retention'=>'Pulizia','admin'=>'Account e utenti','operations'=>'Operazioni','diag'=>'Diagnostica','advisor'=>'Analisi intelligente','health'=>'Salute sistema','guide'=>'Guida']],
     'apply' => ['Applica', ['apply'=>'Applica firewall IPv4','v6'=>'Firewall IPv6','postcheck'=>'Controllo dopo applicazione']],
 ];
 $MENU_LABELS = [
@@ -225,7 +226,7 @@ $IPTM_PAGE_HANDLERS = [
     'operations' => 'pg_security_operations',
     'deviceinsights' => 'pg_device_insights',
     'attacks' => 'pg_attacks',
-    'log' => 'pg_log', 'diag' => 'pg_diag',
+    'log' => 'pg_log', 'diag' => 'pg_diag', 'advisor'=>'pg_advisor',
     'setup' => 'pg_setup',
     'dns' => 'pg_dns', 'dnsguard' => 'pg_dns_guard', 'unbound' => 'pg_unbound_hardening',
     'piholelists' => 'pg_pihole_lists',
@@ -328,7 +329,7 @@ $GROUP_ICONS = ['overview'=>'overview','uplink'=>'network','dns'=>'dns','firewal
 $admin = ($_SESSION['role'] ?? '') === 'admin';
 echo '<header class="top iptm-masthead navbar" role="banner"><div class="iptm-masthead-left">';
 echo '<button id="burger" class="s sm nav-toggle iptm-icon-button" type="button" aria-controls="side" aria-expanded="false" aria-label="Apri il menu di navigazione">☰</button>';
-echo '<a href="?p=status" class="iptm-logo" aria-label="IPTM · Panoramica"><span class="iptm-logo-glyph">'.iptm_svg_icon('shield').'</span><span class="iptm-logo-word">IPTM</span></a><span class="iptm-version">'.h(preg_match('/^6\.99\.([0-9]+(?:\.[0-9]+)?)$/D',APP_VERSION,$releaseMatch) ? '7.0.0 RC'.$releaseMatch[1].' ('.APP_VERSION.')' : APP_VERSION).'</span></div>';
+echo '<a href="?p=status" class="iptm-logo" aria-label="IPTM · Panoramica"><span class="iptm-logo-glyph">'.iptm_svg_icon('shield').'</span><span class="iptm-logo-word">IPTM</span></a><span class="iptm-version">'.h(preg_match('/^6\.99\.([0-9]+(?:\.[0-9]+)?)$/D',APP_VERSION,$releaseMatch) ? '7.0.27 RC'.$releaseMatch[1].' ('.APP_VERSION.')' : APP_VERSION).'</span></div>';
 echo '<div class="iptm-masthead-center"><button class="iptm-command-open" type="button" id="iptm-open-search" aria-label="Cerca una funzione" aria-haspopup="dialog" aria-controls="iptm-command">'.iptm_svg_icon('search').'<span>Cerca</span><kbd>Ctrl K</kbd></button></div>';
 $headerPending = pending();
 $v6State = iptm_ui_v6_draft_state();

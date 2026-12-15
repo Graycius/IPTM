@@ -36,11 +36,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (isset($_POST[$field]) && !is_string($_POST[$field])) { http_response_code(400); exit('Richiesta non valida.'); }
     }
     if (!hash_equals($_SESSION['csrf'], (string)($_POST['csrf'] ?? ''))) {
-        if (($_POST['action'] ?? '')==='antidpi_sources' && ($_POST['source_async'] ?? '')==='1') {
+        if ((($_POST['action'] ?? '')==='antidpi_sources' && ($_POST['source_async'] ?? '')==='1') || (($_POST['action'] ?? '')==='advisor_manage' && ($_POST['advisor_json'] ?? '')==='1')) {
             header('Content-Type: application/json; charset=utf-8');
             header('Cache-Control: no-store, private');
             http_response_code(419);
-            echo json_encode(['ok'=>false,'error'=>'Token CSRF scaduto: ricarica IPTM e riprova. Nessun download avviato.']);
+            echo json_encode(['ok'=>false,'error'=>'Token CSRF scaduto: ricarica IPTM. Nessuna operazione eseguita per questa richiesta.']);
             exit;
         }
         http_response_code(400); exit('Token CSRF non valido: ricarica la pagina.');
@@ -128,11 +128,11 @@ if ($needsSetup) {
 <label class=fl><span>Codice di setup</span><input name=token required></label><label class=fl><span>Nuova password (min ' . MIN_PW . ' caratteri)</span><input type=password name=pw required></label><label class=fl><span>Conferma</span><input type=password name=pw2 required></label><button>Imposta password</button></form></div>'));
 }
 if (empty($_SESSION['u'])) {
-    if (($_SERVER['REQUEST_METHOD'] ?? '')==='POST' && ($_POST['action'] ?? '')==='antidpi_sources' && ($_POST['source_async'] ?? '')==='1') {
+    if (($_SERVER['REQUEST_METHOD'] ?? '')==='POST' && ((($_POST['action'] ?? '')==='antidpi_sources' && ($_POST['source_async'] ?? '')==='1') || (($_POST['action'] ?? '')==='advisor_manage' && ($_POST['advisor_json'] ?? '')==='1'))) {
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store, private');
         http_response_code(401);
-        echo json_encode(['ok'=>false,'error'=>'Sessione IPTM scaduta: accedi nuovamente. Nessun download avviato.']);
+        echo json_encode(['ok'=>false,'error'=>'Sessione IPTM scaduta: accedi nuovamente. Nessuna operazione eseguita per questa richiesta.']);
         exit;
     }
     exit(shell_page('Accesso', '<div class="card iptm-auth-card"><h2>Accedi a IPTM</h2><p class="iptm-auth-description">Inserisci le credenziali per gestire il firewall e la rete.</p>' . flashes() . '<form method=post><input type=hidden name=csrf value="' . h($_SESSION['csrf']) . '"><input type=hidden name=action value=login><label class=fl><span>Utente</span><input name=user value=admin autocomplete=username></label><label class=fl><span>Password</span><input type=password name=pw autofocus required autocomplete=current-password></label><label class=fl><span>Codice 2FA (se attivo)</span><input name=otp inputmode=numeric autocomplete=one-time-code></label><button>Entra</button></form></div>'));

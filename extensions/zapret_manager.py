@@ -196,8 +196,7 @@ def install(payload,allow_no_digest=False):
     if not isinstance(payload,dict) or set(payload)!={'url','sha256'}:fail('URL e hash SHA256 richiesti')
     url=payload['url'];digest=payload['sha256']
     if not isinstance(url,str) or not GITHUB_RELEASE.fullmatch(url):fail('Scaricamento consentito solo dalle release ufficiali bol-van/zapret HTTPS')
-    if not allow_no_digest and (not isinstance(digest,str) or not re.fullmatch('[a-f0-9]{64}',digest)):fail('SHA256 valido richiesto per installazione manuale')
-    if allow_no_digest and digest is not None and (not isinstance(digest,str) or not re.fullmatch('[a-f0-9]{64}',digest)):fail('SHA256 del provider non valido')
+    if digest is not None and (not isinstance(digest,str) or (digest!='' and not re.fullmatch('[a-f0-9]{64}',digest))):fail('SHA256 facoltativo non valido')
     architecture=detect_arch()
     with tempfile.TemporaryDirectory(prefix='iptm-zapret-') as folder:
         tmp=pathlib.Path(folder)/'release.tar.gz'

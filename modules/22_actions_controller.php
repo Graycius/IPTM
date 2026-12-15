@@ -140,6 +140,7 @@ function iptm_action_registry(): array {
   'pihole_credentials' => 'dns',
   'zapret_manage' => 'dns',
   'diag_manage' => 'diagnostics',
+  'advisor_manage' => 'diagnostics',
   'counter_capture' => 'diagnostics',
   'counter_clear' => 'diagnostics',
   'device_history_capture' => 'diagnostics',
@@ -323,8 +324,9 @@ function iptm_request_gate(string $directory) {
 }
 // ===================== AZIONI POST =====================
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $iptmAdvisorAsync=$a==='advisor_manage' && ($_POST['advisor_json']??null)==='1';
     if (!iptm_action_authorized($a, $_SESSION['role'] ?? 'viewer')) {
-        if ($a==='antidpi_sources' && ($_POST['source_async']??'')==='1') {
+        if ($iptmAdvisorAsync || ($a==='antidpi_sources' && ($_POST['source_async']??'')==='1')) {
             header('Content-Type: application/json; charset=utf-8');
             http_response_code(403);
             echo json_encode(['ok'=>false,'error'=>'Account IPTM in sola lettura.']);
@@ -342,7 +344,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (iptm_request_gate_required($a)) {
         $iptmRequestLock=iptm_request_gate(DATA_DIR);
         if ($iptmRequestLock===false) {
-            if ($a==='antidpi_sources' && ($_POST['source_async']??'')==='1') {
+            if ($iptmAdvisorAsync || ($a==='antidpi_sources' && ($_POST['source_async']??'')==='1')) {
                 http_response_code(409);header('Content-Type: application/json; charset=utf-8');
                 echo json_encode(['ok'=>false,'error'=>'Transazione IPTM occupata o lock non verificabile.']);exit;
             }
@@ -427,11 +429,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ' stage='.$postStage.' exception='.get_class($exc).' at='.basename($exc->getFile()).':'.$exc->getLine());
         audit('azione ' . preg_replace('/[^a-z0-9_]/', '', (string)$a) . ' interrotta; rif=' . $incident);
         unset($GLOBALS['_iptm_mac_stage']);
-        if ($a==='antidpi_sources' && ($_POST['source_async']??'')==='1') {
+        if ($iptmAdvisorAsync || ($a==='antidpi_sources' && ($_POST['source_async']??'')==='1')) {
             http_response_code(500);
             header('Content-Type: application/json; charset=utf-8');
             header('Cache-Control: no-store, private');
-            echo json_encode(['ok'=>false,'error'=>'Errore interno importazione Anti-DPI (rif. '.$incident.'). Controlla i log PHP/IPTM.'],JSON_UNESCAPED_UNICODE);
+            echo json_encode(['ok'=>false,'error'=>($iptmAdvisorAsync?'Errore interno caricamento GGUF':'Errore interno importazione Anti-DPI').' (rif. '.$incident.'). Controlla i log PHP/IPTM.'],JSON_UNESCAPED_UNICODE);
             exit;
         }
         if ($a==='mac_plan') {

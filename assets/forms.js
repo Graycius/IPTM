@@ -171,7 +171,8 @@ document.addEventListener('submit', function (event) {
     const decoded=initial===''?[]:initial.split(';').map(s=>s.split('|'));
     if(decoded.length>32||decoded.some(a=>!(root.dataset.family==='6'?[8,10]:[8,10,11]).includes(a.length)||(a.length===11&&!['0','1'].includes(a[10]))||!['0','1'].includes(a[6])||!['0','1'].includes(a[7])))continue;
     const cards=()=>[...rows.querySelectorAll('.iptm-wg-profile')];
-    const fields=card=>[...card.querySelectorAll('[data-wg-field]')];
+    // Indexed fields, not DOM placement, define the persistent profile format.
+    const fields=card=>[...card.querySelectorAll('[data-wg-field]')].sort((a,b)=>Number(a.dataset.wgField)-Number(b.dataset.wgField));
     function update(){
       const list=cards();list.forEach((card,i)=>{card.querySelector('[data-wg-title]').textContent='Peer '+(i+1)+(fields(card)[0].value.trim()?' — '+fields(card)[0].value.trim():'');});
       add.disabled=ro||list.length>=32;
@@ -184,7 +185,7 @@ document.addEventListener('submit', function (event) {
       rows.append(card);syncPorts(card);update();if(root.dataset.wizardReady==='1')setupWizard(card);return card;
     }
     function serialize(){
-      return cards().map(card=>{const values=fields(card).map((el,i)=>(i===6||i===7)?(el.checked?'1':'0'):(i===0?el.value.trim():el.value.trim()||'-'));if(values.length===11&&values[10]!=='1')values.pop();return values.join('|');}).join(';');
+      return cards().map(card=>{const values=fields(card).map((el,i)=>(i===6||i===7)?(el.checked?'1':'0'):(i===0?el.value.trim():el.value.trim()||'-'));if(values.length===11&&values[10]!=='1'&&!decoded.some(parts=>parts[0]===values[0]&&parts.length===11))values.pop();return values.join('|');}).join(';');
     }
     for(const parts of decoded)append(parts);
     fallback.hidden=true;controls.hidden=false;update();
@@ -231,7 +232,7 @@ document.addEventListener('submit', function (event) {
     }
     function filterApps(card){
       const q=card.querySelector('[data-wg-app-search]').value.trim().toLowerCase(),only=card.querySelector('[data-wg-only-global]').checked;let visible=0,total=0;
-      for(const app of card.querySelectorAll('[data-wg-app-card]')){total++;app.hidden=(only&&app.dataset.global!=='1')||(q&&!app.dataset.search.toLowerCase().includes(q));if(!app.hidden)visible++;}
+      for(const app of card.querySelectorAll('[data-wg-app-card]')){total++;const selected=!!app.querySelector('[data-wg-port]:checked');app.hidden=(only&&app.dataset.global!=='1'&&!selected)||(q&&!app.dataset.search.toLowerCase().includes(q));if(!app.hidden)visible++;}
       card.querySelector('[data-wg-app-count]').textContent=visible+' / '+total+' programmi';
     }
     rows.addEventListener('input',event=>{
@@ -263,7 +264,7 @@ document.addEventListener('submit', function (event) {
         f[3].value=nets.join(',');syncPorts(card);status.textContent='Rete aggiunta. Seleziona anche le porte inoltrate.';
       }else if(button.hasAttribute('data-wg-preset')){
         const f=fields(card), preset=button.dataset.wgPreset;
-        const tcp={web:'80,443',android:'80,443,465,587,993,995,5228:5230',iot:'80,443,465,587,993,995,5228:5230,8883'};
+        const tcp={web:'80,443',android:'80,443,465,587,993,995,5222,5228:5230',iot:'80,443,465,587,993,995,5222,5228:5230,8883'};
         if(!Object.prototype.hasOwnProperty.call(tcp,preset))return;
         f[8].value=tcp[preset];f[9].value=preset==='web'?'443':'123,443';f[6].checked=true;if(enabled)enabled.checked=true;syncPorts(card);update();
       }else if(button.hasAttribute('data-wg-dns')){
@@ -306,7 +307,11 @@ document.addEventListener('submit', function (event) {
         direct.checked=false;if(enabled)enabled.checked=next==='limited';syncDirect();
       });
     }
-    const standardTcp='80,443,465,587,993,995,5228:5230,8883',standardUdp='123,443';
+    const standardTcp='80,443,465,587,993,995,5222,5228:5230,8883',standardUdp='123,443';
+    const dreameTcp='80,443,465,587,993,995,5222,5228:5230,8883,19973';
+    const dreameMqttTcp='80,443,465,587,993,995,1883,5222,5228:5230,8883,19973';
+    const mqttTcp='80,443,465,587,993,995,1883,5222,5228:5230,8883';
+    const presetUdp=card=>root.dataset.family!=='6'&&root.dataset.wgQuic==='1'&&!String(root.dataset.wgQuicExcept||'').split(',').map(x=>x.trim()).includes(fields(card)[0].value.trim())?'123':standardUdp;
     const allPorts='1:65535';
     function normalizeList(raw){return raw.trim().split(',').filter(x=>x&&x!=='-');}
     function selectControl(options){const s=document.createElement('select');for(const [v,t] of options){const o=document.createElement('option');o.value=v;o.textContent=t;s.append(o);}s.disabled=ro;return s;}
@@ -320,8 +325,25 @@ document.addEventListener('submit', function (event) {
       // IP remains visible. Existing indexed fields must retain DOM order for serialization.
       const wizard=document.createElement('div');wizard.className='iptm-wg-wizard';wizard.dataset.wgWizard='1';
       const internet=step('1. Internet e app'),lan=step('2. Dispositivi LAN'),router=step('3. Servizi del router');
-      const im=selectControl([['off','Nessun accesso'],['normal','Web, posta, notifiche'],['full','Tutte le porte TCP/UDP (IoT, file, app)'],['legacy','Tutti i protocolli (compatibilità)'],['custom','Porte personalizzate']]);im.dataset.wgInternetMode='1';internet.append(labelControl('Accesso Internet',im));
+      const im=selectControl([['off','Nessun accesso'],['full','Internet completo TCP/UDP (consigliato per smartphone e domotica)'],['normal','Smartphone: web, posta, messaggistica e MQTT TLS'],['mqtt','IoT: smartphone + MQTT non cifrato (1883)'],...(root.dataset.family==='6'?[]:[['dreame','Domotica: smartphone + Dreame TCP 19973'],['dreame-mqtt','Domotica estesa: Dreame + MQTT 1883 (non cifrato)']]),['legacy','Tutti i protocolli (compatibilità)'],['custom','Porte personalizzate']]);im.dataset.wgInternetMode='1';internet.append(labelControl('Accesso Internet',im));
       const ipNote=document.createElement('p');ipNote.className='mut iptm-wg-summary';ipNote.dataset.wgInternetSummary='1';internet.append(ipNote);
+      if(root.dataset.family!=='6'){
+        const full=document.createElement('button');full.type='button';full.className='s';full.dataset.wgFullInternet='1';full.textContent='Abilita Internet completo per questo peer';full.disabled=ro;internet.append(full);
+        const detail=document.createElement('p');detail.className='mut';detail.dataset.wgInternetValues='1';detail.setAttribute('aria-live','polite');internet.append(detail);
+        const security=document.createElement('small');security.textContent='Internet completo: TCP e UDP 1–65535 verso destinazioni Internet consentite. Nessuna modifica alle porte locali, LAN, Docker, DNS, blacklist, blocco geografico, CrowdSec o policy globali. Non è un filtro per applicazione: consente anche porte non cifrate. Salva e applica con prova da LAN.';internet.append(security);
+        full.addEventListener('click',()=>{
+          if(ro||!direct?.checked||!enabled?.checked)return;
+          f[6].checked=true;f[8].value=allPorts;f[9].value=allPorts;
+          syncPorts(card);syncSubmittedProfile();
+          status.textContent='Internet TCP/UDP completo impostato per '+(f[0].value.trim()||'questo peer')+'. Salva la bozza, poi applica con prova. Le altre autorizzazioni non sono state modificate.';
+        });
+      }
+      const messaging=document.createElement('button');messaging.type='button';messaging.className='s';messaging.dataset.wgMessaging='1';messaging.textContent='Aggiungi TCP 5222 per messaggistica';messaging.disabled=ro;internet.append(messaging);
+      messaging.addEventListener('click',()=>{if(ro||!f[6].checked)return;try{f[8].value=changePortList(f[8].value,[5222],false);syncPorts(card);status.textContent='TCP 5222 aggiunta al profilo Internet. Salva e applica mediante prova.';}catch(e){status.textContent=e.message;}});
+      if(root.dataset.family!=='6'){
+        const quick=document.createElement('button');quick.type='button';quick.className='s';quick.dataset.wgDreame='1';quick.textContent='Aggiungi TCP 19973 per Dreame';quick.disabled=ro;internet.append(quick);
+        quick.addEventListener('click',()=>{if(ro||!f[6].checked)return;try{f[8].value=changePortList(f[8].value,[19973],false);syncPorts(card);status.textContent='TCP 19973 aggiunta. Per MQTT 1883 valuta una eccezione a destinazione singola. Salva e applica mediante prova.';}catch(e){status.textContent=e.message;}});
+      }
       const lm=selectControl([['off','Nessun accesso'],['all','Tutte le porte TCP/UDP sulle reti scelte'],['custom','Solo porte personalizzate']]);lm.dataset.wgLanMode='1';lan.append(labelControl('Accesso alla LAN',lm));
       const nets=document.createElement('div');nets.className='iptm-wg-net-choices';nets.dataset.wgNetChoices='1';
       for(const opt of card.querySelectorAll('[data-wg-lan] option'))if(opt.value){const c=document.createElement('input');c.type='checkbox';c.value=opt.value;c.disabled=ro;c.dataset.wgNet='1';nets.append(labelControl(opt.textContent+' ',c));}
@@ -339,12 +361,19 @@ document.addEventListener('submit', function (event) {
         });
       }
       const rn=document.createElement('p');rn.className='mut iptm-wg-summary';rn.dataset.wgRouterSummary='1';router.append(rn);
-      const extraHint=document.createElement('small');extraHint.textContent='Apri Servizi software aggiuntivi per MailGuard, SSH e altri programmi.';router.append(extraHint);
+      const extraHint=document.createElement('small');extraHint.textContent='Seleziona qui i servizi del gateway. Le spunte globali dei programmi non autorizzano automaticamente questo peer. Le porte dei dispositivi LAN e Internet si impostano nei rispettivi campi manuali.';router.append(extraHint);
       wizard.append(internet,lan,router);
       // Move existing UI into one disclosure, leaving indexed fields in original order.
       const first=grid.querySelector('[data-wg-field="0"]').closest('label');grid.before(first,wizard,manual);manual.append(grid);
       const lanRow=card.querySelector('[data-wg-add-lan]')?.closest('.ops');if(lanRow)manual.append(lanRow);
-      // Picker contains no indexed fields; keep it outside the manual disclosure.
+      // Keep local software permissions inside the router step, not under
+      // an ambiguous target selector. LAN/Internet custom ports remain manual.
+      if(picker){
+        const scope=picker.querySelector('[data-wg-port-scope]');
+        if(scope){scope.value='1';const label=scope.closest('label');if(label)label.hidden=true;}
+        const heading=picker.querySelector('summary');if(heading)heading.textContent='Seleziona servizi locali del gateway';
+        router.append(picker);picker.open=true;
+      }
       manual.append(flagRow);const inetGrid=f[8].closest('.iptm-wg-grid');manual.append(inetGrid);
       if(old){old.hidden=true;manual.append(old);}
       const dnsButton=card.querySelector('[data-wg-dns]');if(dnsButton)dnsButton.hidden=true;
@@ -353,11 +382,11 @@ document.addEventListener('submit', function (event) {
       const only=card.querySelector('[data-wg-only-global]');if(only)only.checked=true;
       im.addEventListener('change',()=>{
         if(im.value==='off'){f[6].checked=false;f[8].value='';f[9].value='';}
-        else if(im.value==='normal'){f[6].checked=true;f[8].value=standardTcp;f[9].value=standardUdp;}
+        else if(['normal','mqtt','dreame','dreame-mqtt'].includes(im.value)){f[6].checked=true;f[8].value=({normal:standardTcp,mqtt:mqttTcp,dreame:dreameTcp,'dreame-mqtt':dreameMqttTcp})[im.value];f[9].value=presetUdp(card);}
         else if(im.value==='full'){f[6].checked=true;f[8].value=allPorts;f[9].value=allPorts;}
         else if(im.value==='legacy'){f[6].checked=true;f[8].value='*';f[9].value='*';}
         else {f[6].checked=true;manual.open=true;if(f[8].value==='*'){f[8].value='';f[9].value='';}f[8].focus();return;}
-        syncPorts(card);
+        syncPorts(card);syncSubmittedProfile();
       });
       lm.addEventListener('change',()=>{
         if(lm.value==='off'){f[3].value='';f[4].value='';f[5].value='';}
@@ -383,18 +412,42 @@ document.addEventListener('submit', function (event) {
     function syncWizard(card){
       const w=card.querySelector('[data-wg-wizard]');if(!w)return;const f=fields(card);
       const im=w.querySelector('[data-wg-internet-mode]'),lm=w.querySelector('[data-wg-lan-mode]');
-      im.value=!f[6].checked?'off':f[8].value==='*'&&f[9].value==='*'?'legacy':f[8].value===allPorts&&f[9].value===allPorts?'full':f[8].value===standardTcp&&f[9].value===standardUdp?'normal':'custom';
+      im.value=!f[6].checked?'off':f[8].value==='*'&&f[9].value==='*'?'legacy':f[8].value===allPorts&&f[9].value===allPorts?'full':f[8].value===standardTcp&&f[9].value===presetUdp(card)?'normal':f[8].value===mqttTcp&&f[9].value===presetUdp(card)?'mqtt':root.dataset.family!=='6'&&f[8].value===dreameTcp&&f[9].value===presetUdp(card)?'dreame':root.dataset.family!=='6'&&f[8].value===dreameMqttTcp&&f[9].value===presetUdp(card)?'dreame-mqtt':'custom';
       const nets=normalizeList(f[3].value);lm.value=!nets.length?'off':f[4].value===allPorts&&f[5].value===allPorts?'all':'custom';
       for(const c of w.querySelectorAll('[data-wg-net]'))c.checked=nets.includes(c.value);
       const dns=w.querySelector('[data-wg-quick-dns]');try{dns.checked=!!parsePorts(f[1].value)?.has(53)&&!!parsePorts(f[2].value)?.has(53);}catch(e){dns.checked=false;}
       const discovery=w.querySelector('[data-wg-discovery]');if(discovery){if(!discoveryEligible(card)&&f[10].value==='1'){f[10].value='0';status.textContent='Discovery revocato: LAN completa o modalità esclusiva non più selezionata.';}discovery.checked=f[10].value==='1';discovery.disabled=ro||!discoveryEligible(card);} 
-      w.querySelector('[data-wg-internet-summary]').textContent=!f[6].checked?'Internet disattivato':im.value==='full'?'TCP e UDP su tutte le porte verso Internet':im.value==='normal'?'Navigazione, posta, notifiche e MQTT TLS':im.value==='legacy'?'Tutti i protocolli verso Internet':'Porte personalizzate (vedi eccezioni)';
+      w.querySelector('[data-wg-internet-summary]').textContent=!f[6].checked?'Internet disattivato':im.value==='full'?'TCP e UDP su tutte le porte verso Internet':im.value==='normal'?'Navigazione, posta, notifiche e MQTT TLS':im.value==='mqtt'?'Include MQTT 1883 non cifrato: usare solo se necessario':im.value==='dreame'?'Smartphone e Dreame TCP 19973':im.value==='dreame-mqtt'?'Dreame e MQTT 1883 non cifrato: preferire eccezioni a IP singoli':im.value==='legacy'?'Tutti i protocolli verso Internet':'Porte personalizzate (vedi eccezioni)';
+      const full=w.querySelector('[data-wg-full-internet]');
+      if(full){
+        full.hidden=im.value==='full';full.disabled=ro||!direct?.checked||!enabled?.checked;
+        full.title=full.disabled?'Richiede profili IPv4 attivi in modalità esclusiva.':'';
+        const saved=decoded.find(parts=>parts[0]===f[0].value.trim());
+        const savedMode=saved&&saved[6]==='1'?(saved.length===8?'legacy':saved[8]===allPorts&&saved[9]===allPorts?'full':'restricted'):'off';
+        const savedLabel={full:'TCP/UDP completo',legacy:'tutti i protocolli (legacy)',restricted:'porte limitate',off:'disattivato / nuovo peer'}[savedMode];
+        const detail=w.querySelector('[data-wg-internet-values]');
+        detail.textContent='Configurazione caricata: '+savedLabel+'. Scelta nel modulo: '+(!f[6].checked?'Internet disattivato':'TCP '+(f[8].value||'—')+' · UDP '+(f[9].value||'—'))+'. Non indica lo stato del firewall attivo.';
+      }
+      const messaging=w.querySelector('[data-wg-messaging]');
+      try{const tcp=parsePorts(f[8].value);messaging.hidden=!f[6].checked||tcp===null||tcp.has(5222);messaging.disabled=ro;}catch(e){messaging.hidden=true;}
+      const dreame=w.querySelector('[data-wg-dreame]');
+      if(dreame){try{const tcp=parsePorts(f[8].value);dreame.hidden=!f[6].checked||tcp===null||tcp.has(19973);}catch(e){dreame.hidden=true;}}
+      if(f[6].checked&&root.dataset.family!=='6'){
+        const ip=f[0].value.trim(),blocked=[];
+        if(root.dataset.wgDot==='1'&&!String(root.dataset.wgDotExcept||'').split(',').map(x=>x.trim()).includes(ip))blocked.push('TCP/UDP 853 (DoT/DoQ)');
+        if(root.dataset.wgQuic==='1'&&!String(root.dataset.wgQuicExcept||'').split(',').map(x=>x.trim()).includes(ip))blocked.push('UDP 443 (QUIC)');
+        if(blocked.length)w.querySelector('[data-wg-internet-summary]').textContent+=' · Blocchi globali prevalenti: '+blocked.join(', ')+'.';
+      }
       w.querySelector('[data-wg-lan-summary]').textContent=nets.length?nets.join(', ')+' · '+(lm.value==='all'?'TCP/UDP completi':'Porte personalizzate'):'Nessuna destinazione LAN';
-      const summaryPorts=v=>v.length>65?normalizeList(v).length+' voci (vedi eccezioni)':v||'—';w.querySelector('[data-wg-router-summary]').textContent='TCP '+summaryPorts(f[1].value)+' · UDP '+summaryPorts(f[2].value);
+      const summaryPorts=v=>v||'—';w.querySelector('[data-wg-router-summary]').textContent='TCP '+summaryPorts(f[1].value)+' · UDP '+summaryPorts(f[2].value);
     }
     root.dataset.wizardReady='1';for(const card of cards())setupWizard(card);syncDirect();
     const openPeer=root.querySelector('[data-wg-add-detected]');if(pick&&openPeer){openPeer.hidden=true;pick.addEventListener('change',()=>{if(pick.value){openPeer.click();pick.value='';}});}
     function revealInvalid(field){const detail=field.closest('details');if(detail)detail.open=true;field.focus();}
+    // Keep the submitted scalar in sync even if an outer handler serializes
+    // the form before its submit listener. Never rewrite a profile on load.
+    function syncSubmittedProfile(){value.value=serialize();}
+    for(const eventName of ['input','change','click'])root.addEventListener(eventName,syncSubmittedProfile);
 
     form.addEventListener('submit',event=>{
       if(event.defaultPrevented)return;

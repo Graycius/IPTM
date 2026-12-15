@@ -20,6 +20,9 @@ ALLOWLIST=(
     'etc/suricata/suricata.yaml','etc/keepalived/keepalived.conf',
     'etc/iptm-portable-backup.json','etc/iptm-observer-recovery.json',
 )
+LEGACY_ALLOWLIST=ALLOWLIST
+ADVISOR_CONFIG='var/lib/iptm-advisor/config.json'
+ALLOWLIST=LEGACY_ALLOWLIST+(ADVISOR_CONFIG,)
 MAX_FILE=1024*1024; MAX_RAW=6*1024*1024; MAX_DOC=12*1024*1024; MAX_CIPHER=14*1024*1024
 OUT=Path('/var/lib/iptm/host-backups')
 FORMAT='iptm.host-config.v1'
@@ -34,7 +37,12 @@ def scan(root=Path('/')):
             before=p.lstat()
             if not stat.S_ISREG(before.st_mode) or before.st_uid!=0 or before.st_nlink!=1 or before.st_mode&0o7022:
                 raise ValueError('unsafe file')
-            raw=protected_read(p,0,MAX_FILE,{0})
+            raw=protected_read(p,0,MAX_FILE,{0},private=(name==ADVISOR_CONFIG))
+            if name==ADVISOR_CONFIG:
+                from operator_insights import aconfig
+                parsed=strict_json_loads(raw)
+                if not isinstance(parsed,dict):raise ValueError('invalid advisor config')
+                aconfig(parsed)
             if not same_object(before,p.lstat()):raise ValueError('changed file')
             total+=len(raw)
             if total>MAX_RAW:raise OverflowError('configuration size')
@@ -67,19 +75,25 @@ def inspect(raw):
     d=strict_json_loads(raw)
     if not isinstance(d,dict) or set(d)!={'format','version','created','files','portable'} or d['format']!=FORMAT or not isinstance(d['version'],str) or not re.fullmatch(r'\d+\.\d+\.\d+(?:\.\d+)?',d['version']) or type(d['created']) is not int or d['created']<=0:raise ValueError('manifest')
     files=d['files'];p=d['portable']
-    if not isinstance(files,dict) or set(files)!=set(ALLOWLIST) or not isinstance(p,dict) or set(p)!={'sha256','base64'}:raise ValueError('inventory')
+    if not isinstance(files,dict) or set(files) not in (set(ALLOWLIST),set(LEGACY_ALLOWLIST)) or not isinstance(p,dict) or set(p)!={'sha256','base64'}:raise ValueError('inventory')
     portable=decode(p['base64'],5*1024*1024)
     if sha(portable)!=p['sha256']:raise ValueError('portable digest')
     bundle=strict_json_loads(portable)
     if not isinstance(bundle,dict) or bundle.get('format')!='iptm.config.v2' or bundle.get('version')!=d['version']:raise ValueError('portable format or version')
     result=[];total=0
     for name in ALLOWLIST:
+        if name not in files:continue
         row=files[name]
         if not isinstance(row,dict):raise ValueError('file record')
         if row.get('status') in ('missing','refused') and set(row)=={'status'}:
             result.append({'path':'/'+name,'status':row['status']});continue
         if set(row)!={'status','mode','gid','size','sha256','base64'} or row['status']!='included' or type(row['mode']) is not int or not 0<=row['mode']<=0o777 or row['mode']&0o022 or type(row['gid']) is not int or not 0<=row['gid']<=4294967294 or type(row['size']) is not int or not 1<=row['size']<=MAX_FILE:raise ValueError('file metadata')
         data=decode(row['base64'],MAX_FILE);total+=len(data)
+        if name==ADVISOR_CONFIG:
+            from operator_insights import aconfig
+            cfg=strict_json_loads(data)
+            if row['mode']&0o077 or not isinstance(cfg,dict):raise ValueError('invalid advisor config')
+            aconfig(cfg)
         if len(data)!=row['size'] or sha(data)!=row['sha256'] or total>MAX_RAW:raise ValueError('file digest or size')
         result.append({'path':'/'+name,**{k:row[k] for k in ('status','mode','gid','size','sha256')}})
     if not total:raise ValueError('empty inventory')

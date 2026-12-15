@@ -169,9 +169,9 @@ function pg_zones() {
     if(($_SESSION['role']??'')==='admin') {
         $localRows=array_filter($iotPolicySaved,fn($flags)=>in_array('lan',(array)$flags,true));
         if($localRows){
-            echo '<details class="iptm-zone-policy"><summary>Eccezioni servizi locali per dispositivo (IPv4 e IPv6)</summary><p class="mut">Indica fino a 12 porte TCP e UDP aggiuntive per MAC. Le eccezioni non creano ACCEPT e non annullano quarantena o altre restrizioni. Per IPv6 rigenera separatamente la bozza. Per cancellare le eccezioni lascia i due campi vuoti.</p>';
+            echo '<details class="iptm-zone-policy"><summary>Eccezioni servizi locali per dispositivo (IPv4 e IPv6)</summary><p class="mut">Indica fino a 12 porte TCP e UDP aggiuntive per MAC. Le eccezioni non creano ACCEPT e non annullano quarantena o altre restrizioni. Per IPv6 rigenera separatamente la bozza. Per cancellare le eccezioni lascia i due campi vuoti. Le scorciatoie discovery modificano soltanto il campo UDP del dispositivo scelto: salvare e verificare che esista già un permesso INPUT esplicito. Non sono aperture Internet e non riparano i blocchi cloud.</p>';
             foreach($localRows as $mac=>$flags){$entry=$S['iot_local_ports'][$mac]??[];
-                echo '<form method="post" class="iptm-classic-form">'.fh('p=zones').'<input type="hidden" name="action" value="iot_local_ports_save"><input type="hidden" name="mac" value="'.h($mac).'"><div class="row"><b>'.h($mac).'</b><label class="fl">TCP<input name="tcp" maxlength="100" value="'.h((string)($entry['tcp']??'')).'" placeholder="1883"></label><label class="fl">UDP<input name="udp" maxlength="100" value="'.h((string)($entry['udp']??'')).'" placeholder="5683,5353"></label><button class="s" type="submit">Salva eccezioni</button></div></form>';
+                echo '<form method="post" class="iptm-classic-form">'.fh('p=zones').'<input type="hidden" name="action" value="iot_local_ports_save"><input type="hidden" name="mac" value="'.h($mac).'"><div class="row"><b>'.h($mac).'</b> <span class=mut>'.h((string)($iotSource[$mac]['ip']??'')).'</span><label class="fl">TCP<input name="tcp" maxlength="100" value="'.h((string)($entry['tcp']??'')).'" placeholder="1883"></label><label class="fl">UDP<input name="udp" maxlength="100" value="'.h((string)($entry['udp']??'')).'" placeholder="5683,5353"></label><button class="s" type="submit">Salva eccezioni</button></div><div class=ops><button type=button class=s data-iptm-iot-udp="1900,3702,5353,5683">Prepara discovery locale</button><button type=button class=s data-iptm-iot-udp="62090,62091,62092,62093,62094,62095,62096,62097">Prepara risposte relay VPN</button><span role=status data-iptm-iot-status></span></div></form>';
             }echo '</details>';
         }
     }
@@ -458,7 +458,7 @@ function iptm_iot_cloud_port_hints(array $S,array $sel): array {
         return false;
     };
     $rows=[];
-    foreach([['tcp',443,'TLS cloud'],['tcp',8883,'MQTT TLS cloud'],['udp',443,'QUIC/HTTP3 (se usato)'],['udp',123,'NTP (se usato)'],['tcp',53,'DNS'],['udp',53,'DNS'],['tcp',6668,'Discovery LAN (se usato)'],['udp',6666,'Discovery LAN (se usato)'],['udp',6667,'Discovery LAN (se usato)'],['udp',7000,'Binding LAN (se usato)']] as [$proto,$port,$purpose]){
+    foreach([['tcp',443,'TLS cloud'],['tcp',1883,'MQTT (può non essere cifrato)'],['tcp',19973,'Cloud Dreame (osservato)'],['tcp',13267,'Porta app osservata (servizio da verificare)'],['tcp',9266,'Porta app osservata (servizio da verificare)'],['udp',9253,'Porta app osservata (servizio da verificare)'],['udp',1900,'SSDP locale'],['udp',3702,'WS-Discovery locale'],['udp',5353,'mDNS locale'],['udp',5683,'CoAP locale'],['udp',62090,'Relay discovery (62090–62097)'],['tcp',8883,'MQTT TLS cloud'],['udp',443,'QUIC/HTTP3 (se usato)'],['udp',123,'NTP (se usato)'],['tcp',53,'DNS'],['udp',53,'DNS'],['tcp',6668,'Discovery LAN (se usato)'],['udp',6666,'Discovery LAN (se usato)'],['udp',6667,'Discovery LAN (se usato)'],['udp',7000,'Binding LAN (se usato)']] as [$proto,$port,$purpose]){
         $hits=[];
         if(in_array('forward',$flags,true)||in_array('internet',$flags,true))$hits[]='Policy MAC: blocco transito/Internet, verificare ambito';
         if($port===53&&in_array('dns',$flags,true))$hits[]='Policy MAC DNS: verificare resolver locale o inoltrato';
@@ -468,7 +468,7 @@ function iptm_iot_cloud_port_hints(array $S,array $sel): array {
         }
         if($covers($blocked,$port))$hits[]='Porta presente in filtro egress globale (verificare destinazione/ingresso)';
         if(!empty($S['raw_drop'])&&$covers((string)($S['raw_'.$proto]??''),$port))$hits[]='Porta nel blocco RAW: precede conntrack e NAT';
-        if(in_array('lan',$flags,true)&&($port===123||$port>=6666&&$port<=7000))$hits[]='Isolamento LAN: verificare se il servizio è locale e le eccezioni';
+        if(in_array('lan',$flags,true)&&($port===123||in_array($port,[1900,3702,5353,5683,62090],true)||$port>=6666&&$port<=7000))$hits[]=$covers((string)($S['iot_local_ports'][$mac][$proto]??''),$port)?'Eccezione isolamento locale configurata; serve anche permesso INPUT, non prova del transito':'Isolamento LAN: verificare se il servizio è locale e le eccezioni';
         $rows[]=['protocollo'=>$proto,'porta'=>$port,'uso'=>$purpose,'indizi'=>$hits?:['Nessun blocco specifico nei campi esaminati; non equivale ad ACCEPT']];
     }
     $blockedMac=$mac!==''&&in_array($mac,array_map('strtolower',explode(',',(string)($S['mac_block']??''))),true);

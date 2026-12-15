@@ -242,6 +242,8 @@ case 'sec_preset': {
         case 'lists_apply': {
             if(($_POST['_lists_complete']??null)!=='1'||(!in_array($_POST['bl_aggregate']??null,['0','1'],true)||!in_array($_POST['iot_ipset_mac']??null,['0','1'],true))){flash('Modulo liste incompleto o obsoleto: nulla salvato. Ricaricare la pagina.','err');break;}
             $S = S_get(); $err = []; $al = []; $seen = [];
+            if(isset($_POST['bl_local_only'])&&!in_array($_POST['bl_local_only'],['0','1'],true)){flash('Esclusioni blacklist non valide.','err');break;}
+            if(isset($_POST['bl_local_only']))$S['bl_local_only']=(int)$_POST['bl_local_only'];
             foreach ((array)($_POST['al'] ?? []) as $r) {
                 if (!is_array($r) || !empty($r['del'])) continue; $n = trim((string)($r['name'] ?? '')); $it = trim((string)($r['items'] ?? '')); if ($n === '' && $it === '') continue;
                 $tk = preg_split('/[\s,;]+/', $it, -1, PREG_SPLIT_NO_EMPTY); $isP = $tk && !array_filter($tk, fn($x) => !preg_match('/^\d{1,5}(:\d{1,5})?$/D', $x));

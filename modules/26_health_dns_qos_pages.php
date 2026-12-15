@@ -474,11 +474,12 @@ function iptm_page_update(): void {   // distribuzione nativa modulare
         . '<label><input type=checkbox name=force value=1> Forza reinstallazione della stessa versione <b>o downgrade</b> a una release precedente (verifica backup e regole attive)</label>'
         . '<p><button class=g type=submit >Installa pacchetto completo</button></p></form>';
     if (!$ro) echo '<details class=card><summary><b>Scarica aggiornamento via HTTP / HTTPS</b></summary>'
-        . '<p class=mut>HTTP supportato, anche sulla LAN, con SHA-256 obbligatorio da fonte attendibile. Firma digitale facoltativa. HTTPS disponibile. Nessun downgrade da HTTPS a HTTP.</p>'
+        . '<p class=mut>SHA-256 esterno facoltativo. HTTP non autentica la provenienza: usare solo un server LAN fidato. HTTPS consigliato. Nessun downgrade da HTTPS a HTTP.</p>'
         . '<form method=post action="?p=update" class="iptm-classic-form">' . fh('p=update')
         . '<input type=hidden name=action value=update_url_apply>'
         . '<label class=fl><span>URL HTTP o HTTPS dello ZIP (max 8 MiB)</span><input name=package_url type=url maxlength=1500 placeholder="http://server.lan/releases/IPTM.zip" required></label>'
-        . '<label class=fl><span>SHA-256 attendibile (obbligatorio per HTTP)</span><input name=sha maxlength=64 pattern="[a-fA-F0-9]{64}" placeholder="64 caratteri esadecimali"></label>'
+        . '<label class=fl><span>SHA-256 atteso (facoltativo)</span><input name=sha maxlength=64 pattern="[a-fA-F0-9]{64}" placeholder="64 caratteri esadecimali"></label>'
+        . '<label><input type=checkbox name=confirm_http_unverified value=1> Solo per HTTP senza SHA-256: confermo la provenienza fidata e accetto il rischio di alterazione durante il trasferimento.</label>'
         . '<label><input type=checkbox name=force value=1> Forza stessa versione o <b>downgrade</b> (richiede conferma esplicita)</label>'
         . '<p><button class=g type=submit >Scarica e installa</button></p></form></details>';
         // Local release rollback (keep last three on disk after prune).
@@ -1679,8 +1680,9 @@ function pg_lists() {
     $t = '<h3>Alias (gruppi con nome)</h3><p class=mut>Reti/IP (usabili come <code>@nome</code> in sorgente/destinazione) oppure porte (usabili come <code>@nome</code> nelle porte). Aggiornare un alias aggiorna tutte le regole che lo usano.</p><table id=altab><tr><th>Nome</th><th>Elementi</th><th></th></tr>';
     foreach ($S['aliases'] as $i => $a) $t .= $arow($i, $a); $t .= '</table><template id=altpl>' . $arow('__i__', []) . '</template><p><button type=button class=s data-tpl="#altpl" data-into="#altab">＋ Aggiungi alias</button></p>';
     $t .= '<h3>Ottimizzazione blacklist IPv4</h3>'.dd_radio($S,'bl_aggregate','Aggrega liste per direzione','Facoltativo. Un unico match per sorgenti e uno per destinazioni; limite di logging condiviso per direzione. Nessuna modifica alle whitelist o a CrowdSec. Tutti i feed membri devono essere già popolati.');
+    $t .= dd_radio($S,'bl_local_only','Esclusioni blacklist limitate alle reti locali','Facoltativo: conserva reti locali connesse/configurate, loopback, link-local e multicast. Le altre reti private possono essere bloccate dai feed bogon. Modalità precedente conservata in aggiornamento.');
     $t .= dd_radio($S,'iot_ipset_mac','Compatta gruppi IoT IPv4 con IPSet MAC','Facoltativo. Solo gruppi omogenei verificati; nessuna modifica alle regole IPv6 o alla quarantena. Collaudo isolato obbligatorio.');
-    $t .= '<h3>Liste di IP malevoli (aggiornate ogni giorno)</h3><p class=mut>Puoi scegliere ingresso e uscita insieme tramite due flag. Le reti private e le tue LAN sono sempre escluse dal blocco (le liste «bogon» come FireHOL Level 1 contengono 192.168.x e 10.x). Direzione predefinita: <b>solo ingresso</b>, come pfBlockerNG.</p><table><tr><th>Lista</th><th>Attiva</th><th>Direzione</th></tr>';
+    $t .= '<h3>Liste di IP malevoli (aggiornate ogni giorno)</h3><p class=mut>Puoi scegliere ingresso e uscita insieme tramite due flag. In modalità compatibile tutte le reti private e le LAN sono escluse dai feed (FireHOL Level 1 contiene anche bogon). In modalità locale sono escluse solo le reti indicate sopra. Il blocco manuale e CrowdSec sono indipendenti. Direzione predefinita: <b>solo ingresso</b>, come pfBlockerNG.</p><table><tr><th>Lista</th><th>Attiva</th><th>Direzione</th></tr>';
     $cur = []; foreach ($S['blocklists'] as $b) $cur[$b['id']] = $b;
     foreach (BL_PRESETS as $id => [$nm]) $t .= '<tr><td>' . h($nm) . '</td><td><input type=checkbox name="bp[' . $id . ']" value=1' . (!empty($cur[$id]['on']) ? ' checked' : '') . '></td><td>' . iptm_direction_checkboxes('bd[' . $id . ']', (string)($cur[$id]['dir'] ?? 'in')) . '</td></tr>';
     $t .= '</table><p class=mut>Liste personalizzate (URL http/https con un IP o CIDR per riga):</p><table id=bctab><tr><th>Nome</th><th>URL</th><th>Direzione</th><th></th></tr>'; $n = 0;
