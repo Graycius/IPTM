@@ -394,8 +394,11 @@ def take_request():
             after=os.fstat(rf)
             pathst=os.stat(name,dir_fd=fd,follow_symlinks=False)
             need(len(raw)==st.st_size and (after.st_mtime_ns,after.st_ctime_ns)==(st.st_mtime_ns,st.st_ctime_ns) and (pathst.st_dev,pathst.st_ino)==(st.st_dev,st.st_ino),'Richiesta modificata')
-            data=json.loads(raw)
-            atomic_private(INSTALL_DIR/'request420.json',json.dumps({'phase':'claimed','request':data,'time':int(time.time())}).encode())
+            try:data=json.loads(raw)
+            except (ValueError,UnicodeError):
+                discard(st)
+                raise RuntimeError('Richiesta non valida') from None
+            atomic_private(INSTALL_DIR/'request420.json',json.dumps({'phase':'claimed','sha256':hash_bytes(raw),'time':int(time.time())}).encode())
             discard(st)
         finally:os.close(rf)
         return data
@@ -422,6 +425,11 @@ def worker():
         load_registry()
         if (m.UPDATE/'maintenance').exists() or (m.STATE/'maintenance-v317').exists() or m.BACKUP_GUARD.exists() or (m.UPDATE/'pending.json').exists():
             return
+        journal=INSTALL_DIR/'request420.json'
+        if journal.exists() or journal.is_symlink():
+            private(journal);need(journal.stat().st_size<=4096,'Journal richiesta non valido')
+            need(json.loads(journal.read_text()).get('phase')!='claimed','Richiesta precedente interrotta: verifica da SSH; nessuna ripetizione automatica')
+        check_journal()
         try:
             req=take_request()
             if req is None:return
