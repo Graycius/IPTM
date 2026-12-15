@@ -121,7 +121,7 @@ def schedule(version):
         raise
 def apply():
     need(os.geteuid()==0,'Eseguire da root')
-    d=None
+    d=None;hold=None
     try:
         with admin.admin_lock():
             d=read_job()
@@ -132,35 +132,27 @@ def apply():
             need(not m.conflict() and not (m.UPDATE/'maintenance').exists() and not (m.STATE/'maintenance-v317').exists(),'Manutenzione concorrente')
             d=save(d,'downloading','Scarico e verifico il pacchetto dal repository ufficiale.')
             raw=official_archive(d['version'])
-            with tempfile.TemporaryDirectory(prefix='full430-',dir=admin.INSTALL_DIR) as td:
-                work=Path(td)
-                installer=extract_verified(raw,d['version'],work)
-                d=save(d,'installing','Pacchetto ufficiale verificato. Installazione e health check in corso.')
-                # Release lock before calling the cooperative installer. The root
-                # journal rejects another web/SSH operation meanwhile.
-                temp=work
-                # Copy to a separately owned temporary directory whose lifetime
-                # extends past the lock, not to an application-writable spool.
-                hold=tempfile.TemporaryDirectory(prefix='apply430-',dir=admin.INSTALL_DIR)
-                target=Path(hold.name)
-                installer=extract_verified(raw,d['version'],target)
-        try:
-            end=time.monotonic()+20
-            while m.active('iptm-mailguard-update.service') and time.monotonic()<end:time.sleep(1)
-            need(not m.active('iptm-mailguard-update.service'),'Updater precedente ancora attivo')
-            env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin','LANG':'C.UTF-8','MAILGUARD_FULL_JOB_TOKEN':d['token']}
-            # The digest was obtained over authenticated HTTPS from the same
-            # fixed official repository. Never execute an uploaded browser ZIP.
-            subprocess.run(['/usr/bin/python3',str(installer),'--apply'],cwd=target,env=env,check=True)
-            need(admin.version(m.APP.read_bytes())==d['version'] and m.wait_health(d['version']),'Health check finale non superato')
-            save(d,'complete','Aggiornamento completo terminato e servizio verificato.')
-        finally:hold.cleanup()
+            hold=tempfile.TemporaryDirectory(prefix='apply430-',dir=admin.INSTALL_DIR)
+            target=Path(hold.name)
+            installer=extract_verified(raw,d['version'],target)
+            d=save(d,'installing','Pacchetto ufficiale verificato. Installazione e health check in corso.')
+        # Release lock before calling the cooperative installer. The root
+        # journal rejects another web/SSH operation meanwhile.
+        end=time.monotonic()+20
+        while m.active('iptm-mailguard-update.service') and time.monotonic()<end:time.sleep(1)
+        need(not m.active('iptm-mailguard-update.service'),'Updater precedente ancora attivo')
+        env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin','LANG':'C.UTF-8','MAILGUARD_FULL_JOB_TOKEN':d['token']}
+        subprocess.run(['/usr/bin/python3',str(installer),'--apply'],cwd=target,env=env,check=True)
+        need(admin.version(m.APP.read_bytes())==d['version'] and m.wait_health(d['version']),'Health check finale non superato')
+        save(d,'complete','Aggiornamento completo terminato e servizio verificato.')
     except BaseException:
         if d and d.get('phase') in ('scheduled','downloading','installing'):
             # No exception details or credentials in web status; transaction
             # recovery is handled by the installer and its persistent journal.
             save(d,'failed','Aggiornamento completo non concluso. Verifica stato e journal da SSH; nessun nuovo tentativo automatico.')
         raise
+    finally:
+        if hold is not None:hold.cleanup()
 if __name__=='__main__':
     os.umask(0o077)
     p=argparse.ArgumentParser();p.add_argument('--apply',action='store_true',required=True);p.parse_args()
