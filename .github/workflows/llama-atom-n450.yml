@@ -1,0 +1,96 @@
+name: llama.cpp Atom N450 isolated build
+on:
+  push:
+    branches: ['build/llama-atom-n450']
+    paths: ['.github/workflows/llama-atom-n450.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  atom:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      UPSTREAM: ca09e073df9866eed711ddaa029a3d1dd7ca34d0
+    steps:
+      - name: Fetch exact upstream and tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user cmake ninja-build g++ binutils
+          git init upstream
+          git -C upstream remote add origin https://github.com/ggml-org/llama.cpp.git
+          git -C upstream fetch --depth=1 origin "$UPSTREAM"
+          git -C upstream checkout --detach FETCH_HEAD
+          test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM"
+      - name: Configure conservative amd64 CPU-only executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          FLAGS="-march=x86-64 -mtune=atom -mno-avx -mno-avx2 -mno-avx512f -mno-sse4.1 -mno-sse4.2 -mno-fma -mno-f16c -mno-bmi -mno-bmi2 -mno-popcnt -mno-aes -mno-pclmul"
+          cmake -S upstream -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_CXX_FLAGS="$FLAGS" \
+            -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \
+            -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF \
+            -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_AVX_VNNI=OFF \
+            -DGGML_AVX512=OFF -DGGML_AVX512_VBMI=OFF -DGGML_AVX512_VNNI=OFF -DGGML_AVX512_BF16=OFF \
+            -DGGML_SSE42=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_BMI2=OFF \
+            -DGGML_AMX_TILE=OFF -DGGML_AMX_INT8=OFF -DGGML_AMX_BF16=OFF \
+            -DGGML_CPU_ALL_VARIANTS=OFF -DGGML_BACKEND_DL=OFF -DGGML_CPU_REPACK=OFF \
+            -DGGML_LLAMAFILE=OFF -DGGML_OPENMP=OFF -DGGML_BLAS=OFF \
+            -DGGML_CUDA=OFF -DGGML_METAL=OFF -DGGML_VULKAN=OFF -DGGML_RPC=OFF \
+            -DGGML_SYCL=OFF -DGGML_OPENCL=OFF -DGGML_CCACHE=OFF \
+            -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TOOLS=ON \
+            -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_UI=OFF \
+            -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_LLGUIDANCE=OFF \
+            -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+          python3 - <<'PY'
+          import json,re,shlex
+          rows=json.load(open('build/compile_commands.json'))
+          assert rows
+          for row in rows:
+              args=row.get('arguments') or shlex.split(row['command'])
+              for f in args:
+                  if f.startswith('-march=') and f!='-march=x86-64':
+                      raise SystemExit('Unsafe architecture flag: '+f)
+                  if re.match(r'^-m(?:avx|sse4|fma|f16c|bmi|popcnt|amx|aes|pclmul)',f):
+                      raise SystemExit('Unsafe CPU flag: '+f)
+          print('Compile commands checked:',len(rows))
+          PY
+      - name: Compile llama-server
+        run: cmake --build build --target llama-server --parallel 2
+      - name: Verify executable and restricted CPU startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin=build/bin/llama-server
+          test -x "$bin"
+          test "$(stat -c %s "$bin")" -le 134217728
+          mkdir -p dist
+          file "$bin" | tee dist/ELF.txt
+          readelf -h -n -d "$bin" >> dist/ELF.txt
+          ldd "$bin" | tee dist/DEPENDENCIES.txt
+          ! grep -E 'not found|lib(ggml|llama|gomp|cuda|ssl|crypto)' dist/DEPENDENCIES.txt
+          objdump -d --no-show-raw-insn "$bin" | awk '/^[[:space:]]*[0-9a-f]+:/ {print $2}' | sort -u > dist/INSTRUCTIONS.txt
+          if grep -E '^(v[a-z0-9]+|popcnt|crc32|andn|bextr|blsi|blsmsk|blsr|bzhi|mulx|pdep|pext|rorx|sarx|shlx|shrx|aes[a-z0-9]*|pclmulqdq|pcmpestr[im]|pcmpistr[im]|roundp[sd]|rounds[sd]|blendp[sd]|pblend[wv]b?|dpp[sd]|pmulld|ptest)$' dist/INSTRUCTIONS.txt | grep -Ev '^(verr|verw)$'; then
+            echo "Unsupported instruction found"
+            exit 1
+          fi
+          timeout 90 qemu-x86_64 -cpu qemu64 "$bin" --version 2>&1 | tee dist/VERSION.txt
+          timeout 120 qemu-x86_64 -cpu qemu64 "$bin" --help > dist/HELP.txt 2>&1
+          grep -q -- '--alias' dist/HELP.txt
+          grep -q -- '--host' dist/HELP.txt
+          cp "$bin" dist/llama-server
+          cp upstream/LICENSE dist/LICENSE
+          printf '%s\n' "$UPSTREAM" > dist/UPSTREAM-COMMIT.txt
+          cp build/CMakeCache.txt dist/CMakeCache.txt
+          (cd dist && sha256sum llama-server > SHA256SUMS)
+      - name: Upload importable runtime
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: llama-server-atom-n450-amd64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
