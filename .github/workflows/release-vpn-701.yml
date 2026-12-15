@@ -1,0 +1,65 @@
+name: Build and verify IPTM 7.0.1 VPN candidate
+on:
+  push:
+    branches: [fix/vpn-local-services-701, main]
+    paths:
+      - 'security/build_vpn_701.py'
+      - '.github/workflows/release-vpn-701.yml'
+      - 'releases/IPTM_7.0.1_SHA256SUMS.txt'
+permissions:
+  contents: write
+concurrency:
+  group: iptm-701-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/fix/vpn-local-services-701'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Build and run regression tests
+        run: sudo python3 -B security/build_vpn_701.py
+      - name: Commit verified source and packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo chown -R "$(id -u):$(id -g)" .
+          git add -- CHANGELOG.md native-manifest.json actions assets extensions loader modules runtime installer releases/IPTM_7.0.1_*
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git diff --cached --quiet && exit 1
+          git commit -m "Build verified IPTM 7.0.1 VPN candidate"
+          git push origin HEAD:fix/vpn-local-services-701
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: IPTM-7.0.1
+          path: releases/IPTM_7.0.1_*
+          if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Verify package hashes and VPN regression
+        run: |
+          php security/test_vpn_local_701.php
+          cd releases
+          sha256sum -c IPTM_7.0.1_SHA256SUMS.txt
+      - name: Publish verified candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd releases
+          tag=v7.0.1
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release exists: refusing overwrite"; exit 1
+          fi
+          mapfile -t assets < <(awk '{print $2}' IPTM_7.0.1_SHA256SUMS.txt)
+          gh release create "$tag" "${assets[@]}" IPTM_7.0.1_SHA256SUMS.txt --target "$GITHUB_SHA" --title "IPTM 7.0.1 — VPN local services (candidate)" --prerelease --notes-file ../docs/releases/7.0.1.md
+          gh release view "$tag" --json url,assets --jq '{url,assets:[.assets[].name]}'
