@@ -19,6 +19,7 @@ Gli archivi seguenti sono disponibili nella prerelease ufficiale v7.0.28. I sorg
 
 | Pacchetto | Base di partenza | Download |
 |---|---|---|
+| **Setup completo IPTM** | Host pulito DietPi/Debian amd64 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.28/IPTM_7.0.28_SETUP_COMPLETO_ATOM_N450.zip) |
 | Aggiornamento nativo | 7.0.17–7.0.27 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.28/IPTM_7.0.28_UPDATE_ATOM_N450.zip) |
 | Aggiornamento cumulativo | 7.0.8 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.28/IPTM_7.0.28_CUMULATIVO_DA_7.0.8_ATOM_N450.zip) |
 | Ponte 7.0.17 | 7.0.8 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.28/IPTM_7.0.17_BRIDGE_DA_7.0.8.zip) |
@@ -27,6 +28,19 @@ Gli archivi seguenti sono disponibili nella prerelease ufficiale v7.0.28. I sorg
 [Documentazione 7.0.28](https://github.com/Graycius/IPTM/blob/64de73f969c0af8a8cbf2afe3c36f8dc034838cb/docs/releases/7.0.28.md) · [Importazione CI](https://github.com/Graycius/IPTM/actions/runs/49658321723) · [Validazione CI](https://github.com/Graycius/IPTM/actions/runs/49658475246).
 
 Da 7.0.17–7.0.27: backup e console di emergenza, quindi caricare lo ZIP nativo nella pagina aggiornamenti IPTM. Da 7.0.8: estrarre il cumulativo e installare prima il ponte 7.0.17, poi il nativo 7.0.28. Non usare il setup per host pulito come aggiornamento. L'updater precedente può ancora richiedere l'impronta al primo passaggio.
+
+### Prima installazione 7.0.28 (host pulito)
+
+Il nuovo setup viene costruito dal manifest dei 129 componenti, senza modificare il runtime nativo. Verifica automatica dell'archivio e 34 test isolati di setup e recovery superati; [PR #44](https://github.com/Graycius/IPTM/pull/44) · [CI di pubblicazione](https://github.com/Graycius/IPTM/actions/runs/49659714966).
+
+~~~bash
+unzip IPTM_7.0.28_SETUP_COMPLETO_ATOM_N450.zip -d iptm-setup
+cd iptm-setup
+bash install.sh --verify-only
+sudo bash install.sh
+~~~
+
+Eseguire l'installazione soltanto dopo esito positivo della verifica. Per accesso LAN senza tunnel, usare `sudo bash install.sh --bind IP_PRIVATO --allow RETE_CIDR` sostituendo i valori con indirizzo locale e rete di amministrazione autorizzata. Non esporre HTTP a Internet. SHA-256 esterno facoltativo ([file checksum](https://github.com/Graycius/IPTM/releases/download/v7.0.28/IPTM_7.0.28_SETUP_COMPLETO_ATOM_N450.zip.sha256)); verifica interna automatica obbligatoria. Il motore IA locale incluso richiede glibc >= 2.38; il motore nativo non ne dipende. Add-on e policy non si attivano automaticamente. Il collaudo fisico resta necessario.
 
 ### Novità della 7.0.28
 
@@ -54,7 +68,7 @@ Aggiornamento cumulativo autonomo dalla 4.0.1 alla 4.3.1 ufficiali, non un setup
 | Suricata 8.0.8 Atom3 — setup DietPi | [ZIP](https://github.com/Graycius/IPTM/releases/download/suricata-8.0.8-atom3-setup/Suricata_8.0.8_Atom3_DietPi_SETUP_COMPLETO.zip) |
 | Impronte SHA-256 storiche | [Checksum](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_SHA256SUMS.txt) |
 
-Il setup storico contiene componenti MailGuard superati: per installazioni MailGuard esistenti usare gli aggiornamenti separati previsti dalla relativa guida. Non è stato dichiarato un setup completo 7.0.28 né un percorso diretto da 7.0.0 a 7.0.28. [Criteri di rilascio 7.0.0](docs/releases/7.0.0.md) · [Rapporto sicurezza](security/CODEQL-REMEDIATION.md).
+Il setup storico contiene componenti MailGuard superati: per installazioni MailGuard esistenti usare gli aggiornamenti separati previsti dalla relativa guida. Il nuovo setup completo 7.0.28 è disponibile nella prerelease corrente; non è un aggiornamento e non include installazioni automatiche degli add-on. Non è stato dichiarato un percorso diretto da 7.0.0 a 7.0.28. [Criteri di rilascio 7.0.0](docs/releases/7.0.0.md) · [Rapporto sicurezza](security/CODEQL-REMEDIATION.md).
 
 ![Architettura](docs/images/architecture.svg)
 
