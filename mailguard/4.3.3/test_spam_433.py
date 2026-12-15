@@ -265,6 +265,34 @@ def exercise(path):
     require(fake.moves==1 and not sql('SELECT * FROM move_intent'),'successful MOVE journal cleared')
     require(sql('SELECT state FROM quarantine')[0][0]=='Nel cestino','trash state')
     require(account()['enabled']==0 and account()['active']==0,'paused state preserved')
+    # Gmail MOVE without COPYUID: identify the destination by X-GM-MSGID,
+    # verify the full message and confirm source absence, never repeat MOVE.
+    with m.db() as c:
+        c.execute("UPDATE quarantine SET state='Disponibile'")
+    fake.present=True
+    original_uid=fake.uid
+    original_caps=fake.capability
+    original_id=m.mg316_gmail_id
+    def gmail_uid(cmd,uid,*args):
+        if cmd=='SEARCH' and args and args[0]=='X-GM-MSGID':
+            require(fake.folder=='Trash','Gmail destination lookup')
+            return 'OK',[b'201']
+        result=original_uid(cmd,uid,*args)
+        if cmd=='MOVE':fake.pending=None
+        return result
+    fake.uid=gmail_uid
+    fake.capability=lambda:('OK',[b'IMAP4rev1 MOVE UIDPLUS X-GM-EXT-1'])
+    m.mg316_gmail_id=lambda client,uid:123
+    require('cestino' in m.junk_trash_v402(p),'Gmail fallback succeeds')
+    require(fake.moves==2 and not sql('SELECT * FROM move_intent'),'fallback never repeats MOVE')
+    require(sql('SELECT state FROM quarantine')[0][0]=='Nel cestino','fallback state')
+    try:m.junk_trash_v402(p)
+    except ValueError as exc:require('sorgente assente prima del MOVE' in str(exc),'missing source is preflight')
+    else:raise AssertionError('missing source accepted')
+    require(fake.moves==2,'missing source no remote mutation')
+    fake.uid=original_uid
+    fake.capability=original_caps
+    m.mg316_gmail_id=original_id
     # Timeout after MOVE retains durable evidence, no automatic repetition.
     with m.db() as c:
         c.execute('DELETE FROM manual_tasks')
@@ -273,12 +301,12 @@ def exercise(path):
     try:m.junk_trash_v402(p)
     except m.imaplib.IMAP4.abort:pass
     else:raise AssertionError('timeout ignored')
-    require(fake.moves==2 and sql('SELECT kind FROM move_intent')[0][0]=='trash','uncertain MOVE journal')
+    require(fake.moves==3 and sql('SELECT kind FROM move_intent')[0][0]=='trash','uncertain MOVE journal')
     require(bool(sql('SELECT * FROM professional_move_evidence')),'reconciliation evidence')
     try:m.junk_trash_v402(p)
     except ValueError:pass
     else:raise AssertionError('uncertain MOVE retried')
-    require(fake.moves==2,'never repeated')
+    require(fake.moves==3,'never repeated')
     print(path.parent.name+': provider spam UI, list mutations, queue and trash journal verified',flush=True)
 def main():
     parser=argparse.ArgumentParser()
