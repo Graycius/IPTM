@@ -2,7 +2,8 @@
 """Root-only update backup retention and code-only rollback. Never rewinds live mail DB."""
 import argparse, ast, contextlib, fcntl, hashlib, inspect, json, os, re, shutil, signal, sqlite3, stat, sys
 from pathlib import Path
-sys.path.insert(0,str(Path(__file__).resolve().parent))
+HERE=Path(__file__).resolve().parent
+sys.path.insert(0,str(HERE if (HERE/'install_401.py').is_file() else HERE.parents[1]/'4.0.1'))
 import install_401 as m
 
 LIMIT=3
@@ -70,8 +71,8 @@ def record(p):
     need((p/'metadata.json').stat().st_size<=16384,'Metadata troppo grandi')
     meta=json.loads((p/'metadata.json').read_text())
     need(set(meta)=={str(m.APP),str(m.MOD)},'Metadata non riconosciuti')
+    need((p/m.APP.name).stat().st_size<2*1024*1024 and (p/m.MOD.name).stat().st_size<2*1024*1024,'Runtime troppo grande')
     code=(p/m.APP.name).read_bytes();modules=(p/m.MOD.name).read_bytes()
-    need(len(code)<2*1024*1024 and len(modules)<2*1024*1024,'Runtime troppo grande')
     for target,data in ((m.APP,code),(m.MOD,modules)):
         entry=meta[str(target)]
         need(isinstance(entry,dict) and entry.get('sha256')==hash_bytes(data),'Digest copia errato')
@@ -144,8 +145,13 @@ def deploy(source_version,payload,rollback=False):
     except Exception as e:print('AVVISO: pulizia non eseguita:',str(e),flush=True)
 def show():
     valid,ignored=inventory()
+    try:current=current_payload()[0]
+    except (OSError,ValueError,RuntimeError,SyntaxError):current=None
     for i,(_,p,v,supported) in enumerate(valid[:LIMIT],1):
-        print(f'{i}  {v}  {p.name}  '+('rollback applicativo disponibile' if supported else 'copia precedente non supportata dal rollback automatico'))
+        status='copia non supportata dal rollback automatico'
+        if supported and current and tuple(map(int,v.split('.')))<tuple(map(int,current.split('.'))):status='rollback applicativo disponibile'
+        elif supported:status='versione uguale o successiva (non ripristinabile come rollback)'
+        print(f'{i}  {v}  {p.name}  '+status)
     if not valid:print('Nessuna copia aggiornamento riconosciuta.')
     for _,p,v,supported in valid[LIMIT:]:print('Oltre retention:',p.name,v)
     for name,why in ignored:print('Non riconosciuta, conservata:',name,why)
@@ -188,7 +194,10 @@ def main():
     a=parser.parse_args()
     with admin_lock():
         if a.action=='lista':show()
-        elif a.action=='pulisci':prune()
+        elif a.action=='pulisci':
+            v,_,_=current_payload()
+            need(m.wait_health(v),'MailGuard non sano: pulizia sospesa')
+            prune()
         else:rollback(a.numero,a.conferma)
 if __name__=='__main__':
     os.umask(0o077)
