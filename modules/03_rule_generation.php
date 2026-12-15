@@ -1222,6 +1222,56 @@ function iptm_wg_profiles4_parse(string $raw): array {
         $out[$ip]=compact('lt','lu','nets','ft','fu','internet','reverse','it','iu','discovery');
     }return $out;
 }
+/** Candidate local services are suggestions, never permissions. The same list
+ * is used by the peer editor and the compiler's non-blocking diagnostics. */
+function iptm_wg_local_service_choices4(array $S): array {
+    $out=[];
+    $add=static function(string $proto,int $port,string $label)use(&$out):void {
+        if(!in_array($proto,['tcp','udp'],true)||$port<1||$port>65535)return;
+        $key=$proto.':'.$port;
+        if(!isset($out[$key]))$out[$key]=['proto'=>$proto,'port'=>$port,'labels'=>[]];
+        if(!in_array($label,$out[$key]['labels'],true))$out[$key]['labels'][]=$label;
+    };
+    foreach(explode(',',(string)($S['mgmt_ports']??'')) as $port){
+        if(!ctype_digit($port)||strlen($port)>5)continue;
+        $n=(int)$port;
+        $labels=[22=>'SSH',80=>'Web / IPTM',443=>'Web HTTPS',8089=>'Pi-hole Web',8489=>'Pi-hole Web'];
+        $add('tcp',$n,$labels[$n]??'Porta amministrativa configurata');
+    }
+    $add('tcp',53,'DNS locale');$add('udp',53,'DNS locale');
+    if(function_exists('app_catalog')&&function_exists('apps_parse_ports')){
+        $catalog=app_catalog();
+        foreach((array)($S['apps']??[]) as $id){
+            if(!is_string($id)||$id==='docker'||!isset($catalog[$id]))continue;
+            $app=$catalog[$id];
+            foreach(apps_parse_ports($app['ports']) as [$proto,$ports])
+                foreach($ports as $port)$add($proto,(int)$port,(string)$app['name']);
+        }
+    }
+    uasort($out,static fn($a,$b)=>[$a['proto'],$a['port']]<=>[$b['proto'],$b['port']]);
+    return $out;
+}
+/** Check only explicitly stored local TCP/UDP ranges, not LAN or Internet. */
+function iptm_wg_local_port_selected4(array $profile,string $proto,int $port): bool {
+    if(!in_array($proto,['tcp','udp'],true)||$port<1||$port>65535)return false;
+    $raw=(string)($profile[$proto==='tcp'?'lt':'lu']??'');
+    foreach(iptm_wg_port_chunks($raw) as $chunk)foreach(explode(',',$chunk) as $part){
+        [$lo,$hi]=array_pad(explode(':',$part,2),2,null);
+        if((int)$lo<=$port&&$port<=(int)($hi??$lo))return true;
+    }
+    return false;
+}
+function iptm_wg_local_service_notes4(array $S): array {
+    if(!iptm_wg_direct($S))return [];
+    $notes=[];$choices=iptm_wg_local_service_choices4($S);
+    foreach(iptm_wg_profiles4_parse((string)($S['wg_profiles4']??'')) as $ip=>$profile){
+        $missing=[];
+        foreach($choices as $key=>$entry)
+            if(!iptm_wg_local_port_selected4($profile,$entry['proto'],$entry['port']))$missing[]=strtoupper($key);
+        if($missing)$notes[]='VPN '.$ip.': servizi locali non selezionati nel profilo ('.implode(', ',array_slice($missing,0,12)).(count($missing)>12?', +'.(count($missing)-12):'').'). Le aperture generali non superano IPTM-WGP-IN; seleziona solo le porte desiderate in VPN → Servizi del router.';
+    }
+    return $notes;
+}
 function iptm_wg_profiles4_enabled(array $S): bool {
     // Legacy nonempty profiles must never silently become inactive.
     return !empty($S['wg_profiles_enabled']) || !empty($S['wg_profiles4']);
@@ -2468,6 +2518,7 @@ function gen_sections(array $S): array {
     $guard4=iptm_vpn_guard_plan($S,4);
     if($guard4){$add('wg-egress-guard','VPN: limite uscita per sorgente','filter','FORWARD','top',0,$guard4);$warn[]='Limite uscita tunnel: blocca anche i flussi già stabiliti fuori dal tunnel. Non crea route o permessi. Verificare IPv6, DNS locale e indirizzi dei client.';}
     if(iptm_wg_profiles4_enabled($S))$warn[]=iptm_wg_direct($S)?'WireGuard: modalità esclusiva IPv4, autorizzazioni per singolo peer dopo i blocchi di sicurezza. Verificare IPv6, DNS, NAT e rotte. Le connessioni già stabilite non vengono revocate.':'WireGuard: profili IPv4 legacy, limiti aggiuntivi alle autorizzazioni generali. Verificare IPv6; le sessioni già stabilite restano intatte.';
+    array_push($warn,...iptm_wg_local_service_notes4($S));
     // $W: regole "solo dal/verso il lato WAN" (segnaposto {W}). Interfacce separate -> -i/-o WAN; interfaccia unica -> catena IPTM-WAN-* con RETURN per le LAN.
     $W = function (string $id, string $title, string $t, string $c, string $an, int $pr, array $bodies, string $d = 'i') use (&$wanc, $S, $single, $add) {
         if (!$single && $S['wan_if']==='') return;

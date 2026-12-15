@@ -382,6 +382,13 @@ function iptm_wg_profile_editor(array $S,bool $ro,int $family=4,bool $forced=fal
         foreach($ports as $proto=>$list)foreach($list as $port)$appCards.='<label><input type="checkbox" data-wg-port value="'.h($proto.':'.$port).'"'.$disabled.'> '.h(strtoupper($proto).' '.$port).'</label>';
         $appCards.='</div></fieldset>';
     }
+    $quickLocal='';
+    if(!$v6){
+        foreach(iptm_wg_local_service_choices4($S) as $entry){
+            $port=$entry['port'];$proto=$entry['proto'];
+            $quickLocal.='<label><input type="checkbox" data-wg-local-port value="'.h($proto.':'.$port).'"'.$disabled.'> '.h(implode(' / ',$entry['labels']).' — '.strtoupper($proto).' '.$port).'</label>';
+        }
+    }
     $html='<section class="iptm-wg-editor" data-wg-editor'.($v6?' data-family="6"':'').($ro?' data-readonly="1"':'').'><h4>Profili individuali '.$familyLabel.'</h4>'
         .'<p class="mut">Solo i peer elencati possono iniziare connessioni quando i profili sono attivi. Conserva un accesso amministrativo dalla LAN.</p>'
         .(!$v6?'<label class="iptm-wg-exclusive"><input type="checkbox" name="wg_profiles_direct" value="1" data-wg-direct'.(!empty($S['wg_profiles_direct'])?' checked':'').$disabled.'> <strong>Gestione esclusiva per dispositivo</strong></label><p class="mut">Sostituisce le autorizzazioni VPN generiche IPv4. I blocchi di sicurezza restano attivi. Verifica ogni dispositivo prima di applicare.</p>':'')
@@ -398,6 +405,7 @@ function iptm_wg_profile_editor(array $S,bool $ro,int $family=4,bool $forced=fal
         .'<label>UDP inoltrate<input data-wg-field="5" placeholder="Nessuna porta" maxlength="255"'.$disabled.'></label></div>'
         .'<div class="ops"><label>Rete LAN esistente<select data-wg-lan'.$disabled.'>'.$lanOptions.'</select></label><button type="button" class="s" data-wg-add-lan'.$disabled.'>Aggiungi destinazione LAN</button></div>'
         .'<details class="iptm-wg-picker"><summary>Servizi software aggiuntivi</summary><p class="mut">Scegli servizi aggiuntivi per router o LAN. Le porte LAN valgono per tutte le destinazioni selezionate. Il catalogo non verifica che il servizio sia in ascolto.</p><div class="iptm-wg-grid"><label>Destinazione<select data-wg-port-scope'.$disabled.'><option value="1">Router / servizi locali</option><option value="4">Dispositivi LAN inoltrati</option><option value="8">Internet</option></select></label><label>Cerca programma o porta<input type="search" data-wg-app-search placeholder="Nome, categoria, TCP o UDP"'.$disabled.'></label></div><div class="iptm-wg-filter"><label><input type="checkbox" data-wg-only-global'.$disabled.'> Solo programmi abilitati in Porte software</label><span data-wg-app-count class="mut" role="status"></span></div><p data-wg-port-note class="mut" aria-live="polite"></p><div class="iptm-wg-app-grid">'.$appCards.'</div></details>'
+        .(!$v6?'<fieldset data-wg-local-quick class="iptm-wg-port-flags"><legend>Servizi locali configurati</legend><p class="mut">Le spunte autorizzano solo questo peer, dopo il salvataggio e l’applicazione. Le porte software generali non sono permessi VPN. Nessuna selezione automatica.</p>'.$quickLocal.'<p data-wg-local-missing class="mut" aria-live="polite"></p></fieldset>':'')
         .'<div class="iptm-wg-flags"><label><input type="checkbox" role="switch" data-wg-field="6"'.$disabled.'> Accesso Internet</label><label><input type="checkbox" role="switch" data-wg-field="7"'.$disabled.'> LAN → peer</label></div>'
         .'<div class="iptm-wg-grid"><label>TCP Internet<input data-wg-field="8" maxlength="255" placeholder="Nessuna porta"'.$disabled.'></label><label>UDP Internet<input data-wg-field="9" maxlength="255" placeholder="Nessuna porta"'.$disabled.'></label>'.(!$v6?'<input type="hidden" data-wg-field="10" value="0">':'').'</div>'
         .'<p class="mut">Le porte Internet valgono solo con Accesso Internet attivo. Due asterischi mantengono l’accesso completo legacy. Le reti e le porte locali sono separate. DNS locale: autorizzare 53 TCP/UDP anche nelle policy generali. Le app IoT possono richiedere eccezioni specifiche.</p>'

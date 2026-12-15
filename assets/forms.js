@@ -338,6 +338,23 @@ document.addEventListener('submit', function (event) {
           syncPorts(card);
         });
       }
+      const quick=card.querySelector('[data-wg-local-quick]');
+      if(quick){
+        router.append(quick);
+        quick.addEventListener('change',ev=>{
+          const el=ev.target;
+          if(ro||!el.matches('[data-wg-local-port]'))return;
+          const [proto,raw]=el.value.split(':');
+          const port=Number(raw);
+          if(!['tcp','udp'].includes(proto)||!Number.isInteger(port)||port<1||port>65535){syncPorts(card);return;}
+          try{
+            const field=f[proto==='tcp'?1:2];
+            field.value=changePortList(field.value,[port],!el.checked);
+            status.textContent='Servizio locale aggiornato per questo peer: salva nella bozza e applica in prova.';
+          }catch(e){status.textContent=e.message;}
+          syncPorts(card);
+        });
+      }
       const rn=document.createElement('p');rn.className='mut iptm-wg-summary';rn.dataset.wgRouterSummary='1';router.append(rn);
       const extraHint=document.createElement('small');extraHint.textContent='Apri Servizi software aggiuntivi per MailGuard, SSH e altri programmi.';router.append(extraHint);
       wizard.append(internet,lan,router);
@@ -387,6 +404,19 @@ document.addEventListener('submit', function (event) {
       const nets=normalizeList(f[3].value);lm.value=!nets.length?'off':f[4].value===allPorts&&f[5].value===allPorts?'all':'custom';
       for(const c of w.querySelectorAll('[data-wg-net]'))c.checked=nets.includes(c.value);
       const dns=w.querySelector('[data-wg-quick-dns]');try{dns.checked=!!parsePorts(f[1].value)?.has(53)&&!!parsePorts(f[2].value)?.has(53);}catch(e){dns.checked=false;}
+      const quick=w.querySelector('[data-wg-local-quick]');
+      if(quick){
+        let lists,invalid=false,missing=0;
+        try{lists=[parsePorts(f[1].value),parsePorts(f[2].value)];if(lists.includes(null))throw Error('Porte locali non valide');}
+        catch(e){invalid=true;lists=[new Set(),new Set()];}
+        for(const box of quick.querySelectorAll('[data-wg-local-port]')){
+          const [proto,raw]=box.value.split(':');
+          box.checked=!invalid&&lists[proto==='tcp'?0:1].has(Number(raw));
+          box.disabled=ro||invalid;
+          if(!box.checked)missing++;
+        }
+        quick.querySelector('[data-wg-local-missing]').textContent=invalid?'Correggi le porte locali manuali.':missing?missing+' porte suggerite non selezionate: rimangono escluse dal profilo.':'Tutte le porte suggerite sono selezionate nel profilo.';
+      }
       const discovery=w.querySelector('[data-wg-discovery]');if(discovery){if(!discoveryEligible(card)&&f[10].value==='1'){f[10].value='0';status.textContent='Discovery revocato: LAN completa o modalità esclusiva non più selezionata.';}discovery.checked=f[10].value==='1';discovery.disabled=ro||!discoveryEligible(card);} 
       w.querySelector('[data-wg-internet-summary]').textContent=!f[6].checked?'Internet disattivato':im.value==='full'?'TCP e UDP su tutte le porte verso Internet':im.value==='normal'?'Navigazione, posta, notifiche e MQTT TLS':im.value==='legacy'?'Tutti i protocolli verso Internet':'Porte personalizzate (vedi eccezioni)';
       w.querySelector('[data-wg-lan-summary]').textContent=nets.length?nets.join(', ')+' · '+(lm.value==='all'?'TCP/UDP completi':'Porte personalizzate'):'Nessuna destinazione LAN';
