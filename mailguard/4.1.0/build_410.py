@@ -49,6 +49,7 @@ def patch_dashboard(s,c):
     s=once(s,'Gli altri si recuperano dal client di posta.','Per consultare tutta la cartella Spam del provider, usa Spam e addestramento.')
     return s
 def patch_quarantine(s,c):
+    s=once(s,"'Addestramento antispam': '/training'","'Addestramento antispam': '/training', 'Spam e addestramento': '/training'")
     def page(b,i):
         a=next(l.strip() for l in b.splitlines() if l.strip().startswith("return "+c+"console_page('Quarantena e ripristino'"))
         return line(b,a,a.replace("body, message","'<section><p>Questa pagina mostra il registro locale, non tutta la cartella remota. <a class=\"btn\" href=\"/training\">Apri Spam del provider</a></p></section>'+body, message") if "body, message" in a else a)
