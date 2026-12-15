@@ -4,6 +4,7 @@ import argparse, io, json, os, signal, sys, tempfile, zipfile, stat
 from pathlib import Path
 import backup_admin as admin
 import build_430 as builder
+import full_update
 HERE=Path(__file__).resolve().parent
 m=admin.m
 TIMER='iptm-mailguard-update.timer'
@@ -39,7 +40,7 @@ def snapshot_admin(worker):
     root.mkdir(mode=0o700,parents=True,exist_ok=True);admin.private(root,True)
     txn=root/'admin-txn420'
     admin.need(not txn.exists() and not txn.is_symlink(),'Transazione amministrativa precedente incompleta: verifica da SSH')
-    targets=[worker,admin.LAUNCHER,*[root/n for n in ('backup_admin.py','install_401.py','known430.json','staged.zip','previous-update-worker.py')]]
+    targets=[worker,admin.LAUNCHER,*[root/n for n in ('backup_admin.py','install_401.py','known430.json','staged.zip','previous-update-worker.py','full_update.py')]]
     entries=[]
     for p in targets:
         if p.exists() or p.is_symlink():
@@ -74,6 +75,7 @@ def finish_admin(txn,entries,restore=False):
     finally:os.close(fd)
 def apply(payload,package):
     with admin.admin_lock():
+        full_update.allow_install(builder.VERSION)
         version,_,_=admin.current_payload()
         admin.need(not m.conflict() and not (m.UPDATE/'maintenance').exists() and not (m.STATE/'maintenance-v317').exists(),'Manutenzione concorrente')
         path,old,meta=worker_file()
