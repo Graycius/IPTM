@@ -474,18 +474,21 @@ def main():
     sub=parser.add_subparsers(dest='action',required=True)
     sub.add_parser('lista');sub.add_parser('pulisci');sub.add_parser('web-worker');sub.add_parser('stato')
     install=sub.add_parser('installa');install.add_argument('--conferma',action='store_true')
+    cancel=sub.add_parser('annulla-update');cancel.add_argument('--conferma',action='store_true')
     rb=sub.add_parser('rollback');rb.add_argument('numero',type=int);rb.add_argument('--conferma',action='store_true')
     a=parser.parse_args()
     if a.action=='web-worker':worker();return
     with admin_lock():
         load_registry()
         import full_update
-        if a.action!='stato':need(not full_update.pending(),'Aggiornamento web completo già in corso')
+        if a.action not in ('stato','annulla-update'):need(not full_update.pending(),'Aggiornamento web completo già in corso')
         if a.action=='stato':
             for p in (operation_file(),INSTALL_DIR/'request420.json'):
                 if p.exists():private(p);print(p.name,p.read_text())
             job=full_update.read_job()
             if job:print('full-job430',json.dumps({k:v for k,v in job.items() if k!='token'}))
+        elif a.action=='annulla-update':
+            need(a.conferma,'Conferma richiesta');full_update.cancel()
         elif a.action=='lista':show();publish_index()
         elif a.action=='pulisci':
             v,_,_=current_payload()
