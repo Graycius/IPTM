@@ -9,6 +9,7 @@ on:
       - 'releases/IPTM_7.0.26_DOSSIER_ASSURANCE.zip'
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'releases/IPTM_7.0.26_CUMULATIVO_DA_7.0.8_ATOM_N450.zip'
       - 'releases/IPTM_7.0.26_DOSSIER_ASSURANCE.zip'
@@ -25,7 +26,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -47,19 +47,8 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m 'Import exact audited IPTM 7.0.26 native source and release assets'
           git push origin HEAD:refs/heads/release/iptm-7.0.26
-      - name: Prepare integration PR (respect repository rules)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if gh pr view release/iptm-7.0.26 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh pr view release/iptm-7.0.26 --repo "$GITHUB_REPOSITORY" --json url,state
-            if test "$(gh pr view release/iptm-7.0.26 --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true; then
-              gh pr ready release/iptm-7.0.26 --repo "$GITHUB_REPOSITORY"
-            fi
-          else
-            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head release/iptm-7.0.26 --title 'IPTM 7.0.26 audited candidate' --body 'Exact native and cumulative packages plus assurance dossier verified. Main integration requires repository review rules; physical DietPi tests remain open. No MailGuard or unrelated component replacement.'
-          fi
+      - name: Leave PR ready transition to authenticated publisher
+        run: echo 'Verified import complete. The authenticated publisher will mark PR ready and wait for CI.'
   validate-pr:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'release/iptm-7.0.26'
     runs-on: ubuntu-24.04
