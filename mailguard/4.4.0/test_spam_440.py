@@ -120,6 +120,13 @@ def exercise(path):
     scanning=threading.Thread(target=scan_holder,daemon=True);scanning.start()
     require(locked.wait(5),'scanner owns exclusive lease')
     try:
+        require(call('GET','/advisor')[0]==200 and 'Analisi nativa' in call('GET','/advisor')[2],'authenticated Advisor landing')
+        require('Analisi nativa' not in call('GET','/advisor',auth=False)[2],'anonymous Advisor data unavailable')
+        advisor={'backend':'iptm','model':'','confirm':'1','csrf':session['csrf']}
+        require(call('POST','/advisor',dict(advisor,csrf='bad'))[0]==403,'Advisor CSRF')
+        require(call('POST','/advisor',advisor,auth=False)[0]==403,'Advisor authentication')
+        require(call('POST','/advisor',advisor,ori='http://foreign.example')[0]==403,'Advisor origin')
+        require(call('POST','/advisor',dict(advisor,backend='http://example.org'))[0]==303 and m.ADVISOR_RESULT_V440['state']=='idle','arbitrary endpoint rejected')
         require(call('GET','/training')[0]==200,'authenticated training landing')
         require('Apri Spam del provider · Test' in call('GET','/training')[2],'direct spam account link')
         require(call('GET','/training?id=1&folder=Spam')[0]==200,'direct spam open')
@@ -533,6 +540,21 @@ def exercise(path):
     require([r[1] for r in requests]==['/v1/models','/v1/chat/completions'] and all(r[0]==8000 and not r[3] for r in requests),'fixed local backend')
     require(json.loads(requests[1][2]['messages'][1]['content'].split(': ',1)[1])==m.advisor_snapshot_v440(),'exact aggregate payload')
     require(b'&lt;script&gt;' in m.advisor_page_v440() and b'<script>unsafe</script>' not in m.advisor_page_v440(),'escaped model output')
+    # Verify the explicit systemd credential path with a synthetic token.
+    from unittest.mock import patch
+    with tempfile.TemporaryDirectory() as creds:
+        secret='a'*64
+        credential=Path(creds)/'iptm-advisor-api'
+        credential.write_text(secret+'\n');credential.chmod(0o400)
+        requests.clear()
+        with patch.dict(os.environ,{'CREDENTIALS_DIRECTORY':creds}):
+            m.advisor_start_v440({'backend':['iptm'],'model':[''],'confirm':['1']})
+            for _ in range(100):
+                if m.ADVISOR_RESULT_V440['state']!='running':break
+                m.time.sleep(.01)
+            require(m.ADVISOR_RESULT_V440['state']=='done','authorized shared IPTM backend')
+            require(len(requests)==2 and all(r[0]==8080 and r[3]==secret for r in requests),'credential limited to managed loopback backend')
+            require(secret not in json.dumps(requests[1][2]) and secret.encode() not in m.advisor_page_v440(),'credential never in prompt or UI')
     m.advisor_http_v440=old_http;m.available_kib=old_available
     print('Advisor: aggregate native findings, opt-in loopback backend, escaped opinion and no message content',flush=True)
     print(path.parent.name+': provider spam UI, list mutations, queue and trash journal verified',flush=True)
