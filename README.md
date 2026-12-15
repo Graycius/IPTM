@@ -1,38 +1,36 @@
 # IPTM — Firewall & QoS Manager
 
-## IPTM 7.0.28
-
-Candidato al collaudo controllato: Analisi intelligente con risultati in evidenza e copertura delle sorgenti. [Release e download](https://github.com/Graycius/IPTM/releases/tag/v7.0.28) · [Documentazione](docs/releases/7.0.28.md). MailGuard e gli altri add-on invariati.
-
-
 Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/VLAN, DNS e QoS CAKE/IFB.
 
 ## Versioni e download
 
 | Componente | Versione | Stato |
 |---|---|---|
-| IPTM | **7.0.27** | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/v7.0.27) · [PR #38 integrata](https://github.com/Graycius/IPTM/pull/38) |
+| IPTM | **7.0.28** | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/v7.0.28) · [PR #43 integrata](https://github.com/Graycius/IPTM/pull/43) |
+| IPTM | 7.0.27 | [Prerelease precedente](https://github.com/Graycius/IPTM/releases/tag/v7.0.27) |
 | IPTM | 7.0.0 | [Release pubblicata e setup storico](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
 | MailGuard | **4.3.2** | [Release separata](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.3.2) · [Guida e aggiornamento SSH](https://github.com/Graycius/IPTM/blob/main/mailguard/4.3.2/README.md) |
 | Suricata | 8.0.8 Atom3 | [Setup dedicato](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
 | IoT Discovery | 1.0.2 | [Add-on opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
 
-### IPTM 7.0.27 — aggiornamenti
+### IPTM 7.0.28 — aggiornamenti
 
-Gli archivi seguenti sono disponibili nella prerelease ufficiale v7.0.27. I sorgenti nativi sono integrati in `main`; la verifica finale di pubblicazione è riuscita. [GitHub Actions](https://github.com/Graycius/IPTM/actions/runs/49645663583).
+Gli archivi seguenti sono disponibili nella prerelease ufficiale v7.0.28. I sorgenti nativi sono integrati in `main`; la verifica finale di pubblicazione è riuscita. [GitHub Actions](https://github.com/Graycius/IPTM/actions/runs/49658598307).
 
 | Pacchetto | Base di partenza | Download |
 |---|---|---|
-| Aggiornamento nativo | 7.0.17–7.0.26 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.27/IPTM_7.0.27_UPDATE_ATOM_N450.zip) |
-| Aggiornamento cumulativo | 7.0.8 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.27/IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip) |
-| Ponte 7.0.17 | 7.0.8 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.27/IPTM_7.0.17_BRIDGE_DA_7.0.8.zip) |
-| Impronte SHA-256 | Verifica esterna facoltativa | [Checksum](https://github.com/Graycius/IPTM/releases/download/v7.0.27/IPTM_7.0.27_SHA256SUMS.txt) |
+| Aggiornamento nativo | 7.0.17–7.0.27 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.28/IPTM_7.0.28_UPDATE_ATOM_N450.zip) |
+| Aggiornamento cumulativo | 7.0.8 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.28/IPTM_7.0.28_CUMULATIVO_DA_7.0.8_ATOM_N450.zip) |
+| Ponte 7.0.17 | 7.0.8 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.28/IPTM_7.0.17_BRIDGE_DA_7.0.8.zip) |
+| Impronte SHA-256 | Verifica esterna facoltativa | [Checksum](https://github.com/Graycius/IPTM/releases/download/v7.0.28/IPTM_7.0.28_SHA256SUMS.txt) |
 
-[Documentazione 7.0.27](https://github.com/Graycius/IPTM/blob/537d9b395769f19e16ceb54d2fda119dc67216f2/docs/releases/7.0.27.md) · [Importazione CI](https://github.com/Graycius/IPTM/actions/runs/49642283830) · [Validazione CI](https://github.com/Graycius/IPTM/actions/runs/49642496076).
+[Documentazione 7.0.28](https://github.com/Graycius/IPTM/blob/64de73f969c0af8a8cbf2afe3c36f8dc034838cb/docs/releases/7.0.28.md) · [Importazione CI](https://github.com/Graycius/IPTM/actions/runs/49658321723) · [Validazione CI](https://github.com/Graycius/IPTM/actions/runs/49658475246).
 
-Da 7.0.17–7.0.26: backup e console di emergenza, quindi caricare lo ZIP nativo nella pagina aggiornamenti IPTM. Da 7.0.8: estrarre il cumulativo e installare prima il ponte 7.0.17, poi il nativo 7.0.27. Non usare il setup per host pulito come aggiornamento. L'updater precedente può ancora richiedere l'impronta al primo passaggio.
+Da 7.0.17–7.0.27: backup e console di emergenza, quindi caricare lo ZIP nativo nella pagina aggiornamenti IPTM. Da 7.0.8: estrarre il cumulativo e installare prima il ponte 7.0.17, poi il nativo 7.0.28. Non usare il setup per host pulito come aggiornamento. L'updater precedente può ancora richiedere l'impronta al primo passaggio.
 
-### Novità della 7.0.27
+### Novità della 7.0.28
+
+- Analisi intelligente: risultati e guida operativa in primo piano, copertura per ambito, distinzione tra nessuna anomalia osservata e dati insufficienti; aggiornamento automatico prudente. Proposte ordinate per confidenza, dettagli avanzati separati. Seconda opinione IA facoltativa.
 
 - SHA-256 manuale facoltativo negli aggiornamenti web e da console, nei download/upload AI e nei percorsi Zapret interessati. Se fornito viene verificato; i controlli automatici di integrità restano attivi. HTTP senza checksum esterno non autentica il distributore e richiede conferma di provenienza.
 - Advisor con motore nativo, runtime locale llama.cpp per Atom N450, gestione modelli GGUF e binari alternativi; nessuna attivazione automatica delle integrazioni. Il binario è stato verificato in ambiente virtuale e sandbox; il collaudo fisico resta necessario. Il runtime incluso richiede GLIBC 2.38 o successiva (non disponibile su Debian 12 standard).
@@ -56,7 +54,7 @@ Aggiornamento cumulativo autonomo dalla 4.0.1 alla 4.3.1 ufficiali, non un setup
 | Suricata 8.0.8 Atom3 — setup DietPi | [ZIP](https://github.com/Graycius/IPTM/releases/download/suricata-8.0.8-atom3-setup/Suricata_8.0.8_Atom3_DietPi_SETUP_COMPLETO.zip) |
 | Impronte SHA-256 storiche | [Checksum](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_SHA256SUMS.txt) |
 
-Il setup storico contiene componenti MailGuard superati: per installazioni MailGuard esistenti usare gli aggiornamenti separati previsti dalla relativa guida. Non è stato dichiarato un setup completo 7.0.27 né un percorso diretto da 7.0.0 a 7.0.27. [Criteri di rilascio 7.0.0](docs/releases/7.0.0.md) · [Rapporto sicurezza](security/CODEQL-REMEDIATION.md).
+Il setup storico contiene componenti MailGuard superati: per installazioni MailGuard esistenti usare gli aggiornamenti separati previsti dalla relativa guida. Non è stato dichiarato un setup completo 7.0.28 né un percorso diretto da 7.0.0 a 7.0.28. [Criteri di rilascio 7.0.0](docs/releases/7.0.0.md) · [Rapporto sicurezza](security/CODEQL-REMEDIATION.md).
 
 ![Architettura](docs/images/architecture.svg)
 
