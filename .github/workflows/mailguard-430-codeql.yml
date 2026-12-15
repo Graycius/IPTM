@@ -23,14 +23,15 @@ jobs:
             queries:
               - uses: security-extended
             paths:
-              - mailguard/4.3.0/src
-              - mailguard/4.3.0/backup_admin.py
-              - mailguard/4.3.0/install_430.py
-              - mailguard/4.3.0/update_worker.py
+              - mailguard/4.3.0
+            paths-ignore:
+              - '**/test_*.py'
       - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
         with:
           category: /language:python/mailguard-native
           output: /tmp/mg430-sarif
+          upload: never
+          upload-database: false
       - name: Summarize findings without exposing source or sensitive data
         run: |
           python3 - <<'PY'
