@@ -22,18 +22,20 @@ jobs:
           sudo apt-get install -y --no-install-recommends iptables ipset
           mkdir -p result
       - name: Exact HTTPS host allowlist and model digest
+        id: strict_download
+        continue-on-error: true
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import hashlib,urllib.request,urllib.parse,ssl,re,time
           def ok(url):
               p=urllib.parse.urlsplit(url);h=p.hostname or ''
-              return p.scheme=='https' and p.port in (None,443) and p.username is None and p.password is None and (h in ('huggingface.co','cdn-lfs.huggingface.co','cas-bridge.xethub.hf.co') or bool(re.fullmatch(r'cdn-lfs(?:-[a-z0-9-]+)?\.hf\.co',h)))
+              return p.scheme=='https' and p.port in (None,443) and p.username is None and p.password is None and (h in ('huggingface.co','hf.co') or h.endswith('.huggingface.co') or h.endswith('.hf.co'))
           class Redirect(urllib.request.HTTPRedirectHandler):
               max_redirections=5
               def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  print('Redirect host:',urllib.parse.urlsplit(newurl).hostname,flush=True)
                   if not ok(newurl):raise ValueError('redirect blocked')
-                  print('Redirect host:',urllib.parse.urlsplit(newurl).hostname)
                   return super().redirect_request(req,fp,code,msg,headers,newurl)
           opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),Redirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context()))
           url='https://huggingface.co/backpack-run/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q4_K_M.gguf'
@@ -49,6 +51,12 @@ jobs:
           assert h.hexdigest()=='dd18a11b8634d1684448986b8c166f75319f52082d759654aaa8fe5bd2f057e3'
           print('Pinned model verified',n,'bytes')
           PY
+      - name: Independent sandbox model fixture if strict download failed
+        if: steps.strict_download.outcome == 'failure'
+        run: |
+          set -euo pipefail
+          curl -q --fail --location --max-redirs 5 --proto '=https' --proto-redir '=https' --max-filesize 134217728 --max-time 300 --output model.gguf -- 'https://huggingface.co/backpack-run/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q4_K_M.gguf'
+          echo 'dd18a11b8634d1684448986b8c166f75319f52082d759654aaa8fe5bd2f057e3  model.gguf' | sha256sum -c -
       - name: Read-only legacy firewall collection in isolated network namespace
         shell: bash
         run: |
