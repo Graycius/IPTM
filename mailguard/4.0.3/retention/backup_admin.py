@@ -50,7 +50,8 @@ def cleanup_guard():
     try:
         need(not m.conflict(),'Backup/aggiornamento concorrente')
         for p in (m.UPDATE/'maintenance',m.STATE/'maintenance-v317'):
-            fd=os.open(p,os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_WRONLY,0o644)
+            try:fd=os.open(p,os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_WRONLY,0o644)
+            except FileExistsError:raise RuntimeError('Manutenzione concorrente: pulizia sospesa') from None
             try:
                 os.fchmod(fd,0o644);st=os.fstat(fd);markers.append((p,st.st_dev,st.st_ino))
             finally:os.close(fd)
