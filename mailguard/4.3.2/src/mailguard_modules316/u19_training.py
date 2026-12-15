@@ -1089,17 +1089,26 @@ def bind(_mg_context316):
                 raise ValueError('Selezione non valida')
             items.append((int(key[7:]),value[0]))
         return str(_mg_context316.legacy_review_many_v321(items))+' verifiche manuali registrate. Nessun MOVE, apprendimento, associazione UID o cambio filtro.'
-    def legacy_panel_v320(live=False):
+    def legacy_panel_v320(live=False, query=None, session=None):
+        query=query or {}
+        size=_mg_context316.page_size(session, {'per_page':query.get('legacy_per_page',[]) } if query.get('legacy_per_page') else {}, 'legacy')
+        page=_mg_context316.view_page_number({'page':query['legacy_page']} if 'legacy_page' in query else {})
         with _mg_context316.db() as c:
             base=" FROM quarantine q JOIN accounts a ON a.id=q.account LEFT JOIN quarantine_metadata m ON m.id=q.id LEFT JOIN legacy_review_v320 r ON r.id=q.id AND r.account=q.account AND r.folder=q.folder AND r.validity=q.validity AND r.uid=q.uid WHERE q.state='Ripristinato · UID non noto'"
             total=c.execute('SELECT COUNT(*)'+base).fetchone()[0]
-            rows=c.execute('SELECT q.*,a.label,m.title,m.sender'+base+' AND r.id IS NULL ORDER BY q.id LIMIT 100').fetchall()
             remaining=c.execute('SELECT COUNT(*)'+base+' AND r.id IS NULL').fetchone()[0]
+            page=min(page,max(1,(remaining+size-1)//size))
+            rows=c.execute('SELECT q.*,a.label,m.title,m.sender'+base+' AND r.id IS NULL ORDER BY q.id LIMIT ? OFFSET ?',(size,(page-1)*size)).fetchall()
         body='<section><h2>Ripristini storici con UID ignoto</h2><p>Registrati: '+str(total)+' · Da controllare nel client: '+str(remaining)+' · Verificati: '+str(total-remaining)+'.</p><p class="muted tiny">La conferma registra soltanto il controllo nel client; non certifica un UID di destinazione e non modifica il filtro.</p>'
+        params={k:query[k][0] for k in ('page','per_page','live') if query.get(k)}
+        def nav(n,label):
+            return '<a class="btn" href="/diagnostics?'+_mg_context316.e(_mg_context316.urllib.parse.urlencode(dict(params,legacy_page=n,legacy_per_page=size)))+'">'+label+'</a>'
+        pager='<nav class="pager" aria-label="Paginazione ripristini storici">'+(nav(page-1,'Precedente') if page>1 else '<span></span>')+'<span>Pagina '+str(page)+' / '+str(max(1,(remaining+size-1)//size))+'</span>'+(nav(page+1,'Successiva') if remaining>page*size else '<span></span>')+'</nav>'
+        body+='<form method="get" action="/diagnostics" class="filter-form">'+''.join('<input type="hidden" name="'+k+'" value="'+_mg_context316.e(v)+'">' for k,v in params.items())+_mg_context316.page_size_select(size).replace('name="per_page"','name="legacy_per_page"')+'<button>Visualizza</button></form>'+pager
         if not rows:return body+'<p>Nessun messaggio da verificare.</p></section>'
         if not live:
-            body+='<form id="legacybulk" data-bulk="legacy_" method="post" action="/diagnostics">'+_mg_context316.csrf()
-            body+='<div class="bulk-toolbar" role="group" aria-label="Verifiche storiche"><div class="bulk-selection"><label hidden><input type="checkbox" data-master> Seleziona tutti (pagina)</label><span data-count role="status" aria-live="polite">Seleziona i messaggi</span></div><label><input type="checkbox" name="confirm" value="1" required> Ho verificato nel client tutti i messaggi selezionati.</label><button type="submit" data-bulk-action name="action" value="legacy-review-bulk">Registra verifiche selezionate</button></div>'
+            body+='<form id="legacybulk" data-bulk="legacy_" data-max="100" method="post" action="/diagnostics">'+_mg_context316.csrf()
+            body+='<div class="bulk-toolbar" role="group" aria-label="Verifiche storiche"><div class="bulk-selection"><label hidden><input type="checkbox" data-master> Seleziona fino a 100 (pagina)</label><span data-count role="status" aria-live="polite">Seleziona i messaggi</span></div><label><input type="checkbox" name="confirm" value="1" required> Ho verificato nel client tutti i messaggi selezionati.</label><button type="submit" data-bulk-action name="action" value="legacy-review-bulk">Registra verifiche selezionate</button></div>'
         body+='<div class="scroll" role="region" aria-label="Ripristini storici" tabindex="0"><table class="qtable"><thead><tr>'+('' if live else '<th scope="col">Seleziona</th>')+'<th scope="col">Casella</th><th scope="col">Mittente</th><th scope="col">Oggetto</th><th scope="col">Cartella origine</th><th scope="col">UIDVALIDITY / UID</th></tr></thead><tbody>'
         for q in rows:
             try:title=_mg_context316.decrypt(q['title'])
@@ -1109,10 +1118,10 @@ def bind(_mg_context316):
             selection='' if live else '<td><input type="checkbox" name="legacy_'+str(q['id'])+'" value="'+_mg_context316.legacy_stamp_v320(q)+'" aria-label="Seleziona UID '+_mg_context316.e(q['uid'])+'"></td>'
             body+='<tr>'+selection+'<td>'+_mg_context316.e(q['label'])+'</td><td>'+_mg_context316.e(sender or 'Non disponibile')+'</td><td class="qsubject">'+_mg_context316.e(title or 'Oggetto non disponibile')+'</td><td>'+_mg_context316.e(q['folder'])+'</td><td>'+_mg_context316.e(q['validity'])+' / '+_mg_context316.e(q['uid'])+'</td></tr>'
         body+='</tbody></table></div>'
-        if remaining>len(rows):body+='<p>Visualizzati '+str(len(rows))+' di '+str(remaining)+' da controllare. I successivi compariranno dopo la registrazione delle verifiche.</p>'
+        if remaining>len(rows):body+='<p>Visualizzati '+str(len(rows))+' di '+str(remaining)+' da controllare.</p>'
         if not live:
             body+='</form>'
-        return body+'</section>'
+        return body+pager+'</section>'
 
     _mg_context316.LEGACY_SCRIPT_V321 = LEGACY_SCRIPT_V321
     _mg_context316.legacy_review_many_v321 = legacy_review_many_v321
