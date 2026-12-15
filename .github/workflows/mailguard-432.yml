@@ -1,8 +1,11 @@
 name: Verify and package MailGuard 4.3.2
 on:
   push:
-    branches: [mailguard-pagination-432]
+    branches: [mailguard-pagination-432, main]
     paths: ['mailguard/4.3.2/**', '.github/workflows/mailguard-432.yml']
+concurrency:
+  group: mailguard-432-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: write
 jobs:
@@ -87,3 +90,29 @@ jobs:
           name: MailGuard-4.3.2
           path: mailguard/4.3.2/
           if-no-files-found: error
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Verify published package inventory
+        run: |
+          set -euo pipefail
+          cd mailguard/4.3.2
+          sha256sum -c RELEASE_SHA256SUMS.txt
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          with zipfile.ZipFile('MailGuard_Rspamd_4.3.2_AGGIORNAMENTO_COMPLETO.zip') as z:
+              assert z.testzip() is None
+              assert z.read('README.md') == Path('README.md').read_bytes()
+              assert z.read('MailGuard_Rspamd_4.3.2_UPDATE_SSH.zip') == Path('MailGuard_Rspamd_4.3.2_UPDATE_SSH.zip').read_bytes()
+          PY
+      - name: Publish verified packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd mailguard/4.3.2
+          gh release create mailguard-v4.3.2 MailGuard_Rspamd_4.3.2*.zip RELEASE_SHA256SUMS.txt --target "$GITHUB_SHA" --title "MailGuard 4.3.2 — Paginazione configurabile" --prerelease --notes-file README.md
