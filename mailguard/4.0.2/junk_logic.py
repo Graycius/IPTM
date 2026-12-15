@@ -2,7 +2,60 @@
 def junk_actions_v402():
     return ('junk-restore', 'junk-restore-ham', 'junk-white', 'junk-black',
             'junk-unwhite', 'junk-unblack', 'junk-white-domain', 'junk-black-domain',
-            'junk-unwhite-domain', 'junk-unblack-domain', 'junk-trash')
+            'junk-unwhite-domain', 'junk-unblack-domain', 'junk-trash',
+            'junk-restore-white', 'junk-spam-black')
+
+def junk_search_headers_v402(client, folder, page, query):
+    """Server-side IMAP search, bounded UID list and 20 headers, no BODY download."""
+    from datetime import date
+    query=query.strip()
+    if not 1<=len(query)<=120 or any(ord(x)<32 or ord(x)==127 for x in query):
+        raise ValueError('Ricerca non valida')
+    C.ok(client.select(C.quote(folder),readonly=True))
+    validity=C.response_int(client,'UIDVALIDITY')
+    if C.re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}',query):
+        day=date.fromisoformat(query)
+        months=('Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec')
+        criteria=('ON',f'{day.day:02d}-{months[day.month-1]}-{day.year:04d}')
+        raw=C.ok(client.uid('SEARCH',None,*criteria))
+    else:
+        quoted=C.quote(query)
+        if query.isascii():
+            raw=C.ok(client.uid('SEARCH',None,'OR','FROM',quoted,'SUBJECT',quoted))
+        else:
+            encoded=quoted.encode('utf-8')
+            raw=C.ok(client.uid('SEARCH','CHARSET','UTF-8','OR','FROM',encoded,'SUBJECT',encoded))
+    if len(raw)!=1 or not isinstance(raw[0],bytes) or len(raw[0])>600000:
+        raise ValueError('Risposta SEARCH oltre limite')
+    parts=raw[0].split()
+    if len(parts)>50000 or any(not C.re.fullmatch(rb'[0-9]{1,10}',x) or not 1<=int(x)<=4294967295 for x in parts):
+        raise ValueError('Troppi risultati o UID non validi: restringi la ricerca')
+    uids=[int(x) for x in parts]
+    if len(set(uids))!=len(uids):
+        raise ValueError('UID SEARCH duplicati')
+    wanted=set(sorted(uids,reverse=True)[(page-1)*C.MANUAL_LIMIT:page*C.MANUAL_LIMIT])
+    if not wanted:
+        return len(uids),validity,[]
+    rows=C.ok(client.uid('FETCH',','.join(map(str,sorted(wanted))), '(UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)]<0.8192>)'))
+    result=[];seen=set()
+    for part in rows:
+        if part is None or isinstance(part,bytes) and part.strip()==b')':
+            continue
+        if not isinstance(part,tuple) or len(part)!=2 or not all(isinstance(x,bytes) for x in part):
+            raise ValueError('Risposta IMAP non interpretabile')
+        meta,header=part
+        uid=C.re.findall(rb'\bUID\s+(\d+)\b',meta)
+        size=C.re.findall(rb'\bRFC822\.SIZE\s+(\d+)\b',meta)
+        seq=C.re.match(rb'^(\d+)\s+\(',meta)
+        if len(uid)!=1 or len(size)!=1 or not seq:
+            raise ValueError('Metadati IMAP non validi')
+        u=int(uid[0]); n=int(seq[1]); z=int(size[0])
+        if u not in wanted or u in seen or z<0 or len(header)>8192:
+            raise ValueError('Identità IMAP non valida')
+        seen.add(u)
+        msg=C.email.parser.BytesHeaderParser(policy=C.email.policy.default).parsebytes(header) if header.endswith((b'\r\n\r\n',b'\n\n')) else {}
+        result.append((n,u,z,str(msg.get('Subject',''))[:300],str(msg.get('From',''))[:300],str(msg.get('Date',''))[:100]))
+    return len(uids),validity,sorted(result,key=lambda r:r[1],reverse=True)
 
 def junk_sender_v402(raw, domain_only=False):
     if not raw or len(raw)>8192 or not raw.endswith((b'\r\n\r\n', b'\n\n')):
@@ -105,7 +158,32 @@ def junk_submit_v402(session, d, f, action):
             C.manual_guard()
             if not c.execute('SELECT 1 FROM accounts WHERE id=? AND rev=?', (a['id'],a['rev'])).fetchone() or C.move_blocked(c, a['id']):
                 raise ValueError('Casella modificata o spostamento incerto')
-            if action in ('junk-restore', 'junk-restore-ham'):
+            combined = action in ('junk-restore-white','junk-spam-black')
+            if combined:
+                values=[C.junk_sender_v402(samples[uid]) for uid in ids]
+                want_ham=action=='junk-restore-white'
+                chosen=[]
+                for uid in ids:
+                    ident=C.junk_register_v402(c,a,f['validity'],uid,samples[uid])
+                    trained=c.execute('SELECT trained FROM quarantine WHERE id=?',(ident,)).fetchone()[0]
+                    if not want_ham and trained=='ham':
+                        raise ValueError('Messaggio già classificato non spam: correggi prima l’apprendimento')
+                    if not want_ham and trained=='spam':
+                        continue
+                    if not want_ham and uid not in f['uids']:
+                        raise ValueError('Messaggio non addestrabile: usa la sola blacklist')
+                    operation=('restore-ham' if trained is None and uid in f['uids'] else 'restore') if want_ham else 'learn-spam'
+                    chosen.append((ident,uid,operation))
+                C.junk_rules_v402(c,a,values,'junk-white' if want_ham else 'junk-black')
+                rev=c.execute('SELECT rev FROM accounts WHERE id=?',(a['id'],)).fetchone()[0]
+                items=[dict(identity=[ident,a['id'],a['folder'],f['validity'],uid],
+                            account_identity=[a[k] for k in ('host','username','auth','folder')],
+                            revision=rev,action=operation) for ident,uid,operation in chosen]
+                stats={}
+                batch=C.manual_enqueue('quarantine',items,stats,connection=c) if items else None
+                if items and stats['added']!=len(items):
+                    raise ValueError('Selezione cambiata; nessuna modifica alle liste o alla coda')
+            elif action in ('junk-restore', 'junk-restore-ham'):
                 items = []
                 for uid in ids:
                     ident = C.junk_register_v402(c, a, f['validity'], uid, samples[uid])
@@ -120,6 +198,12 @@ def junk_submit_v402(session, d, f, action):
                 session['junk_notice_v402'] = str(n) + ' mittenti/domini: liste operative aggiornate.'
                 session.pop('training_view', None)
                 return 'lists'
+        if combined:
+            if batch:
+                C.WAKE.set()
+            session['junk_notice_v402']='Liste aggiornate; '+str(len(items))+' operazioni accodate. I messaggi già classificati non vengono riaddestrati automaticamente.'
+            session.pop('training_view',None)
+            return batch or 'lists'
         stats = {}
         batch = C.manual_enqueue('training' if action == 'junk-trash' else 'quarantine', items, stats)
         session['junk_notice_v402'] = str(stats['added']) + ' accodati; ' + str(stats['skipped']) + ' già in coda; ' + str(stats['incompatible']) + ' non compatibili.'
