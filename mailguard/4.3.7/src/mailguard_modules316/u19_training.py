@@ -1472,6 +1472,13 @@ def bind(_mg_context316):
                 if _mg_context316.manual_paused(c):
                     return False
                 rows = c.execute(_mg_context316.MANUAL_PENDING_V318+" ORDER BY CASE WHEN json_valid(payload) THEN CASE WHEN json_extract(payload,'$.action')='junk-deferred' THEN 1 ELSE 0 END ELSE 0 END,id LIMIT 5", (int(_mg_context316.time.time()),)).fetchall()
+            if rows:
+                try:
+                    first_restore=_mg_context316.json.loads(rows[0]['payload'])
+                    if rows[0]['kind']=='quarantine' and first_restore.get('action')=='restore':
+                        restore_aid=first_restore['identity'][1]
+                        if type(restore_aid) is int and restore_aid>0 and _mg_context316.trash_bulk_v436(restore_aid,restore=True):return True
+                except (ValueError,TypeError,KeyError,IndexError):pass
             group = _mg_context316.batch_group_v318(rows)
             if group:
                 aid=group[0][1]['identity'][1]
@@ -1660,18 +1667,27 @@ def bind(_mg_context316):
             raise ValueError('SEARCH Gmail incoerente')
         return set(present)
 
-    def trash_bulk_v436(aid):
+    def trash_bulk_v436(aid,restore=False):
         # Gmail only. Other providers retain the conservative per-UID path.
         with _mg_context316.db() as c:
             a=c.execute('SELECT * FROM accounts WHERE id=?',(aid,)).fetchone()
             if not a or a['host'].lower()!='imap.gmail.com' or _mg_context316.restricted_account(a) or _mg_context316.move_blocked(c,aid):
                 return False
-            rows=c.execute(_mg_context316.MANUAL_PENDING_V318+" AND kind='training' AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.action')='junk-trash' AND json_extract(payload,'$.account')=? ELSE 0 END ORDER BY id LIMIT 20",(int(_mg_context316.time.time()),aid)).fetchall()
+            if restore:
+                if a['enabled'] or a['active']:return False
+                query=" AND kind='quarantine' AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.action')='restore' AND json_extract(payload,'$.identity[1]')=? ELSE 0 END"
+            else:
+                query=" AND kind='training' AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.action')='junk-trash' AND json_extract(payload,'$.account')=? ELSE 0 END"
+            rows=c.execute(_mg_context316.MANUAL_PENDING_V318+query+' ORDER BY id LIMIT 20',(int(_mg_context316.time.time()),aid)).fetchall()
         group=[];seen=set()
         for row in rows:
             try:
                 key,p=_mg_context316.recovery_key_v319(row)
-                if p['rev']!=a['rev'] or key[1]!=a['folder'] or (group and key[2]!=group[0][1]['validity']):break
+                if restore:
+                    if p.get('revision')!=a['rev'] or p.get('account_identity')!=[a[k] for k in ('host','username','auth','folder')]:break
+                    p=dict(p,uid=key[3],validity=key[2])
+                elif p['rev']!=a['rev']:break
+                if key[1]!=a['folder'] or (group and key[2]!=group[0][1]['validity']):break
                 if key[3] in seen:break
                 seen.add(key[3]);group.append((row,p))
             except (ValueError,TypeError,KeyError,IndexError):break
@@ -1687,14 +1703,27 @@ def bind(_mg_context316):
                         caps=b' '.join(_mg_context316.ok(client.capability())).upper().split()
                         if not {b'MOVE',b'X-GM-EXT-1'}<=set(caps):return False
                         listing=_mg_context316.ok(client.list())
-                        target=_mg_context316.junk_trash_folder_v402(client,listing)
-                        if target.casefold() in (a['folder'].casefold(),'inbox'):return False
+                        target='INBOX' if restore else _mg_context316.junk_trash_folder_v402(client,listing)
+                        if target.casefold()==a['folder'].casefold() or (not restore and target.casefold()=='inbox'):return False
                         _mg_context316.ok(client.select(_mg_context316.quote(target),readonly=True))
                         tv=_mg_context316.response_int(client,'UIDVALIDITY')
                         floor=_mg_context316.response_int(client,'UIDNEXT')
                         if _mg_context316.verify_junk(client,a,readonly=False,listing=listing)!=validity:return False
                         ids=_mg_context316.gmail_meta_v436(client,uids)
                         if set(ids)!=set(uids):return False
+                        # Restore additionally needs the existing exact-content
+                        # protection against re-filtering. Stream one message at
+                        # a time; retain only its keyed fingerprint, not bodies.
+                        protections={}
+                        if restore:
+                            for u in uids:
+                                size=_mg_context316.message_size(client,u,{})
+                                if not 0<size<=_mg_context316.MAX_BYTES:return False
+                                raw=_mg_context316.fetch_full_verified(client,u,size)
+                                fp=_mg_context316.content_fingerprint(a,raw)
+                                del raw
+                                if not fp:return False
+                                protections[u]=fp
                         with _mg_context316.LOCK.shared(),_mg_context316.db() as c:
                             c.execute('BEGIN IMMEDIATE')
                             _mg_context316.manual_guard()
@@ -1703,7 +1732,13 @@ def bind(_mg_context316):
                             for row,p in group:
                                 current=c.execute("SELECT payload FROM manual_tasks WHERE id=? AND state='In attesa'",(row['id'],)).fetchone()
                                 if not current or current[0]!=row['payload']:return False
-                            _mg_context316.begin_move(c,aid,a['folder'],validity,uids[0],'trash-batch')
+                            if restore:
+                                if fresh['enabled'] or fresh['active']:return False
+                                for row,p in group:
+                                    q=c.execute('SELECT id,account,folder,validity,uid,state FROM quarantine WHERE id=?',(p['identity'][0],)).fetchone()
+                                    if not q or list(q)[:5]!=p['identity'] or q['state']!='Disponibile':return False
+                                c.executemany('INSERT OR IGNORE INTO professional_protected VALUES(?,?,?)',[(aid,fp,int(_mg_context316.time.time())) for fp in protections.values()])
+                            _mg_context316.begin_move(c,aid,a['folder'],validity,uids[0],'restore-batch-gmail' if restore else 'trash-batch')
                             stamp=c.execute('SELECT created FROM move_intent WHERE account=?',(aid,)).fetchone()[0]
                             identity=_mg_context316.campaign_identity(a)
                             c.executemany('INSERT INTO trash_batch_v436 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[(aid,stamp,row['id'],a['folder'],validity,p['uid'],ids[p['uid']],target,tv,floor,a['rev'],identity) for row,p in group])
@@ -1723,12 +1758,12 @@ def bind(_mg_context316):
                         if ceiling<floor or ceiling-floor>50000:
                             raise ValueError('Intervallo cestino non verificabile')
                         dest_uids=_mg_context316.exact_uid_search(client,floor,ceiling,128)
-                        dest=set(_mg_context316.gmail_meta_v436(client,dest_uids).values())
-                        proven={u for u in uids if u not in present and ids[u] in dest}
+                        dest={g:u for u,g in _mg_context316.gmail_meta_v436(client,dest_uids).items()}
+                        proven={u:dest[ids[u]] for u in uids if u not in present and ids[u] in dest}
                         _mg_context316.ok(client.select(_mg_context316.quote(a['folder']),readonly=True))
                         if _mg_context316.response_int(client,'UIDVALIDITY')!=validity:
                             raise ValueError('UIDVALIDITY sorgente cambiata')
-                        proven-=_mg_context316.gmail_present_v436(client,uids)
+                        for u in _mg_context316.gmail_present_v436(client,uids):proven.pop(u,None)
                         _mg_context316.trash_batch_finish_v436(aid,stamp,proven,a)
                 finally:
                     _mg_context316.MANUAL_POOL.reset(pool)
