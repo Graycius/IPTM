@@ -107,3 +107,17 @@
  }
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
+
+// Advisor: refresh only while an observation/AI call is active and the page is idle.
+(function(){
+ function init(){
+  const root=document.getElementById('advisor-overview');if(!root||root.dataset.refresh!=='1')return;
+  let dirty=false,timer=0,stopped=false;
+  const note=document.getElementById('advisor-refresh-note');
+  function pause(){dirty=true;clearTimeout(timer);if(note)note.textContent='Aggiornamento automatico sospeso per preservare le modifiche. Usa Aggiorna stato.';}
+  document.addEventListener('input',pause,true);document.addEventListener('change',pause,true);document.addEventListener('submit',pause,true);
+  function tick(){if(stopped||dirty)return;if(document.hidden||window.scrollY>150||document.activeElement?.closest('form, details')||window.getSelection()?.toString()){timer=setTimeout(tick,60000);return;}window.location.replace('?p=advisor');}
+  timer=setTimeout(tick,60000);window.addEventListener('pagehide',()=>{stopped=true;clearTimeout(timer);},{once:true});
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();

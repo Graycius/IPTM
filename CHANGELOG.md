@@ -1,3 +1,9 @@
+## 7.0.28 - Analisi intelligente: risultati e copertura
+
+- Risultati nativi in evidenza, guida operativa, raccomandazioni ordinate per confidenza, dettagli tecnici secondari e aggiornamento automatico prudente della schermata durante attività.
+- Distingue assenza di proposte, sorgenti mancanti, campioni parziali e raccolta interrotta. Copertura per ambito e nuovi contatori memoria/Conntrack; rapporti precedenti leggibili senza inventare metriche.
+- Nessuna modifica automatica al firewall, blacklist, VPN, QoS, DNS o servizi; seconda opinione IA sempre esplicita e facoltativa.
+
 ## 7.0.27 - SHA-256 manuale facoltativo
 
 - Aggiornamenti URL e console, modelli GGUF, runtime AI e Zapret: impronta esterna facoltativa. Se fornita deve corrispondere.

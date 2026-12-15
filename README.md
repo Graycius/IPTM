@@ -1,5 +1,10 @@
 # IPTM — Firewall & QoS Manager
 
+## IPTM 7.0.28
+
+Candidato al collaudo controllato: Analisi intelligente con risultati in evidenza e copertura delle sorgenti. [Release e download](https://github.com/Graycius/IPTM/releases/tag/v7.0.28) · [Documentazione](docs/releases/7.0.28.md). MailGuard e gli altri add-on invariati.
+
+
 Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/VLAN, DNS e QoS CAKE/IFB.
 
 ## Versioni e download
