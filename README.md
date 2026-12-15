@@ -6,7 +6,7 @@ Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/V
 
 | Componente | Versione | Stato |
 |---|---|---|
-| IPTM | **7.0.27** | Candidato verificato su GitHub, [PR #38](https://github.com/Graycius/IPTM/pull/38); non ancora pubblicato come release |
+| IPTM | **7.0.27** | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/v7.0.27) · [PR #38 integrata](https://github.com/Graycius/IPTM/pull/38) |
 | IPTM | 7.0.0 | [Release pubblicata e setup storico](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
 | MailGuard | **4.3.2** | [Release separata](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.3.2) · [Guida e aggiornamento SSH](https://github.com/Graycius/IPTM/blob/main/mailguard/4.3.2/README.md) |
 | Suricata | 8.0.8 Atom3 | [Setup dedicato](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
@@ -14,14 +14,14 @@ Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/V
 
 ### IPTM 7.0.27 — aggiornamenti
 
-Gli archivi seguenti sono disponibili direttamente dal commit verificato della PR #38. Non sono ancora asset di una GitHub Release v7.0.27.
+Gli archivi seguenti sono disponibili nella prerelease ufficiale v7.0.27. I sorgenti nativi sono integrati in `main`; la verifica finale di pubblicazione è riuscita. [GitHub Actions](https://github.com/Graycius/IPTM/actions/runs/49645663583).
 
 | Pacchetto | Base di partenza | Download |
 |---|---|---|
-| Aggiornamento nativo | 7.0.17–7.0.26 | [ZIP](https://raw.githubusercontent.com/Graycius/IPTM/537d9b395769f19e16ceb54d2fda119dc67216f2/releases/IPTM_7.0.27_UPDATE_ATOM_N450.zip) |
-| Aggiornamento cumulativo | 7.0.8 | [ZIP](https://raw.githubusercontent.com/Graycius/IPTM/537d9b395769f19e16ceb54d2fda119dc67216f2/releases/IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip) |
-| Ponte 7.0.17 | 7.0.8 | [ZIP](https://raw.githubusercontent.com/Graycius/IPTM/537d9b395769f19e16ceb54d2fda119dc67216f2/releases/IPTM_7.0.17_BRIDGE_DA_7.0.8.zip) |
-| Impronte SHA-256 | Verifica esterna facoltativa | [Checksum](https://raw.githubusercontent.com/Graycius/IPTM/537d9b395769f19e16ceb54d2fda119dc67216f2/releases/IPTM_7.0.27_SHA256SUMS.txt) |
+| Aggiornamento nativo | 7.0.17–7.0.26 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.27/IPTM_7.0.27_UPDATE_ATOM_N450.zip) |
+| Aggiornamento cumulativo | 7.0.8 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.27/IPTM_7.0.27_CUMULATIVO_DA_7.0.8_ATOM_N450.zip) |
+| Ponte 7.0.17 | 7.0.8 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.27/IPTM_7.0.17_BRIDGE_DA_7.0.8.zip) |
+| Impronte SHA-256 | Verifica esterna facoltativa | [Checksum](https://github.com/Graycius/IPTM/releases/download/v7.0.27/IPTM_7.0.27_SHA256SUMS.txt) |
 
 [Documentazione 7.0.27](https://github.com/Graycius/IPTM/blob/537d9b395769f19e16ceb54d2fda119dc67216f2/docs/releases/7.0.27.md) · [Importazione CI](https://github.com/Graycius/IPTM/actions/runs/49642283830) · [Validazione CI](https://github.com/Graycius/IPTM/actions/runs/49642496076).
 
