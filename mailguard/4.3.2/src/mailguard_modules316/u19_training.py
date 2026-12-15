@@ -79,7 +79,7 @@ def bind(_mg_context316):
         if last <= 0:
             return (total, validity, [])
         first = max(1, last - size + 1)
-        rows = (part for start in range(first,last+1,50) for part in _mg_context316.ok(client.fetch(f'{start}:{min(start+49,last)}', '(UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)]<0.8192>)'))
+        rows = (part for start in range(first,last+1,50) for part in _mg_context316.ok(client.fetch(f'{start}:{min(start+49,last)}', '(UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)]<0.8192>)')))
         result = []
         uids = set()
         seqs = set()
@@ -166,7 +166,7 @@ def bind(_mg_context316):
         if not wanted:
             return len(uids),validity,[]
         ordered=sorted(wanted)
-        rows=(part for start in range(0,len(ordered),50) for part in _mg_context316.ok(client.uid('FETCH',','.join(map(str,ordered[start:start+50])), '(UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)]<0.8192>)'))
+        rows=(part for start in range(0,len(ordered),50) for part in _mg_context316.ok(client.uid('FETCH',','.join(map(str,ordered[start:start+50])), '(UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)]<0.8192>)')))
         result=[];seen=set()
         for part in rows:
             if part is None or isinstance(part,bytes) and part.strip()==b')':
