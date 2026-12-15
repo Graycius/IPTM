@@ -185,6 +185,11 @@ def exercise(path):
         require(call('POST','/updates',{'action':'prune410','confirm':'1','csrf':session['csrf']})[0]==200,'valid prune queued')
         require(json.loads((m.STATE/'update-request.json').read_text())=={'action':'prune410'},'fixed request')
         (m.STATE/'update-request.json').unlink()
+        require(call('POST','/updates',{'action':'official430','version':'../../x','confirm':'1','csrf':session['csrf']})[0]==400,'reject arbitrary update version')
+        require(call('POST','/updates',{'action':'official430','version':'4.3.0','confirm':'1','csrf':session['csrf']})[0]==400,'reject update to same version')
+        require(call('POST','/updates',{'action':'official430','version':'4.3.1','confirm':'1','csrf':session['csrf']})[0]==200,'official update request')
+        require(json.loads((m.STATE/'update-request.json').read_text())=={'action':'official430','version':'4.3.1'},'only fixed version in request')
+        (m.STATE/'update-request.json').unlink()
         print(path.parent.name+': authenticated HTTP spam search, mutation, 303, stale replay and backup requests verified',flush=True)
     finally:
         release.set();scanning.join(5)
