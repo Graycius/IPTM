@@ -269,6 +269,15 @@ def bind(_mg_context316):
         _mg_context316.admin_event(c, 'junk_list_update', a['id'])
         return len(set(values))
 
+    @_mg_context316.contextlib.contextmanager
+    def junk_submit_gate_v437():
+        # A queue write needs only the SQLite transaction. Immediate rule
+        # changes still require the exclusive policy lock.
+        acquired=_mg_context316.LOCK.acquire(False)
+        try:yield acquired
+        finally:
+            if acquired:_mg_context316.LOCK.release()
+
     def junk_submit_v402(session, d, f, action):
         _mg_context316.manual_guard()
         if not f or f['expires'] < _mg_context316.time.monotonic() or _mg_context316.field(d, 'nonce', 128) != f['nonce'] or not f.get('junk'):
@@ -298,7 +307,7 @@ def bind(_mg_context316):
                     raise ValueError('UIDVALIDITY cambiata')
                 if set(samples) != set(ids):
                     raise ValueError('Uno o più messaggi non sono più presenti')
-            with _mg_context316.interactive_policy(), _mg_context316.db() as c:
+            with junk_submit_gate_v437() as policy_lock, _mg_context316.db() as c:
                 c.execute('BEGIN IMMEDIATE')
                 _mg_context316.manual_guard()
                 fresh=c.execute('SELECT * FROM accounts WHERE id=? AND rev=?',(a['id'],a['rev'])).fetchone()
@@ -309,7 +318,7 @@ def bind(_mg_context316):
                 # A pending move is not a reason to reject a new selection.
                 # It is a reason to postpone execution. Policy changes must
                 # still wait until the account is free.
-                if (combined or action not in ('junk-restore','junk-restore-ham','junk-trash')) and (blocked or _mg_context316.manual_pending(c,a['id'])):
+                if (combined or action not in ('junk-restore','junk-restore-ham','junk-trash')) and (not policy_lock or blocked or _mg_context316.manual_pending(c,a['id'])):
                     items=[dict(account=a['id'],rev=a['rev'],folder=a['folder'],validity=f['validity'],uid=uid,action='junk-deferred',operation=action,account_identity=_mg_context316.campaign_identity(a),trainable=uid in f['uids']) for uid in ids]
                     stats={}
                     batch=_mg_context316.manual_enqueue('training',items,stats,connection=c)
