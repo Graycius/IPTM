@@ -1614,8 +1614,8 @@ def bind(_mg_context316):
             if part is None:continue
             if not isinstance(part,bytes) or len(part)>4096:
                 raise ValueError('Metadati Gmail non validi')
-            uid=_mg_context316.re.findall(rb'\\bUID ([1-9][0-9]{0,9})\\b',part,_mg_context316.re.I)
-            gm=_mg_context316.re.findall(rb'\\bX-GM-MSGID ([1-9][0-9]{0,19})\\b',part,_mg_context316.re.I)
+            uid=_mg_context316.re.findall(rb'\bUID ([1-9][0-9]{0,9})\b',part,_mg_context316.re.I)
+            gm=_mg_context316.re.findall(rb'\bX-GM-MSGID ([1-9][0-9]{0,19})\b',part,_mg_context316.re.I)
             if len(uid)!=1 or len(gm)!=1:
                 raise ValueError('Metadati Gmail incompleti')
             u,g=int(uid[0]),int(gm[0])
