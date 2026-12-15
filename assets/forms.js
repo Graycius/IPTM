@@ -171,7 +171,8 @@ document.addEventListener('submit', function (event) {
     const decoded=initial===''?[]:initial.split(';').map(s=>s.split('|'));
     if(decoded.length>32||decoded.some(a=>!(root.dataset.family==='6'?[8,10]:[8,10,11]).includes(a.length)||(a.length===11&&!['0','1'].includes(a[10]))||!['0','1'].includes(a[6])||!['0','1'].includes(a[7])))continue;
     const cards=()=>[...rows.querySelectorAll('.iptm-wg-profile')];
-    const fields=card=>[...card.querySelectorAll('[data-wg-field]')];
+    // Indexed fields, not DOM placement, define the persistent profile format.
+    const fields=card=>[...card.querySelectorAll('[data-wg-field]')].sort((a,b)=>Number(a.dataset.wgField)-Number(b.dataset.wgField));
     function update(){
       const list=cards();list.forEach((card,i)=>{card.querySelector('[data-wg-title]').textContent='Peer '+(i+1)+(fields(card)[0].value.trim()?' — '+fields(card)[0].value.trim():'');});
       add.disabled=ro||list.length>=32;
@@ -231,7 +232,7 @@ document.addEventListener('submit', function (event) {
     }
     function filterApps(card){
       const q=card.querySelector('[data-wg-app-search]').value.trim().toLowerCase(),only=card.querySelector('[data-wg-only-global]').checked;let visible=0,total=0;
-      for(const app of card.querySelectorAll('[data-wg-app-card]')){total++;app.hidden=(only&&app.dataset.global!=='1')||(q&&!app.dataset.search.toLowerCase().includes(q));if(!app.hidden)visible++;}
+      for(const app of card.querySelectorAll('[data-wg-app-card]')){total++;const selected=!!app.querySelector('[data-wg-port]:checked');app.hidden=(only&&app.dataset.global!=='1'&&!selected)||(q&&!app.dataset.search.toLowerCase().includes(q));if(!app.hidden)visible++;}
       card.querySelector('[data-wg-app-count]').textContent=visible+' / '+total+' programmi';
     }
     rows.addEventListener('input',event=>{
@@ -339,12 +340,19 @@ document.addEventListener('submit', function (event) {
         });
       }
       const rn=document.createElement('p');rn.className='mut iptm-wg-summary';rn.dataset.wgRouterSummary='1';router.append(rn);
-      const extraHint=document.createElement('small');extraHint.textContent='Apri Servizi software aggiuntivi per MailGuard, SSH e altri programmi.';router.append(extraHint);
+      const extraHint=document.createElement('small');extraHint.textContent='Seleziona qui i servizi del gateway. Le spunte globali dei programmi non autorizzano automaticamente questo peer. Le porte dei dispositivi LAN e Internet si impostano nei rispettivi campi manuali.';router.append(extraHint);
       wizard.append(internet,lan,router);
       // Move existing UI into one disclosure, leaving indexed fields in original order.
       const first=grid.querySelector('[data-wg-field="0"]').closest('label');grid.before(first,wizard,manual);manual.append(grid);
       const lanRow=card.querySelector('[data-wg-add-lan]')?.closest('.ops');if(lanRow)manual.append(lanRow);
-      // Picker contains no indexed fields; keep it outside the manual disclosure.
+      // Keep local software permissions inside the router step, not under
+      // an ambiguous target selector. LAN/Internet custom ports remain manual.
+      if(picker){
+        const scope=picker.querySelector('[data-wg-port-scope]');
+        if(scope){scope.value='1';const label=scope.closest('label');if(label)label.hidden=true;}
+        const heading=picker.querySelector('summary');if(heading)heading.textContent='Seleziona servizi locali del gateway';
+        router.append(picker);picker.open=true;
+      }
       manual.append(flagRow);const inetGrid=f[8].closest('.iptm-wg-grid');manual.append(inetGrid);
       if(old){old.hidden=true;manual.append(old);}
       const dnsButton=card.querySelector('[data-wg-dns]');if(dnsButton)dnsButton.hidden=true;
@@ -395,6 +403,10 @@ document.addEventListener('submit', function (event) {
     root.dataset.wizardReady='1';for(const card of cards())setupWizard(card);syncDirect();
     const openPeer=root.querySelector('[data-wg-add-detected]');if(pick&&openPeer){openPeer.hidden=true;pick.addEventListener('change',()=>{if(pick.value){openPeer.click();pick.value='';}});}
     function revealInvalid(field){const detail=field.closest('details');if(detail)detail.open=true;field.focus();}
+    // Keep the submitted scalar in sync even if an outer handler serializes
+    // the form before its submit listener. Never rewrite a profile on load.
+    function syncSubmittedProfile(){value.value=serialize();}
+    for(const eventName of ['input','change','click'])root.addEventListener(eventName,syncSubmittedProfile);
 
     form.addEventListener('submit',event=>{
       if(event.defaultPrevented)return;

@@ -1315,10 +1315,25 @@ function iptm_wg_profiles4_plan(array $S): array {
         if($p['reverse']==='1')foreach(iptm_vpn_networks((string)$S['lan_nets']) as $net){$ingress=iptm_ingress_for_source($net,$S);if($ingress!==''&&$ingress!=='-i '.$wg)$to[]="-A $cr $ingress -s $net -d $ip/32 -m conntrack --ctstate NEW -j RETURN";}
     }
     $in[]="-A $ci -j DROP";$fw[]="-A $cf -j DROP";$to[]="-A $cr -j DROP";
-    return [
+    $plan=[
         ['wg-profile-in','INPUT',["-A INPUT -i $wg -m conntrack --ctstate NEW,UNTRACKED -j $ci"]],
         ['wg-profile-fw','FORWARD',["-A FORWARD -i $wg -m conntrack --ctstate NEW,UNTRACKED -j $cf","-A FORWARD -o $wg -m conntrack --ctstate NEW,UNTRACKED -j $cr"]],
         ['wg-profile-in-body',$ci,$in],['wg-profile-fw-body',$cf,$fw],['wg-profile-to-body',$cr,$to]
+    ];
+    // Docker can terminate FORWARD before the ordinary peer guard. Reuse its
+    // ceilings in DOCKER-USER; RETURN never authorizes or bypasses CrowdSec.
+    // No implicit access to a DNAT container address is added.
+    if(iptm_wg_direct($S))$plan[]=['wg-profile-docker','DOCKER-USER',iptm_wg_docker_guard_rules($wg)];
+    return $plan;
+}
+
+/** Early peer guard for Docker-managed forwarding, no ACCEPT. */
+function iptm_wg_docker_guard_rules(string $wg): array {
+    return [
+        "-A DOCKER-USER -i $wg -m conntrack --ctstate INVALID -j DROP",
+        "-A DOCKER-USER -o $wg -m conntrack --ctstate INVALID -j DROP",
+        "-A DOCKER-USER -i $wg -m conntrack --ctstate NEW,UNTRACKED -j IPTM-WGP-FW",
+        "-A DOCKER-USER -o $wg -m conntrack --ctstate NEW,UNTRACKED -j IPTM-WGP-TO"
     ];
 }
 
@@ -2468,6 +2483,7 @@ function gen_sections(array $S): array {
     $guard4=iptm_vpn_guard_plan($S,4);
     if($guard4){$add('wg-egress-guard','VPN: limite uscita per sorgente','filter','FORWARD','top',0,$guard4);$warn[]='Limite uscita tunnel: blocca anche i flussi già stabiliti fuori dal tunnel. Non crea route o permessi. Verificare IPv6, DNS locale e indirizzi dei client.';}
     if(iptm_wg_profiles4_enabled($S))$warn[]=iptm_wg_direct($S)?'WireGuard: modalità esclusiva IPv4, autorizzazioni per singolo peer dopo i blocchi di sicurezza. Verificare IPv6, DNS, NAT e rotte. Le connessioni già stabilite non vengono revocate.':'WireGuard: profili IPv4 legacy, limiti aggiuntivi alle autorizzazioni generali. Verificare IPv6; le sessioni già stabilite restano intatte.';
+    if(iptm_wg_direct($S)&&!empty($S['quic_block']))$warn[]='WireGuard: il blocco QUIC globale prevale sulle porte Internet UDP 443 del peer, salvo eccezioni configurate. Nessuna eccezione automatica.';
     // $W: regole "solo dal/verso il lato WAN" (segnaposto {W}). Interfacce separate -> -i/-o WAN; interfaccia unica -> catena IPTM-WAN-* con RETURN per le LAN.
     $W = function (string $id, string $title, string $t, string $c, string $an, int $pr, array $bodies, string $d = 'i') use (&$wanc, $S, $single, $add) {
         if (!$single && $S['wan_if']==='') return;
@@ -3256,6 +3272,7 @@ function iptm_filter_phase(string $id): int {
         'cs-set-in' => IptmFilterPhase::THREAT_BLOCK,
         'cs-set-fw' => IptmFilterPhase::THREAT_BLOCK,
         'cs-set-du' => IptmFilterPhase::THREAT_BLOCK,
+        'wg-profile-docker' => IptmFilterPhase::EARLY_CHECK,
         'mac-input' => IptmFilterPhase::THREAT_BLOCK,
         'mac-forward' => IptmFilterPhase::THREAT_BLOCK,
         'mac-only' => IptmFilterPhase::THREAT_BLOCK,
@@ -3372,6 +3389,20 @@ function iptm_bound_vpn_grant(string $rule,array $S): array {
         if($intersection!=='')$out[]=preg_replace('/(?<= )-s '.preg_quote($m[1],'/').'(?= |$)/','-s '.$intersection,$rule,1);
     }return array_values(array_unique($out));
 }
+/** Suppress only generated positive grants explicitly scoped to WireGuard.
+ * Preserve LAN rules, explicit deny/revoke rules, custom rules and SSH tracking.
+ * The verified peer guard and its late grants remain the authority. */
+function iptm_wg_shadowed_generic_accept(string $id,string $chain,string $rule,array $S): bool {
+    if(!iptm_wg_direct($S)||empty($S['wg_on'])||!preg_match('/ -j ACCEPT(?: |$)/',$rule))return false;
+    $ids=$chain==='INPUT'?['lockout','svc-in-a','svc-in-b','apps','icmp-lan','coap-mdns','bcast','lan-tcp']:
+        ($chain==='FORWARD'?['svc-fwd']:[]);
+    if(!in_array($id,$ids,true))return false;
+    $wg=(string)($S['wg_if']??'');
+    if($wg==='')return false;
+    preg_match_all('/(?:^|\s)(!\s+)?-([io])\s+(\S+)/',$rule,$matches,PREG_SET_ORDER);
+    foreach($matches as $m)if($m[1]===''&&$m[3]===$wg&&($chain==='FORWARD'||$m[2]==='i'))return true;
+    return false;
+}
 function iptm_normalize_filter_sections(array $sections,array $S,array &$warn): array {
     foreach($sections as &$section) {
         $id=$section['id'];$chain=$section['c'];$table=$section['t'];$rows=[];
@@ -3406,6 +3437,10 @@ function iptm_normalize_filter_sections(array $sections,array $S,array &$warn): 
                 }
             }
             if ($r!=='') {
+                if($table==='filter'&&iptm_wg_shadowed_generic_accept($id,$chain,$r,$S)){
+                    $warn[]='WireGuard esclusivo: permessi generici '.$id.' non applicati al tunnel. Selezionare i servizi nel profilo individuale.';
+                    continue;
+                }
                 if($table==='filter'&&$chain==='INPUT'&&in_array($id,['lockout','ssh-acc','svc-in-a','svc-in-b','apps','icmp-lan','coap-mdns','bcast','lan-tcp'],true)){
                     $bounded=iptm_bound_vpn_grant($r,$S);
                     if($bounded!==[$r])$warn[]='Permesso '.$id.' su WireGuard limitato ai peer configurati.';
@@ -3621,7 +3656,7 @@ function iptm_wg_profiles4_integrity(string $txt,array $S): string {
         $rows=static function(array $m,string $chain):array{$ti=tb($m,'filter');if($ti<0)return [];return array_values(array_map(fn($r)=>$r['r'],array_filter($m[$ti]['items'],fn($r)=>$r['t']==='rule'&&!empty($r['on'])&&rchain($r['r'])===$chain)));};
         foreach($expected as [$id,$chain,$rules]){
             $actual=$rows($model,$chain);$canonical=$rows($clean,$chain);
-            if(in_array($chain,['INPUT','FORWARD'],true)){
+            if(in_array($chain,['INPUT','FORWARD','DOCKER-USER'],true)){
                 $idx=array_search(end($rules),$canonical,true);if($idx===false||array_slice($actual,0,$idx+1)!==array_slice($canonical,0,$idx+1))throw new RuntimeException('precedenza guardia '.$chain);
                 foreach($rules as $rule)if(count(array_keys($actual,$rule,true))!==1)throw new RuntimeException('salto duplicato '.$chain);
             }elseif($actual!==$rules)throw new RuntimeException('contenuto guardia '.$chain);
