@@ -28,7 +28,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          FLAGS="-march=x86-64 -mtune=atom -mno-avx -mno-avx2 -mno-avx512f -mno-sse4.1 -mno-sse4.2 -mno-fma -mno-f16c -mno-bmi -mno-bmi2 -mno-popcnt -mno-aes -mno-pclmul"
+          FLAGS="-march=x86-64 -mtune=atom -mno-avx -mno-avx2 -mno-avx512f -mno-sse4.1 -mno-sse4.2 -mno-fma -mno-f16c -mno-bmi -mno-bmi2 -mno-popcnt -mno-aes -mno-pclmul -DWUFFS_CONFIG__AVOID_CPU_ARCH -DMA_NO_AVX2"
           cmake -S upstream -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_CXX_FLAGS="$FLAGS" \
@@ -60,7 +60,7 @@ jobs:
           print('Compile commands checked:',len(rows))
           PY
       - name: Compile llama-server
-        run: cmake --build build --target llama-server --parallel 2
+        run: cmake --build build --target llama-server --parallel 4
       - name: Verify executable and restricted CPU startup
         shell: bash
         run: |
@@ -76,14 +76,18 @@ jobs:
           objdump -d --no-show-raw-insn "$bin" | awk '/^[[:space:]]*[0-9a-f]+:/ {print $2}' | sort -u > dist/INSTRUCTIONS.txt
           if grep -E '^(v[a-z0-9]+|popcnt|crc32|andn|bextr|blsi|blsmsk|blsr|bzhi|mulx|pdep|pext|rorx|sarx|shlx|shrx|aes[a-z0-9]*|pclmulqdq|pcmpestr[im]|pcmpistr[im]|roundp[sd]|rounds[sd]|blendp[sd]|pblend[wv]b?|dpp[sd]|pmulld|ptest)$' dist/INSTRUCTIONS.txt | grep -Ev '^(verr|verw)$'; then
             echo "Unsupported instruction found"
+            objdump -d --no-show-raw-insn "$bin" | awk '/^[0-9a-f]+ <.*>:/ {sym=$0} /^[[:space:]]*[0-9a-f]+:[[:space:]]+(v[a-z0-9]+|bzhi|pblendvb|shlx|shrx)[[:space:]]/ {print sym; print $0}' | head -80 || true
             exit 1
           fi
           timeout 90 qemu-x86_64 -cpu qemu64 "$bin" --version 2>&1 | tee dist/VERSION.txt
           timeout 120 qemu-x86_64 -cpu qemu64 "$bin" --help > dist/HELP.txt 2>&1
           grep -q -- '--alias' dist/HELP.txt
           grep -q -- '--host' dist/HELP.txt
+          strip --strip-unneeded "$bin"
           cp "$bin" dist/llama-server
           cp upstream/LICENSE dist/LICENSE
+          cp upstream/vendor/wuffs/LICENSE dist/LICENSE-WUFFS
+          readelf --version-info "$bin" > dist/ABI.txt
           printf '%s\n' "$UPSTREAM" > dist/UPSTREAM-COMMIT.txt
           cp build/CMakeCache.txt dist/CMakeCache.txt
           (cd dist && sha256sum llama-server > SHA256SUMS)
