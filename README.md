@@ -6,12 +6,24 @@ Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/V
 
 | Componente | Versione | Stato |
 |---|---|---|
-| IPTM | **7.0.28** | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/v7.0.28) · [PR #43 integrata](https://github.com/Graycius/IPTM/pull/43) |
+| IPTM | **7.0.29** | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/v7.0.29) · [PR #46 integrata](https://github.com/Graycius/IPTM/pull/46) |
+| IPTM | 7.0.28 | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/v7.0.28) · [PR #43 integrata](https://github.com/Graycius/IPTM/pull/43) |
 | IPTM | 7.0.27 | [Prerelease precedente](https://github.com/Graycius/IPTM/releases/tag/v7.0.27) |
 | IPTM | 7.0.0 | [Release pubblicata e setup storico](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
 | MailGuard | **4.3.7** | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.3.7) · [Guida e aggiornamento SSH](mailguard/README.md) |
 | Suricata | 8.0.8 Atom3 | [Setup dedicato](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
 | IoT Discovery | 1.0.2 | [Add-on opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
+
+### IPTM 7.0.29 — ripresa opzionale dell'analisi
+
+In **Sistema → Analisi intelligente** selezionare la casella di ripresa automatica dopo il riavvio (disattivata per default). Il worker riprende da checkpoint compatibile, preserva i campioni e la durata residua; nessuna richiesta IA esterna viene avviata automaticamente. La ripresa manuale è disponibile per sessioni interrotte della nuova versione.
+
+| Pacchetto | Base | Download |
+|---|---|---|
+| Aggiornamento nativo | 7.0.28 verificata | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.29/IPTM_7.0.29_UPDATE_ATOM_N450.zip) |
+| Setup completo | Host pulito DietPi/Debian amd64 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.29/IPTM_7.0.29_SETUP_COMPLETO_ATOM_N450.zip) |
+
+[Guida e limiti](docs/releases/7.0.29.md) · [CI di pubblicazione](https://github.com/Graycius/IPTM/actions/runs/49661158891). 6 test mirati, 34 test setup/recovery e 129 componenti verificati; reboot reale del gateway ancora da collaudare. SHA-256 esterno facoltativo, verifica interna obbligatoria. Per basi più vecchie seguire prima il percorso 7.0.28.
 
 ### IPTM 7.0.28 — aggiornamenti
 
