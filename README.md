@@ -9,7 +9,7 @@ Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/V
 | IPTM | **7.0.28** | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/v7.0.28) · [PR #43 integrata](https://github.com/Graycius/IPTM/pull/43) |
 | IPTM | 7.0.27 | [Prerelease precedente](https://github.com/Graycius/IPTM/releases/tag/v7.0.27) |
 | IPTM | 7.0.0 | [Release pubblicata e setup storico](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
-| MailGuard | **4.3.2** | [Release separata](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.3.2) · [Guida e aggiornamento SSH](https://github.com/Graycius/IPTM/blob/main/mailguard/4.3.2/README.md) |
+| MailGuard | **4.3.7** | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.3.7) · [Guida e aggiornamento SSH](mailguard/README.md) |
 | Suricata | 8.0.8 Atom3 | [Setup dedicato](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
 | IoT Discovery | 1.0.2 | [Add-on opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
 
@@ -51,11 +51,20 @@ Eseguire l'installazione soltanto dopo esito positivo della verifica. Per access
 - Aggiornamenti transazionali, recovery e gestione delle copie precedenti; nessuna modifica automatica alle policy firewall, WireGuard, DNS, QoS o blacklist.
 - Importazione e verifica CI completate: 129 componenti, 125 controlli sintattici e controllo dei parser nativi. Collaudi completi di sicurezza, accessibilità, blackout e stabilità sul gateway ancora aperti.
 
-### MailGuard 4.3.2
+### MailGuard 4.3.7 — coda unificata delle operazioni spam
 
-Aggiornamento cumulativo autonomo dalla 4.0.1 alla 4.3.1 ufficiali, non un setup per host pulito. Limiti di risorse fissi, selezione immediata dei messaggi, paginazione configurabile 100–1000, preferenze persistenti e conservazione delle ultime tre copie valide. Nessun SHA manuale nel nuovo flusso ufficiale; verifica automatica tramite repository e HTTPS. MailGuard non viene aggiornato dal pacchetto nativo IPTM.
+Prerelease pubblicata, aggiornamento cumulativo autonomo delle installazioni ufficiali dalla 4.0.1 alla 4.3.6. Non è un setup per host pulito. Limiti di risorse fissi, paginazione 100–1000, rollback applicativo e conservazione delle ultime tre copie valide.
 
-[Pacchetti MailGuard 4.3.2](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.3.2) · [Istruzioni e Bash diretto](https://github.com/Graycius/IPTM/blob/main/mailguard/4.3.2/README.md).
+| Pacchetto | Download |
+|---|---|
+| Installer di aggiornamento completo | [ZIP](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.3.7/MailGuard_Rspamd_4.3.7_AGGIORNAMENTO_COMPLETO.zip) |
+| Runtime SSH | [ZIP](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.3.7/MailGuard_Rspamd_4.3.7_UPDATE_SSH.zip) |
+| Sorgenti | [ZIP](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.3.7/MailGuard_Rspamd_4.3.7_SOURCE.zip) |
+| Impronte SHA-256 | [Checksum](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.3.7/RELEASE_SHA256SUMS.txt) |
+
+Accodamento delle operazioni spam anche durante spostamenti precedenti, verifica degli esiti incerti prima dell'esecuzione, MOVE multiplo Gmail fino a 20 UID per cestino e ripristino semplice su caselle già sospese; addestramento a turni e liste mittente/dominio differibili. Nessun SHA da inserire manualmente nel flusso ufficiale; verifica automatica tramite repository e HTTPS. MailGuard non viene aggiornato dal pacchetto nativo IPTM.
+
+[Guida corrente e Bash automatico](mailguard/README.md) · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.3.7) · [PR #45](https://github.com/Graycius/IPTM/pull/45) · [Test](https://github.com/Graycius/IPTM/actions/runs/49660113730) · [Pubblicazione](https://github.com/Graycius/IPTM/actions/runs/49660323154). Test automatici superati; collaudo operativo con provider reali ancora necessario.
 
 ### Archivio 7.0.0 e installazione iniziale
 
@@ -75,7 +84,7 @@ Il setup storico contiene componenti MailGuard superati: per installazioni MailG
 ## Sicurezza e integrazioni — note storiche 7.0.0
 
 - Integrità di rete e servizi: rilevazione delle unità MailGuard, Rspamd, Redis dedicato e Discovery; RAM, swap e PSI CPU/memoria/I/O. Nessuna modifica ai servizi.
-- Il profilo adattivo di MailGuard 4.0.0 appartiene allo storico: la 4.3.2 usa limiti di risorse fissi.
+- Il profilo adattivo di MailGuard 4.0.0 appartiene allo storico: la 4.3.7 usa limiti di risorse fissi.
 
 - TLS 1.2 minimo esplicito nei download HTTPS dei feed, senza indebolire la verifica dei certificati.
 - Risposta pubblica credenziali Pi-hole con campi consentiti e messaggi d'errore fissi; audit sudoers con solo metadati.
