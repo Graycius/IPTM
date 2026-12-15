@@ -231,7 +231,7 @@ def bind(_mg_context316):
             accounts = c.execute('SELECT id,label FROM accounts ORDER BY label,id').fetchall()
             totals = c.execute("SELECT COUNT(CASE WHEN q.state='Disponibile' THEN 1 END),COUNT(CASE WHEN q.state LIKE 'Ripristinato%' THEN 1 END),COUNT(CASE WHEN q.state='Esito da verificare' THEN 1 END),COUNT(CASE WHEN q.trained IS NOT NULL THEN 1 END)" + base + (' WHERE q.account=?' if account else ''), [int(account)] if account else []).fetchone()
             count = c.execute('SELECT COUNT(*)' + base + where, args).fetchone()[0]
-            select = 'SELECT q.*,a.label,a.threshold,a.rev AS account_rev,m.title,m.sender,ma.details' + base + where + ' ORDER BY q.id DESC '
+            select = 'SELECT q.*,a.label,a.threshold,a.rev AS account_rev,a.folder AS account_junk,a.username AS account_user,a.host AS account_host,EXISTS(SELECT 1 FROM institutional_accounts ia WHERE ia.account=a.id) AS account_institution,m.title,m.sender,ma.details' + base + where + ' ORDER BY q.id DESC '
             rows = [] if search else c.execute(select + 'LIMIT 51 OFFSET ?', args + [(page_no - 1) * 50]).fetchall()
             pending = _mg_context316.manual_pending(c)
             queued_count, queued_batches = c.execute("SELECT COUNT(*),COUNT(DISTINCT batch) FROM manual_tasks WHERE state IN ('In attesa','In corso')").fetchone()
@@ -297,7 +297,15 @@ def bind(_mg_context316):
             status = r['state']
             cls = 'state-good' if status.startswith('Ripristinato') else 'state-warn' if status == 'Esito da verificare' else ''
             queued = pending.get((r['account'], r['folder'], r['validity'], r['uid']))
-            body += '<tr><td>' + ('<input type="checkbox" form="bulkq" name="item_' + str(r['id']) + '" value="1" aria-label="Seleziona messaggio ' + _mg_context316.e(r['id']) + '">' if r['id'] in eligible else '—') + '</td><td class="qsubject"><strong title="' + _mg_context316.e(title or '(Oggetto non disponibile)') + '">' + _mg_context316.e(title or '(Oggetto non disponibile)') + '</strong><span class="muted" title="' + _mg_context316.e(sender or 'Mittente non disponibile') + '">' + _mg_context316.e(sender or 'Mittente non disponibile') + '</span></td><td>' + _mg_context316.e(r['label']) + '<span class="muted qline">' + _mg_context316.e(r['created']) + '</span></td><td>' + _mg_context316.e(r['score'] if r['score'] is not None else '—') + ' / ' + _mg_context316.e(r['threshold']) + '</td><td><span class="state ' + cls + '">' + _mg_context316.e(status) + '</span><span class="qline">' + _mg_context316.e({'spam': 'Spam', 'ham': 'Non spam'}.get(r['trained'], 'Non classificato')) + '</span>'
+            row_actions=[]
+            institutional=bool(r['account_institution']) or _mg_context316.institution(r['account_user']) or _mg_context316.institution(r['account_host'])
+            if status=='Disponibile' and r['folder']==r['account_junk']:
+                row_actions.append('restore')
+                if not institutional and r['trained'] is None:row_actions.append('restore-ham')
+            if not institutional and r['trained'] is None:row_actions.extend(('learn-spam','learn-ham'))
+            if not institutional and status=='INBOX' and r['folder']=='INBOX' and r['trained']!='ham':
+                row_actions.extend(('move-spam','report-spam'))
+            body += '<tr><td>' + ('<input type="checkbox" form="bulkq" name="item_' + str(r['id']) + '" value="1" data-actions="' + _mg_context316.e(' '.join(row_actions)) + '" aria-label="Seleziona messaggio ' + _mg_context316.e(r['id']) + '">' if r['id'] in eligible else '—') + '</td><td class="qsubject"><strong title="' + _mg_context316.e(title or '(Oggetto non disponibile)') + '">' + _mg_context316.e(title or '(Oggetto non disponibile)') + '</strong><span class="muted" title="' + _mg_context316.e(sender or 'Mittente non disponibile') + '">' + _mg_context316.e(sender or 'Mittente non disponibile') + '</span></td><td>' + _mg_context316.e(r['label']) + '<span class="muted qline">' + _mg_context316.e(r['created']) + '</span></td><td>' + _mg_context316.e(r['score'] if r['score'] is not None else '—') + ' / ' + _mg_context316.e(r['threshold']) + '</td><td><span class="state ' + cls + '">' + _mg_context316.e(status) + '</span><span class="qline">' + _mg_context316.e({'spam': 'Spam', 'ham': 'Non spam'}.get(r['trained'], 'Non classificato')) + '</span>'
             if queued:
                 body += '<a class="qline" href="/operations?batch=' + _mg_context316.e(queued[0]) + '">' + _mg_context316.e(queued[1]) + '</a>'
             body += '</td><td><details class="qdetails"><summary>Dettagli IMAP</summary><p>' + _mg_context316.e(r['folder']) + ' · UID ' + _mg_context316.e(r['uid']) + ' · UIDVALIDITY ' + _mg_context316.e(r['validity']) + '</p></details>' + _mg_context316.analysis_details(r['details'])
