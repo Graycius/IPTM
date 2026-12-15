@@ -32,7 +32,10 @@ def patch_runtime(s,c):
 def patch_protocol(s,c):
     # A dedicated socket can never send commands that change the mailbox.
     def command(b,i):
-        return line(b,"self._clear_budget()",f"""if {c}BROWSE_CONTEXT.get():
+        lines=b.splitlines(keepends=True)
+        j=next(j for j,x in enumerate(lines) if x.strip()=='self._clear_budget()')
+        p=lines[j][:len(lines[j])-len(lines[j].lstrip())]
+        new=f"""if {c}BROWSE_CONTEXT.get():
     verb=name.upper()
     if verb not in ('CAPABILITY','LOGIN','AUTHENTICATE','LIST','EXAMINE','FETCH','UID','LOGOUT'):
         raise ValueError('Comando non consentito in consultazione')
@@ -42,18 +45,9 @@ def patch_protocol(s,c):
         fetch=str(args[-1]).upper()
         if 'BODY[' in fetch or 'RFC822)' in fetch or 'RFC822.TEXT' in fetch:
             raise ValueError('FETCH non PEEK in consultazione')
-self._clear_budget()""") if b.count('self._clear_budget()')==1 else once(b,"self._clear_budget()\n",f"""if {c}BROWSE_CONTEXT.get():
-{' '*(i+8)}verb=name.upper()
-{' '*(i+8)}if verb not in ('CAPABILITY','LOGIN','AUTHENTICATE','LIST','EXAMINE','FETCH','UID','LOGOUT'):
-{' '*(i+12)}raise ValueError('Comando non consentito in consultazione')
-{' '*(i+8)}if verb=='UID' and (not args or str(args[0]).upper() not in ('SEARCH','FETCH')):
-{' '*(i+12)}raise ValueError('Comando UID non consentito in consultazione')
-{' '*(i+8)}if verb=='FETCH' or (verb=='UID' and str(args[0]).upper()=='FETCH'):
-{' '*(i+12)}fetch=str(args[-1]).upper()
-{' '*(i+12)}if 'BODY[' in fetch or 'RFC822)' in fetch or 'RFC822.TEXT' in fetch:
-{' '*(i+16)}raise ValueError('FETCH non PEEK in consultazione')
-{' '*(i+4)}self._clear_budget()
-""")
+"""
+        lines.insert(j,textwrap.indent(new,p))
+        return ''.join(lines)
     s=edit(s,'_command',command)
     # command deadline shortened only on the interactive socket; no background change.
     s=once(s,f"{c}IDLE_SECONDS + 30 if name == 'IDLE' else self.COMMAND_SECONDS",f"{c}IDLE_SECONDS + 30 if name == 'IDLE' else (15 if {c}BROWSE_CONTEXT.get() else self.COMMAND_SECONDS)")
