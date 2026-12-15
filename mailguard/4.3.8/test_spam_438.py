@@ -472,6 +472,8 @@ def exercise(path):
         c.execute('DELETE FROM learn_intent')
         c.execute('DELETE FROM professional_learn_uncertain')
         c.execute("UPDATE accounts SET enabled=0,active=0,status=? WHERE id=1",(m.BATCH_REVIEW_V318,))
+    # The fixture mocks Fernet, so supply a test-only HMAC key.
+    if not m.KEY.exists():m.KEY.write_bytes(b'fixture-only-hmac-key-438')
     rev=account()['rev'];fp=m.hmac.new(m.KEY.read_bytes().strip(),RAW,m.hashlib.sha256).hexdigest()
     with m.db() as c:
         c.execute("INSERT INTO learn_intent VALUES(?,?,?,?,?,?,?)",(fp,1,'Spam',17,801,'ham',12345))
