@@ -21,9 +21,9 @@ def bind(_mg_context316):
         return '<nav class="pager" aria-label="Paginazione">' + (link(page_no - 1, 'Precedente') if page_no > 1 else '<span></span>') + '<span>Pagina ' + _mg_context316.e(page_no) + ' / ' + _mg_context316.e(pages) + ' · ' + _mg_context316.e(total) + ' record</span>' + (link(page_no + 1, 'Successiva') if page_no < pages else '<span></span>') + '</nav>'
     _mg_context316.pager = pager
 
-    def activity_page(query=None):
+    def activity_page(query=None, session=None):
         query = query or {}
-        size = _mg_context316.page_size(None, query, 'activity')
+        size = _mg_context316.page_size(session, query, 'activity')
         page_no = _mg_context316.view_page_number(query)
         kind = _mg_context316.field(query, 'kind', 16, False) or 'all'
         account = _mg_context316.field(query, 'account', 20, False)
@@ -58,9 +58,9 @@ def bind(_mg_context316):
     _mg_context316.activity_page = activity_page
     _mg_context316.OP_STATES = ('In attesa', 'In corso', 'Completato', 'Da verificare', 'Annullato')
 
-    def operations_page(message='', query=None):
+    def operations_page(message='', query=None, session=None):
         query = query or {}
-        size = _mg_context316.page_size(None, query, 'operations')
+        size = _mg_context316.page_size(session, query, 'operations')
         page_no = _mg_context316.view_page_number(query)
         state = _mg_context316.field(query, 'state', 30, False)
         batch = _mg_context316.field(query, 'batch', 64, False)
