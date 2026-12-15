@@ -228,7 +228,7 @@ def bind(_mg_context316):
                 return
             if self.path.partition('?')[0] == '/training':
                 try:
-                    self.reply(200, _mg_context316.training_page(s, _mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=5)))
+                    self.reply(200, _mg_context316.training_page(s, _mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=6)))
                 except _mg_context316.AccountBusy:
                     self.reply(409, _mg_context316.console_page('Consultazione temporaneamente occupata', 'Consultazione della stessa casella, due letture già attive, rinnovo OAuth o backup. Se disponibili, vengono mostrati i dati in cache.', '<p><a href="'+_mg_context316.e(self.path)+'">Riprova la stessa cartella</a></p>'))
                 except Exception as exc:
@@ -258,7 +258,7 @@ def bind(_mg_context316):
                 return
             if self.path == '/quarantine' or self.path.startswith('/quarantine?'):
                 try:
-                    self.reply(200, _mg_context316.quarantine_page(s.pop('quarantine_notice', ''), query=_mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=7), session=s))
+                    self.reply(200, _mg_context316.quarantine_page(s.pop('quarantine_notice', ''), query=_mg_context316.urllib.parse.parse_qs(_mg_context316.urllib.parse.urlsplit(self.path).query, max_num_fields=8), session=s))
                 except ValueError:
                     self.reply(400, _mg_context316.quarantine_page('Filtro non valido'))
                 return
