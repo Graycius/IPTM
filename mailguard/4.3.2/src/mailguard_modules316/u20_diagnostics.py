@@ -376,7 +376,7 @@ def bind(_mg_context316):
         body += '</p>'
         body += '<p><a href="/operations">Esito operazioni</a></p></section>'
         body += _mg_context316.reference_panel_v323(live)
-        body += _mg_context316.legacy_panel_v320(live)
+        body += _mg_context316.legacy_panel_v320(live,query,session)
         result = _mg_context316.console_page('Diagnostica e prestazioni', 'Stato del servizio, motore e recupero errori.', body, message)
         return result.replace(b'</head>', b'<meta http-equiv="refresh" content="15"></head>', 1) if live else result
     _mg_context316.diagnostics_page = diagnostics_page
