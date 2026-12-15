@@ -252,17 +252,29 @@ def take_request():
     try:
         st=os.fstat(fd)
         need(st.st_uid==uid and not st.st_mode&0o077,'Directory richieste non privata')
-        try:rf=os.open('update-request.json',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=fd)
+        # Invalid non-directory entries are discarded without following them.
+        # This also prevents legacy oversized uploads from blocking the worker.
+        name='update-request.json'
+        try:initial=os.stat(name,dir_fd=fd,follow_symlinks=False)
+        except FileNotFoundError:return None
+        def discard(expected):
+            try:current=os.stat(name,dir_fd=fd,follow_symlinks=False)
+            except FileNotFoundError:return
+            if (current.st_dev,current.st_ino)==(expected.st_dev,expected.st_ino) and not stat.S_ISDIR(current.st_mode):
+                os.unlink(name,dir_fd=fd);os.fsync(fd)
+        if not (stat.S_ISREG(initial.st_mode) and initial.st_uid==uid and initial.st_nlink==1 and not initial.st_mode&0o077 and 1<=initial.st_size<=1024):
+            discard(initial)
+            raise RuntimeError('Richiesta non valida')
+        try:rf=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=fd)
         except FileNotFoundError:return None
         try:
             st=os.fstat(rf)
-            need(stat.S_ISREG(st.st_mode) and st.st_uid==uid and st.st_nlink==1 and not st.st_mode&0o077 and 1<=st.st_size<=1024,'Richiesta non valida')
+            need((st.st_dev,st.st_ino)==(initial.st_dev,initial.st_ino) and stat.S_ISREG(st.st_mode) and st.st_uid==uid and st.st_nlink==1 and not st.st_mode&0o077 and 1<=st.st_size<=1024,'Richiesta modificata')
             with os.fdopen(rf,'rb',closefd=False) as f:raw=f.read(1025)
             after=os.fstat(rf)
-            pathst=os.stat('update-request.json',dir_fd=fd,follow_symlinks=False)
+            pathst=os.stat(name,dir_fd=fd,follow_symlinks=False)
             need(len(raw)==st.st_size and (after.st_mtime_ns,after.st_ctime_ns)==(st.st_mtime_ns,st.st_ctime_ns) and (pathst.st_dev,pathst.st_ino)==(st.st_dev,st.st_ino),'Richiesta modificata')
-            os.unlink('update-request.json',dir_fd=fd)
-            os.fsync(fd)
+            discard(st)
         finally:os.close(rf)
         return json.loads(raw)
     finally:os.close(fd)
@@ -303,6 +315,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest='action',required=True)
     sub.add_parser('lista');sub.add_parser('pulisci');sub.add_parser('web-worker')
+    install=sub.add_parser('installa');install.add_argument('--conferma',action='store_true')
     rb=sub.add_parser('rollback');rb.add_argument('numero',type=int);rb.add_argument('--conferma',action='store_true')
     a=parser.parse_args()
     if a.action=='web-worker':worker();return
@@ -313,6 +326,9 @@ def main():
             v,_,_=current_payload()
             need(m.wait_health(v),'MailGuard non sano: pulizia sospesa')
             prune();publish_index('Pulizia completata.')
+        elif a.action=='installa':
+            need(a.conferma,'Conferma richiesta')
+            dispatch({'action':'install410'})
         else:rollback(a.numero,a.conferma)
 if __name__=='__main__':
     os.umask(0o077)
