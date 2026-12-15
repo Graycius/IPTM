@@ -1,0 +1,96 @@
+name: Verify and publish MailGuard 4.3.0
+on:
+  push:
+    branches: [mailguard-430-native, main]
+    paths: ['mailguard/4.3.0/**', '.github/workflows/mailguard-430.yml']
+permissions:
+  contents: write
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/mailguard-430-native'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build exact runtime
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.3.0/build_430.py --out /tmp/mg430
+      - name: Native runtime regression
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.3.0/test_runtime_430.py --package /tmp/mg430/MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip
+      - name: Provider spam integration and real HTTP browser flow
+        run: python3 mailguard/4.3.0/test_spam_430.py --package /tmp/mg430/MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip
+      - name: IMAP metadata and policy regression
+        run: python3 mailguard/4.3.0/test_hardening_430.py --package /tmp/mg430/MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip
+      - name: Verify installer and root worker
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.3.0/install_430.py --verify-only --package /tmp/mg430/MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip
+          sudo -n python3 mailguard/4.3.0/test_deployment_430.py mailguard/4.0.1/MailGuard_Rspamd_4.0.1_UPDATE_SSH.zip mailguard/4.0.2/MailGuard_Rspamd_4.0.2_UPDATE_SSH.zip mailguard/4.0.3/MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip mailguard/4.1.0/MailGuard_Rspamd_4.1.0_UPDATE_SSH.zip mailguard/4.1.1/MailGuard_Rspamd_4.1.1_UPDATE_SSH.zip mailguard/4.2.0/MailGuard_Rspamd_4.2.0_UPDATE_SSH.zip /tmp/mg430/MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip
+      - name: Real browser and accessibility checks
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/mg430-qa
+          /tmp/mg430-qa/bin/pip install --disable-pip-version-check 'cryptography==44.0.2' 'playwright==1.51.0'
+          /tmp/mg430-qa/bin/python -m playwright install chromium
+          mkdir /tmp/mg430-axe
+          cd /tmp/mg430-axe
+          npm pack axe-core@4.10.3 --silent
+          tar -xzf axe-core-4.10.3.tgz
+          cd "$GITHUB_WORKSPACE"
+          /tmp/mg430-qa/bin/python mailguard/4.3.0/test_browser_430.py --package /tmp/mg430/MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip --axe /tmp/mg430-axe/package/axe.min.js
+          cp /tmp/mg430/ACCESSIBILITY_430.json mailguard/4.3.0/
+      - name: Assemble verified offline update
+        run: |
+          set -euo pipefail
+          dest=mailguard/4.3.0
+          cp /tmp/mg430/MailGuard_Rspamd_4.3.0*.zip "$dest/"
+          mkdir /tmp/mg430-completo
+          cp "$dest"/{build_430.py,backup_admin.py,install_430.py,update_worker.py,INSTALLA.sh,README.md,MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip} /tmp/mg430-completo/
+          cp mailguard/4.0.1/install_401.py /tmp/mg430-completo/
+          cp -a "$dest/src" /tmp/mg430-completo/src
+          bash -n /tmp/mg430-completo/INSTALLA.sh
+          (cd /tmp/mg430-completo && python3 install_430.py --verify-only)
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          root=Path('/tmp/mg430-completo')
+          dest=Path('mailguard/4.3.0/MailGuard_Rspamd_4.3.0_AGGIORNAMENTO_COMPLETO.zip')
+          with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
+              for p in sorted(root.rglob('*')):
+                  if p.is_file() and '__pycache__' not in p.parts: z.write(p,p.relative_to(root))
+          with zipfile.ZipFile(dest) as z:
+              assert z.testzip() is None
+              assert z.read('MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip')==(root/'MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip').read_bytes()
+          PY
+          (cd "$dest" && sha256sum MailGuard_Rspamd_4.3.0*.zip > RELEASE_SHA256SUMS.txt && sha256sum -c RELEASE_SHA256SUMS.txt)
+      - name: Commit only verified archives
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add mailguard/4.3.0/*.zip mailguard/4.3.0/RELEASE_SHA256SUMS.txt mailguard/4.3.0/ACCESSIBILITY_430.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Commit verified MailGuard 4.3.0 packages"
+            git push origin HEAD:mailguard-430-native
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MailGuard-4.3.0
+          path: mailguard/4.3.0/
+          if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Publish verified packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd mailguard/4.3.0
+          sha256sum -c RELEASE_SHA256SUMS.txt
+          gh release create mailguard-v4.3.0 MailGuard_Rspamd_4.3.0*.zip RELEASE_SHA256SUMS.txt --target "$GITHUB_SHA" --title "MailGuard 4.3.0 — Sorgente nativo e interfaccia" --prerelease --notes-file README.md
