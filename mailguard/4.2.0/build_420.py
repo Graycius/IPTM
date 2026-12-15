@@ -169,7 +169,7 @@ def consume_training_view(session,request):
     s=edit(s,'training_page',page)
     def submit(b,i):
         b=line(b,"f = session.get('training_view')",f"f = {c}consume_training_view(session,d)")
-        b=b.replace("        session.pop('training_view', None)\n" if c else "    session.pop('training_view', None)\n","")
+        b=''.join(l for l in b.splitlines(keepends=True) if "session.pop('training_view'" not in l)
         # On busy error, nothing has been changed. Keep the token to allow safe retry.
         start=b.index(' '*(i+4)+"action = ")
         b=b[:start]+' '*(i+4)+'try:\n'+textwrap.indent(b[start:],'    ')+' '*(i+4)+f"except {c}AccountBusy:\n"+' '*(i+8)+f"{c}remember_training_view(session,f)\n"+' '*(i+8)+'raise\n'
@@ -198,7 +198,11 @@ def patch_http(s,c):
     s=s.replace("Un’altra richiesta interattiva, il rinnovo OAuth o un backup sono in corso. La scansione automatica non blocca più questa pagina.","Consultazione della stessa casella, due letture già attive, rinnovo OAuth o backup. Se disponibili, vengono mostrati i dati in cache.")
     return s
 def patch_scan(s,c):
-    return once(s,"if restored:\n"+(' '*24 if c else ' '*20)+"action = 'Ripristinato: escluso dallo spostamento'","if restored and not candidate:\n"+(' '*24 if c else ' '*20)+"action = 'Ripristinato: escluso dallo spostamento'")
+    lines=s.splitlines(keepends=True)
+    hits=[j for j,l in enumerate(lines[:-1]) if l.strip()=="if restored:" and lines[j+1].strip()=="action = 'Ripristinato: escluso dallo spostamento'"]
+    require(len(hits)==1,'Contesto decisione non univoco')
+    j=hits[0];lines[j]=lines[j].replace('if restored:','if restored and not candidate:')
+    return ''.join(lines)
 def patch_updates(s,c):
     # Atomic publication without replacing a concurrent request; the root worker
     # waits until the temporary hardlink is gone (handled in the root dispatcher).
