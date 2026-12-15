@@ -1,0 +1,98 @@
+name: IPTM 7.0.26 verified import and publication
+on:
+  push:
+    branches: ['release/iptm-7.0.26', main]
+    paths:
+      - 'IPTM_7.0.26_CUMULATIVO_DA_7.0.8_ATOM_N450.zip'
+      - 'IPTM_7.0.26_DOSSIER_ASSURANCE.zip'
+      - 'releases/IPTM_7.0.26_CUMULATIVO_DA_7.0.8_ATOM_N450.zip'
+      - 'releases/IPTM_7.0.26_DOSSIER_ASSURANCE.zip'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'releases/IPTM_7.0.26_CUMULATIVO_DA_7.0.8_ATOM_N450.zip'
+      - 'releases/IPTM_7.0.26_DOSSIER_ASSURANCE.zip'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: iptm-726-release
+  cancel-in-progress: false
+jobs:
+  import:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/release/iptm-7.0.26'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Require current main ancestry
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          git merge-base --is-ancestor origin/main HEAD || { echo 'Branch needs a non-destructive merge from current main'; exit 1; }
+      - name: Verify exact packages, import only managed IPTM paths
+        run: |
+          set -euo pipefail
+          python3 -B tools/import_iptm_726.py import
+      - name: Commit only audited native files and release assets
+        run: |
+          set -euo pipefail
+          git add -A -- actions assets extensions loader modules runtime CHANGELOG.md native-manifest.json README.md IPTM_7.0.26_CUMULATIVO_DA_7.0.8_ATOM_N450.zip IPTM_7.0.26_DOSSIER_ASSURANCE.zip releases/IPTM_7.0.26_CUMULATIVO_DA_7.0.8_ATOM_N450.zip releases/IPTM_7.0.26_UPDATE_ATOM_N450.zip releases/IPTM_7.0.17_BRIDGE_DA_7.0.8.zip releases/IPTM_7.0.26_DOSSIER_ASSURANCE.zip releases/IPTM_7.0.26_SHA256SUMS.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Import exact audited IPTM 7.0.26 native source and release assets'
+          git push origin HEAD:refs/heads/release/iptm-7.0.26
+      - name: Prepare integration PR (respect repository rules)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh pr view release/iptm-7.0.26 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh pr view release/iptm-7.0.26 --repo "$GITHUB_REPOSITORY" --json url,state
+            if test "$(gh pr view release/iptm-7.0.26 --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true; then
+              gh pr ready release/iptm-7.0.26 --repo "$GITHUB_REPOSITORY"
+            fi
+          else
+            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head release/iptm-7.0.26 --title 'IPTM 7.0.26 audited candidate' --body 'Exact native and cumulative packages plus assurance dossier verified. Main integration requires repository review rules; physical DietPi tests remain open. No MailGuard or unrelated component replacement.'
+          fi
+  validate-pr:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'release/iptm-7.0.26'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check merged candidate source and pinned archives
+        run: python3 -B tools/import_iptm_726.py verify
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify all exact assets and source again
+        run: python3 -B tools/import_iptm_726.py verify
+      - name: Publish new candidate without overwriting any release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd releases
+          sha256sum -c IPTM_7.0.26_SHA256SUMS.txt
+          tag=v7.0.26
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release exists; refusing to overwrite.'
+            exit 1
+          fi
+          gh release create "$tag" IPTM_7.0.26_UPDATE_ATOM_N450.zip IPTM_7.0.26_CUMULATIVO_DA_7.0.8_ATOM_N450.zip IPTM_7.0.17_BRIDGE_DA_7.0.8.zip IPTM_7.0.26_DOSSIER_ASSURANCE.zip IPTM_7.0.26_SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'IPTM 7.0.26 - audited native candidate' --prerelease --notes 'Native update from 7.0.17-7.0.25; from 7.0.8 install the exact bridge 7.0.17 first. Read the assurance dossier. Physical gateway, complete security and accessibility gates remain open. Does not replace MailGuard, Suricata or unrelated add-ons.'
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '{url,assets:[.assets[].name]}'
