@@ -1,0 +1,52 @@
+name: MailGuard native CodeQL
+on:
+  push:
+    branches: [mailguard-430-native, main]
+    paths: ['mailguard/4.3.0/src/**','mailguard/4.3.0/backup_admin.py','mailguard/4.3.0/install_430.py','.github/workflows/mailguard-430-codeql.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  security-events: write
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          languages: python
+          build-mode: none
+          config: |
+            name: MailGuard native security
+            queries:
+              - uses: security-extended
+            paths:
+              - mailguard/4.3.0
+            paths-ignore:
+              - '**/test_*.py'
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          category: /language:python/mailguard-native
+          output: /tmp/mg430-sarif
+          upload: never
+          upload-database: false
+      - name: Summarize findings without exposing source or sensitive data
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, collections
+          counts=collections.Counter()
+          for p in pathlib.Path('/tmp/mg430-sarif').glob('*.sarif'):
+              for run in json.loads(p.read_text())['runs']:
+                  for r in run.get('results',[]):
+                      counts[r['ruleId']]+=1
+                      location=r.get('locations',[{}])[0].get('physicalLocation',{})
+                      print(r['ruleId'],location.get('artifactLocation',{}).get('uri'),location.get('region',{}).get('startLine'))
+          print('CodeQL findings:',sum(counts.values()),dict(counts))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MailGuard-4.3.0-CodeQL
+          path: /tmp/mg430-sarif
+          if-no-files-found: error

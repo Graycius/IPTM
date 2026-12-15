@@ -1,0 +1,27 @@
+"""MailGuard 3.1.6 runtime units, explicit application context."""
+ABI=316
+from . import u01_runtime, u02_storage, u03_rspamd, u04_local_rules, u05_antivirus, u06_scoring, u07_oauth_transport, u08_imap_protocol, u09_scan_inbox, u10_scan_extra, u11_scheduler, u12_dashboard, u13_accounts, u14_security_updates, u15_http, u16_imap_pool, u17_quarantine, u18_oauth_wizard, u19_training, u20_diagnostics, u21_professional, u22_reconciliation, u23_entrypoint
+def bind(context):
+    u01_runtime.bind(context)
+    u02_storage.bind(context)
+    u03_rspamd.bind(context)
+    u04_local_rules.bind(context)
+    u05_antivirus.bind(context)
+    u06_scoring.bind(context)
+    u07_oauth_transport.bind(context)
+    u08_imap_protocol.bind(context)
+    u09_scan_inbox.bind(context)
+    u10_scan_extra.bind(context)
+    u11_scheduler.bind(context)
+    u12_dashboard.bind(context)
+    u13_accounts.bind(context)
+    u14_security_updates.bind(context)
+    u15_http.bind(context)
+    u16_imap_pool.bind(context)
+    u17_quarantine.bind(context)
+    u18_oauth_wizard.bind(context)
+    u19_training.bind(context)
+    u20_diagnostics.bind(context)
+    u21_professional.bind(context)
+    u22_reconciliation.bind(context)
+    u23_entrypoint.bind(context)
