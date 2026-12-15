@@ -215,8 +215,8 @@ def bind(_mg_context316):
                 c.execute('INSERT INTO move_intent VALUES(?,?,?,?,?,?)', (aid, next_row['folder'], next_row['validity'], next_row['uid'], 'restore', _mg_context316.time.time_ns()))
             # Trash reconciliation leaves an already paused account's
             # configuration unchanged. Do not invalidate the remaining queue.
-            if intent['kind']=='trash' and not a['enabled'] and not a['active']:
-                c.execute("UPDATE accounts SET status='Cestino riconciliato; filtro in pausa' WHERE id=? AND rev=?",(aid,a['rev']))
+            if intent['kind'] in ('trash','restore') and not a['enabled'] and not a['active']:
+                c.execute("UPDATE accounts SET status=? WHERE id=? AND rev=?",('Cestino riconciliato; filtro in pausa' if intent['kind']=='trash' else 'Ripristino riconciliato; filtro in pausa',aid,a['rev']))
             else:
                 c.execute("UPDATE accounts SET active=0,enabled=0,rev=rev+1,status='Esito riconciliato in sola lettura; riprendere in simulazione' WHERE id=?", (aid,))
             _mg_context316.event(c, aid, intent['uid'], None, 'Esito MOVE riconciliato tramite IMAP (non ripetuto)')
@@ -278,7 +278,7 @@ def bind(_mg_context316):
                         c.execute("DELETE FROM restore_batch_v318 WHERE account=? AND token=? AND phase='review'",(aid,b['token']))
                         c.execute("UPDATE accounts SET status='Lotto interrotto isolato: coda residua disponibile; filtro in pausa' WHERE id=? AND rev=?",(aid,a['rev']))
                         _mg_context316.admin_event(c,'restore_batch_auto_release',aid)
-                        _mg_context316.event(c,aid,None,None,'Lotto interrotto isolato automaticamente; esiti storici conservati; nessun MOVE ripetuto')
+                        _mg_context316.event(c,aid,None,None,'Lotto interrotto isolato automaticamente: '+str(b['done'])+'/'+str(b['target'])+' verificati dal precedente controller; esiti storici conservati; nessun MOVE ripetuto')
                         _mg_context316.WAKE.set()
                         return True
                 finally:
