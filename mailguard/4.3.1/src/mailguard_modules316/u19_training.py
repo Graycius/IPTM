@@ -48,11 +48,22 @@ def bind(_mg_context316):
     def page_size(session, query, key):
         sizes = tuple(range(100, 1001, 100))
         raw = _mg_context316.field(query, 'per_page', 4, False)
-        size = int(raw) if raw else (session or {}).get('page_size_' + key, 100)
-        if size not in sizes:
+        if raw and (not raw.isascii() or not raw.isdigit() or int(raw) not in sizes):
             raise ValueError('Numero di elementi non valido')
+        pref = 'ui_page_size_' + key
+        if raw:
+            size = int(raw)
+            if session is not None and session.get(pref) != size:
+                with _mg_context316.db() as c:
+                    c.execute('INSERT INTO engine_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value!=excluded.value',(pref,str(size)))
+        elif session is not None and session.get(pref) in sizes:
+            size = session[pref]
+        else:
+            with _mg_context316.db() as c:
+                row = c.execute('SELECT value FROM engine_settings WHERE key=?',(pref,)).fetchone()
+            size = int(row[0]) if row and row[0] in tuple(map(str,sizes)) else 100
         if session is not None:
-            session['page_size_' + key] = size
+            session[pref] = size
         return size
     _mg_context316.page_size = page_size
 
@@ -545,8 +556,8 @@ def bind(_mg_context316):
         body += '<form id="training-selection" data-bulk="item_" data-max="50" method="post" action="/training">' + _mg_context316.csrf() + '<input type="hidden" name="nonce" value="' + _mg_context316.e(nonce) + '">' 
         toolbar_pos=len(body)
         body += '<div class="scroll" tabindex="0" role="region" aria-label="Messaggi della cartella"><table class="qtable training-table"><caption class="sr-only">Messaggi della cartella selezionata</caption><thead><tr><th scope="col">Seleziona</th><th scope="col">Oggetto e mittente</th><th scope="col">Data</th><th scope="col">Dimensione / esito</th></tr></thead><tbody>'
-        for _, uid, size, title, sender, date in rows:
-            enabled = not restricted and 0 < size <= _mg_context316.MAX_BYTES and uid not in trained and uid not in queued403
+        for _, uid, message_size, title, sender, date in rows:
+            enabled = not restricted and 0 < message_size <= _mg_context316.MAX_BYTES and uid not in trained and uid not in queued403
             if enabled:
                 eligible.append(uid)
             state403 = 'In coda' if uid in queued403 else {'spam':'Addestrato spam','ham':'Addestrato non spam'}.get(trained.get(uid),'Da classificare' if enabled else 'Non addestrabile')
@@ -568,8 +579,8 @@ def bind(_mg_context316):
                 if enabled:actions_row.append('junk-restore-ham')
                 if enabled or trained.get(uid)=='ham':actions_row.append('junk-restore-white')
                 if enabled or trained.get(uid)=='spam':actions_row.append('junk-spam-black')
-                if 0<size<=_mg_context316.MAX_BYTES:actions_row.append('junk-trash')
-            body += '<tr><td>' + ('<label><input type="checkbox" name="item_' + str(uid) + '" value="1" data-actions="' + _mg_context316.e(' '.join(actions_row)) + '" aria-label="Seleziona messaggio ' + _mg_context316.e((title or str(uid))[:120]) + '"></label>' if (enabled or (junk and not restricted and uid not in queued403)) else '—') + '</td><td><strong>' + _mg_context316.e(title or '(Oggetto non disponibile)') + '</strong><br>' + _mg_context316.e(sender or 'Mittente non disponibile') + (' <a href="/training/preview?uid=' + str(uid) + '&amp;nonce=' + _mg_context316.e(nonce) + '">Anteprima testo</a>' if not stale420 and uid not in queued403 and 0 < size <= _mg_context316.MAX_BYTES else '') + '</td><td>' + _mg_context316.e(date) + '</td><td>' + _mg_context316.e(round(size / 1024, 1)) + ' KiB<br>' + _mg_context316.e(state403) + '</td></tr>'
+                if 0<message_size<=_mg_context316.MAX_BYTES:actions_row.append('junk-trash')
+            body += '<tr><td>' + ('<label><input type="checkbox" name="item_' + str(uid) + '" value="1" data-actions="' + _mg_context316.e(' '.join(actions_row)) + '" aria-label="Seleziona messaggio ' + _mg_context316.e((title or str(uid))[:120]) + '"></label>' if (enabled or (junk and not restricted and uid not in queued403)) else '—') + '</td><td><strong>' + _mg_context316.e(title or '(Oggetto non disponibile)') + '</strong><br>' + _mg_context316.e(sender or 'Mittente non disponibile') + (' <a href="/training/preview?uid=' + str(uid) + '&amp;nonce=' + _mg_context316.e(nonce) + '">Anteprima testo</a>' if not stale420 and uid not in queued403 and 0 < message_size <= _mg_context316.MAX_BYTES else '') + '</td><td>' + _mg_context316.e(date) + '</td><td>' + _mg_context316.e(round(message_size / 1024, 1)) + ' KiB<br>' + _mg_context316.e(state403) + '</td></tr>'
         body += '</tbody></table></div>'
         view420 = {'nonce': nonce, 'expires': _mg_context316.time.monotonic() + 900, 'account': aid, 'rev': a['rev'], 'folder': folder, 'validity': validity, 'uids': eligible, 'visible': [r[1] for r in rows], 'page': page_no, 'per_page': size}
         view420['junk'] = junk
