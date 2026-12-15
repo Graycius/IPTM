@@ -315,8 +315,8 @@ def child(path):
         rows=c.execute('SELECT * FROM quarantine ORDER BY id').fetchall()
         items=[(q['id'],m.legacy_stamp_v320(q)) for q in rows]
     body=m.legacy_panel_v320()
-    check(body.count('name="legacy_')==73 and 'data-bulk="legacy_"' in body and 'data-master' in body and '<table' in body,'73 selectable rows in one compact table')
-    check('name="legacy_' not in m.legacy_panel_v320(True),'live view is read only')
+    check(body.count('type="checkbox" name="legacy_')==73 and 'data-bulk="legacy_"' in body and 'data-master' in body and '<table' in body,'73 selectable rows in one compact table')
+    check('type="checkbox" name="legacy_' not in m.legacy_panel_v320(True),'live view is read only')
     try:m.legacy_review_many_v321([items[0],(items[1][0],'0'*64)])
     except ValueError:check(not sql('SELECT * FROM legacy_review_v320'),'atomic rejection of stale selection')
     else:check(False,'invalid batch accepted')
