@@ -1,0 +1,347 @@
+{
+  "scan_commit": "63581822974b057fa31ad5867c69600155de33bb",
+  "scan_run": 49790728003,
+  "reported_open_alerts": 0,
+  "findings_total": 37,
+  "categories": {
+    "intentional": "Permesso intenzionale / contenuto non segreto",
+    "conditional": "Helper con permessi espliciti da verificare ai punti di chiamata",
+    "ssrf": "SSRF non confermata nel punto segnalato",
+    "residual": "Riservatezza locale residua"
+  },
+  "findings": [
+    {
+      "id": 1,
+      "rule": "py/partial-ssrf",
+      "path": "mailguard/source/mailguard.py",
+      "line": 3253,
+      "category": "ssrf",
+      "reason": "wizard_address → wizard_host valida il DNS, rifiuta IP e caratteri non DNS. ISPDB è fisso su HTTPS autoconfig.thunderbird.net/v1.1/; dominio codificato nel solo percorso, redirect e proxy disabilitati. Richiesta senza credenziali; nessuna selezione locale dell'host osservata.",
+      "next": "Conservare il vincolo al servizio fisso; non prova il comportamento remoto o l'intero wizard IMAP."
+    },
+    {
+      "id": 2,
+      "rule": "py/partial-ssrf",
+      "path": "mailguard/3.1.7/source/mailguard.py",
+      "line": 4970,
+      "category": "ssrf",
+      "reason": "wizard_address → wizard_host valida il DNS, rifiuta IP e caratteri non DNS. ISPDB è fisso su HTTPS autoconfig.thunderbird.net/v1.1/; dominio codificato nel solo percorso, redirect e proxy disabilitati. Richiesta senza credenziali; nessuna selezione locale dell'host osservata.",
+      "next": "Conservare il vincolo al servizio fisso; non prova il comportamento remoto o l'intero wizard IMAP."
+    },
+    {
+      "id": 3,
+      "rule": "py/overly-permissive-file",
+      "path": "extensions/antidpi_live.py",
+      "line": 117,
+      "category": "intentional",
+      "reason": "Unità systemd root 0644 con contenuto costante (ExecStart helper, dipendenze, timeout), senza credenziali; creazione esclusiva/no-follow, sostituzione atomica, controllo file esistente.",
+      "next": "Non ridurre i permessi senza motivo; conservare contenuto privo di segreti."
+    },
+    {
+      "id": 4,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/4.2.0/backup_admin.py",
+      "line": 55,
+      "category": "intentional",
+      "reason": "File-segnaposto maintenance / maintenance-v317 vuoti, O_EXCL|O_NOFOLLOW, 0644 (non scrivibili da gruppo/altri), nessuna scrittura di credenziali; rimozione per identità inode/device. Consentono al servizio di riconoscere manutenzione.",
+      "next": "Conservare compatibilità del protocollo di manutenzione; non riscrivere archivio storico."
+    },
+    {
+      "id": 5,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/4.2.0/backup_admin.py",
+      "line": 189,
+      "category": "intentional",
+      "reason": "File-segnaposto maintenance / maintenance-v317 vuoti, O_EXCL|O_NOFOLLOW, 0644 (non scrivibili da gruppo/altri), nessuna scrittura di credenziali; rimozione per identità inode/device. Consentono al servizio di riconoscere manutenzione.",
+      "next": "Conservare compatibilità del protocollo di manutenzione; non riscrivere archivio storico."
+    },
+    {
+      "id": 6,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/4.1.0/backup_admin.py",
+      "line": 53,
+      "category": "intentional",
+      "reason": "File-segnaposto maintenance / maintenance-v317 vuoti, O_EXCL|O_NOFOLLOW, 0644 (non scrivibili da gruppo/altri), nessuna scrittura di credenziali; rimozione per identità inode/device. Consentono al servizio di riconoscere manutenzione.",
+      "next": "Conservare compatibilità del protocollo di manutenzione; non riscrivere archivio storico."
+    },
+    {
+      "id": 7,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/4.0.3/retention/backup_admin.py",
+      "line": 53,
+      "category": "intentional",
+      "reason": "File-segnaposto maintenance / maintenance-v317 vuoti, O_EXCL|O_NOFOLLOW, 0644 (non scrivibili da gruppo/altri), nessuna scrittura di credenziali; rimozione per identità inode/device. Consentono al servizio di riconoscere manutenzione.",
+      "next": "Conservare compatibilità del protocollo di manutenzione; non riscrivere archivio storico."
+    },
+    {
+      "id": 8,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/4.1.1/backup_admin.py",
+      "line": 55,
+      "category": "intentional",
+      "reason": "File-segnaposto maintenance / maintenance-v317 vuoti, O_EXCL|O_NOFOLLOW, 0644 (non scrivibili da gruppo/altri), nessuna scrittura di credenziali; rimozione per identità inode/device. Consentono al servizio di riconoscere manutenzione.",
+      "next": "Conservare compatibilità del protocollo di manutenzione; non riscrivere archivio storico."
+    },
+    {
+      "id": 9,
+      "rule": "py/overly-permissive-file",
+      "path": "security/build_rc5012.py",
+      "line": 103,
+      "category": "intentional",
+      "reason": "chmod 0755 sullo script shell di distribuzione del relay creato dal builder storico; deve essere eseguibile, non è un file dati privato.",
+      "next": "Conservare release storica; costruire soltanto in checkout fidati."
+    },
+    {
+      "id": 10,
+      "rule": "py/overly-permissive-file",
+      "path": "discovery/src/install.py",
+      "line": 17,
+      "category": "residual",
+      "reason": "create usa O_EXCL|O_NOFOLLOW; root crea directory 0755, config.json 0644 con LAN, rete, peer IPv4, porte. DynamicUser necessita accesso in lettura. Non contiene chiavi WireGuard ma rivela topologia.",
+      "next": "Valutare consegna privata della configurazione al DynamicUser (ad es. credenziali systemd), testare restart e discovery reale prima di nuova release."
+    },
+    {
+      "id": 11,
+      "rule": "py/overly-permissive-file",
+      "path": "installer/setup/install.py",
+      "line": 41,
+      "category": "conditional",
+      "reason": "mkdir usa protected sul padre, proprietà root o UID esplicito, modalità scelta dal chiamante. Stato, installazione, dati web e pacchetti privati sono 0700.",
+      "next": "Mantenere test proprietà/modalità, valutare metadati locali e gruppi sul gateway; nessuna divulgazione di credenziale dimostrata."
+    },
+    {
+      "id": 12,
+      "rule": "py/overly-permissive-file",
+      "path": "installer/setup/install.py",
+      "line": 50,
+      "category": "conditional",
+      "reason": "put usa O_EXCL|O_NOFOLLOW, padre protetto o web parent 0700 verificato, fchown/fchmod; setup token e archivio 0600, sudoers 0440. Sorgenti e unità non segrete 0644/0755; reti autorizzate e URL salute possono essere leggibili localmente.",
+      "next": "Mantenere test proprietà/modalità, valutare metadati locali e gruppi sul gateway; nessuna divulgazione di credenziale dimostrata."
+    },
+    {
+      "id": 13,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/3.1.7/install_317.py",
+      "line": 279,
+      "category": "intentional",
+      "reason": "File-segnaposto maintenance / maintenance-v317 vuoti, O_EXCL|O_NOFOLLOW, 0644 (non scrivibili da gruppo/altri), nessuna scrittura di credenziali; rimozione per identità inode/device. Consentono al servizio di riconoscere manutenzione.",
+      "next": "Conservare compatibilità del protocollo di manutenzione; non riscrivere archivio storico."
+    },
+    {
+      "id": 14,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/3.1.8/install_318.py",
+      "line": 447,
+      "category": "intentional",
+      "reason": "File-segnaposto maintenance / maintenance-v317 vuoti, O_EXCL|O_NOFOLLOW, 0644 (non scrivibili da gruppo/altri), nessuna scrittura di credenziali; rimozione per identità inode/device. Consentono al servizio di riconoscere manutenzione.",
+      "next": "Conservare compatibilità del protocollo di manutenzione; non riscrivere archivio storico."
+    },
+    {
+      "id": 15,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/3.1.9/install_319.py",
+      "line": 450,
+      "category": "intentional",
+      "reason": "File-segnaposto maintenance / maintenance-v317 vuoti, O_EXCL|O_NOFOLLOW, 0644 (non scrivibili da gruppo/altri), nessuna scrittura di credenziali; rimozione per identità inode/device. Consentono al servizio di riconoscere manutenzione.",
+      "next": "Conservare compatibilità del protocollo di manutenzione; non riscrivere archivio storico."
+    },
+    {
+      "id": 16,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/3.2.0/install_320.py",
+      "line": 452,
+      "category": "intentional",
+      "reason": "File-segnaposto maintenance / maintenance-v317 vuoti, O_EXCL|O_NOFOLLOW, 0644 (non scrivibili da gruppo/altri), nessuna scrittura di credenziali; rimozione per identità inode/device. Consentono al servizio di riconoscere manutenzione.",
+      "next": "Conservare compatibilità del protocollo di manutenzione; non riscrivere archivio storico."
+    },
+    {
+      "id": 17,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/3.2.2/install_322.py",
+      "line": 458,
+      "category": "intentional",
+      "reason": "File-segnaposto maintenance / maintenance-v317 vuoti, O_EXCL|O_NOFOLLOW, 0644 (non scrivibili da gruppo/altri), nessuna scrittura di credenziali; rimozione per identità inode/device. Consentono al servizio di riconoscere manutenzione.",
+      "next": "Conservare compatibilità del protocollo di manutenzione; non riscrivere archivio storico."
+    },
+    {
+      "id": 18,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/3.2.1/install_321.py",
+      "line": 454,
+      "category": "intentional",
+      "reason": "File-segnaposto maintenance / maintenance-v317 vuoti, O_EXCL|O_NOFOLLOW, 0644 (non scrivibili da gruppo/altri), nessuna scrittura di credenziali; rimozione per identità inode/device. Consentono al servizio di riconoscere manutenzione.",
+      "next": "Conservare compatibilità del protocollo di manutenzione; non riscrivere archivio storico."
+    },
+    {
+      "id": 19,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/3.2.3/install_323.py",
+      "line": 460,
+      "category": "intentional",
+      "reason": "File-segnaposto maintenance / maintenance-v317 vuoti, O_EXCL|O_NOFOLLOW, 0644 (non scrivibili da gruppo/altri), nessuna scrittura di credenziali; rimozione per identità inode/device. Consentono al servizio di riconoscere manutenzione.",
+      "next": "Conservare compatibilità del protocollo di manutenzione; non riscrivere archivio storico."
+    },
+    {
+      "id": 20,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/3.2.4/install_324.py",
+      "line": 462,
+      "category": "intentional",
+      "reason": "File-segnaposto maintenance / maintenance-v317 vuoti, O_EXCL|O_NOFOLLOW, 0644 (non scrivibili da gruppo/altri), nessuna scrittura di credenziali; rimozione per identità inode/device. Consentono al servizio di riconoscere manutenzione.",
+      "next": "Conservare compatibilità del protocollo di manutenzione; non riscrivere archivio storico."
+    },
+    {
+      "id": 21,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/4.0.0/install_400.py",
+      "line": 464,
+      "category": "intentional",
+      "reason": "File-segnaposto maintenance / maintenance-v317 vuoti, O_EXCL|O_NOFOLLOW, 0644 (non scrivibili da gruppo/altri), nessuna scrittura di credenziali; rimozione per identità inode/device. Consentono al servizio di riconoscere manutenzione.",
+      "next": "Conservare compatibilità del protocollo di manutenzione; non riscrivere archivio storico."
+    },
+    {
+      "id": 22,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/4.0.1/install_401.py",
+      "line": 466,
+      "category": "intentional",
+      "reason": "File-segnaposto maintenance / maintenance-v317 vuoti, O_EXCL|O_NOFOLLOW, 0644 (non scrivibili da gruppo/altri), nessuna scrittura di credenziali; rimozione per identità inode/device. Consentono al servizio di riconoscere manutenzione.",
+      "next": "Conservare compatibilità del protocollo di manutenzione; non riscrivere archivio storico."
+    },
+    {
+      "id": 23,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/setup/setup_clean.py",
+      "line": 100,
+      "category": "intentional",
+      "reason": "policy-rc.d contiene solo script fisso exit 101, creato O_EXCL|O_NOFOLLOW, richiesto eseguibile. main usa umask 077; rimozione se creato dal setup e contenuto invariato.",
+      "next": "Non modificare guard esistente; verificare assenza di residui dopo interruzioni."
+    },
+    {
+      "id": 24,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/setup/setup_clean.py",
+      "line": 122,
+      "category": "conditional",
+      "reason": "put generico, creazione esclusiva/no-follow e fchown/fchmod; access.txt 0600, chiave e password Rspamd 0640 root:gruppo dedicato, hash admin e web.json 0640, controller 0640.",
+      "next": "Mantenere test modalità e proprietà dei file sensibili; confermare appartenenza ai gruppi e permessi effettivi su host."
+    },
+    {
+      "id": 25,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/setup/setup_clean.py",
+      "line": 126,
+      "category": "conditional",
+      "reason": "mkdir generico; CFG 0750 root:gruppo servizio, STATE 0700, APP/UPDATE 0755. umask 077 prima della creazione, chmod esplicito.",
+      "next": "Mantenere test modalità e proprietà dei file sensibili; confermare appartenenza ai gruppi e permessi effettivi su host."
+    },
+    {
+      "id": 26,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/setup-4.4.10/setup_clean.py",
+      "line": 100,
+      "category": "intentional",
+      "reason": "policy-rc.d contiene solo script fisso exit 101, creato O_EXCL|O_NOFOLLOW, richiesto eseguibile. main usa umask 077; rimozione se creato dal setup e contenuto invariato.",
+      "next": "Non modificare guard esistente; verificare assenza di residui dopo interruzioni."
+    },
+    {
+      "id": 27,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/setup-4.4.10/setup_clean.py",
+      "line": 122,
+      "category": "conditional",
+      "reason": "put generico, creazione esclusiva/no-follow e fchown/fchmod; access.txt 0600, chiave e password Rspamd 0640 root:gruppo dedicato, hash admin e web.json 0640, controller 0640.",
+      "next": "Mantenere test modalità e proprietà dei file sensibili; confermare appartenenza ai gruppi e permessi effettivi su host."
+    },
+    {
+      "id": 28,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/setup-4.4.10/setup_clean.py",
+      "line": 126,
+      "category": "conditional",
+      "reason": "mkdir generico; CFG 0750 root:gruppo servizio, STATE 0700, APP/UPDATE 0755. umask 077 prima della creazione, chmod esplicito.",
+      "next": "Mantenere test modalità e proprietà dei file sensibili; confermare appartenenza ai gruppi e permessi effettivi su host."
+    },
+    {
+      "id": 29,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/setup-4.4.11/setup_clean.py",
+      "line": 100,
+      "category": "intentional",
+      "reason": "policy-rc.d contiene solo script fisso exit 101, creato O_EXCL|O_NOFOLLOW, richiesto eseguibile. main usa umask 077; rimozione se creato dal setup e contenuto invariato.",
+      "next": "Non modificare guard esistente; verificare assenza di residui dopo interruzioni."
+    },
+    {
+      "id": 30,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/setup-4.4.11/setup_clean.py",
+      "line": 122,
+      "category": "conditional",
+      "reason": "put generico, creazione esclusiva/no-follow e fchown/fchmod; access.txt 0600, chiave e password Rspamd 0640 root:gruppo dedicato, hash admin e web.json 0640, controller 0640.",
+      "next": "Mantenere test modalità e proprietà dei file sensibili; confermare appartenenza ai gruppi e permessi effettivi su host."
+    },
+    {
+      "id": 31,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/setup-4.4.11/setup_clean.py",
+      "line": 126,
+      "category": "conditional",
+      "reason": "mkdir generico; CFG 0750 root:gruppo servizio, STATE 0700, APP/UPDATE 0755. umask 077 prima della creazione, chmod esplicito.",
+      "next": "Mantenere test modalità e proprietà dei file sensibili; confermare appartenenza ai gruppi e permessi effettivi su host."
+    },
+    {
+      "id": 32,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/setup-4.4.9/setup_clean.py",
+      "line": 100,
+      "category": "intentional",
+      "reason": "policy-rc.d contiene solo script fisso exit 101, creato O_EXCL|O_NOFOLLOW, richiesto eseguibile. main usa umask 077; rimozione se creato dal setup e contenuto invariato.",
+      "next": "Non modificare guard esistente; verificare assenza di residui dopo interruzioni."
+    },
+    {
+      "id": 33,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/setup-4.4.9/setup_clean.py",
+      "line": 122,
+      "category": "conditional",
+      "reason": "put generico, creazione esclusiva/no-follow e fchown/fchmod; access.txt 0600, chiave e password Rspamd 0640 root:gruppo dedicato, hash admin e web.json 0640, controller 0640.",
+      "next": "Mantenere test modalità e proprietà dei file sensibili; confermare appartenenza ai gruppi e permessi effettivi su host."
+    },
+    {
+      "id": 34,
+      "rule": "py/overly-permissive-file",
+      "path": "mailguard/setup-4.4.9/setup_clean.py",
+      "line": 126,
+      "category": "conditional",
+      "reason": "mkdir generico; CFG 0750 root:gruppo servizio, STATE 0700, APP/UPDATE 0755. umask 077 prima della creazione, chmod esplicito.",
+      "next": "Mantenere test modalità e proprietà dei file sensibili; confermare appartenenza ai gruppi e permessi effettivi su host."
+    },
+    {
+      "id": 35,
+      "rule": "py/overly-permissive-file",
+      "path": "installer/setup/test_setup.py",
+      "line": 111,
+      "category": "intentional",
+      "reason": "Test negativo: directory 0775 scrivibile dal gruppo in directory temporanea /root; verifica il rifiuto da parte di protected().",
+      "next": "Conservare il test negativo, nessun accesso a installazione attiva."
+    },
+    {
+      "id": 36,
+      "rule": "py/overly-permissive-file",
+      "path": "installer/setup/test_setup.py",
+      "line": 113,
+      "category": "intentional",
+      "reason": "Ripristino 0755 della directory di test root in area temporanea /root; verifica il caso ammesso.",
+      "next": "Conservare il test negativo, nessun accesso a installazione attiva."
+    },
+    {
+      "id": 37,
+      "rule": "py/overly-permissive-file",
+      "path": "extensions/zapret2_manager.py",
+      "line": 146,
+      "category": "residual",
+      "reason": "BASE e lua diventano 0755, hostlist 0644 per nfqws2 dopo drop privilegi. CONF_DIR 0700 e JSON 0600 restano privati. La lista domini è leggibile da altri utenti locali.",
+      "next": "Valutare UID/GID effettivo nfqws2, gruppo dedicato e 0750/0640 in laboratorio; non cambiare i permessi senza prova del dry-run e servizio."
+    }
+  ]
+}
