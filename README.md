@@ -4,6 +4,8 @@ Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/V
 
 ## Versioni e download
 
+**Genietto AI Core 1.0.0** — candidati verificati IPTM 7.0.31 e MailGuard 4.4.4. [Architettura comune](docs/genietto-common-core.md) · [Collaudo congiunto](https://github.com/Graycius/IPTM/actions/runs/49740987284). Le release candidate vengono pubblicate dal workflow dedicato dopo il merge; nessun deployment automatico.
+
 | Componente | Versione | Stato |
 |---|---|---|
 | IPTM | **7.0.29** | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/v7.0.29) · [PR #46 integrata](https://github.com/Graycius/IPTM/pull/46) |

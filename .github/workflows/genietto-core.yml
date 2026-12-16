@@ -2,6 +2,15 @@ name: Verify paired Genietto Core candidates
 on:
   push:
     branches: [feature/genietto-mailguard-core]
+    paths:
+      - 'genietto/**'
+      - 'extensions/**'
+      - 'runtime/**'
+      - 'security/**'
+      - 'installer/**'
+      - 'mailguard/4.4.4/**'
+      - 'native-manifest.json'
+      - '.github/workflows/genietto-core.yml'
   workflow_dispatch:
 permissions:
   contents: write

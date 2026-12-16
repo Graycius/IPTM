@@ -1,4 +1,8 @@
-# MailGuard — versione corrente 4.4.3
+# MailGuard — aggiornamento Genietto Core 4.4.4
+
+Candidato 4.4.4 verificato su CI, aggiornamento diretto dalla 4.4.3. [Nuova versione e guida](4.4.4/README.md) · [Collaudo](https://github.com/Graycius/IPTM/actions/runs/49740987284). La pubblicazione è gestita dal workflow congiunto; la guida sottostante riguarda la precedente 4.4.3.
+
+## Versione precedente 4.4.3
 
 **Prerelease pubblicata e collaudata automaticamente.** Aggiornamento cumulativo per installazioni ufficiali 4.0.1–4.4.2 (4.0.1, 4.0.2, 4.0.3, 4.1.0, 4.1.1, 4.2.0, 4.3.0–4.3.8, 4.4.0–4.4.2). Non è un installatore autonomo per un host pulito. Non modifica IPTM né i servizi Rspamd, Redis, CrowdSec e Suricata.
 
