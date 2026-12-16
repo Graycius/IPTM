@@ -619,7 +619,7 @@ def exercise(path):
     score,details=m.evaluate_uncached(RAW,a)
     require(score<a['threshold'] and details.get('learned_campaign'),'learned evidence in actual scoring')
     decision,reason=m.policy_decision(a,score,details,policy)
-    require(decision and reason.startswith('AI addestrata:'),'trained model independently authorizes borderline MOVE')
+    require(decision and reason.startswith('AI addestrata:'),'trained model independently authorizes borderline MOVE: '+repr((score,details,reason,a['threshold'])))
     for change in ({'symbols':[]},{'symbols':['BAYES_SPAM','BAYES_HAM']},{'signals':['EXPLICIT_TRUST']},{'signals':['INCOMPLETE']},{'signals':['CLAMAV_ERROR']},{'mode':'off'},{'learned_campaign':{'neighbors':2,'ham_examples':10,'spam_examples':10}}):
         require(not m.policy_decision(a,score,dict(details,**change),policy)[0],'unsafe evidence rejected: '+str(change))
     require(not m.policy_decision(a,score,details,policy,True)[0],'protected ham cannot move')
