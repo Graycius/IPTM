@@ -1,3 +1,10 @@
+# IPTM 7.1.0 — candidato QA Genietto 2.0
+
+- Riutilizzo delle fotografie NAT/filter e dei risultati consultivi.
+- Ripresa facoltativa con il timer esistente; nessun nuovo demone.
+- Evidenze correnti, trial e rollback restano obbligatori.
+- Candidato non pubblicato; collaudo fisico ancora necessario.
+
 ### Genietto: percorso unico semplificato
 
 - Un solo accesso dall’Advisor, scelte raggruppate prima dei dettagli, riscontri e copertura espandibili. La verifica resta separata dal trial; configurazione avanzata preservata.
