@@ -39,6 +39,19 @@ def sha(data):
 
 def stage_native(stage):
     raw = read_source('native-manifest.json')
+    current = json.loads(raw)
+    if current.get('version') == NEW:
+        require(len(current['sha256'])==129, 'unexpected canonical inventory')
+        entries={}
+        for name,digest in current['sha256'].items():
+            data=read_source(name)
+            require(sha(data)==digest,'canonical source drift: '+name)
+            entries[name]=data
+            dest=stage/name
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            dest.write_bytes(data)
+        (stage/'native-manifest.json').write_bytes(raw)
+        return entries,raw
     pin = subprocess.check_output(['git', 'hash-object', '--stdin'], input=raw,
                                   cwd=ROOT, timeout=10).decode().strip()
     require(pin == MANIFEST_PIN, 'historical manifest changed')
