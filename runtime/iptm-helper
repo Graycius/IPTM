@@ -5743,6 +5743,8 @@ PY_LAN
     iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.0.31/extensions/counter_observer.py read "$2" ;;
   advisor)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^(status|configure|start|resume|boot-resume|stop|clear|native-memory|mailguard-diagnose|infer|test|key|key-save|key-remove|local-start|local-stop|local-install-bundled|local-remove-model|infer-stop|config-backup|config-restore|simulate|download-start|download-stop|download-custom|local-prepare|custom-key|upload-begin|upload-chunk|upload-finish|upload-cancel)$ ]] || exit 2
+    # MailGuard broker is a root timer contract, not a web sudo operation.
+    if [[ "$2" == mailguard-diagnose && "${SUDO_UID:-0}" != 0 ]]; then exit 77; fi
     iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.0.31/extensions/operator_insights.py "advisor-$2" ;;
   operator-insights)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^(crowdsec|suricata|network|qos)$ ]] || exit 2
