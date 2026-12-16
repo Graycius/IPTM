@@ -25,12 +25,16 @@ jobs:
       - name: Recovered nonprivileged regression tests
         run: |
           set -euo pipefail
-          for test in tests/*_test.py; do echo "::group::$test"; python3 -B "$test"; echo "::endgroup::"; done
+          for test in tests/*_test.py; do
+            if [ "$test" = tests/rc37_qos_companions_test.py ]; then continue; fi
+            echo "::group::$test"; python3 -B "$test"; echo "::endgroup::"
+          done
           for test in tests/*_test.php; do echo "::group::$test"; php "$test"; echo "::endgroup::"; done
       - name: Backup ownership and isolated kernel rollback labs
         run: |
           set -euo pipefail
           sudo -n python3 -B tests/portable_backup_test.py
+          sudo -n python3 -B tests/rc37_qos_companions_test.py
           for test in kernel_syntax kernel_traffic pbr6_kernel_lab proxyarp_kernel_lab; do
             echo "::group::$test"
             bash "tests/$test.sh"
