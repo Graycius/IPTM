@@ -1,3 +1,13 @@
+# MailGuard 4.4.6 — ripresa automatica dopo recupero
+
+[Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6) · [Test](https://github.com/Graycius/IPTM/actions/runs/49750498479). Ripristina la modalità precedente quando consentita e la coda residua è esaurita; preserva gli intenti incerti. Per i lotti già eliminati dalle versioni precedenti la modalità precedente non è ricostruibile: riattivare una volta dalla dashboard dopo verifica. Nessun aggiornamento IPTM necessario.
+
+```bash
+curl -fLsS --proto '=https' --proto-redir '=https' https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.6/AGGIORNA_4.4.6.sh -o /root/AGGIORNA_4.4.6.sh && bash /root/AGGIORNA_4.4.6.sh
+```
+
+---
+
 # MailGuard — versione 4.4.5 (Genietto Core 1.0.1)
 
 Aggiornamento cumulativo da 4.0.1–4.4.4 ufficiali, senza riaddestramento. [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.5) · [ZIP completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.5/MailGuard_Rspamd_4.4.5_AGGIORNAMENTO_COMPLETO.zip).
