@@ -316,7 +316,7 @@ Conservare copie di configurazione e dati su supporto separato e protetto, contr
 | `releases/`, versioni storiche MailGuard | Pacchetti e basi necessarie per compatibilità e rollback |
 | `docs/`, `.github/workflows/` | Guide, audit e pipeline |
 
-La struttura mantiene versioni storiche intenzionalmente: gli installer e la CI verificano il passaggio da basi esatte. Non rimuovere file coperti da manifest o usati da test senza creare e collaudare una nuova release. La pulizia del repository rimuove soltanto cache Python generate; nessun pacchetto pubblicato o runtime è stato alterato. [Revisione e pulizia](docs/audit/repository-hygiene-2026-12-16.md).
+La struttura mantiene versioni storiche intenzionalmente: gli installer e la CI verificano il passaggio da basi esatte. Non rimuovere file coperti da manifest o usati da test senza creare e collaudare una nuova release. La pulizia del repository archivia pipeline e materializzatori superati, preservando tutti i pacchetti, sorgenti di migrazione e i test necessari. [Revisione e pulizia](docs/audit/repository-hygiene-2026-12-16.md) · [Snapshot precedente](https://github.com/Graycius/IPTM/tree/7ff17b4b8757f7af789e3a2db948e99ca87c8e01). Il ramo candidato 7.0.35 ha superato i collaudi automatici; l'ultima release pubblicata rimane 7.0.34.
 
 Esempi su una macchina di sviluppo, **non sul gateway operativo**:
 
@@ -326,7 +326,7 @@ python3 -B security/test_genietto_common.py
 python3 -B security/test_genietto_assurance.py
 python3 -B security/test_genietto_broker.py
 python3 -B security/test_native_genietto.py
-python3 -B security/build_native_7034.py /tmp/iptm-build
+python3 -B security/build_native_7035.py /tmp/iptm-build  # checkout candidato 7.0.35
 python3 -B mailguard/4.4.11/build_4411.py --out /tmp/mailguard-build
 python3 -B mailguard/setup-4.4.11/build_clean.py --out /tmp/mailguard-setup-build
 ~~~

@@ -19,3 +19,4 @@ jobs:
           persist-credentials: false
       - run: python3 -B tools/check_repository.py --lint
       - run: python3 -B security/test_supervised_boundary.py
+      - run: python3 -B security/test_codeql_fixes.py
