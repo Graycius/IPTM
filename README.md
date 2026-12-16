@@ -308,7 +308,7 @@ Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runn
 - [CI MailGuard 4.4.6](https://github.com/Graycius/IPTM/actions/runs/49750498479): runtime, IMAP/TLS locale e simulato, installer, recupero, browser e accessibilità.
 - [Report accessibilità MailGuard](mailguard/4.4.6/ACCESSIBILITY_446.json): controlli axe-core sulle schermate campionate, non certificazione WCAG.
 
-Non è stata effettuata una certificazione NASA, un penetration test indipendente, una prova di carico prolungata sul gateway fisico o un collaudo con tutti i provider. Gli alert CodeQL devono essere verificati separatamente. Le immagini CI non sono evidenza di un'installazione di produzione. Nessuna garanzia di prestazioni o compatibilità universale.
+Non è stata effettuata un penetration test indipendente, una prova di carico prolungata sul gateway fisico o un collaudo con tutti i provider. Gli alert CodeQL devono essere verificati separatamente. Le immagini CI non sono evidenza di un'installazione di produzione. Nessuna garanzia di prestazioni o compatibilità universale.
 
 Per problemi allegare versione, descrizione riproducibile, log redatti e stato di eventuali transazioni. Non pubblicare password, token, indirizzi privati sensibili, messaggi o configurazioni complete non redatte.
 
