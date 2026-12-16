@@ -1,9 +1,5 @@
 name: Publish verified IPTM 7.0.33 prerelease
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/iptm-publish-7033.yml'
   workflow_dispatch:
 permissions:
   contents: read
