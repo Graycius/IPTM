@@ -573,7 +573,7 @@ def exercise(path):
         credential=Path(creds)/'iptm-advisor-api'
         # Synthetic credential: exercise the reader's open/read/fstat contract
         # without storing a token on disk, even in a temporary directory.
-        import contextlib,stat
+        import stat
         from types import SimpleNamespace
         real_open,real_read,real_fstat,real_close=os.open,os.read,os.fstat,os.close
         fixture_fd=real_open(os.devnull,os.O_RDONLY)
