@@ -10,6 +10,7 @@ import json
 import pathlib
 import sys
 import tempfile
+import types
 import zipfile
 from unittest.mock import patch
 
@@ -157,9 +158,22 @@ def mail_tests(package):
     with tempfile.TemporaryDirectory(prefix="genietto2-mg-") as tmp:
         root = pathlib.Path(tmp)
         with zipfile.ZipFile(package) as z:
+            manifest = json.loads(z.read("manifest.json"))
+            version = manifest["version"]
+            check(version in ("4.4.11", "4.4.12"), "expected candidate version")
             for name in ("mailguard.py", "mailguard_modules316.zip"):
                 (root / name).write_bytes(z.read(name))
-        m = mg_fixture.legacy.load(root/"mailguard.py")
+        # Historical test fixture hard-codes its own runtime version. Keep the
+        # exact version assertion while exercising either candidate package.
+        fixture = types.ModuleType("genietto_candidate_fixture")
+        fixture.__file__ = str(ROOT/"mailguard/4.0.1/test_runtime_401.py")
+        source = pathlib.Path(fixture.__file__).read_text()
+        anchor = "require(m.VERSION=='4.0.1','Runtime version')"
+        check(source.count(anchor)==1, "fixture version anchor")
+        source = source.replace(anchor, "require(m.VERSION=="+repr(version)+",'Runtime version')")
+        exec(compile(source,fixture.__file__,"exec"),fixture.__dict__)
+        m = fixture.load(root/"mailguard.py")
+        check(m.VERSION==version, "runtime matches package manifest")
         m.cipher = lambda: object()
         m.encrypt = lambda v: "enc:v1:" + v
         m.decrypt = lambda v: v.removeprefix("enc:v1:")
