@@ -1,7 +1,5 @@
 name: System assurance audit (non-distributable)
 on:
-  push:
-    branches: [audit/genietto-system-assurance]
   workflow_dispatch:
 permissions:
   contents: read
