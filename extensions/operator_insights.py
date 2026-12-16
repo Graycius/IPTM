@@ -1009,7 +1009,7 @@ def native_extra_recommendations(report):
         for key,label,route in (('memory','Memoria disponibile','health'),('conntrack','Conntrack','conns')):
             minutes=report.get('native_trend',{}).get(key,{}).get('forecast_minutes')
             if type(minutes)==int and 1<=minutes<=30:
-                add('resources',label+' — soglia in avvicinamento',f'Proiezione condizionale: circa {minutes} min, se la tendenza continua (6 campioni).','Controllare i servizi e ripetere la misura. Non modificare automaticamente limiti o regole.',route)
+                add('resources',label+' — soglia in avvicinamento',f'Proiezione riferita al campione piu recente: circa {minutes} min, se la tendenza continua (6 campioni).','Controllare i servizi e ripetere la misura. Non modificare automaticamente limiti o regole.',route)
     if 'iot' in report.get('areas',[]):
         index=report.get('samples',0)
         devices=[mac for mac,row in report.get('native_devices',{}).items() if row['last']==index and row['streak']>=3]
@@ -1164,7 +1164,7 @@ def arecommend(report):
     return sorted(correlated+rec,key=lambda x:{'alta':0,'media':1,'bassa':2}.get(x['confidence'],3))[:24]
 
 
-# 7.0.29: bounded, read-only collection and a privilege-separated policy analyzer.
+# 7.0.30: bounded, read-only collection and a privilege-separated policy analyzer.
 # Only single IPv4 address hash:ip/net sets are probed, without dumping members.
 def sample_ipsets(raw,scenarios,draft=''):
     from command_transport import capture
@@ -1353,6 +1353,7 @@ def observe():
     # A reboot or manual resume cannot establish continuity of resource trends.
     r.pop('native_trend',None)
     for row in r.get('native_devices',{}).values():row['streak']=0
+    for row in r.get('native_intelligence',{}).get('signals',{}).values():row['streak']=0
     base=r['observed_seconds'];segment_start=time.monotonic()
     deadline=segment_start+remaining;last=int(time.time())-1;eve_last=int(time.time()) if r.get('resumes',0) else r['started']
     valid,mean,m2=r.get('flow_statistics',[0,0.0,0.0])
