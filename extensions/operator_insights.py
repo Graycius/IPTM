@@ -772,7 +772,8 @@ def simulate_manual(d):
 
 
 def filter_observation(report,raw,evidence=None,draft='',nonether=()):
-    snap=filter_snapshot(raw);out=[];comparison=[];candidate=filter_snapshot(draft) if draft else None
+    snap=filter_snapshot(raw);out=[];comparison=[];candidate=(snap if draft==raw else filter_snapshot(draft)) if draft else None
+    same_filter=candidate is snap or candidate==snap
     for key,count in sorted(report.get('filter_scenarios',{}).items(),key=lambda x:-x[1])[:24]:
         try:
             chain,src,dst,proto,port,i,o=key.split('|');packet={'chain':chain,'src':src,'dst':dst,'proto':proto,'port':int(port),'in':i,'out':o}
@@ -780,7 +781,7 @@ def filter_observation(report,raw,evidence=None,draft='',nonether=()):
             result=replay_filter(snap,hypothesis)
             out.append(dict(packet,logs=count,**result))
             if candidate and candidate['complete']:
-                proposed=replay_filter(candidate,hypothesis)
+                proposed=result if same_filter else replay_filter(candidate,hypothesis)
                 comparison.append(dict(packet,live=result['verdict'],draft=proposed['verdict'],live_point=result['at_chain'],draft_point=proposed['at_chain'],comparable=False if 'unknown' in (result['verdict'],proposed['verdict']) else True))
         except (ValueError,TypeError):continue
     report['draft_comparison']=comparison;report['draft_available']=bool(candidate and candidate['complete']);report['ipset_probe_count']=len(evidence or {});report['filter_replay']=out;report['filter_replay_complete']=snap['complete'];report['filter_replay_at']=int(time.time())
@@ -1252,20 +1253,35 @@ def arecommend(report):
 
 # 7.0.35: bounded, read-only collection and a privilege-separated policy analyzer.
 # Only single IPv4 address hash:ip/net sets are probed, without dumping members.
-def sample_ipsets(raw,scenarios,draft=''):
-    from command_transport import capture
-    names=set()
-    for line in (raw+'\n'+draft).splitlines():
-        if line.startswith(('-A ','[')):
-            for m in re.finditer(r' --match-set ([A-Za-z0-9_][A-Za-z0-9_.:-]{0,30}) (src|dst)(?: |$)',line):names.add((m[1],m[2]))
-    pairs=[]
+def _ipset_probe_pairs(raw,scenarios,draft=''):
+    # Same priority and 40-probe ceiling as the original collector.
+    # No membership result is cached across acquisitions.
+    addresses=[]
     for key,count in sorted(scenarios.items(),key=lambda x:-x[1])[:8]:
         try:
             _,src,dst,_,_,_,_=key.split('|');ipaddress.IPv4Address(src);ipaddress.IPv4Address(dst)
         except (ValueError,TypeError):continue
-        for name,direction in sorted(names):
+        addresses.append((src,dst))
+    if not addresses:return []
+    names=set()
+    for rules in ((raw,) if raw==draft or not draft else (raw,draft)):
+        for line in rules.splitlines():
+            if line.startswith(('-A ','[')):
+                for m in re.finditer(r' --match-set ([A-Za-z0-9_][A-Za-z0-9_.:-]{0,30}) (src|dst)(?: |$)',line):names.add((m[1],m[2]))
+    ordered=sorted(names)
+    pairs=[];seen=set()
+    for src,dst in addresses:
+        for name,direction in ordered:
             pair=(name,src if direction=='src' else dst)
-            if pair not in pairs:pairs.append(pair)
+            if pair not in seen:
+                seen.add(pair);pairs.append(pair)
+                if len(pairs)==40:return pairs
+    return pairs
+
+
+def sample_ipsets(raw,scenarios,draft=''):
+    from command_transport import capture
+    pairs=_ipset_probe_pairs(raw,scenarios,draft)
     results={};types={};deadline=time.monotonic()+4
     for name,address in pairs[:40]:
         if time.monotonic()>=deadline:break
