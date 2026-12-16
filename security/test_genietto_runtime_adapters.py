@@ -81,7 +81,11 @@ def iptm_tests():
         replay.reset_mock()
         fresh = iptm_comparison(iptm, before, after, cases, session=session,
                                 evidence={"TEST|192.0.2.2": True}, **kw)
-        check(first == fresh and replay.call_count == 2, "changed evidence invalidates cache")
+        check(first["scenarios"] == fresh["scenarios"] and replay.call_count == 2,
+              "changed evidence invalidates cache")
+        check(first["scope"] == fresh["scope"] and first["revision"] != fresh["revision"]
+              and fresh["plan"]["revision"] == fresh["revision"],
+              "changed evidence invalidates advisory revision")
     with tempfile.TemporaryDirectory(prefix="genietto-checkpoint-") as directory:
         with AdvisoryCheckpoint(directory, enabled=True, build_digest="a"*64) as checkpoint:
             stored = iptm_comparison(iptm, before, after, cases, checkpoint=checkpoint, **kw)
@@ -230,5 +234,10 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--package", type=pathlib.Path, required=True)
     args = p.parse_args()
+    import unittest
+    from test_genietto_revision import RevisionTests
+    result = unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(RevisionTests))
+    if not result.wasSuccessful():
+        raise SystemExit(1)
     iptm_tests()
     mail_tests(args.package)

@@ -123,7 +123,10 @@ def iptm_comparison(runtime, before, candidate, scenarios, *,
         raise ValueError("scenario limit")
     if evidence is None:
         evidence = {}
-    if type(evidence) is not dict or len(evidence) > 256:
+    if (type(evidence) is not dict or len(evidence) > 256 or any(
+            type(k) is not str or len(k) > 80 or
+            (v is not None and type(v) is not bool)
+            for k, v in evidence.items())):
         raise ValueError("invalid set evidence")
     if any(type(v) is not tuple or len(v) > 128
            or not all(type(x) is str and len(x) <= 64 for x in v)
@@ -132,8 +135,28 @@ def iptm_comparison(runtime, before, candidate, scenarios, *,
     scope = _token(key, "iptm", "scope", gateway_id)
     baseline_digest = hashlib.sha256(before.encode()).hexdigest()
     candidate_digest = hashlib.sha256(candidate.encode()).hexdigest()
-    revision = _token(key, "iptm", "revision",
-                      [gateway_id, baseline_digest, candidate_digest])
+    # Validate the bounded scenario schema before hashing or touching a
+    # checkpoint. Invalid packet syntax within this schema still yields UNKNOWN
+    # through the runtime validator below.
+    seen = set()
+    for item in scenarios:
+        if type(item) is not tuple or len(item) != 3:
+            raise ValueError("invalid scenario")
+        sid, expected, packet = item
+        if (not _identifier(sid) or sid in seen or type(expected) is not str
+                or expected not in _VERDICTS):
+            raise ValueError("invalid scenario id or expectation")
+        seen.add(sid)
+        if _sample_key(packet) is None or set(packet) - {
+                "chain", "src", "dst", "proto", "port", "sport", "in", "out", "mac"}:
+            raise ValueError("invalid scenario packet")
+    # The plan revision binds the complete supplied context, not only the
+    # rulesets. A change to IPSet evidence, topology or scenarios invalidates
+    # an earlier advisory plan even if its sampled verdicts are unchanged.
+    # Scope stays stable; the new purpose invalidates legacy revision tokens.
+    revision = _token(key, "iptm", "comparison-revision-v2",
+                      [gateway_id, baseline_digest, candidate_digest,
+                       scenarios, evidence, local_ips, nonether])
     if checkpoint is not None:
         from .advisory_checkpoint import AdvisoryCheckpoint
         if type(checkpoint) is not AdvisoryCheckpoint:
@@ -148,21 +171,11 @@ def iptm_comparison(runtime, before, candidate, scenarios, *,
         raise ValueError("invalid comparison session")
     samples = session._bind(runtime, scope, baseline_digest, evidence, local_ips, nonether)
     rows = []
-    seen = set()
     # At most two immutable rulesets; discard prepared tables after this batch.
     # Older simulator runtimes continue through their existing API.
     prepared = {}
     prepare = getattr(runtime, "prepare_simulation", None)
-    for item in scenarios:
-        if type(item) is not tuple or len(item) != 3:
-            raise ValueError("invalid scenario")
-        sid, expected, packet = item
-        if not _identifier(sid) or sid in seen or expected not in _VERDICTS:
-            raise ValueError("invalid scenario id or expectation")
-        seen.add(sid)
-        if type(packet) is not dict or set(packet) - {
-                "chain", "src", "dst", "proto", "port", "sport", "in", "out", "mac"}:
-            raise ValueError("invalid scenario packet")
+    for sid, expected, packet in scenarios:
         if checkpoint is not None:
             restored = checkpoint.get(sid, expected)
             if restored is not None:
