@@ -894,6 +894,92 @@ def advisor_coverage(r):
             'incomplete':sum(v['state']!='sampled' for v in selected)}
 
 
+# Genietto: bounded online statistics, stored in the observation checkpoint.
+# No external models, subprocesses, raw traffic retention or policy writes.
+def native_sample(report, metrics, flow=None, backlog=None):
+    state=report.setdefault('native_intelligence',{'schema':1,'baseline':{},'signals':{}})
+    if state.get('schema')!=1:return
+    areas=report.get('areas',[])
+    base=state['baseline'];signals=state['signals']
+    def number(x,limit):
+        return type(x) in (int,float) and math.isfinite(x) and 0<=x<=limit
+    def track(name, value):
+        row=signals.setdefault(name,{'valid':0,'hits':0,'streak':0,'longest':0})
+        if value is None:
+            row['streak']=0
+            return
+        row['valid']+=1
+        if value:
+            row['hits']+=1;row['streak']+=1
+            row['longest']=max(row['longest'],row['streak'])
+        else:row['streak']=0
+    # Compare against preceding samples, then learn only from normal values.
+    def learn(name,value,floor):
+        if value is None:return None
+        row=base.setdefault(name,{'n':0,'mean':0.0,'variance':0.0,'held':0})
+        n=row['n'];mean=row['mean'];delta=value-mean
+        spike=n>=10 and abs(delta)>max(floor,4*math.sqrt(max(0,row['variance'])))
+        if spike:
+            row['held']+=1
+            # Deliberately do not absorb sustained anomalies automatically.
+            return True
+        alpha=1/(n+1) if n<20 else 0.05
+        row.update(n=min(n+1,1000000000),mean=mean+alpha*delta,
+                   variance=(1-alpha)*(row['variance']+alpha*delta*delta))
+        return False
+    mem=metrics.get('available_mb');ct=metrics.get('conntrack_count');cap=metrics.get('conntrack_max')
+    low=mem<256 if number(mem,10**9) else None
+    full=ct/cap>=0.75 if number(ct,10**9) and number(cap,10**9) and cap>0 else None
+    if 'resources' in areas:
+        track('resource_joint',low and full if low is not None and full is not None else None)
+    if flow is None:
+        n=u=d=du=None
+    else:n,u,d,du=flow
+    valid=number(n,16000) and number(u,16000) and u<=n and number(d,16000) and d<=n and number(du,16000) and du<=d
+    if 'firewall' in areas:
+        spike=learn('flow_count',n if valid else None,20.0)
+        track('flow_shift',spike)
+    else:spike=None
+    if 'dns' in areas:
+        dns_bad=du/d>=0.5 if valid and d>=5 else None
+        track('dns_persistent',dns_bad)
+        if 'resources' in areas:
+            track('dns_conntrack',dns_bad and full if dns_bad is not None and full is not None else None)
+    if 'qos' in areas and 'firewall' in areas:
+        track('qos_flow',bool(backlog and spike) if type(backlog) is bool and spike is not None else None)
+
+
+def native_correlations(report):
+    """Diagnoses from co-observed evidence, not proof of causal attribution."""
+    state=report.get('native_intelligence',{})
+    if state.get('schema')!=1:return []
+    signals=state.get('signals',{});areas=report.get('areas',[])
+    result=[]
+    def add(key,area,requires,title,action,route,min_streak=3):
+        if area not in areas or not all(a in areas for a in requires):return
+        row=signals.get(key,{})
+        valid=row.get('valid',0);hits=row.get('hits',0);longest=row.get('longest',0)
+        if not all(type(v) is int and v>=0 for v in (valid,hits,longest)):return
+        if valid<5 or not min_streak<=longest<=hits<=valid:return
+        # A run of consecutive observations avoids equating scattered events
+        # with persistent conditions. Missing data breaks the run.
+        confidence='media' if hits>=5 and hits/valid>=0.4 else 'bassa'
+        result.append(dict(area=area,confidence=confidence,title=title,
+            evidence=f'{hits}/{valid} campioni valutabili; sequenza massima {longest}.',
+            action=action,route=route))
+    add('dns_conntrack','dns',['resources'],'DNS e pressione Conntrack concomitanti',
+        'Verificare prima saturazione e timeout Conntrack, poi Pi-hole e Unbound. La concomitanza non dimostra causalità. Non ampliare le regole DNS.','dns')
+    add('resource_joint','resources',[],'Pressione simultanea su memoria e Conntrack',
+        'Verificare memoria, swap, servizi e numero di connessioni; evitare nuovi carichi e non cambiare limiti senza verifica.','health')
+    add('qos_flow','qos',['firewall'],'Code QoS durante variazioni del traffico',
+        'Controllare CAKE e latenza sotto carico; distinguere traffico atteso da congestione prima di ricalibrare.','qos')
+    add('dns_persistent','dns',[],'DNS senza risposta in campioni consecutivi',
+        'Verificare il percorso DNS del singolo client; ogni campione contiene almeno cinque flussi DNS, ma può includere connessioni già osservate.','dns')
+    add('flow_shift','firewall',[],'Variazione persistente rispetto al profilo appreso',
+        'Confrontare con attività pianificate, backup e IDS. Il profilo è relativo alla sessione e non identifica attacchi.','conns')
+    return result
+
+
 def arecommend(report):
     rec=[];areas=report.get('areas',[])
     def add(area,level,title,evidence,action,route):
@@ -928,7 +1014,8 @@ def arecommend(report):
     if report.get('qos_backlog_samples',0)>=3:add('qos','bassa','Code persistenti rilevate','Backlog non nullo in almeno tre campioni tc.','Controllare CAKE, latenza e rate effettivi prima di ricalibrare.','qos')
     if report.get('blacklist_events',0):add('firewall','alta','Traffico bloccato da liste IP',str(report['blacklist_events'])+' log osservati; conteggio limitato dal rate limit.','Solo informazione: blacklist e GeoIP non modificabili dall’Advisor.','security')
     if report.get('ids_alerts',0):add('ids','bassa','Alert Suricata presenti',str(report['ids_alerts'])+' alert nei campioni EVE periodici (copertura non completa)','Correlare con i log di CrowdSec e il traffico; non trasformare alert isolati in blocchi.','operations')
-    return sorted(rec,key=lambda x:{'alta':0,'media':1,'bassa':2}.get(x['confidence'],3))[:24]
+    correlated=native_correlations(report)
+    return sorted(correlated+rec,key=lambda x:{'alta':0,'media':1,'bassa':2}.get(x['confidence'],3))[:24]
 
 
 # 7.0.29: bounded, read-only collection and a privilege-separated policy analyzer.
@@ -1125,7 +1212,7 @@ def observe():
 
     try:
         while time.monotonic()<deadline:
-            m=metrics();r['samples']+=1;flows=None;mapping={}
+            m=metrics();r['samples']+=1;flows=None;mapping={};native_flow=None;native_backlog=None
             if 'available_mb' in m:
                 r['memory_samples']=r.get('memory_samples',0)+1
                 if m['available_mb']<256:r['lowmem_samples']+=1
@@ -1137,7 +1224,7 @@ def observe():
             if set(r['areas'])&{'vpn','iot','dns','resources','firewall','docker'}:
                 mode,raw=kernel_data()
                 if mode in ('kernel','netlink'):
-                    n,u,d,du=aflow(raw);r['flow_samples']+=1
+                    n,u,d,du=aflow(raw);native_flow=(n,u,d,du);r['flow_samples']+=1
                     if 'iot' in r['areas'] or 'docker' in r['areas']:
                         flows=raw
                         if 'iot' in r['areas']:
@@ -1164,7 +1251,10 @@ def observe():
                 st,raw=bounded_output(['/usr/sbin/tc','-s','qdisc','show'],131072,4)
                 if st=='ok':
                     r['qos_samples']+=1
-                    if re.search(r'backlog \S+ [1-9][0-9]*p',raw):r['qos_backlog_samples']+=1
+                    # An unrecognized tc format is missing evidence, not an empty queue.
+                    if re.search(r'backlog \S+ [0-9]+p',raw):
+                        native_backlog=bool(re.search(r'backlog \S+ [1-9][0-9]*p',raw))
+                    if native_backlog:r['qos_backlog_samples']+=1
                 else:
                     r['partial_samples']+=1;r['qos_unavailable']=r.get('qos_unavailable',0)+1
             if 'ids' in r['areas']:
@@ -1194,6 +1284,7 @@ def observe():
             if flows is not None or 'rules' in payload:
                 try:r=isolated_sample(payload);r['isolated_samples']=r.get('isolated_samples',0)+1
                 except (OSError,ValueError,subprocess.SubprocessError):r['partial_samples']+=1;r['isolated_unavailable']=r.get('isolated_unavailable',0)+1
+            native_sample(r,m,native_flow,native_backlog)
             r['blacklist_events']=sum(n for k,n in r['blocks'].items() if k.startswith('blacklist|'))
             checkpoint();r['updated']=int(time.time());r['recommendations']=arecommend(r);asave('report.json',r)
             time.sleep(max(0,min(60,deadline-time.monotonic())))
