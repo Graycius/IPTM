@@ -63,7 +63,15 @@ else:sys.exit(1)
                     token=(data/'setup-token.txt').read_text().strip();password='Fixture-local-only-83!'
                     page.locator('input[name=token]').fill(token);page.locator('input[name=pw]').fill(password);page.locator('input[name=pw2]').fill(password);page.get_by_role('button',name='Imposta password').click();page.locator('input[name=pw]').fill(password);page.get_by_role('button',name='Entra',exact=True).click()
                     page.goto(url+'?p=advisor',wait_until='domcontentloaded');page.get_by_role('heading',name='Analisi intelligente IPTM',exact=True).wait_for()
+                    def open_advanced():
+                        outer=page.locator('summary').filter(has_text='Dettagli tecnici e simulazioni (avanzati)')
+                        outer.wait_for(state='visible')
+                        if not outer.locator('..').evaluate('(el) => el.open'):
+                            outer.click()
+                    open_advanced()
                     summary=page.locator('summary').filter(has_text='Simula pacchetto e confronta bozza (senza applicare)');summary.click();panel=summary.locator('..');panel.locator('#sim-chain').select_option('AUTO');panel.locator('#sim-src').fill(t.PACKET['src']);panel.locator('#sim-dst').fill(t.PACKET['dst']);panel.locator('#sim-port').fill(str(t.PACKET['port']));panel.locator('#sim-sport').fill(str(t.PACKET['sport']));panel.locator('#sim-in').fill(t.PACKET['in']);panel.locator('input[name=confirm]').check();panel.get_by_role('button',name='Simula regole attive e bozza').click()
+                    page.wait_for_load_state('domcontentloaded')
+                    open_advanced()
                     page.get_by_text('Routing IPv4 consultivo:',exact=True).wait_for();table=page.get_by_role('table',name='Risultati del lookup routing (consultivi)',exact=True);assert table.count()==1;assert 'FORWARD' in table.inner_text() and 'wg0' in table.inner_text() and 'INPUT' in table.inner_text();assert 'mark=0' in table.inner_text();assert json.loads(payload_file.read_text())['chain']=='AUTO';assert rules.read_bytes()==before
                     # Check actual rendered layout on desktop and a phone-size viewport.
                     result_panel=page.locator('summary').filter(has_text='Ultima simulazione manuale (solo locale)').locator('..');result_panel.scroll_into_view_if_needed();result_panel.screenshot(path=str(output/'routing_desktop.png'));page.set_viewport_size({'width':390,'height':844});result_panel.scroll_into_view_if_needed();result_panel.screenshot(path=str(output/'routing_mobile.png'));assert page.locator('body').inner_text().find('Fatal error')<0
