@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Read-only, version-aware repository hygiene gate; no root/network/install."""
-import argparse,hashlib,io,json,re,stat,subprocess,zipfile
+import argparse,ast,hashlib,io,json,re,stat,subprocess,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 def need(v,m):
@@ -32,9 +32,32 @@ def verify_mailguard(p):
         m=json.loads(z.read('manifest.json'))
         payload={n:z.read(n) for n in ('mailguard.py','mailguard_modules316.zip')}
         need(m['version']==version and m['sha256']=={n:hashlib.sha256(b).hexdigest() for n,b in payload.items()},'Runtime manifest mismatch')
+    # New modular archive keeps the previous updater's outer inventory.
+    # Check the literal bundled source against the canonical shared files;
+    # never import a builder just to inspect its data.
+    bundled={}
+    if version=='4.4.12':
+        builder=p/'build_4412.py'
+        need(regular(builder),'Missing canonical builder')
+        tree=ast.parse(builder.read_bytes())
+        values=[node.value for node in tree.body if isinstance(node,ast.Assign)
+                and any(isinstance(t,ast.Name) and t.id=='CORE_FILES' for t in node.targets)]
+        need(len(values)==1,'Invalid bundled core declaration')
+        bundled=ast.literal_eval(values[0])
+        names={'__init__.py','planner.py','domain_plans.py','runtime_adapters.py','mailguard_panel.py'}
+        need(type(bundled) is dict and set(bundled)==names and all(type(b) is bytes for b in bundled.values()),'Invalid bundled core inventory')
+        need(bundled['__init__.py']==b'"""Bundled advisory core; no runtime binding."""\n','Invalid private package initializer')
+        for n in names-{'__init__.py'}:
+            f=ROOT/'genietto'/n
+            need(regular(f) and f.read_bytes()==bundled[n],'Shared core drift: '+n)
     with zipfile.ZipFile(io.BytesIO(payload['mailguard_modules316.zip'])) as z:
         names={f'mailguard_modules316/{f.name}' for f in source.iterdir() if f.is_file() and f.suffix=='.py'}
-        need(len(z.infolist())==len(names) and set(z.namelist())==names,'Source module inventory mismatch')
+        core_names={'mailguard_modules316/genietto_core/'+n for n in bundled}
+        need(len(z.infolist())==len(names|core_names) and set(z.namelist())==names|core_names,'Source module inventory mismatch')
+        for n in sorted(core_names):
+            data=z.read(n)
+            need(data==bundled[Path(n).name],'Bundled runtime drift: '+n)
+            compile(data,n,'exec')
         for n in sorted(names):
             f=source/Path(n).name
             need(regular(f) and f.read_bytes()==z.read(n),'Runtime source drift: '+n)
