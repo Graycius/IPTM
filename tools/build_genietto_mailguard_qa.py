@@ -25,6 +25,8 @@ def read_pinned(path, sha):
     if path.is_symlink() or not path.is_file():
         raise ValueError('nonregular source')
     data = path.read_bytes()
+    if len(sha) != 40:
+        raise ValueError('invalid pinned Git SHA: '+str(path))
     if blob(data) != sha:
         raise ValueError('historical source changed: '+str(path))
     return data.decode('utf-8')
@@ -84,7 +86,7 @@ def build(output):
         raise ValueError('new QA package outside checkout required')
     source=MG/'src/mailguard_modules316'
     diag=diagnostics_transform(read_pinned(source/'u20_diagnostics.py','7729029b27cbc5a2e18020164914644d9644cc61'))
-    builder=builder_transform(read_pinned(MG/'build_4411.py','6819a07c53fca92af129ae4bc55dbed8d4a10'))
+    builder=builder_transform(read_pinned(MG/'build_4411.py','6819a07c53fca92af89f129ae4bc55dbed8d4a10'))
     with tempfile.TemporaryDirectory(prefix='mg-genietto-qa-') as tmp:
         tmp=Path(tmp)
         stage=tmp/'src/mailguard_modules316'
