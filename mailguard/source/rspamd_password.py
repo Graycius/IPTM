@@ -90,8 +90,15 @@ def controller(password=None,unix=False,proxy=False):
         cfg=json.loads(read_file(CFG/'web.json')[0]); host=cfg['hosts'][0].rsplit(':',1)[0]
         if not host or any(ord(x)<33 or ord(x)>126 for x in host): raise ValueError('Host proxy non valido')
         headers['Host']=host+':11334'
-        ctx=ssl.create_default_context(cafile=str(CFG/'web-ca.crt') if cfg.get('local_ca') else None) if cfg.get('scheme')=='https' else None
-        if ctx is not None: ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx=None
+        if cfg.get('scheme')=='https':
+            ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            ctx.verify_mode=ssl.CERT_REQUIRED
+            ctx.check_hostname=True
+            cafile=str(CFG/'web-ca.crt') if cfg.get('local_ca') else None
+            if cafile is not None: ctx.load_verify_locations(cafile=cafile)
+            else: ctx.load_default_certs(ssl.Purpose.SERVER_AUTH)
         with socket.create_connection(('127.0.0.1',11334),timeout=10) as raw:
             with (ctx.wrap_socket(raw,server_hostname=host) if ctx else contextlib.nullcontext(raw)) as sock:
                 request='GET /stat HTTP/1.1\r\n'+''.join(k+': '+v+'\r\n' for k,v in headers.items())+'\r\n'

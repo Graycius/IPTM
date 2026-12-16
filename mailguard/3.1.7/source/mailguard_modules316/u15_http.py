@@ -73,10 +73,10 @@ def bind(_mg_context316):
             if cookie is not None: cookie = _mg_context316.safe_session_cookie_v324(cookie)
             self.send_response(code)
             if location:
-                self.send_header('Location', _mg_context316.urllib.parse.quote(location, safe='/?=&%+'))
+                self.send_header('Location', _mg_context316.urllib.parse.quote(location, safe='/?=&%+').replace('\r','').replace('\n',''))
             if cookie is not None:
                 secure = self.server.web.get('scheme', 'https') == 'https'
-                self.send_header('Set-Cookie', ('__Host-mailguard=' if secure else 'mailguard-http=') + cookie + '; Path=/; ' + ('Secure; ' if secure else '') + 'HttpOnly; SameSite=Lax' + ('; Max-Age=0' if not cookie else ''))
+                self.send_header('Set-Cookie', ('__Host-mailguard=' if secure else 'mailguard-http=') + cookie.replace('\r','').replace('\n','') + '; Path=/; ' + ('Secure; ' if secure else '') + 'HttpOnly; SameSite=Lax' + ('; Max-Age=0' if not cookie else ''))
             for k, v in {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-QzjGcEYpNb51eEB1vFJMMuOHpsh8HHxbVQ+ZQHR38R0='; form-action 'self'; base-uri 'none'; frame-ancestors 'none'", 'Content-Length': str(len(body))}.items():
                 self.send_header(k, v)
             self.end_headers()
