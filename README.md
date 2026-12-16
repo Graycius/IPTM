@@ -19,9 +19,9 @@ Le release IPTM e MailGuard sono **prerelease con collaudi automatici superati**
 <!-- universal-pdf-sign-migration -->
 ## Universal PDF Sign
 
-Progetto Windows autonomo per la firma digitale PDF, distinto da IPTM. **Trasferimento predisposto, non ancora completato**: la destinazione prevista è `Graycius/UniversalPDFSign`. Per il momento i sorgenti, la cronologia e i pacchetti ufficiali rimangono nel [ramo universal-pdf-sign](https://github.com/Graycius/IPTM/tree/universal-pdf-sign) e nelle [release storiche](https://github.com/Graycius/IPTM/releases?q=universal-pdf-sign).
+Il progetto Windows di firma e verifica digitale PDF dispone ora di un [repository autonomo: Graycius/UniversalPDFSign](https://github.com/Graycius/UniversalPDFSign). I sorgenti operativi 1.1.1, i test, gli audit e le procedure di compilazione sono stati trasferiti nel ramo `main` della nuova sede. I futuri sviluppi appartengono al nuovo repository.
 
-[Procedura di migrazione](docs/UNIVERSAL_PDF_SIGN_MIGRATION.md) · [Release 1.1.1](https://github.com/Graycius/IPTM/releases/tag/universal-pdf-sign-v1.1.1)
+La copia verificata dei pacchetti storici e della cronologia specifica del progetto è in corso mediante [GitHub Actions](https://github.com/Graycius/UniversalPDFSign/actions/runs/49778069761). Restano disponibili, senza modifiche, il [ramo storico](https://github.com/Graycius/IPTM/tree/universal-pdf-sign), le [release originali](https://github.com/Graycius/IPTM/releases?q=universal-pdf-sign) e la [release 1.1.1](https://github.com/Graycius/IPTM/releases/tag/universal-pdf-sign-v1.1.1). Nessun altro componente IPTM è stato trasferito.
 <!-- /universal-pdf-sign-migration -->
 
 ## Architettura
