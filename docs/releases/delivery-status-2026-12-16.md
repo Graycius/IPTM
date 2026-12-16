@@ -1,28 +1,27 @@
 # Stato di consegna — 16 dicembre 2026
 
-## Release pubblicate e verificate
-- [IPTM 7.0.32](https://github.com/Graycius/IPTM/releases/tag/v7.0.32): aggiornamento cumulativo diretto dalla 7.0.29, setup completo Atom N450, hash esterni, manifest nativo.
-- [MailGuard 4.4.6](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6): ZIP completo, ZIP runtime, sorgenti, SHA-256 e script Bash.
-- Genietto Core 1.0.1, incorporato nei due prodotti.
-- Merge verificati: PR #59, #60, #61. Il codice pubblicato non è stato alterato da questo aggiornamento documentale.
+## Release correnti
+- [IPTM 7.0.32](https://github.com/Graycius/IPTM/releases/tag/v7.0.32): setup completo e aggiornamento diretto dalla 7.0.29.
+- [MailGuard 4.4.9](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.9): aggiornamento cumulativo, runtime, sorgenti e script Bash.
+- [MailGuard setup diretto 4.4.9](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.9-setup1): installazione autonoma; non necessita di 4.4.6.
+- Genietto Core 1.0.1 incorporato nei due prodotti.
+- [Suricata Atom3 8.0.8](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup), [IoT Discovery 1.0.2](https://github.com/Graycius/IPTM/releases/tag/v7.0.0): add-on opzionali.
+- [Guida installazione da zero](../INSTALLATION.md).
 
 ## Evidenze
-- [Audit automatico](https://github.com/Graycius/IPTM/actions/runs/49742103857): success.
-- [Build congiunta](https://github.com/Graycius/IPTM/actions/runs/49742491585): success.
-- [Pubblicazione IPTM 7.0.32 e MailGuard 4.4.5](https://github.com/Graycius/IPTM/actions/runs/49743750861): success.
-- [Regressione recupero MailGuard 4.4.6](https://github.com/Graycius/IPTM/actions/runs/49750498479): success.
-- [Pubblicazione MailGuard 4.4.6](https://github.com/Graycius/IPTM/actions/runs/49750878483): success.
+| Verifica | Risultato |
+|---|---|
+| [IPTM build e setup](https://github.com/Graycius/IPTM/actions/runs/49743750861) | Superata |
+| [Test recuperati da RC37](https://github.com/Graycius/IPTM/actions/runs/49765197269) | Superata |
+| [MailGuard 4.4.7 apprendimento](https://github.com/Graycius/IPTM/actions/runs/49762235406) | Superata |
+| [MailGuard 4.4.8 ripresa esatta](https://github.com/Graycius/IPTM/actions/runs/49764685112) | Superata |
+| [MailGuard 4.4.9 runtime/aggiornamento/browser](https://github.com/Graycius/IPTM/actions/runs/49767901472) | Superata |
+| [Integrità repository](https://github.com/Graycius/IPTM/actions/runs/49768253382) | Superata |
+| [MailGuard 4.4.9 setup systemd reale](https://github.com/Graycius/IPTM/actions/runs/49770575642) | Superata |
+| [Schermate reali correnti](https://github.com/Graycius/IPTM/actions/runs/49770575400) | Superata |
 
-## PR storiche ancora aperte
-Le seguenti PR sono divergenti da main e non fanno parte della consegna corrente. Non sono state unite né chiuse automaticamente: possono contenere modifiche uniche.
-- #36 — importatore 7.0.26 (4 commit avanti, 196 indietro rispetto al commit di consegna).
-- #26 — policy VPN/Docker 7.0.1 (2/359).
-- #25 — servizi locali per peer VPN 7.0.1 (4/359).
-- #3 — RC37 (52/470).
-- #2 — RC27 (44/470).
-- #1 — APK Android (5/470).
-
-I conteggi sono riferiti a main 423497b00be6a7df33977bb0b14cf4b0ef8c8dbe. Prima di eventuale integrazione, confrontare funzionalmente le modifiche uniche con il codice corrente; non reintrodurre automaticamente i vecchi file.
+## Pull request
+Le PR #36, #26, #25 e #2 sono state chiuse perché obsolete o superate. La #3 è stata sostituita dal porting selettivo dei test (#65, 17 file), senza reintrodurre il runtime RC37. La #1 (Android) resta aperta: il client non è distribuito come prodotto di produzione. Le PR #63–#67 hanno introdotto setup, apprendimento, regressioni, ripresa esatta e archivio esiti. Rami e tag storici conservati.
 
 ## Limiti
-Prerelease: nessuna installazione sul gateway, prova di carico fisica, pentest indipendente o certificazione. Gli alert CodeQL aperti non sono verificabili con il connector disponibile. Gli intenti residui e le modalità perdute dalle vecchie versioni di MailGuard non vengono ricostruiti arbitrariamente. Le release storiche e i rispettivi tag sono conservati.
+Prerelease, non certificazione. Il collaudo con provider IMAP reali, DietPi fisico, N450, accesso LAN, carico prolungato e penetration test indipendente non è stato eseguito. Le prove del setup IPTM e MailGuard sono separate; la coesistenza completa richiede collaudo reale. Gli alert CodeQL non sono dichiarati risolti senza riscontro. Gli archivi storici restano immutati.

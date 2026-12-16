@@ -7,14 +7,14 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 | Componente | Versione | Download |
 | --- | --- | --- |
 | IPTM | **7.0.32** | [Setup da zero](https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip) · [Aggiornamento dalla 7.0.29](https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_UPDATE_DA_7.0.29_ATOM_N450.zip) |
-| MailGuard | **4.4.9** | [Setup da zero](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6-setup1) · [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.9/MailGuard_Rspamd_4.4.9_AGGIORNAMENTO_COMPLETO.zip) · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.9) |
+| MailGuard | **4.4.9** | [Setup da zero](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.9-setup1) · [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.9/MailGuard_Rspamd_4.4.9_AGGIORNAMENTO_COMPLETO.zip) · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.9) |
 | Genietto AI Core | **1.0.1** | Incluso nei due prodotti |
 | Suricata Atom3 | 8.0.8 | [Setup Debian 13](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
 | IoT Discovery | 1.0.2 | [Relay opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
 
 Le release IPTM e MailGuard sono **prerelease con collaudi automatici superati**, non certificazioni di produzione. Il collaudo su gateway reale, provider IMAP reali e hardware N450 resta necessario.
 
-[Installazione](#installazione-iptm-da-zero) · [Primo avvio](#prima-configurazione-e-collaudo) · [Guida IPTM](#guida-operativa-iptm) · [MailGuard](#mailguard) · [Genietto AI](#genietto-ai-core) · [Add-on](#componenti-opzionali) · [Aggiornamenti](#aggiornamenti-e-ripristino) · [Sviluppo](#sorgenti-build-e-controlli)
+[Installazione congiunta da zero](docs/INSTALLATION.md) · [Installazione IPTM](#installazione-iptm-da-zero) · [Primo avvio](#prima-configurazione-e-collaudo) · [Guida IPTM](#guida-operativa-iptm) · [MailGuard](#mailguard) · [Genietto AI](#genietto-ai-core) · [Add-on](#componenti-opzionali) · [Aggiornamenti](#aggiornamenti-e-ripristino) · [Sviluppo](#sorgenti-build-e-controlli)
 
 ## Architettura
 
@@ -38,7 +38,7 @@ Non tutte le integrazioni sono installate dal setup IPTM; le funzioni che dipend
 
 ## Schermate reali
 
-Le immagini sottostanti provengono dal codice web IPTM 7.0.32 e MailGuard 4.4.6, acquisito con Chromium in un ambiente isolato. Si tratta di schermate reali dell'applicazione con dati di test, non mockup grafici né immagini di un gateway in produzione. Per IPTM le operazioni privilegiate sono disabilitate; i valori eventualmente mostrati non sono misure di un gateway reale. Le schermate di errore del backend, se presenti, illustrano la modalità degradata.
+Le immagini sottostanti provengono dal codice web IPTM 7.0.32 e MailGuard 4.4.9, acquisito con Chromium in un ambiente isolato. Si tratta di schermate reali dell'applicazione con dati di test, non mockup grafici né immagini di un gateway in produzione. Per IPTM le operazioni privilegiate sono disabilitate; i valori eventualmente mostrati non sono misure di un gateway reale. Le schermate di errore del backend, se presenti, illustrano la modalità degradata.
 
 ### IPTM — primo accesso e gestione
 
@@ -59,6 +59,10 @@ Le immagini sottostanti provengono dal codice web IPTM 7.0.32 e MailGuard 4.4.6,
 ![MailGuard — protezione AI](docs/images/screenshots/mailguard-advisor-autonomous-desktop.png)
 
 ![MailGuard — quarantena](docs/images/screenshots/mailguard-quarantine-desktop.png)
+
+![MailGuard — selezione multipla degli esiti](docs/images/screenshots/mailguard-operations-selected-desktop.png)
+
+![MailGuard — archivio degli esiti](docs/images/screenshots/mailguard-operations-archive-desktop.png)
 
 [Guida e riproduzione delle schermate](docs/SCREENSHOTS.md).
 
@@ -102,10 +106,10 @@ Continuare soltanto con verifiche positive. L'impronta esterna è facoltativa pe
 Sostituire gli indirizzi dell'esempio con quelli reali: 192.168.1.1 è l'IP del gateway; 192.168.1.10 è il PC amministrativo autorizzato. L'ACL /32 limita l'accesso a quel singolo IPv4.
 
 ~~~bash
-sudo bash install.sh --bind 192.168.1.1 --allow 192.168.1.10/32
+sudo bash install.sh --bind 192.168.1.1 --allow 192.168.1.10/32 --port 8081
 ~~~
 
-Aprire `http://192.168.1.1:8080/iptables-manager.php` dal PC autorizzato. Il setup senza argomenti usa invece il solo loopback. La porta 8080 è quella predefinita e può essere modificata con `--port`; verificare conflitti con altri servizi. **HTTP non cifra credenziali o sessioni**: usare una rete amministrativa fidata, VPN o un trasporto cifrato, mai pubblicare il pannello su WAN.
+Aprire `http://192.168.1.1:8081/iptables-manager.php` dal PC autorizzato. Il setup senza argomenti usa invece il solo loopback. La porta 8080 è quella predefinita dell'installer; in questo esempio si usa `--port 8081` per lasciare libera la 8080, richiesta dal motore generativo gestito facoltativo di IPTM. Genietto nativo non richiede un server HTTP AI. Verificare che le porte siano libere. **HTTP non cifra credenziali o sessioni**: usare una rete amministrativa fidata, VPN o un trasporto cifrato, mai pubblicare il pannello su WAN.
 
 ### 4. Creare l'amministratore
 
@@ -119,7 +123,7 @@ Nella schermata di prima configurazione inserire il codice di setup e una passwo
 
 ~~~bash
 sudo systemctl is-active apache2
-curl -fsS 'http://127.0.0.1:8080/iptables-manager.php?iptm_health=1'
+curl -fsS 'http://127.0.0.1:8081/iptables-manager.php?iptm_health=1'
 sudo /usr/local/sbin/iptm-helper version
 ~~~
 
@@ -167,14 +171,14 @@ MailGuard è un filtro IMAP centralizzato: legge e classifica messaggi nelle cas
 
 ### Installazione e prerequisiti
 
-**Installazione da zero:** installare la base 4.4.6 e poi aggiornare alla 4.4.9. Usare il [setup autonomo 4.4.6](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6-setup1), verificato in un ambiente Debian 13 con systemd, Rspamd e Redis reali. Il setup IPTM non installa MailGuard automaticamente. Non usare il cumulativo su host vuoto. Il setup autonomo rifiuta MailGuard/Rspamd preesistenti e non modifica il firewall o altri servizi. I repository APT devono essere funzionanti; può essere necessario scaricare dipendenze.
+**Installazione da zero:** usare direttamente il [setup autonomo 4.4.9](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.9-setup1), verificato in un ambiente Debian 13 con systemd, Rspamd e Redis reali. Il setup IPTM non installa MailGuard automaticamente. Non usare il cumulativo su host vuoto. Il setup autonomo rifiuta MailGuard/Rspamd preesistenti e non modifica il firewall o altri servizi. I repository APT devono essere funzionanti; può essere necessario scaricare dipendenze.
 
 ~~~bash
 mkdir -p "$HOME/mailguard-setup" && cd "$HOME/mailguard-setup"
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.6-setup1/MailGuard_Rspamd_4.4.6_SETUP_COMPLETO.zip' -o MailGuard_Rspamd_4.4.6_SETUP_COMPLETO.zip
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.6-setup1/MailGuard_Rspamd_4.4.6_SETUP_COMPLETO.zip.sha256' -o MailGuard_Rspamd_4.4.6_SETUP_COMPLETO.zip.sha256
-sha256sum -c MailGuard_Rspamd_4.4.6_SETUP_COMPLETO.zip.sha256
-unzip MailGuard_Rspamd_4.4.6_SETUP_COMPLETO.zip -d setup
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.9-setup1/MailGuard_Rspamd_4.4.9_SETUP_COMPLETO.zip' -o MailGuard_Rspamd_4.4.9_SETUP_COMPLETO.zip
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.9-setup1/MailGuard_Rspamd_4.4.9_SETUP_COMPLETO.zip.sha256' -o MailGuard_Rspamd_4.4.9_SETUP_COMPLETO.zip.sha256
+sha256sum -c MailGuard_Rspamd_4.4.9_SETUP_COMPLETO.zip.sha256
+unzip MailGuard_Rspamd_4.4.9_SETUP_COMPLETO.zip -d setup
 cd setup
 bash INSTALLA.sh --verify-only
 ~~~
@@ -184,9 +188,10 @@ Proseguire solo dopo verifiche positive. Esempio LAN, adattare gli IP al proprio
 ~~~bash
 sudo bash INSTALLA.sh --apply --bind 192.168.1.1 --allow 192.168.1.10/32
 sudo mailguardctl password
+sudo mailguardctl status
 ~~~
 
-Aprire `http://192.168.1.1:8443`, accedere come admin con la password iniziale e aggiungere le caselle. Il default senza bind è loopback; aggiungere `--rspamd-ui` solo se si desidera il pannello Rspamd su porta 11334 nella rete autorizzata. HTTP non cifra le credenziali: non esporre a WAN. [Guida setup](mailguard/setup/README.md) · [Test di installazione reale in container](https://github.com/Graycius/IPTM/actions/runs/49760883536). Il gateway fisico e l'accesso LAN effettivo restano da collaudare.
+Aprire `http://192.168.1.1:8443`, accedere come admin con la password iniziale e aggiungere le caselle. Il default senza bind è loopback; aggiungere `--rspamd-ui` solo se si desidera il pannello Rspamd su porta 11334 nella rete autorizzata. HTTP non cifra le credenziali: non esporre a WAN. [Guida setup](mailguard/setup-4.4.9/README.md) · [Test di installazione reale in container](https://github.com/Graycius/IPTM/actions/runs/49770575642). Il gateway fisico e l'accesso LAN effettivo restano da collaudare.
 
 ### Aggiornamento di una base compatibile
 
@@ -297,6 +302,8 @@ Conservare copie di configurazione e dati su supporto separato e protetto, contr
 | `genietto/core.py` | Core nativo canonico |
 | `mailguard/4.4.9/src/mailguard_modules316/` | Runtime MailGuard corrente, modulare |
 | `mailguard/4.4.9/` | Builder, installer, test e pacchetti della versione |
+| `mailguard/setup-4.4.9/` | Setup autonomo corrente con test systemd reali |
+| `tests/` | Regressioni recuperate dalla PR #3, incluso kernel in namespace |
 | `discovery/`, `suricata-atom/` | Add-on e test dedicati |
 | `releases/`, versioni storiche MailGuard | Pacchetti e basi necessarie per compatibilità e rollback |
 | `docs/`, `.github/workflows/` | Guide, audit e pipeline |
@@ -313,6 +320,7 @@ python3 -B security/test_genietto_broker.py
 python3 -B security/test_native_genietto.py
 python3 -B security/build_native_7032.py /tmp/iptm-build
 python3 -B mailguard/4.4.9/build_449.py --out /tmp/mailguard-build
+python3 -B mailguard/setup-4.4.9/build_clean.py --out /tmp/mailguard-setup-build
 ~~~
 
 Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runner effimero, non una macchina di produzione. I builder storici sono vincolati alle versioni corrispondenti.
@@ -322,6 +330,9 @@ Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runn
 - [Audit sistemico](docs/audit/system-assurance-2026-12-16.md), [stato consegna](docs/releases/delivery-status-2026-12-16.md), [changelog](CHANGELOG.md).
 - [CI IPTM 7.0.32](https://github.com/Graycius/IPTM/actions/runs/49743750861): integrità, parser 7.0.29, setup e regressioni.
 - [CI MailGuard 4.4.9](https://github.com/Graycius/IPTM/actions/runs/49767901472): runtime, IMAP/TLS locale e simulato, installer, recupero, browser e accessibilità.
+- [Setup MailGuard 4.4.9 su Debian 13](https://github.com/Graycius/IPTM/actions/runs/49770575642): installazione effettiva, login, pagine operative, Rspamd/Redis, backup e riavvio.
+- [Regressioni IPTM RC37 recuperate](https://github.com/Graycius/IPTM/actions/runs/49765197269): 56 casi Python, 2 suite PHP e 4 laboratori kernel; nessun runtime storico reintrodotto.
+- [Schermate correnti](https://github.com/Graycius/IPTM/actions/runs/49770575400): cattura reale Chromium con dati sintetici.
 - [Report accessibilità MailGuard](mailguard/4.4.9/ACCESSIBILITY_449.json): controlli axe-core sulle schermate campionate, non certificazione WCAG.
 
 Non è stata effettuata un penetration test indipendente, una prova di carico prolungata sul gateway fisico o un collaudo con tutti i provider. Gli alert CodeQL devono essere verificati separatamente. Le immagini CI non sono evidenza di un'installazione di produzione. Nessuna garanzia di prestazioni o compatibilità universale.
