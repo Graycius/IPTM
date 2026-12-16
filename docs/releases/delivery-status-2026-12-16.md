@@ -17,10 +17,10 @@
 | [Pubblicazione congiunta](https://github.com/Graycius/IPTM/actions/runs/49790728466) | Superata |
 | [Setup MailGuard 4.4.11 con systemd e pubblicazione](https://github.com/Graycius/IPTM/actions/runs/49790728199) | Superata |
 
-| [CodeQL esteso — codice pubblicato](https://github.com/Graycius/IPTM/actions/runs/49790728003) | Eseguito: 0 alert aperti API, 37 risultati SARIF da contestualizzare |
+| [CodeQL esteso — codice pubblicato](https://github.com/Graycius/IPTM/actions/runs/49790728003) | Eseguito: 0 alert aperti API, 37 risultati SARIF revisionati individualmente |
 | [Integrità e nuova regressione supervisione/permessi](https://github.com/Graycius/IPTM/actions/runs/49791785104) | Superata |
 
-[Valutazione dei risultati CodeQL](../audit/current-codeql-7034-4411.md).
+[Revisione dei 37 risultati CodeQL](../audit/codeql-7034-4411-full-review.md) · [Inventario macchina](../audit/codeql-7034-4411-inventory.json). Due punti di riservatezza locale da verificare prima di cambiare i permessi dei servizi.
 
 ### Evidenze storiche
 | Verifica | Risultato |
