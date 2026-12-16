@@ -595,6 +595,21 @@ def exercise(path):
     m.advisor_http_v440=old_http
     require('Percorso di apprendimento nativo' in m.learning_summary_v447(),'native learning progress')
     require(not m.learning_checkpoint_v447(),'history disabled without consent to native protection')
+    with m.db() as conn:
+        conn.execute('INSERT INTO learning_history_v447 VALUES(?,?,?,?,?)',(1,'fixture-old',int(m.time.time())//86400-31,1,1))
+    m.professional_maintenance()
+    require(not sql("SELECT * FROM learning_history_v447 WHERE identity='fixture-old'"),'retention even when protection off')
+    # Model selection is validated again at inference; a stale selection must
+    # never start a model no longer in the local listing.
+    requests.clear()
+    m.advisor_http_v440=list_http
+    old_available=m.available_kib;m.available_kib=lambda:1024*1024
+    m.advisor_start_v440({'backend':['ollama'],'model':['missing-model'],'confirm':['1']})
+    for _ in range(100):
+        if m.ADVISOR_RESULT_V440['state']!='running':break
+        m.time.sleep(.01)
+    require(m.ADVISOR_RESULT_V440['state']=='error' and requests==[(11434,'/api/tags',None,'')],'stale selection never invokes inference')
+    m.advisor_http_v440=old_http;m.available_kib=old_available
     # One click: persistent native protection, no revision or active-mode change.
     original=account()
     require(not m.ai_protection_v441(),'default off')

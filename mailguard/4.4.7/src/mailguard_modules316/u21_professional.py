@@ -30,6 +30,9 @@ def bind(_mg_context316):
             c.execute('DELETE FROM professional_lists WHERE expires<?', (int(_mg_context316.time.time()) - 30 * 86400,))
             c.execute('DELETE FROM auth_attempts_v310 WHERE created<?', (int(_mg_context316.time.time()) - 60,))
             c.execute('DELETE FROM ai_move_budget_v443 WHERE day<? OR NOT EXISTS(SELECT 1 FROM accounts WHERE id=ai_move_budget_v443.account)',(int(_mg_context316.time.time())//86400-2,))
+            day=int(_mg_context316.time.time())//86400
+            # Retention applies even when native protection is disabled.
+            c.execute('DELETE FROM learning_history_v447 WHERE day<? OR day>?',(day-29,day))
             n = _mg_context316.retention_limit(c)
             for table in ('events', 'professional_audit'):
                 c.execute('DELETE FROM ' + table + ' WHERE id <= (SELECT COALESCE(MAX(id),0)-? FROM ' + table + ')', (n,))

@@ -609,10 +609,11 @@ def bind(_mg_context316):
                     counts=dict(c.execute("SELECT classification,COUNT(DISTINCT sketch) FROM campaign_v292 WHERE account=? AND identity=? AND created>=? GROUP BY classification",(a['id'],identity,cutoff)))
                     item.update(ham=counts.get('ham',0),spam=counts.get('spam',0))
                     item['conflicts']=c.execute("SELECT COUNT(*) FROM (SELECT sketch FROM campaign_v292 WHERE account=? AND identity=? AND created>=? GROUP BY sketch HAVING COUNT(DISTINCT classification)>1)",(a['id'],identity,cutoff)).fetchone()[0]
-                    before=c.execute("SELECT day,ham,spam FROM learning_history_v447 WHERE account=? AND identity=? AND day<? AND day>=? ORDER BY day DESC LIMIT 1",(a['id'],identity,now//86400,now//86400-30)).fetchone()
+                    before=c.execute("SELECT day,ham,spam FROM learning_history_v447 WHERE account=? AND identity=? AND day<? AND day>=? ORDER BY day DESC LIMIT 1",(a['id'],identity,now//86400,now//86400-29)).fetchone()
                     if before:item['previous']=dict(before)
             item['compatible']=_mg_context316.local_policy(c,a['id'])['mode'] in ('observe','adaptive')
             item['blocked']=bool(c.execute('SELECT 1 FROM move_intent WHERE account=?',(a['id'],)).fetchone() or c.execute('SELECT 1 FROM restore_batch_v318 WHERE account=?',(a['id'],)).fetchone() or c.execute('SELECT 1 FROM restore_resume_v446 WHERE account=?',(a['id'],)).fetchone())
+            item['budget']=_mg_context316.ai_move_capacity_v443(c,a['id']) if not item['restricted'] else 0
             rows.append(item)
         return rows
     _mg_context316.learning_rows_v447=learning_rows_v447
@@ -633,7 +634,7 @@ def bind(_mg_context316):
             for r in learning_rows_v447(c):
                 if r['known'] and not r['restricted']:
                     c.execute('INSERT OR REPLACE INTO learning_history_v447 VALUES(?,?,?,?,?)',(r['id'],r['identity'],day,r['ham'],r['spam']))
-            c.execute('DELETE FROM learning_history_v447 WHERE day<? OR day>?',(day-30,day))
+            c.execute('DELETE FROM learning_history_v447 WHERE day<? OR day>?',(day-29,day))
             c.execute("INSERT OR REPLACE INTO engine_settings VALUES('learning_day_v447',?)",(str(day),))
             return True
     _mg_context316.learning_checkpoint_v447=learning_checkpoint_v447
@@ -663,7 +664,7 @@ def bind(_mg_context316):
                 if r['previous']:
                     p=r['previous'];body+='<p>Rispetto alla rilevazione del '+e(_mg_context316.time.strftime('%d/%m/%Y',_mg_context316.time.gmtime(p['day']*86400)))+' UTC: spam '+format(r['spam']-p['spam'],'+d')+', non spam '+format(r['ham']-p['ham'],'+d')+'.</p>'
                 else:body+='<p>Confronto storico non ancora disponibile.</p>'
-                body+='<p>Firme identiche con etichette discordanti: '+str(r['conflicts'])+'.</p>'
+                body+='<p>Firme identiche con etichette discordanti: '+str(r['conflicts'])+' · Tentativi AI aggiuntivi residui oggi: '+str(r['budget'])+'.</p>'
                 url=_mg_context316.urllib.parse.urlencode({'id':r['id'],'folder':r['folder']})
                 body+='<p><a class="btn" href="/training?'+e(url)+'">Apri Spam del provider</a> <a class="btn secondary" href="/training?id='+str(r['id'])+'&amp;folder=INBOX">Apri INBOX</a> <a href="/operations">Esiti della coda</a></p>'
             body+='</article>'
@@ -676,21 +677,7 @@ def bind(_mg_context316):
         e=_mg_context316.e
         body='<section><h2>Addestramento AI e spostamento autonomo</h2><p><strong>'+('Attivo' if active else 'Disattivato')+'</strong>. Usa gli esempi spam/non spam confermati dagli utenti; nessun auto-addestramento sulle proprie decisioni. Solo INBOX delle caselle con filtro attivo, mai eliminazione definitiva. Limite di sicurezza: 25 tentativi AI aggiuntivi per casella al giorno UTC; il filtro ordinario non è limitato. In simulazione mostra i candidati senza spostarli.</p>'
         body+='<form method="post" action="/advisor">'+_mg_context316.csrf()+'<button name="action" value="'+('disable-auto-ai' if active else 'enable-auto-ai')+'">'+('Disabilita spostamento autonomo AI' if active else 'Abilita spostamento autonomo AI')+'</button></form><p><a href="/training">Addestra spam e non spam</a> · <a href="/quarantine">Correggi e ripristina falsi positivi</a></p>'
-        with _mg_context316.db() as c:
-            accounts=c.execute('SELECT * FROM accounts ORDER BY id').fetchall()
-            cutoff=int(_mg_context316.time.time())-_mg_context316.CAMPAIGN_TTL
-            body+='<table><caption>Esempi distinti utilizzabili (ultimi 90 giorni)</caption><thead><tr><th scope="col">Casella</th><th scope="col">Spam</th><th scope="col">Non spam</th><th scope="col">AI residui oggi</th><th scope="col">Stato</th></tr></thead><tbody>'
-            for a in accounts:
-                counts={}
-                if not _mg_context316.restricted_account(a):
-                    try:
-                        identity=_mg_context316.campaign_identity(a)
-                        counts=dict(c.execute("SELECT classification,COUNT(DISTINCT sketch) FROM campaign_v292 WHERE account=? AND identity=? AND created>=? GROUP BY classification",(a['id'],identity,cutoff)))
-                    except (OSError,ValueError,TypeError):pass
-                ham,spam=counts.get('ham',0),counts.get('spam',0)
-                state='Esclusa' if _mg_context316.restricted_account(a) else 'Politica locale non compatibile' if _mg_context316.local_policy(c,a['id'])['mode'] not in ('observe','adaptive') else 'Casella in pausa' if not a['enabled'] else 'In apprendimento: minimo 10 per classe' if ham<10 or spam<10 else 'Simulazione' if not a['active'] else 'Filtro attivo; verifica per ogni messaggio'
-                body+='<tr><th scope="row">'+e(a['label'])+'</th><td>'+e(spam)+'</td><td>'+e(ham)+'</td><td>'+e(_mg_context316.ai_move_capacity_v443(c,a['id']))+'</td><td>'+e(state)+'</td></tr>'
-        return body+'</tbody></table><p>Il modello locale cerca almeno tre esempi spam simili, nessun esempio non spam vicino e riscontri Rspamd. In caso di dubbio resta valida la politica ordinaria. Il modello generativo IPTM continua a fornire diagnosi consultive.</p></section>'+_mg_context316.learning_summary_v447()
+        return body+'<p>Il motore nativo richiede almeno tre esempi spam simili, nessun esempio non spam vicino e riscontri Rspamd. In caso di dubbio resta valida la politica ordinaria.</p></section>'+_mg_context316.learning_summary_v447()
     _mg_context316.ai_learning_panel_v442=ai_learning_panel_v442
 
     def ai_protection_panel_v441():
