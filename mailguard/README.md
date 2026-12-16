@@ -6,7 +6,22 @@
 
 ## Installazione e aggiornamento
 
-Sono disponibili due pacchetti distinti: [setup autonomo per host pulito Debian 13 / DietPi amd64](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6-setup1), verificato in container systemd reale ([guida passo passo](setup/README.md) · [installazione da zero nel manuale principale](../README.md#installazione-e-prerequisiti)), e aggiornamento cumulativo per base ufficiale 4.0.1–4.4.8 già funzionante. Il setup installa la base 4.4.6; aggiornare successivamente alla 4.4.9. Il setup rifiuta installazioni MailGuard/Rspamd esistenti. Non usare il pacchetto di aggiornamento su host vuoto. Le istruzioni seguenti riguardano il solo aggiornamento.
+Sono disponibili due pacchetti distinti: [setup autonomo per host pulito Debian 13 / DietPi amd64](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.9-setup1), verificato in container systemd reale ([guida passo passo](setup-4.4.9/README.md) · [installazione da zero nel manuale principale](../README.md#installazione-e-prerequisiti)), e aggiornamento cumulativo per base ufficiale 4.0.1–4.4.8 già funzionante. Il setup installa direttamente la 4.4.9, senza passaggi intermedi. Il setup rifiuta installazioni MailGuard/Rspamd esistenti. Non usare il pacchetto di aggiornamento su host vuoto. 
+
+### Prima installazione
+
+[Scarica il setup autonomo 4.4.9](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.9-setup1/MailGuard_Rspamd_4.4.9_SETUP_COMPLETO.zip) · [Guida congiunta](../docs/INSTALLATION.md). Su Debian 13/DietPi Trixie amd64, scaricare ed estrarre in una directory nuova, verificare e installare con IP e ACL reali:
+
+~~~bash
+bash INSTALLA.sh --verify-only
+sudo bash INSTALLA.sh --apply --bind 192.168.1.1 --allow 192.168.1.10/32
+sudo mailguardctl password
+sudo mailguardctl status
+~~~
+
+Aprire `http://192.168.1.1:8443`. Aggiungere le caselle con il wizard; iniziare in simulazione. La verifica del setup comprende Rspamd, Redis, proxy, backup e riavvio in container Debian 13; [evidenza CI](https://github.com/Graycius/IPTM/actions/runs/49770575642). Non esporre HTTP sulla WAN.
+
+### Aggiornamento di una installazione esistente
 
 1. Mettere in pausa la coda manuale e attendere la fine delle operazioni in corso.
 2. Salvare un backup verificabile, incluse configurazioni e database.
@@ -52,6 +67,10 @@ La seconda opinione è facoltativa. Per Ollama (11434) o server compatibile (800
 Le viste operative di Quarantena, sospetti e Spam del provider nascondono i messaggi con azioni confermate e classificazioni già registrate. **Archivio già trattati** e **Mostra anche già trattati** permettono di consultarli e usare le azioni compatibili. Il totale e la paginazione IMAP rimangono quelli della cartella remota; il filtro viene applicato alla pagina corrente. Non si presume che un'azione storica senza evidenza sia stata eseguita. Gli esiti realmente incerti restano in Diagnostica.
 
 In **Operazioni → Esiti delle operazioni**, scegliere uno stato (Completato, Annullato, Da verificare) e **Ripulisci stato** per archiviare cumulativamente gli esiti, anche per prefisso lotto se filtrato. In alternativa selezionare fino a 50 righe per volta per archiviare, annullare le sole attese o recuperare i rifiuti preventivi verificabili; il recupero richiede coda in pausa. L'archivio consente di riportare le righe nel registro. L'archiviazione non cambia gli stati, non rimuove le evidenze IMAP, non cancella messaggi e non azzera l'apprendimento. Le normali politiche di retention restano attive.
+
+![Selezione esiti](../docs/images/screenshots/mailguard-operations-selected-desktop.png)
+
+![Archivio esiti](../docs/images/screenshots/mailguard-operations-archive-desktop.png)
 
 ## Sviluppo e limiti
 

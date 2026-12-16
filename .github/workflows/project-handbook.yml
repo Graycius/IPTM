@@ -1,7 +1,7 @@
 name: Repository hygiene and real screenshots
 on:
   push:
-    branches: [docs/project-handbook-cleanup]
+    branches: [release/complete-installation-449]
     paths:
       - 'tools/capture_docs.py'
       - 'tools/check_repository.py'
@@ -12,7 +12,7 @@ permissions:
   contents: write
 jobs:
   docs:
-    if: github.ref == 'refs/heads/docs/project-handbook-cleanup'
+    if: github.ref == 'refs/heads/release/complete-installation-449'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -25,8 +25,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B tools/check_repository.py
-          git diff --exit-code a3087f0a9b31cd1e1873d0540b422e497e2d0c43 HEAD -- native-manifest.json loader modules actions extensions runtime assets installer genietto 'mailguard/4.4.6/src' 'mailguard/4.4.6/*.zip' 'mailguard/4.4.6/*.py'
-          (cd mailguard/4.4.6 && sha256sum -c RELEASE_SHA256SUMS.txt)
+          git diff --exit-code 20bdda77bf67072d880aa8f23bfb9c7b299b3efe HEAD -- native-manifest.json loader modules actions extensions runtime assets installer genietto 'mailguard/4.4.9/src' 'mailguard/4.4.9/*.zip' 'mailguard/4.4.9/*.py'
+          (cd mailguard/4.4.9 && sha256sum -c RELEASE_SHA256SUMS.txt)
       - name: Browser prerequisites
         run: |
           set -euo pipefail
@@ -54,8 +54,8 @@ jobs:
           set -euo pipefail
           git add docs/images/screenshots/*.png
           if ! git diff --cached --quiet; then
-            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Real Chromium screenshots of IPTM 7.0.32 and MailGuard 4.4.6'
-            git push origin HEAD:refs/heads/docs/project-handbook-cleanup
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Real Chromium screenshots of IPTM 7.0.32 and MailGuard 4.4.9'
+            git push origin HEAD:refs/heads/release/complete-installation-449
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

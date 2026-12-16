@@ -1,0 +1,59 @@
+name: MailGuard 4.4.9 standalone clean setup
+on:
+  push:
+    branches: [release/complete-installation-449]
+    paths:
+      - 'mailguard/setup-4.4.9/**'
+      - '.github/workflows/mailguard-clean-449.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify published release unchanged; build fresh setup
+        run: |
+          set -euo pipefail
+          git diff --exit-code 20bdda77bf67072d880aa8f23bfb9c7b299b3efe HEAD -- native-manifest.json loader modules actions extensions runtime assets genietto mailguard/4.4.9
+          python3 -B tools/check_repository.py
+          (cd mailguard/4.4.9 && sha256sum -c RELEASE_SHA256SUMS.txt)
+          python3 -B mailguard/setup-4.4.9/build_clean.py --out /tmp/mailguard-clean-build
+          (cd /tmp/mailguard-clean-build && sha256sum -c *.sha256)
+          python3 -B mailguard/setup-4.4.9/test_clean.py
+          mkdir /tmp/mg-verify
+          unzip -q /tmp/mailguard-clean-build/*.zip -d /tmp/mg-verify
+          (cd /tmp/mg-verify && bash INSTALLA.sh --verify-only)
+      - name: Build ephemeral Debian 13 systemd test container
+        run: |
+          set -euo pipefail
+          docker build -t mailguard-clean-ci - <<'DOCKER'
+          FROM debian:13
+          ENV DEBIAN_FRONTEND=noninteractive container=docker
+          RUN apt-get update && apt-get install -y --no-install-recommends systemd systemd-sysv dbus python3 unzip curl ca-certificates iproute2 && apt-get clean
+          STOPSIGNAL SIGRTMIN+3
+          CMD ["/sbin/init"]
+          DOCKER
+      - name: Install and verify actual MailGuard, Redis, Rspamd, proxy and root timer
+        run: |
+          set -euo pipefail
+          docker run -d --name mg-clean --privileged --cgroupns=host --tmpfs /run --tmpfs /run/lock -v /sys/fs/cgroup:/sys/fs/cgroup:rw -v /tmp/mailguard-clean-build:/input:ro -v "$PWD/mailguard/setup-4.4.9/integration.sh:/integration.sh:ro" mailguard-clean-ci
+          trap 'docker rm -f mg-clean >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 45); do if docker exec mg-clean test -d /run/systemd/system; then break; fi; sleep 1; done
+          if ! docker exec mg-clean bash /integration.sh; then
+            docker exec mg-clean systemctl --failed --no-pager || true
+            docker exec mg-clean journalctl -u iptm-rspamd.service -u iptm-rspamd-redis.service -u iptm-mailguard.service -u iptm-mailguard-web.service -n 100 --no-pager || true
+            exit 1
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MailGuard-4.4.9-clean-setup-verified
+          path: /tmp/mailguard-clean-build/*
+          if-no-files-found: error
