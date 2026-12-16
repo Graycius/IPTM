@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Exercise the development adapters against the real existing runtime APIs.
+
+Only temporary fixture database and synthetic rules; no provider/network or
+gateway commands. The historical runtime files are not changed.
+"""
+import argparse
+import importlib.util
+import json
+import pathlib
+import sys
+import tempfile
+import zipfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "extensions"),
+                str(ROOT / "mailguard/4.4.11")]
+from genietto.runtime_adapters import iptm_comparison, mailguard_account_review
+import operator_insights as iptm
+import test_spam_4411 as mg_fixture
+
+KEY = bytes(range(32))
+NAT = """*nat
+:PREROUTING ACCEPT [0:0]
+:INPUT ACCEPT [0:0]
+:OUTPUT ACCEPT [0:0]
+:POSTROUTING ACCEPT [0:0]
+COMMIT
+"""
+FILTER = """*filter
+:INPUT DROP [0:0]
+:FORWARD DROP [0:0]
+:OUTPUT ACCEPT [0:0]
+:SERVICES - [0:0]
+-A INPUT -j SERVICES
+-A SERVICES -p tcp --dport 443 -j ACCEPT
+COMMIT
+"""
+PACKET = {"chain":"INPUT", "src":"192.0.2.2", "dst":"192.0.2.1",
+          "proto":"tcp", "port":443, "sport":40000, "in":"bond0", "out":""}
+
+
+def check(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def iptm_tests():
+    before = NAT + FILTER
+    cases = (("web", "accept", PACKET),)
+    kw = dict(key=KEY, gateway_id="test", local_ips=("192.0.2.1",))
+    result = iptm_comparison(iptm, before, before, cases, **kw)
+    check(result["scenarios"][0]["state"] == "unchanged_sample", result)
+    check(not result["plan"]["preselected"], "sample cannot prove equivalence")
+    after = before.replace("--dport 443 -j ACCEPT", "--dport 443 -j DROP")
+    result = iptm_comparison(iptm, before, after, cases, **kw)
+    check(result["scenarios"][0]["state"] == "regression", result)
+    row = next(r for r in result["plan"]["rows"] if r["id"] == "compact_wireguard")
+    check("critical_paths_verified" in row["failed"], "regression veto")
+    unknown = before.replace("-p tcp --dport 443", "-m set --match-set TEST src")
+    result = iptm_comparison(iptm, before, unknown, cases, **kw)
+    check(result["scenarios"][0]["state"] == "unknown", result)
+    check("192.0.2." not in json.dumps(result), "no packet address in result")
+    try:
+        iptm_comparison(iptm, before, before, cases*13, **kw)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("bounded scenarios")
+    print("IPTM actual simulator: unchanged sample, regression, opaque IPSet and bounded sanitized output")
+
+
+def mail_tests(package):
+    with tempfile.TemporaryDirectory(prefix="genietto2-mg-") as tmp:
+        root = pathlib.Path(tmp)
+        with zipfile.ZipFile(package) as z:
+            for name in ("mailguard.py", "mailguard_modules316.zip"):
+                (root / name).write_bytes(z.read(name))
+        m = mg_fixture.legacy.load(root/"mailguard.py")
+        m.cipher = lambda: object()
+        m.encrypt = lambda v: "enc:v1:" + v
+        m.decrypt = lambda v: v.removeprefix("enc:v1:")
+        m.restricted_account = lambda a: False
+        m.campaign_identity = lambda a: ("%064x" % a["id"])
+        m.init()
+        with m.db() as c:
+            for aid in (1, 2):
+                c.execute("""INSERT INTO accounts
+                    (id,label,host,username,auth,secret,client_id,client_secret,folder,
+                     threshold,online,history,enabled,active,rev)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (aid, "private-fixture-label", "imap.example.org", str(aid),
+                     "password", "enc:v1:fixture", "", "", "Spam", 8, 1, 1, 1, aid-1, 10))
+            c.execute("INSERT INTO move_intent(account,folder,validity,uid,kind,created) VALUES(1,'INBOX',1,1,'test',1)")
+        def read(aid):
+            with m.db() as c:
+                c.execute("PRAGMA query_only=ON")
+                c.execute("BEGIN")
+                return mailguard_account_review(m, c, aid, key=KEY)
+        a, b = read(1), read(2)
+        check(a["scope"] != b["scope"], "account isolation")
+        check("reconciliation_pending" in a["findings"], a)
+        check("reconciliation_pending" not in b["findings"], b)
+        check("simulation" in a["findings"] and "simulation" not in b["findings"], "mode")
+        check("training_insufficient" in a["findings"], a)
+        for result in (a, b):
+            check(not result["plan"]["ready"] and not result["plan"]["preselected"], "no move authorization")
+            rendered = json.dumps(result)
+            check("private-fixture-label" not in rendered and "imap.example.org" not in rendered
+                  and "enc:v1" not in rendered and '"Spam"' not in rendered, "no private metadata")
+        with m.db() as c:
+            check(c.execute("SELECT COUNT(*) FROM move_intent").fetchone()[0] == 1, "intent preserved")
+            c.execute("UPDATE accounts SET rev=11 WHERE id=2")
+        changed = read(2)
+        check(changed["scope"] == b["scope"] and changed["revision"] != b["revision"], "stale revision")
+        with m.db() as c:
+            c.execute("BEGIN")
+            try:
+                mailguard_account_review(m, c, 1, key=KEY)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("reject writable connection")
+        print("MailGuard actual runtime: account isolation, pending intent, simulation, training, revision and read-only boundary")
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("--package", type=pathlib.Path, required=True)
+    args = p.parse_args()
+    iptm_tests()
+    mail_tests(args.package)
