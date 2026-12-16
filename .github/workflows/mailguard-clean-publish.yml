@@ -1,0 +1,45 @@
+name: Publish verified MailGuard standalone setup
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mailguard-clean-publish.yml'
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: mailguard-446-setup-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Require successful exact tested tree and artifact
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/49760883536 --jq .conclusion)" = success
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/49760883536 --jq .head_sha)" = 6aa8902c3465491c64851891cb28de13e3d7aee1
+          git diff --exit-code 6aa8902c3465491c64851891cb28de13e3d7aee1 HEAD -- mailguard/setup mailguard/4.4.6 mailguard/4.0.1/install_401.py mailguard/source/config_base.py mailguard/source/update_format.py mailguard/source/scheduled_backup.py
+          gh run download 49760883536 -n MailGuard-4.4.6-clean-setup-verified -D /tmp/verified
+          (cd /tmp/verified && sha256sum -c *.sha256)
+          python3 -B mailguard/setup/build_clean.py --out /tmp/rebuilt
+          cmp /tmp/verified/MailGuard_Rspamd_4.4.6_SETUP_COMPLETO.zip /tmp/rebuilt/MailGuard_Rspamd_4.4.6_SETUP_COMPLETO.zip
+          cmp /tmp/verified/MailGuard_Rspamd_4.4.6_SETUP_COMPLETO.zip.sha256 /tmp/rebuilt/MailGuard_Rspamd_4.4.6_SETUP_COMPLETO.zip.sha256
+          mkdir /tmp/setup
+          unzip -q /tmp/verified/*.zip -d /tmp/setup
+          (cd /tmp/setup && bash INSTALLA.sh --verify-only)
+      - name: Publish distinct clean-install prerelease
+        run: |
+          set -euo pipefail
+          tag=mailguard-v4.4.6-setup1
+          if gh release view "$tag" >/dev/null 2>&1; then echo 'Release exists; refusing overwrite'; exit 1; fi
+          gh release create "$tag" /tmp/verified/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "MailGuard 4.4.6 — setup autonomo Debian 13 / DietPi" --notes "Setup da zero, runtime ufficiale 4.4.6 invariato. Verificato con systemd, Rspamd, Redis, login HTTP, backup e riavvio in container Debian 13. Non sovrascrive MailGuard/Rspamd esistenti. Collaudo fisico e LAN reale ancora richiesti. Guida: mailguard/setup/README.md."
