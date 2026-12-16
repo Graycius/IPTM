@@ -233,7 +233,7 @@ case 'cs_autodetect': {
             if (pending() || iptm_health_policy_marker_read() !== null) { flash('Concludi la transazione in corso prima di preparare una nuova policy.','err'); break; }
             $S=S_get();
             $preset=(string)($_POST['preset']??'');
-            $genietto=$preset==='genietto';
+            $genietto=$preset==='genietto';$geniettoReview=$preset==='genietto-review';
             if($genietto){
                 unset($_SESSION['health_policy_preview']);
                 $draft=get_draft();
@@ -243,17 +243,28 @@ case 'cs_autodetect': {
                 if(!$flags||array_diff($flags,array_keys($available)))throw new RuntimeException('Selezione Genietto non verificata.');
                 $selected=array_values(array_unique(array_merge(array_keys(array_filter(iptm_health_policy_catalog(),fn($r,$k)=>!empty($S[$k]),ARRAY_FILTER_USE_BOTH)),$flags)));
             }
+            elseif($geniettoReview){
+                unset($_SESSION['health_policy_preview']);
+                $draft=get_draft();
+                if(!is_string($_POST['semantic_sha']??null)||!hash_equals(hash('sha256',$draft),$_POST['semantic_sha'])||
+                   !is_string($_POST['settings_sha']??null)||!hash_equals(hash('sha256',serialize($S)),$_POST['settings_sha']))
+                    throw new RuntimeException('Bozza o impostazioni cambiate: ripeti audit Genietto.');
+                $review=iptm_genietto_review_select($_POST['review_groups']??[],$S);
+                $selected=array_values(array_unique(array_merge(array_keys(array_filter(iptm_health_policy_catalog(),fn($r,$k)=>!empty($S[$k]),ARRAY_FILTER_USE_BOTH)),$review['flags'])));
+            }
             elseif ($preset==='restrictive')
                 $selected=array_keys(array_filter(iptm_health_policy_catalog(),fn($r,$k)=>!empty($r[3])||(isset(iptm_semantic_grant_flags()[$k])&&!empty($S[$k])),ARRAY_FILTER_USE_BOTH));
             elseif ($preset==='current')
                 $selected=array_keys(array_filter(iptm_health_policy_catalog(),fn($r,$k)=>!empty($S[$k]),ARRAY_FILTER_USE_BOTH));
             elseif ($preset==='') $selected=iptm_health_policy_selected($_POST['sec_flags']??[]);
             else throw new RuntimeException('Profilo preflight non riconosciuto.');
-            $draft=get_draft(); $pf=iptm_health_policy_preview($S,$selected,$draft,$genietto);
+            $draft=get_draft(); $pf=iptm_health_policy_preview($S,$selected,$draft,$genietto,$geniettoReview);
             $_SESSION['health_policy_preview']=[
                 'selected'=>$selected,'settings_hash'=>hash('sha256',serialize($S)),
                 'draft_hash'=>hash('sha256',$draft),'candidate_hash'=>hash('sha256',$pf['txt']),'genietto'=>$genietto,
                 'semantic_proofs'=>$genietto?array_intersect_key($available,array_flip($flags)):[],
+                'genietto_review'=>$geniettoReview,'review_rows'=>$geniettoReview?$review['rows']:[],
+                'review_diff'=>$geniettoReview?iptm_genietto_review_diff($draft,$pf['txt']):[],
                 'errors'=>$pf['errors'],
                 'warnings'=>array_slice($pf['warnings'],0,25),'changed'=>$pf['changed'],'ts'=>time()];
             flash(empty($pf['errors'])?'Preflight sicurezza superato: proposta pronta per una prova temporanea.':'Preflight bloccato: nessuna modifica al sistema.',empty($pf['errors'])?'ok':'err');
@@ -270,7 +281,7 @@ case 'cs_autodetect': {
             if (!hash_equals((string)$plan['settings_hash'],hash('sha256',serialize($S))) ||
                 !hash_equals((string)$plan['draft_hash'],hash('sha256',$draft)))
                 { flash('Impostazioni o bozza modificate dopo il preflight; ripeti la verifica.','err');break; }
-            $result=iptm_health_policy_preview($S,$plan['selected'],$draft,($plan['genietto']??false)===true);
+            $result=iptm_health_policy_preview($S,$plan['selected'],$draft,($plan['genietto']??false)===true,($plan['genietto_review']??false)===true);
             if(!is_string($plan['candidate_hash']??null)||!hash_equals($plan['candidate_hash'],hash('sha256',$result['txt'])))
                 {flash('Bozza candidata cambiata dopo la verifica: ripeti preflight.','err');break;}
             if (!empty($result['errors'])) {flash('Preflight non più valido: '.implode(' ',$result['errors']),'err');break;}
@@ -279,7 +290,7 @@ case 'cs_autodetect': {
             $guard=bin2hex(random_bytes(16));
             $state=['txid'=>$guard,'settings_hash'=>(string)$plan['settings_hash'],
                 'selected'=>$plan['selected'],'original_draft'=>$draft,'trial_hash'=>hash('sha256',$result['txt']),
-                'genietto'=>($plan['genietto']??false)===true,'candidate_settings_hash'=>hash('sha256',serialize($result['candidate']))];
+                'genietto'=>(($plan['genietto']??false)===true||($plan['genietto_review']??false)===true),'candidate_settings_hash'=>hash('sha256',serialize($result['candidate']))];
             if (!atomic_data_write(iptm_health_policy_marker(),json_encode(['token'=>$guard,'status'=>'starting']),0600)) {
                 flash('Impossibile proteggere la prova: nessuna regola applicata.','err');break;
             }

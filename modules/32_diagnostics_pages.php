@@ -104,7 +104,7 @@ function iptm_advisor_outcome(array $r,array $coverage): array {
 function pg_advisor(): void {
     if(($_SESSION['role']??'viewer')!=='admin'){iptm_view_error('Analisi intelligente riservata agli amministratori.');return;}
     iptm_view_start('Analisi intelligente IPTM','Motore specializzato nativo: osservazione a campioni, statistica incrementale e proposte verificabili. Nessuna modifica automatica alle regole o alle blacklist.');
-    echo '<p><a class="btn s" href="?p=rulesaudit#genietto-semantic">Genietto · Ottimizza le regole e prepara una bozza</a></p>';
+    echo '<p><a class="btn s" href="?p=rulesaudit#genietto-semantic">Genietto · Ottimizza le regole e prepara una bozza</a> <a class="btn g" href="?p=rulesaudit&amp;genietto_audit=1#genietto-full-audit">Audit completo del sistema</a></p>';
     $j=iptm_view_probe('advisor',['status']);
     if(empty($j['ok'])){iptm_view_error('Advisor non disponibile: '.(string)($j['error']??'helper'));
         echo '<p>Stato non verificabile: avvio, configurazione e installazioni sospesi. Puoi tentare il recupero delle attività senza modificare il firewall.</p>';

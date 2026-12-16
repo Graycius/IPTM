@@ -377,6 +377,7 @@ function pg_guide() {
 function pg_rulesaudit() {
     global $M;
     echo iptm_policy_review_ui(ser($M), S_get());
+    echo iptm_genietto_full_audit_ui(get_draft(),S_get());
     echo iptm_genietto_semantic_ui(get_draft(),S_get());
     $admin = (($_SESSION['role'] ?? 'viewer') === 'admin');
     echo '<div class="iptm-task-intro"><div><h2>Analizza e ottimizza rules.v4</h2>'

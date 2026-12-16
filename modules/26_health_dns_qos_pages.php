@@ -112,6 +112,12 @@ function iptm_health_policy_catalog(): array {
     return [
         'semantic_wg_input4'=>['Compatta autorizzazioni locali VPN','basso','Solo copertura statica; contatori per regola cambiano',false],
         'semantic_wg_forward4'=>['Compatta inoltro VPN','basso','Solo copertura statica; guardie iniziali invariate',false],
+        'semantic_apps4'=>['Compatta porte software','basso','Solo inclusione provata nella stessa sezione',false],
+        'semantic_discovery4'=>['Compatta discovery LAN / ICMP','basso','Solo inclusione provata nella stessa sezione',false],
+        'semantic_services_in4'=>['Compatta servizi locali','basso','Solo inclusione provata nella stessa sezione',false],
+        'semantic_services_fw4'=>['Compatta servizi inoltrati','basso','Solo inclusione provata nella stessa sezione',false],
+        'semantic_dns_in4'=>['Compatta DNS e servizi VPN locali','basso','Solo inclusione provata nella stessa sezione',false],
+        'semantic_dns_fw4'=>['Compatta DNS VPN inoltrato','basso','Solo inclusione provata nella stessa sezione',false],
         'spi' => ['Firewall stateful SPI', 'alto', 'DROP INPUT/FORWARD; richiede accesso LAN verificabile', true],
         'antispoof' => ['Anti-spoofing origine/ingresso', 'alto', 'Verifica loopback, ingressi e rotte alternative; non autentica i dispositivi sullo stesso segmento' , true],
         'invalid' => ['Scarta pacchetti INVALID', 'medio', 'Attenzione a VPN e traffico asimmetrico', true],
@@ -144,7 +150,7 @@ function iptm_health_policy_candidate(array $original, array $selected): array {
     foreach ($selected as $key) if (empty($candidate[$key])) $blocked[]=$key;
     return [$candidate,$notes,$blocked];
 }
-function iptm_health_policy_preview(array $original, array $selected, string $originalDraft, bool $genietto=false): array {
+function iptm_health_policy_preview(array $original, array $selected, string $originalDraft, bool $genietto=false, bool $geniettoReview=false): array {
     [$candidate,$notes,$blocked]=iptm_health_policy_candidate($original,$selected);
     $errors=[];
     if (empty($original['lan_nets']) && (!empty($candidate['spi']) || !empty($candidate['final_drop'])))
@@ -162,6 +168,8 @@ function iptm_health_policy_preview(array $original, array $selected, string $or
         if($a!==$b||!iptm_genietto_semantic_verify($originalDraft,$txt,$selected))
             $errors[]='Genietto: rigenerazione non equivalente alla sola rimozione verificata. Riallinea la bozza o ripeti analisi; nessuna modifica.';
     }
+    if($geniettoReview&&(!iptm_genietto_review_validate($original,$candidate,$selected)||empty(iptm_genietto_review_diff($originalDraft,$txt)['available'])))
+        $errors[]='Genietto: cambiamenti non autorizzati nelle impostazioni o bozza non confrontabile.';
     if (strlen($txt)>2097152 || trim($txt)==='') $errors[]='Bozza di regole non valida o troppo grande.';
     $unsafe=iptm_reject_unsafe_rules($txt); if ($unsafe!=='') $errors[]=$unsafe;
     if (!$errors) {
@@ -267,6 +275,11 @@ function pg_health_policy(): void {
             foreach((array)($preview['semantic_proofs']??[]) as $p)foreach((array)($p['proofs']??[]) as $row)
                 echo '<p>Rimuovere <code>'.h($row['removed']).'</code><br>Coperta da <code>'.h($row['covered_by']).'</code></p>';
             echo '</details>';
+        }
+        if(($preview['genietto_review']??false)===true){
+            echo '<p>Bozza Genietto con modifiche di policy esplicitamente selezionate: i verdetti possono cambiare. Verifica prima di avviare il trial.</p>';
+            foreach((array)($preview['review_rows']??[]) as $row)echo '<p><b>'.h($row['label']).'</b> · '.h($row['expected']).' · '.h($row['risk']).'</p>';
+            echo iptm_genietto_review_diff_ui((array)($preview['review_diff']??[]));
         }
         foreach ((array)($preview['errors']??[]) as $e) echo '<p class="msg err">'.h($e).'</p>';
         foreach (array_slice((array)($preview['warnings']??[]),0,12) as $e) echo '<p class="mut">⚠ '.h($e).'</p>';

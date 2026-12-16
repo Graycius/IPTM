@@ -598,7 +598,7 @@ function iptm_semantic_grant_predicate(string $rule,string $chain): ?array {
  * safely replace a narrower one. Iterate survivors, so a deleted rule is
  * never used as proof. Preserve order and every opaque barrier.
  */
-function iptm_semantic_grant_plan(array $rules,string $chain): array {
+function iptm_semantic_grant_plan(array $rules,string $chain,bool $general=false): array {
     $out=[];$proofs=[];$run=[];$budget=16000;
     if(count($rules)>512)return ['rules'=>$rules,'proofs'=>[],'limited'=>true];
     $flush=static function()use(&$run,&$out,&$proofs,&$budget):void{
@@ -625,14 +625,14 @@ function iptm_semantic_grant_plan(array $rules,string $chain): array {
         $run=[];
     };
     foreach($rules as $rule){
-        $p=is_string($rule)?iptm_semantic_grant_predicate($rule,$chain):null;
+        $p=is_string($rule)?($general?iptm_semantic_plain_accept($rule,$chain):iptm_semantic_grant_predicate($rule,$chain)):null;
         if($p===null){$flush();$out[]=$rule;}else $run[]=[$rule,$p];
     }
     $flush();
     if($budget<0)return ['rules'=>$rules,'proofs'=>[],'limited'=>true];
     return ['rules'=>$out,'proofs'=>$proofs,'limited'=>false];
 }
-function iptm_semantic_grant_flags():array{return ['semantic_wg_input4'=>'INPUT','semantic_wg_forward4'=>'FORWARD'];}
+function iptm_semantic_grant_flags():array{return array_map(fn($c)=>$c['chain'],iptm_genietto_compaction_catalog());}
 /** Accept only canonical managed block, active plain rules and normal comments.
  * The actual candidate is checked against the entire indexed ruleset in preflight.
  */
@@ -659,44 +659,296 @@ function iptm_semantic_draft_grants(string $draft):array{
     return $open===null?$rows:[];
 }
 function iptm_genietto_semantic_options(string $draft):array{
-    $rows=iptm_semantic_draft_grants($draft);$out=[];
-    foreach(iptm_semantic_grant_flags() as $flag=>$chain){
-        $plan=iptm_semantic_grant_plan($rows[$chain]??[],$chain);
-        if($plan['proofs']&&!$plan['limited'])$out[$flag]=$plan;
-    }
-    return $out;
+    return iptm_genietto_compaction_plans($draft);
 }
-/** Compare every table, chain, policy and rule with the exact predicted
- * deletion from the current managed grant blocks. Reject any unrelated
- * regeneration drift, including other flags, manual rules and runtime hooks.
- */
+/** Compare the complete indexed policy with only the predicted section-local
+ * deletions. Every unrelated policy, target, chain and rule must remain. */
 function iptm_genietto_semantic_verify(string $before,string $after,array $selected):bool{
-    try{$base=iptm46_index($before);$actual=iptm46_index($after);}catch(Throwable $e){return false;}
-    $plans=iptm_genietto_semantic_options($before);$total=0;
-    foreach(iptm_semantic_grant_flags() as $flag=>$chain){
-        if(!in_array($flag,$selected,true))continue;
-        if(!isset($plans[$flag]))continue; // Already-enabled flag without new deletions.
-        foreach($plans[$flag]['proofs'] as $proof){
-            $rows=&$base['filter'][$chain]['rules'];
-            // Ambiguous identical text elsewhere in the chain: refuse.
-            $found=array_keys($rows,$proof['removed'],true);
-            if(count($found)!==1)return false;
-            array_splice($rows,$found[0],1);unset($rows);$total++;
-        }
-    }
-    return $total>0&&$base===$actual;
+    try{
+        $expected=iptm_genietto_expected_compaction($before,$selected);
+        return $expected!==null&&iptm46_index($expected)===iptm46_index($after);
+    }catch(Throwable $e){return false;}
 }
 function iptm_genietto_semantic_ui(string $draft,array $S):string{
     $plans=iptm_genietto_semantic_options($draft);
-    $out='<section class="card" id="genietto-semantic"><h3>Genietto · Ridondanze semantiche IPv4</h3><p>Analisi statica della bozza: solo autorizzazioni WireGuard generate e senza effetti collaterali, con prova di inclusione. Le guardie iniziali, DNS, IoT, Docker, blacklist e regole manuali restano intatte. I contatori delle regole eliminate cambieranno.</p>';
+    $out='<section class="card" id="genietto-semantic"><h3>Genietto · Ridondanze semantiche IPv4</h3><p>Analisi statica della bozza: autorizzazioni generate nei gruppi VPN, servizi, software, discovery e DNS con prova di inclusione nella stessa sezione. Guardie, NAT, IoT, Docker, blacklist e regole manuali restano intatti. I contatori delle regole eliminate cambieranno.</p>';
     if(!$plans)return $out.'<p>Nessuna ottimizzazione preselezionabile nel perimetro verificato. Le altre segnalazioni restano consultive. <a href="?p=rulesaudit#iptm-policy-review">Revisione completa</a>.</p></section>';
     if(($_SESSION['role']??'viewer')!=='admin')return $out.'<p>Preparazione riservata agli amministratori.</p></section>';
     $out.='<form method="post">'.fh('p=health').'<input type="hidden" name="action" value="health_policy_preview"><input type="hidden" name="preset" value="genietto"><input type="hidden" name="semantic_sha" value="'.h(hash('sha256',$draft)).'">';
     foreach($plans as $flag=>$plan){
-        $label=$flag==='semantic_wg_input4'?'Servizi locali WireGuard':'Inoltro WireGuard';
+        $label=iptm_genietto_compaction_catalog()[$flag]['label'];
         $out.='<p><label><input type="checkbox" name="semantic_flags[]" value="'.h($flag).'" checked> '.h($label).' · '.count($plan['proofs']).' regole ridondanti</label></p><details><summary>Regole e prova di copertura</summary>';
         foreach($plan['proofs'] as $p)$out.='<p>Rimuovere <code>'.h($p['removed']).'</code><br>Coperta da <code>'.h($p['covered_by']).'</code></p>';
-        $out.='</details>';
+        $out.='<p><b>Motivazione:</b> ogni predicato rimosso è incluso in una regola ACCEPT conservata nello stesso blocco, senza attraversare altre azioni. <b>Risultato atteso:</b> '.count($plan['proofs']).' regole in meno; nessuna variazione prevista dei verdetti, contatori redistribuiti. Il risparmio CPU non è garantito.</p></details>';
     }
     return $out.'<p>Genietto preseleziona solo le proposte dimostrabili. Deseleziona liberamente. Nessun caricamento nel kernel: prepara il preflight, verifica e avvia separatamente il trial protetto.</p><button class="g" type="submit">Prepara bozza verificata</button></form></section>';
+}
+
+/** Proof-based plans for compiler-owned, contiguous, side-effect-free rules.
+ * Each flag controls a distinct group. A group can contain several sections,
+ * but no coverage proof ever crosses a section or a non-modelled rule. */
+function iptm_genietto_compaction_catalog():array{
+    return [
+        'semantic_wg_input4'=>['label'=>'Servizi locali WireGuard','chain'=>'INPUT','sections'=>['wg-peer-grant-input'],'general'=>false],
+        'semantic_wg_forward4'=>['label'=>'Inoltro WireGuard','chain'=>'FORWARD','sections'=>['wg-peer-grant-forward'],'general'=>false],
+        'semantic_apps4'=>['label'=>'Porte software','chain'=>'INPUT','sections'=>['apps'],'general'=>true],
+        'semantic_discovery4'=>['label'=>'Discovery LAN e ICMP','chain'=>'INPUT','sections'=>['coap-mdns','bcast','icmp-lan'],'general'=>true],
+        'semantic_services_in4'=>['label'=>'Servizi locali configurati','chain'=>'INPUT','sections'=>['svc-in-a','svc-in-b'],'general'=>true],
+        'semantic_services_fw4'=>['label'=>'Servizi di transito configurati','chain'=>'FORWARD','sections'=>['svc-fwd'],'general'=>true],
+        'semantic_dns_in4'=>['label'=>'DNS e servizi locali VPN','chain'=>'INPUT','sections'=>['wg-dns-input','wg-services'],'general'=>true],
+        'semantic_dns_fw4'=>['label'=>'DNS VPN inoltrato','chain'=>'FORWARD','sections'=>['wg-dns-forward'],'general'=>true],
+    ];
+}
+function iptm_semantic_plain_accept(string $rule,string $chain):?array{
+    if(!in_array($chain,['INPUT','FORWARD'],true)||!preg_match('/^-A '.preg_quote($chain,'/').' (.+) -j ACCEPT$/D',$rule,$m))return null;
+    // Explicit, closed grammar. No negations, quoted matches, wildcard
+    // interfaces, jumps, counters with external side effects or extensions.
+    if(!preg_match('/^(?:(?:-i|-o|-s|-d|-p|--ctstate|--sport|--sports|--dport|--dports|--icmp-type|-m) [A-Za-z0-9_.,:\/-]+)(?: (?:-i|-o|-s|-d|-p|--ctstate|--sport|--sports|--dport|--dports|--icmp-type|-m) [A-Za-z0-9_.,:\/-]+)*$/D',$m[1]))return null;
+    preg_match_all('/(?:^| )-m ([^ ]+)/',$m[1],$mods);
+    if(array_diff($mods[1],['tcp','udp','icmp','conntrack','multiport']))return null;
+    $p=iptm_shadow_predicate($m[1]);
+    if($p===null||array_diff(array_keys($p),['-i','-o','-s','-d','-p','--ctstate','--sport','--dport','--icmp-type']))return null;
+    if(!isset($p['-i'],$p['-s'])||!in_array($p['-p']??null,['tcp','udp','icmp'],true))return null;
+    if($p['-p']==='icmp'){if(!isset($p['--icmp-type']))return null;}
+    else{
+        if(!isset($p['--dport']))return null;
+        // Protect management and DHCP, including any covering ranges.
+        foreach($p['--dport'] as [$lo,$hi])foreach([22,67,68] as $reserved)if($lo<=$reserved&&$reserved<=$hi)return null;
+    }
+    foreach(['-i','-o'] as $k)if(isset($p[$k])&&($p[$k][1]||str_ends_with($p[$k][0],'+')))return null;
+    foreach(['-s','-d'] as $k)if(isset($p[$k])&&($p[$k][2]!==32||$p[$k][3]))return null;
+    return $p;
+}
+/** Strictly extract complete managed blocks, including the original line
+ * positions. Reject repeated/nested tags and ambiguous chain ownership. */
+function iptm_genietto_blocks(string $draft):array{
+    try{iptm46_index($draft);}catch(Throwable $e){return [];}
+    $spec=[];foreach(iptm_genietto_compaction_catalog() as $flag=>$c)foreach($c['sections'] as $id)$spec[$id]=[$flag,$c['chain'],$c['general']];
+    $table='';$open=null;$seen=[];$rows=[];
+    foreach(explode("\n",$draft) as $i=>$raw){
+        $l=trim($raw);
+        if(str_starts_with($l,'*')){if($open!==null)return [];$table=substr($l,1);continue;}
+        if($l==='COMMIT'){if($open!==null)return [];$table='';continue;}
+        if($table!=='filter')continue;
+        if(preg_match('/^# >>> IPTM:([^\s]+)(?:\s.*)?$/D',$l,$m)){
+            if($open!==null||isset($seen[$m[1]]))return [];
+            $open=$m[1];$seen[$open]=true;continue;
+        }
+        if(preg_match('/^# <<< IPTM:([^\s]+)$/D',$l,$m)){
+            if($open!==$m[1])return [];$open=null;continue;
+        }
+        if($open===null||!isset($spec[$open])||$l===''||str_starts_with($l,'#'))continue;
+        [$flag,$chain,$general]=$spec[$open];
+        if(!str_starts_with($l,'-A '.$chain.' '))return [];
+        $rows[$open]??=['flag'=>$flag,'chain'=>$chain,'general'=>$general,'rules'=>[],'positions'=>[]];
+        $rows[$open]['rules'][]=$l;$rows[$open]['positions'][]=$i;
+    }
+    return $open===null?$rows:[];
+}
+function iptm_genietto_compaction_plans(string $draft):array{
+    $out=[];
+    foreach(iptm_genietto_blocks($draft) as $id=>$row){
+        $p=iptm_semantic_grant_plan($row['rules'],$row['chain'],$row['general']);
+        if($p['limited']||!$p['proofs'])continue;
+        $flag=$row['flag'];$out[$flag]??=['proofs'=>[],'blocks'=>[],'limited'=>false];
+        foreach($p['proofs'] as $proof){$proof['section']=$id;$out[$flag]['proofs'][]=$proof;}
+        $out[$flag]['blocks'][$id]=['positions'=>$row['positions'],'rules'=>$p['rules']];
+    }
+    return $out;
+}
+/** Reconstruct only the predicted deletions at their ORIGINAL block
+ * positions; do not identify a rule by text globally, since identical text
+ * can be present in several different sections with intervening guards. */
+function iptm_genietto_expected_compaction(string $before,array $selected):?string{
+    $replace=[];$skip=[];$count=0;
+    foreach(iptm_genietto_compaction_plans($before) as $flag=>$plan){
+        if(!in_array($flag,$selected,true))continue;
+        foreach($plan['blocks'] as $b){
+            $positions=$b['positions'];$replace[$positions[0]]=$b['rules'];
+            foreach($positions as $i)$skip[$i]=true;
+        }
+        $count+=count($plan['proofs']);
+    }
+    if(!$count)return null;
+    $out=[];foreach(explode("\n",$before) as $i=>$line){
+        if(isset($replace[$i]))array_push($out,...$replace[$i]);
+        if(!isset($skip[$i]))$out[]=$line;
+    }
+    return implode("\n",$out);
+}
+function iptm_genietto_compile_compaction(array $sections,array $S):array{
+    // Called after Docker policy construction: inherited service semantics
+    // must not change merely because a redundant INPUT rule is removed.
+    $lookup=[];foreach(iptm_genietto_compaction_catalog() as $flag=>$spec){
+        if(!$spec['general']||($S[$flag]??0)!==1)continue;
+        foreach($spec['sections'] as $id)$lookup[$id]=$spec;
+    }
+    foreach($sections as &$s){
+        $spec=$lookup[$s['id']??'']??null;
+        if($spec===null||($s['t']??'')!=='filter'||($s['c']??'')!==$spec['chain'])continue;
+        $s['rules']=iptm_semantic_grant_plan($s['rules'],$spec['chain'],true)['rules'];
+    }unset($s);
+    return $sections;
+}
+
+/** Unified, bounded advisory report. All remediation is declarative; never
+ * interpret findings or telemetry as commands. The native trial owns writes. */
+function iptm_genietto_full_audit(string $draft,array $S,?string $kernel=null,?string $v6=null,array $performance=[],array $observer=[]):array{
+    $groups=[];$coverage=[];$cap=60;$omitted=0;
+    $add=static function(string $group,string $priority,string $title,string $evidence,string $proposal,string $expected,string $risk,string $route)use(&$groups,$cap,&$omitted):void{
+        $groups[$group]??=[];if(count($groups[$group])>=$cap){$omitted++;return;}
+        $groups[$group][] = compact('priority','title','evidence','proposal','expected','risk','route');
+    };
+    foreach(['IPv4 bozza'=>$draft,'IPv4 kernel'=>$kernel,'IPv6'=>$v6] as $source=>$raw){
+        if($raw===null||trim($raw)===''){$coverage[$source]=['available'=>false];continue;}
+        try{$idx=iptm46_index($raw);}catch(Throwable $e){$coverage[$source]=['available'=>false];$add('Integrità','alto',$source.' non indicizzabile','Dump assente, incompleto o oltre i limiti','Acquisire un dump valido','Analisi ripetibile','Nessuna equivalenza dimostrata','rulesaudit');continue;}
+        $a=iptm_shadow_analysis($raw);$counts=[];foreach($idx as $table=>$chains){$counts[$table]=0;foreach($chains as $data)$counts[$table]+=count($data['rules']);}
+        $coverage[$source]=['available'=>true,'tables'=>$counts,'modeled'=>$a['modeled'],'seen'=>$a['seen'],'symbolic'=>$a['symbolic'],'limited'=>$a['limited'],'skipped'=>$a['skipped']];
+        foreach($a['pairs'] as [$first,$later,$chain,$kind,$before,$after]){
+            $conditional=str_starts_with($kind,'conditional-');
+            $same=$before===$after;$shadow=str_ends_with($kind,'shadow');
+            $add('Semantica',$same?'medio':'alto',$source.' · '.$chain.' · '.($shadow?'Oscuramento':'Intersezione'),
+                "Righe $first → $later: $before / $after. ".($conditional?'IPSet simbolico; contenuto non verificato.':'Inclusione/intersezione statica.'),
+                $same&&$shadow?'Verificare eliminazione della regola coperta nel generatore.':'Verificare ordine, intenzione e percorso; correggere la configurazione di origine.',
+                $same&&$shadow?'Possibile riduzione delle valutazioni e maggiore leggibilità.':'Possibile ripristino del verdetto desiderato.',
+                'Consultiva: precedenza, effetti collaterali, contatori e dipendenze devono essere verificati.','rulesaudit');
+        }
+        foreach($a['union_proofs'] as $p)$add('Semantica','medio',$source.' · copertura congiunta '.$p['chain'],'Righe '.implode(', ',$p['lines']).' → '.$p['line'],'Verificare accorpamento nella configurazione di origine','Meno regole sovrapposte','Nessuna rimozione automatica per prova congiunta','rulesaudit');
+        foreach(iptm_table_chain_graphs($raw) as $table=>$g){
+            foreach(['cycles','missing','unknown','unreachable'] as $kind)foreach(array_slice($g[$kind]??[],0,20) as $name)$add('Catene',$kind==='cycles'||$kind==='missing'?'alto':'medio',$source.' · '.$table.' · '.$kind,$name,'Verificare riferimenti e hook dei servizi nel kernel','Grafo coerente, eventuale riduzione delle catene inutili','Hook runtime e target esterni possono essere legittimi','rulesaudit');
+        }
+        foreach($idx as $table=>$chains)foreach($chains as $chain=>$data){
+            $seen=[];foreach($data['rules'] as $i=>$rule){
+                if(isset($seen[$rule]))$add('Duplicati','medio',$source.' · '.$table.'/'.$chain,'Posizioni '.($seen[$rule]+1).' e '.($i+1).' · '.$rule,'Verificare se il duplicato ha effetti contabili o dinamici prima di rimuoverlo','Possibile riduzione del lavoro per pacchetto','NAT, LOG, MARK, SET e target non terminali non sono deduplicabili per sola uguaglianza','rulesaudit');
+                else $seen[$rule]=$i;
+            }
+        }
+        // NAT: compare only supported predicates with explicit translations.
+        // Overlap is diagnostic, NEVER a proof of interchangeable targets.
+        $budget=4000;$natLimited=false;
+        foreach($idx['nat']??[] as $chain=>$data){
+            $prior=[];
+            foreach($data['rules'] as $n=>$rule){
+                if(!preg_match('/^-A \S+ (.*?) -j (DNAT|SNAT|REDIRECT|NETMAP|MASQUERADE)(?: (.*))?$/D',$rule,$m)){$prior=[];continue;}
+                $p=iptm_shadow_predicate($m[1]);if($p===null||iptm_shadow_has_sets($p)){$prior=[];continue;}
+                foreach($prior as [$old,$q,$target]){
+                    if(--$budget<0){$natLimited=true;break 3;}
+                    if(iptm_shadow_intersects($q,$p))$add('NAT','medio',$source.' · '.$chain.' · traduzioni sovrapposte','Posizioni '.($old+1).' e '.($n+1).' · '.$target.' / '.$m[2].' '.($m[3]??''),'Verificare precedenza, destinazione originale e tuple di conntrack','Mappature esplicite e coerenti','NAT dipende dal primo pacchetto della connessione e dal percorso; nessuna eliminazione automatica','rulesaudit');
+                }
+                $prior[]=[$n,$p,$m[2].' '.($m[3]??'')];
+            }
+        }
+        $coverage[$source]['nat_limited']=$natLimited;
+        if($source==='IPv4 bozza')foreach(iptm_policy_findings($raw,$S) as $f)$add('Sicurezza',$f['severity'],$f['title'],$f['where'].' · '.$f['detail'],'Verificare e correggere tramite la pagina di configurazione IPTM','Policy coerente con le autorizzazioni desiderate','Non modificare alla cieca; verificare accesso amministrativo','security');
+    }
+    if($kernel!==null&&($coverage['IPv4 kernel']['available']??false)&&($coverage['IPv4 bozza']['available']??false)){
+        if(iptm46_index($draft)!==iptm46_index($kernel))$add('Sistema reale','medio','Bozza diversa dal kernel','Tabelle, catene, policy o regole differiscono','Confrontare runtime Docker, CrowdSec, IPSet e modifiche non applicate','Evitare di ottimizzare una policy diversa da quella attiva','Differenza non necessariamente errore: hook dinamici attesi','performance');
+    }
+    if(!empty($S['single_nic'])||(!empty($S['wan_if'])&&($S['wan_if']??'')===($S['lan_if']??'')))$add('Topologia','alto','LAN e WAN condividono un ingresso','Configurazione single NIC/bond','Verificare mappa ingressi, isolamento AP/VLAN e percorso VPN','Limitare bypass L2 e falsi positivi anti-spoofing','Non imporre blocchi RFC1918 sulla porta condivisa','setup');
+    if(!empty($S['dot_block'])||!empty($S['quic_block']))$add('DNS','medio','DoH su HTTPS non dimostrato bloccato','DoT/QUIC non equivalgono a blocco DoH TCP 443','Verificare resolver, client e log DNS; non bloccare HTTPS genericamente','Riduzione dei bypass senza interrompere navigazione e IoT','DoH può condividere endpoint legittimi','dnsaudit');
+    foreach(array_slice((array)($performance['findings']??[]),0,25) as $f){
+        if(!is_array($f))continue;
+        $add('Prestazioni',(string)($f['priority']??'medio'),(string)($f['title']??'Costo regole'),(string)($f['detail']??''),(string)($f['recommendation']??'Verificare contatori'), 'Possibile riduzione del costo; misurare prima/dopo',(string)($f['security_tradeoff']??'Non disabilitare protezioni senza verifica'),'performance');
+    }
+    foreach(array_slice((array)($observer['recommendations']??[]),0,25) as $f){
+        if(!is_array($f))continue;
+        $add('Osservazione','medio',(string)($f['title']??'Segnale osservato'),(string)($f['evidence']??''),(string)($f['action']??'Verificare il segnale'),'Miglioramento da misurare in una nuova sessione','Correlazione non dimostra causalità; campioni non necessariamente attuali','advisor');
+    }
+    return ['groups'=>$groups,'coverage'=>$coverage,'omitted'=>$omitted,'performance_available'=>($performance['ok']??false)===true,'observer_status'=>(string)($observer['status']??'non disponibile'),'draft_hash'=>hash('sha256',$draft)];
+}
+function iptm_genietto_full_audit_ui(string $draft,array $S):string{
+    // Explicit GET only; never run multiple expensive probes at every Advisor refresh.
+    $out='<section class="card" id="genietto-full-audit"><h3>Genietto · Audit completo delle regole</h3><p>Analisi statica, confronto con il kernel e riscontri delle osservazioni. Nessuna modifica automatica. Le proposte non dimostrabili sono consultive.</p><p><a class="btn g" href="?p=rulesaudit&amp;genietto_audit=1#genietto-full-audit">Esegui audit completo</a></p>';
+    if(($_GET['genietto_audit']??'')!=='1'||($_SESSION['role']??'viewer')!=='admin')return $out.'</section>';
+    $kernel=null;$v6=null;$perf=[];$obs=[];
+    try{[$rc,$raw]=priv('save');if($rc===0&&is_string($raw)&&strlen($raw)<=2097152)$kernel=$raw;}catch(Throwable $e){}
+    try{$perf=iptm_performance_snapshot('draft');}catch(Throwable $e){}
+    try{$j=iptm_view_probe('advisor',['status']);if(!empty($j['ok']))$obs=(array)($j['report']??[]);}catch(Throwable $e){}
+    // IPv6 is passed only through the dedicated, existing read-only source
+    // when available; absence is reported rather than inferred from IPv4.
+    try{[$rc,$raw]=priv('save6');if($rc===0&&is_string($raw)&&strlen($raw)<=2097152)$v6=$raw;}catch(Throwable $e){}
+    $r=iptm_genietto_full_audit($draft,$S,$kernel,$v6,$perf,$obs);
+    $out.='<h4>Copertura effettiva</h4>';
+    foreach($r['coverage'] as $source=>$c)$out.='<p><b>'.h($source).'</b>: '.(empty($c['available'])?'non disponibile / non verificato':h(implode(', ',array_map(fn($k,$v)=>$k.': '.$v,array_keys($c['tables']),$c['tables']))).' · modellate '.(int)$c['modeled'].'/'.(int)$c['seen'].' · non modellate '.(int)$c['skipped'].' · IPSet simbolici '.(int)$c['symbolic'].(!empty($c['limited'])?' · limite semantico raggiunto':'').(!empty($c['nat_limited'])?' · limite NAT raggiunto':'')).'</p>';
+    $out.='<p>Prestazioni: '.($r['performance_available']?'disponibili':'non verificate').' · osservazione: '.h($r['observer_status']).'. I limiti di analisi non equivalgono a esito positivo.</p>';
+    if($r['omitted'])$out.='<p class="msg warn">Ulteriori segnalazioni oltre il limite di visualizzazione: '.(int)$r['omitted'].'. Non considerate risolte.</p>';
+    foreach($r['groups'] as $group=>$items){
+        $out.='<details><summary><b>'.h($group).'</b> · '.count($items).' proposte consultive</summary>';
+        foreach($items as $f)$out.='<article><h4>'.h($f['title']).'</h4><p>Priorità: '.h($f['priority']).'</p><p><b>Motivazione:</b> '.h($f['evidence']).'</p><p><b>Modifica proposta:</b> '.h($f['proposal']).'</p><p><b>Risultato atteso:</b> '.h($f['expected']).'</p><p><b>Vincoli:</b> '.h($f['risk']).'</p><p><a href="?p='.h($f['route']).'">Verifica configurazione</a></p></article>';
+        $out.='</details>';
+    }
+    return $out.'<p>Le proposte dimostrabili selezionabili sono nel pannello successivo. Le modifiche di policy richiedono una scelta esplicita e un nuovo preflight.</p></section>'.iptm_genietto_review_ui($draft,$S);
+}
+
+/** Only predefined native options, not arbitrary commands, may become
+ * policy-changing suggestions. Explicit opt-in; no box is prechecked. */
+function iptm_genietto_review_catalog(array $S):array{
+    $catalog=[
+      'stateful'=>['flags'=>['spi','invalid','lockout_on'],'label'=>'Protezione stateful e continuità amministrativa','why'=>'Una o più guardie base non sono attive nelle impostazioni.','expected'=>'Filtraggio delle nuove connessioni e scarto degli stati INVALID con anti-lockout.','risk'=>'Verificare LAN, SSH, VPN e routing asimmetrico; può cambiare il verdetto.'],
+      'final_drop'=>['flags'=>['final_drop','lockout_on'],'label'=>'Scarto finale con accesso amministrativo','why'=>'Scarto finale o anti-lockout non attivo.','expected'=>'Traffico non autorizzato intercettato dalla policy finale.','risk'=>'Verificare tutti i servizi e una console di recupero.'],
+      'antispoof'=>['flags'=>['antispoof'],'label'=>'Controllo origine e ingresso','why'=>'Anti-spoofing non attivo nelle impostazioni.','expected'=>'Riduzione delle sorgenti incoerenti con le reti verificate.','risk'=>'Topologia single NIC, VPN e reti instradate: i controlli del generatore devono essere superati.'],
+      'ssh_limit'=>['flags'=>['ssh_limit'],'label'=>'Limitazione tentativi SSH','why'=>'Limite SSH non attivo nelle impostazioni.','expected'=>'Minore pressione da nuovi tentativi ripetuti.','risk'=>'Verificare porta, clienti amministrativi e supporto kernel.'],
+      'icmp_limit'=>['flags'=>['icmp_limit'],'label'=>'Limitazione ICMP','why'=>'Limite ICMP non attivo nelle impostazioni.','expected'=>'Contenimento di alcuni picchi mantenendo diagnostica.','risk'=>'Verificare PMTU, VPN e traffico legittimo; non equivale a bloccare ICMP.'],
+    ];
+    // Only offer options with known, explicitly disabled values. Missing
+    // settings are unknown, not an instruction to enable a protection.
+    foreach($catalog as $key=>&$r){
+        foreach($r['flags'] as $flag)if(!array_key_exists($flag,$S)||!in_array($S[$flag],[0,1,'0','1',false,true],true)){unset($catalog[$key]);continue 2;}
+        $r['flags']=array_values(array_filter($r['flags'],fn($flag)=>empty($S[$flag])));
+        if(!$r['flags'])unset($catalog[$key]);
+    }unset($r);
+    return $catalog;
+}
+function iptm_genietto_review_select(mixed $requested,array $S):array{
+    if(!is_array($requested)||!$requested||count($requested)>8)throw new RuntimeException('Selezione audit non valida.');
+    $catalog=iptm_genietto_review_catalog($S);$flags=[];$rows=[];
+    foreach($requested as $id){
+        if(!is_string($id)||!isset($catalog[$id]))throw new RuntimeException('Proposta non disponibile: ripeti audit.');
+        $rows[$id]=$catalog[$id];foreach($catalog[$id]['flags'] as $f)$flags[$f]=true;
+    }
+    return ['flags'=>array_keys($flags),'rows'=>$rows];
+}
+/** Reject unrelated normalization and never turn off existing protections. */
+function iptm_genietto_review_validate(array $before,array $after,array $selected):bool{
+    $catalog=iptm_health_policy_catalog();
+    foreach($catalog as $k=>$_){
+        if(!empty($before[$k])&&empty($after[$k]))return false;
+        if(!empty($after[$k])!==in_array($k,$selected,true))return false;
+        unset($before[$k],$after[$k]);
+    }
+    return $before===$after;
+}
+function iptm_genietto_review_diff(string $before,string $after):array{
+    try{$a=iptm46_index($before);$b=iptm46_index($after);}catch(Throwable $e){return ['available'=>false];}
+    $rows=[];$changed=0;$omitted=0;
+    foreach(array_unique(array_merge(array_keys($a),array_keys($b))) as $t){
+        foreach(array_unique(array_merge(array_keys($a[$t]??[]),array_keys($b[$t]??[]))) as $c){
+            $x=$a[$t][$c]??null;$y=$b[$t][$c]??null;if($x===$y)continue;
+            $changed++;$old=array_count_values($x['rules']??[]);$new=array_count_values($y['rules']??[]);
+            $removed=[];$added=[];$nr=0;$na=0;
+            foreach($old as $rule=>$n){$d=max(0,$n-($new[$rule]??0));$nr+=$d;if($d&&count($removed)<12)$removed[]=['rule'=>$rule,'count'=>$d];}
+            foreach($new as $rule=>$n){$d=max(0,$n-($old[$rule]??0));$na+=$d;if($d&&count($added)<12)$added[]=['rule'=>$rule,'count'=>$d];}
+            if(count($rows)>=40){$omitted++;continue;}
+            $rows[]=['table'=>$t,'chain'=>$c,'old_policy'=>$x['policy']??'assente','new_policy'=>$y['policy']??'assente','removed'=>$removed,'added'=>$added,'nr'=>$nr,'na'=>$na,'order_only'=>$nr===0&&$na===0&&($x['rules']??[])!==($y['rules']??[])];
+        }
+    }
+    return ['available'=>true,'changed'=>$changed,'omitted'=>$omitted,'rows'=>$rows];
+}
+function iptm_genietto_review_ui(string $draft,array $S):string{
+    $rows=iptm_genietto_review_catalog($S);if(!$rows)return '<p>Nessuna delle opzioni native di protezione qui verificabili risulta esplicitamente disattivata.</p>';
+    $out='<section class="card" id="genietto-review"><h3>Proposte che modificano la policy · scelta amministrativa</h3><p>Non sono preselezionate. Le opzioni sono quelle native di IPTM; il generatore e il preflight possono rifiutarle. Esamina la bozza prima del trial.</p>';
+    $out.='<form method="post">'.fh('p=health').'<input type="hidden" name="action" value="health_policy_preview"><input type="hidden" name="preset" value="genietto-review"><input type="hidden" name="semantic_sha" value="'.h(hash('sha256',$draft)).'"><input type="hidden" name="settings_sha" value="'.h(hash('sha256',serialize($S))).'">';
+    foreach($rows as $id=>$r)$out.='<article><p><label><input type="checkbox" name="review_groups[]" value="'.h($id).'"> <b>'.h($r['label']).'</b></label></p><p><b>Motivazione:</b> '.h($r['why']).'<br><b>Risultato atteso:</b> '.h($r['expected']).'<br><b>Vincoli:</b> '.h($r['risk']).'<br>Opzioni: '.h(implode(', ',$r['flags'])).'</p></article>';
+    return $out.'<button class="g" type="submit">Verifica le modifiche selezionate</button></form></section>';
+}
+function iptm_genietto_review_diff_ui(array $diff):string{
+    if(empty($diff['available']))return '<p>Diff non disponibile: preflight bloccato.</p>';
+    $out='<details open><summary>Differenze di policy · '.(int)$diff['changed'].' catene</summary>';
+    foreach($diff['rows'] as $r){
+        $out.='<h4>'.h($r['table'].'/'.$r['chain']).'</h4><p>Policy: '.h($r['old_policy']).' → '.h($r['new_policy']).' · rimozioni '.(int)$r['nr'].' · aggiunte '.(int)$r['na'].(!empty($r['order_only'])?' · ordine modificato':'').'</p>';
+        foreach($r['removed'] as $x)$out.='<p>− '.h((string)$x['count']).' × <code>'.h($x['rule']).'</code></p>';
+        foreach($r['added'] as $x)$out.='<p>+ '.h((string)$x['count']).' × <code>'.h($x['rule']).'</code></p>';
+        if(count($r['removed'])< $r['nr']||count($r['added'])< $r['na'])$out.='<p>Riepilogo limitato: consultare il dettaglio della bozza.</p>';
+    }
+    return $out.($diff['omitted']?'<p>Altre catene non mostrate: '.(int)$diff['omitted'].'</p>':'').'</details>';
 }
