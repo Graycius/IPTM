@@ -1,0 +1,112 @@
+name: IPTM 7.0.33 candidate verification
+on:
+  push:
+    branches: [release/iptm-7.0.33-genietto]
+    paths:
+      - 'security/prepare_genietto_7033.py'
+      - 'security/test_genietto_7033.py'
+      - '.github/workflows/iptm-7033-genietto.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: iptm-7033-candidate
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Materialize candidate from manifest-verified sources
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json;print(json.load(open("native-manifest.json"))["version"])')
+          if [ "$version" = 7.0.32 ]; then
+            python3 -B security/prepare_genietto_7033.py
+          elif [ "$version" != 7.0.33 ]; then
+            exit 1
+          fi
+      - name: Dependencies for isolated regression tests
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends age php-cli iproute2 iptables iputils-ping util-linux
+      - name: Integrity and syntax of native release
+        run: |
+          set -euo pipefail
+          python3 -B tools/check_repository.py --lint
+          python3 -B security/test_genietto_7033.py
+          python3 -B security/test_native_genietto.py
+          python3 -B security/test_advisor_resume_7029.py
+          python3 -B security/test_genietto_common.py
+          python3 -B security/test_genietto_broker.py
+          python3 -B security/test_genietto_assurance.py
+      - name: Verify unchanged firewall and service policy implementation
+        run: |
+          python3 - <<'PY'
+          import json,pathlib,re,subprocess
+          base='e5f4d5b9cbee25929d9f7c30d57fa4be5c46d359'
+          m=json.loads(pathlib.Path('native-manifest.json').read_text())
+          old=json.loads(subprocess.check_output(['git','show',base+':native-manifest.json']))
+          assert m['version']=='7.0.33' and set(m['sha256'])==set(old['sha256'])
+          allowed={'CHANGELOG.md','extensions/operator_insights.py','actions/diagnostics.php','modules/32_diagnostics_pages.php'}
+          for name in set(m['sha256'])-allowed:
+              original=subprocess.check_output(['git','show',base+':'+name])
+              new=pathlib.Path(name).read_bytes()
+              if name.endswith(('.py','.php','.js','.css','.md','.txt')) or name=='runtime/iptm-helper':
+                  original=re.sub(rb'(?<![0-9.])7\.0\.32(?![0-9])',b'7.0.33',original)
+              assert original==new,name
+          PY
+      - name: Recovered nonprivileged regression tests
+        run: |
+          set -euo pipefail
+          for test in tests/*_test.py; do
+            if [ "$test" = tests/rc37_qos_companions_test.py ]; then continue; fi
+            python3 -B "$test"
+          done
+          for test in tests/*_test.php; do php "$test"; done
+      - name: Backup ownership and isolated kernel rollback labs
+        run: |
+          set -euo pipefail
+          sudo -n python3 -B tests/portable_backup_test.py
+          sudo -n python3 -B tests/rc37_qos_companions_test.py
+          for test in kernel_syntax kernel_traffic pbr6_kernel_lab proxyarp_kernel_lab; do
+            bash "tests/$test.sh"
+          done
+      - name: Build native update and complete setup
+        run: |
+          set -euo pipefail
+          python3 -B security/build_native_7033.py /tmp/iptm7033
+          python3 -B installer/build_setup_7033.py --out /tmp/iptm7033 --ci-root-tests
+      - name: Validate direct cumulative update with 7.0.29 parser
+        run: |
+          set -euo pipefail
+          mkdir /tmp/parser7029
+          for name in native_update.py command_transport.py; do
+            git show "v7.0.29:extensions/$name" > "/tmp/parser7029/$name"
+          done
+          cd /tmp/parser7029
+          zip=/tmp/iptm7033/IPTM_7.0.33_UPDATE_ATOM_N450.zip
+          digest=$(sha256sum "$zip" | cut -d' ' -f1)
+          python3 -B -c 'import sys;from pathlib import Path;from native_update import parse_package;v,d=parse_package(Path(sys.argv[1]),sys.argv[2]);assert v=="7.0.33" and len(d)==129' "$zip" "$digest"
+          cd /tmp/iptm7033
+          cp IPTM_7.0.33_UPDATE_ATOM_N450.zip IPTM_7.0.33_UPDATE_DA_7.0.29_ATOM_N450.zip
+          sha256sum IPTM_7.0.33_UPDATE_DA_7.0.29_ATOM_N450.zip > IPTM_7.0.33_UPDATE_DA_7.0.29_ATOM_N450.zip.sha256
+          sha256sum -c ./*.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: IPTM-7.0.33-tested-candidate
+          path: /tmp/iptm7033/*
+          if-no-files-found: error
+      - name: Commit verified source candidate to its own branch
+        if: github.ref == 'refs/heads/release/iptm-7.0.33-genietto'
+        run: |
+          set -euo pipefail
+          git add -u
+          git add installer/build_setup_7033.py security/build_native_7033.py
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Materialize tested IPTM 7.0.33 Genietto candidate'
+            git push origin HEAD:refs/heads/release/iptm-7.0.33-genietto
+          fi
