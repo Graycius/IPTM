@@ -64,7 +64,7 @@ s=once(s,"def bind(_mg_context316):\n",'''def bind(_mg_context316):
 s=once(s,"            if _mg_context316.retry_allowed(a):\n","            if _mg_context316.manual_priority_v4410(a['id']):return\n            if _mg_context316.retry_allowed(a):\n")
 s=once(s,"                    _mg_context316.scan(a)\n","                    _mg_context316.scan(a)\n                if _mg_context316.manual_priority_v4410(a['id']):return\n")
 s=once(s,"                        _mg_context316.scan(fresh, av_retry=True)\n","                        _mg_context316.scan(fresh, av_retry=True)\n                if _mg_context316.manual_priority_v4410(a['id']):return\n")
-s=once(s,"                    _mg_context316.scan_extra(fresh)\n","                    _mg_context316.scan_extra(fresh)\n                if _mg_context316.manual_priority_v4410(a['id']):return\n")
+s=once(s,"                    _mg_context316.perf_add(extra_deferred=1)\n","                    _mg_context316.perf_add(extra_deferred=1)\n                if _mg_context316.manual_priority_v4410(a['id']):return\n")
 # Publish priority before scheduling any new scan. Clear it when paused,
 # even if an old task is still being drained.
 s=once(s,"                if not paused:\n                    with _mg_context316.IDLE_DIRTY_LOCK:",
