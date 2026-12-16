@@ -132,6 +132,13 @@ function pg_advisor(): void {
     if(!$memoryBusy&&$memoryToken!==''&&empty($memory['saved'])){iptm_view_form('advisor','advisor_manage',['advisor_op'=>'native-memory','memory_action'=>'save','memory_token'=>$memoryToken]);iptm_view_submit('Memorizza risultati');}
     elseif(!empty($memory['saved']))echo '<p>Risultati già memorizzati.</p>';
     if(!$memoryBusy&&!empty($memory['sessions'])){iptm_view_form('advisor','advisor_manage',['advisor_op'=>'native-memory','memory_action'=>'reset']);echo '<label><input type="checkbox" name="confirm" value="1" required> Confermo azzeramento della memoria Genietto.</label>';iptm_view_submit('Azzera memoria','d');}echo '</details>';
+    if(!empty($memory['comparison'])){
+        $comparisonLabels=['dns_conntrack'=>'DNS e Conntrack','resource_joint'=>'Memoria e Conntrack','qos_flow'=>'QoS e flussi','dns_persistent'=>'DNS persistente','flow_shift'=>'Profilo connessioni'];
+        $comparisonStates=['unchanged'=>'Esito invariato','improved'=>'Condizione non più rilevata','worsened'=>'Condizione ora rilevata'];
+        echo '<details><summary>Confronto con ultima sessione salvata precedente</summary><p>Solo ambiti con evidenze sufficienti in entrambi i rapporti. Differenze di carico, durata o configurazione possono spiegare il risultato; non è una prova di efficacia dell’intervento.</p>';
+        $rows=[];foreach($memory['comparison'] as $key=>$value)$rows[]=[$comparisonLabels[$key]??$key,$comparisonStates[$value]??'Non confrontabile'];
+        iptm_view_table(['Condizione','Confronto'],$rows,'Confronto osservazioni');echo '</details>';
+    }
     $proposals=iptm_view_rows($r['recommendations']??[]);usort($proposals,static fn($x,$y)=>(['alta'=>0,'media'=>1,'bassa'=>2][$x['confidence']??'']??3)<=>(['alta'=>0,'media'=>1,'bassa'=>2][$y['confidence']??'']??3));
     foreach($proposals as $item){
         echo '<article class="card"><h3>'.h($item['title']??'').'</h3><p>Confidenza dell’evidenza (non gravità): '.h($item['confidence']??'').'</p><p><strong>Evidenza:</strong> '.h($item['evidence']??'').'</p><p><strong>Proposta:</strong> '.h($item['action']??'').'</p>';

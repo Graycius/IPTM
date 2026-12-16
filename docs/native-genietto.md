@@ -3,3 +3,6 @@ Analisi locale in sola lettura: profilo incrementale del volume delle connession
 
 ## Memoria esplicita e feedback
 Dopo un rapporto concluso, Memorizza risultati conserva solo esiti delle cinque correlazioni; i pulsanti Utile/Non utile salvano e aggiornano una valutazione per sessione e diagnosi. Non sono etichette di verità tecnica, non cambiano la confidenza o autorizzazioni. Il confronto esclude la sessione corrente e campioni insufficienti. Massimo 32 sessioni, scadenza logica 90 giorni, azzeramento dalla UI. Nessun IP/MAC o log memorizzato. Il token lega l'azione al rapporto concluso; scritture protette dal lock esistente.
+
+## Previsione e confronto
+Previsione condizionale su sei campioni consecutivi, con mediana delle pendenze e direzione coerente, orizzonte massimo 30 min per soglie memoria/conntrack; dati assenti, gap e cambio capacità invalidano il confronto relativo. Profilo per massimo 48 MAC osservati durante una sessione, senza attribuzione certa a IoT o persistenza MAC nella memoria storica. Confronto delle condizioni binarie con ultima sessione salvata prima dell'inizio della corrente: non prova causalità o efficacia. Le proposte restano di sola lettura.

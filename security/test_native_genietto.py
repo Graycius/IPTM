@@ -99,4 +99,33 @@ class Memory(unittest.TestCase):
         r=self.report();r['native_intelligence']['signals']['dns_conntrack']['valid']=0
         self.assertNotIn('dns_conntrack',a.native_memory_outcomes(r))
 
+class Advanced(unittest.TestCase):
+    def test_forecast(self):
+        r={'areas':['resources']}
+        for i in range(6):a.native_trend(r,dict(available_mb=400-i*20,conntrack_count=500+i*40,conntrack_max=1000),100+i*60)
+        self.assertEqual(r['native_trend']['memory']['forecast_minutes'],3)
+        self.assertEqual(r['native_trend']['conntrack']['forecast_minutes'],2)
+        a.native_trend(r,{},600)
+        self.assertFalse(a.native_extra_recommendations(r))
+    def test_trend_gap_and_capacity(self):
+        r={'areas':['resources']}
+        for i in range(5):a.native_trend(r,dict(available_mb=400-i*20,conntrack_count=500+i*40,conntrack_max=1000),100+i*60)
+        a.native_trend(r,dict(available_mb=300,conntrack_count=700,conntrack_max=2000),600)
+        self.assertFalse(a.native_extra_recommendations(r))
+    def test_device_learning(self):
+        r={'areas':['iot']};mac='00:11:22:33:44:55'
+        for i in range(1,14):
+            r['samples']=i;a.native_device_sample(r,{'devices':{mac:{'flows':2 if i<=10 else 30}}})
+        self.assertEqual(len(a.native_extra_recommendations(r)),1)
+        self.assertEqual(r['native_devices'][mac]['mean'],2)
+        r['samples']=14
+        self.assertFalse(a.native_extra_recommendations(r))
+    def test_comparison(self):
+        old=Memory().report();doc=a.native_memory_record({},old,dict(action='save',token=a.native_memory_token(old)),300)
+        new={'status':'complete','started':400,'updated':500,'areas':['dns','resources']}
+        for _ in range(6):a.native_sample(new,dict(available_mb=700,conntrack_count=100,conntrack_max=1000),(100,0,10,0))
+        rows=a.native_memory_rows(doc,500)
+        self.assertEqual(a.native_compare_sessions(rows,new)['dns_conntrack'],'improved')
+        self.assertEqual(a.native_compare_sessions(rows,old),{})
+
 if __name__=='__main__':unittest.main(verbosity=2)

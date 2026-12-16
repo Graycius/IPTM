@@ -954,6 +954,80 @@ NATIVE_MEMORY_LIMIT=32
 NATIVE_MEMORY_TTL=90*86400
 
 
+def native_trend(report, metrics, stamp):
+    """Short-range extrapolation, not a probability or guaranteed forecast."""
+    if 'resources' not in report.get('areas',[]):return
+    state=report.setdefault('native_trend',{})
+    cap=metrics.get('conntrack_max');ct=metrics.get('conntrack_count');mem=metrics.get('available_mb')
+    def valid(x):return type(x) in (int,float) and math.isfinite(x) and 0<=x<=10**9
+    for key,value,threshold,direction,minimum in (
+        ('memory',mem,256,-1,2),('conntrack',100*ct/cap if valid(ct) and valid(cap) and cap>0 and ct<=cap else None,75,1,0.5)):
+        row=state.setdefault(key,{'points':[]})
+        row.pop('forecast_minutes',None)
+        points=row['points']
+        if not valid(value) or not valid(stamp):
+            row['points']=[];continue
+        if points and (not 0<stamp-points[-1][0]<=180 or (key=='conntrack' and row.get('capacity')!=cap)):
+            points=[]
+        if key=='conntrack':row['capacity']=cap
+        points=(points+[[stamp,value]])[-6:];row['points']=points
+        if len(points)<6:continue
+        slopes=[direction*(b[1]-a[1])*60/(b[0]-a[0]) for a,b in zip(points,points[1:])]
+        if min(slopes)<minimum:continue
+        slope=sorted(slopes)[2];distance=direction*(threshold-value)
+        if distance<=0:continue
+        minutes=distance/slope
+        if 0<minutes<=30:row['forecast_minutes']=max(1,math.ceil(minutes))
+
+
+def native_device_sample(report,sample):
+    """Learn per-neighbour snapshot volume; absence never means offline."""
+    if 'iot' not in report.get('areas',[]):return
+    index=report.get('samples',0);profiles=report.setdefault('native_devices',{})
+    for mac,row in sample.get('devices',{}).items():
+        if not re.fullmatch(r'(?:[a-f0-9]{2}:){5}[a-f0-9]{2}',mac):continue
+        n=row.get('flows')
+        if type(n)!=int or not 1<=n<=3500:continue
+        if mac not in profiles and len(profiles)>=48:continue
+        v=profiles.setdefault(mac,dict(n=0,mean=0.,var=0.,streak=0,last=-1,peak=0))
+        if v['last']==index:continue
+        if v['last']!=index-1:v['streak']=0
+        v['last']=index
+        delta=n-v['mean']
+        if v['n']>=10 and delta>max(5,4*math.sqrt(max(0,v['var']))):
+            v['streak']+=1;v['peak']=max(v['peak'],v['streak'])
+        else:
+            v['streak']=0;alpha=1/(v['n']+1) if v['n']<20 else .05
+            v.update(n=min(v['n']+1,10**9),mean=v['mean']+alpha*delta,var=(1-alpha)*(v['var']+alpha*delta*delta))
+
+
+def native_extra_recommendations(report):
+    result=[]
+    def add(area,title,evidence,action,route):
+        result.append(dict(area=area,confidence='bassa',title=title,evidence=evidence,action=action,route=route))
+    if 'resources' in report.get('areas',[]):
+        for key,label,route in (('memory','Memoria disponibile','health'),('conntrack','Conntrack','conns')):
+            minutes=report.get('native_trend',{}).get(key,{}).get('forecast_minutes')
+            if type(minutes)==int and 1<=minutes<=30:
+                add('resources',label+' — soglia in avvicinamento',f'Proiezione condizionale: circa {minutes} min, se la tendenza continua (6 campioni).','Controllare i servizi e ripetere la misura. Non modificare automaticamente limiti o regole.',route)
+    if 'iot' in report.get('areas',[]):
+        index=report.get('samples',0)
+        devices=[mac for mac,row in report.get('native_devices',{}).items() if row['last']==index and row['streak']>=3]
+        if devices:add('iot','Variazione persistente del profilo dispositivi locali',f'{len(devices)} associazioni MAC con almeno tre campioni consecutivi sopra il profilo appreso.','Verificare i dispositivi nella pagina IoT; aggiornamenti, DHCP e variazioni legittime sono possibili. Nessun blocco automatico.','zones')
+    return result
+
+
+def native_compare_sessions(rows,report):
+    """Compare with most recent saved prior session; no causal claim."""
+    token=native_memory_token(report);started=report.get('started')
+    if not token or type(started)!=int:return {}
+    prior=[row for row in rows if row['token']!=token and row['stamp']<=started]
+    if not prior:return {}
+    old=max(prior,key=lambda row:row['stamp'])['outcomes'];new=native_memory_outcomes(report)
+    return {key:('unchanged' if old[key]==new[key] else 'improved' if new[key]=='not_observed' else 'worsened')
+            for key in NATIVE_MEMORY_KEYS if key in old and key in new}
+
+
 def native_memory_rows(doc,now=None):
     """Bounded, typed local history. No network identifiers, free text or commands."""
     now=int(time.time()) if now is None else now
@@ -1086,7 +1160,7 @@ def arecommend(report):
     if report.get('qos_backlog_samples',0)>=3:add('qos','bassa','Code persistenti rilevate','Backlog non nullo in almeno tre campioni tc.','Controllare CAKE, latenza e rate effettivi prima di ricalibrare.','qos')
     if report.get('blacklist_events',0):add('firewall','alta','Traffico bloccato da liste IP',str(report['blacklist_events'])+' log osservati; conteggio limitato dal rate limit.','Solo informazione: blacklist e GeoIP non modificabili dall’Advisor.','security')
     if report.get('ids_alerts',0):add('ids','bassa','Alert Suricata presenti',str(report['ids_alerts'])+' alert nei campioni EVE periodici (copertura non completa)','Correlare con i log di CrowdSec e il traffico; non trasformare alert isolati in blocchi.','operations')
-    correlated=native_correlations(report)
+    correlated=native_correlations(report)+native_extra_recommendations(report)
     return sorted(correlated+rec,key=lambda x:{'alta':0,'media':1,'bassa':2}.get(x['confidence'],3))[:24]
 
 
@@ -1160,6 +1234,7 @@ def observed_nat_and_devices(raw,mapping):
 
 def accumulate_devices(report,sample):
     report['nat_observed']=sample['nat_observed'];report['snat_observed']=sample['snat_observed'];report['nat_sample_flows']=sample['parsed'];report['nat_sample_at']=int(time.time())
+    native_device_sample(report,sample)
     profiles=report.setdefault('device_profiles',{})
     for mac,row in sample['devices'].items():
         if mac not in profiles and len(profiles)>=48:continue
@@ -1275,6 +1350,9 @@ def observe():
     remaining=resume_remaining(r)
     if r.get('status')!='queued' or remaining<=0:raise ValueError('Checkpoint osservazione non valido')
     r['status']='running';asave('report.json',r)
+    # A reboot or manual resume cannot establish continuity of resource trends.
+    r.pop('native_trend',None)
+    for row in r.get('native_devices',{}).values():row['streak']=0
     base=r['observed_seconds'];segment_start=time.monotonic()
     deadline=segment_start+remaining;last=int(time.time())-1;eve_last=int(time.time()) if r.get('resumes',0) else r['started']
     valid,mean,m2=r.get('flow_statistics',[0,0.0,0.0])
@@ -1357,6 +1435,7 @@ def observe():
                 try:r=isolated_sample(payload);r['isolated_samples']=r.get('isolated_samples',0)+1
                 except (OSError,ValueError,subprocess.SubprocessError):r['partial_samples']+=1;r['isolated_unavailable']=r.get('isolated_unavailable',0)+1
             native_sample(r,m,native_flow,native_backlog)
+            native_trend(r,m,time.monotonic())
             r['blacklist_events']=sum(n for k,n in r['blocks'].items() if k.startswith('blacklist|'))
             checkpoint();r['updated']=int(time.time());r['recommendations']=arecommend(r);asave('report.json',r)
             time.sleep(max(0,min(60,deadline-time.monotonic())))
@@ -1971,7 +2050,7 @@ def _advisor_main(op):
         memory_rows=native_memory_rows(aload('native-memory.json'))
         token=native_memory_token(r)
         memory_current=next((x for x in memory_rows if x['token']==token),{})
-        summary=preview_summary(c,r);return {'ok':True,'native_memory':{'sessions':len(memory_rows),'history':native_memory_summary([x for x in memory_rows if x['token']!=token]),'token':token if native_memory_outcomes(r) else '', 'saved':bool(memory_current),'feedback':memory_current.get('feedback',{})},'config':c,'report':r,'coverage':advisor_coverage(r),'ai':a,'simulation':aload('simulation.json'),'download':download,'download_active':download_active,'upload':browser_upload_status(),'preview':summary,'preview_digest':preview_digest(c,summary),'test_digest':preview_digest(c,preview_summary(c,r,True)),'keys':sorted(k for k in aload('keys.json') if k in PROVIDERS),'custom_key_present':bool(custom_key(c)),'config_backup_at':aload('config-backup.json').get('created',0),'hardware':metrics(),'ollama_installed':bool(shutil.which('ollama')),'llama_installed':bool(shutil.which('llama-server')),'local':dict(local_inventory(),active=aactive(LOCAL_UNIT),state=aload('local-state.json'),bundled=bundled_runtime_info())}
+        summary=preview_summary(c,r);return {'ok':True,'native_memory':{'sessions':len(memory_rows),'history':native_memory_summary([x for x in memory_rows if x['token']!=token]),'comparison':native_compare_sessions(memory_rows,r),'token':token if native_memory_outcomes(r) else '', 'saved':bool(memory_current),'feedback':memory_current.get('feedback',{})},'config':c,'report':r,'coverage':advisor_coverage(r),'ai':a,'simulation':aload('simulation.json'),'download':download,'download_active':download_active,'upload':browser_upload_status(),'preview':summary,'preview_digest':preview_digest(c,summary),'test_digest':preview_digest(c,preview_summary(c,r,True)),'keys':sorted(k for k in aload('keys.json') if k in PROVIDERS),'custom_key_present':bool(custom_key(c)),'config_backup_at':aload('config-backup.json').get('created',0),'hardware':metrics(),'ollama_installed':bool(shutil.which('ollama')),'llama_installed':bool(shutil.which('llama-server')),'local':dict(local_inventory(),active=aactive(LOCAL_UNIT),state=aload('local-state.json'),bundled=bundled_runtime_info())}
     with domain_lock(ADIR/'control.lock',nonblocking=True):
         if op=='boot-resume':
             if arequest()!={}:raise ValueError('Richiesta boot non valida')
