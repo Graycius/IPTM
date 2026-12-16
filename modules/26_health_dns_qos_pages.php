@@ -110,6 +110,8 @@ curl -k -I https://IP_DIETPI:8489/admin/</pre><p>Un esito locale positivo non pr
 
 function iptm_health_policy_catalog(): array {
     return [
+        'semantic_wg_input4'=>['Compatta autorizzazioni locali VPN','basso','Solo copertura statica; contatori per regola cambiano',false],
+        'semantic_wg_forward4'=>['Compatta inoltro VPN','basso','Solo copertura statica; guardie iniziali invariate',false],
         'spi' => ['Firewall stateful SPI', 'alto', 'DROP INPUT/FORWARD; richiede accesso LAN verificabile', true],
         'antispoof' => ['Anti-spoofing origine/ingresso', 'alto', 'Verifica loopback, ingressi e rotte alternative; non autentica i dispositivi sullo stesso segmento' , true],
         'invalid' => ['Scarta pacchetti INVALID', 'medio', 'Attenzione a VPN e traffico asimmetrico', true],
@@ -142,7 +144,7 @@ function iptm_health_policy_candidate(array $original, array $selected): array {
     foreach ($selected as $key) if (empty($candidate[$key])) $blocked[]=$key;
     return [$candidate,$notes,$blocked];
 }
-function iptm_health_policy_preview(array $original, array $selected, string $originalDraft): array {
+function iptm_health_policy_preview(array $original, array $selected, string $originalDraft, bool $genietto=false): array {
     [$candidate,$notes,$blocked]=iptm_health_policy_candidate($original,$selected);
     $errors=[];
     if (empty($original['lan_nets']) && (!empty($candidate['spi']) || !empty($candidate['final_drop'])))
@@ -154,6 +156,12 @@ function iptm_health_policy_preview(array $original, array $selected, string $or
         $errors[]='Reti amministrative non univoche: definiscile in Sicurezza prima del preflight.';
     $model=parse_rules($originalDraft);
     $warnings=regen($model,$candidate); $txt=ser($model);
+    if($genietto){
+        $a=$original;$b=$candidate;
+        foreach(iptm_semantic_grant_flags() as $flag=>$_){unset($a[$flag],$b[$flag]);}
+        if($a!==$b||!iptm_genietto_semantic_verify($originalDraft,$txt,$selected))
+            $errors[]='Genietto: rigenerazione non equivalente alla sola rimozione verificata. Riallinea la bozza o ripeti analisi; nessuna modifica.';
+    }
     if (strlen($txt)>2097152 || trim($txt)==='') $errors[]='Bozza di regole non valida o troppo grande.';
     $unsafe=iptm_reject_unsafe_rules($txt); if ($unsafe!=='') $errors[]=$unsafe;
     if (!$errors) {
@@ -238,7 +246,7 @@ function pg_health_policy(): void {
         if (!$ro) echo '<form method=post>'.fh('p=health').'<input type=hidden name=action value=health_policy_revert><button class=s>Archivia la prova conclusa e ripristina la bozza se ancora intatta</button></form>';
     }
     if (!empty($pd)) {echo '<div class="msg warn">Altra transazione firewall già aperta: completa o ripristina la modifica prima di usare questo modulo.</div></section>';return;}
-    $selected=is_array($preview) && isset($preview['selected']) && is_array($preview['selected']) ? $preview['selected'] : array_keys(array_filter($cat,fn($r)=>!empty($r[3])));
+    $selected=is_array($preview) && isset($preview['selected']) && is_array($preview['selected']) ? $preview['selected'] : array_keys(array_filter($cat,fn($r,$k)=>!empty($r[3])||(isset(iptm_semantic_grant_flags()[$k])&&!empty($S[$k])),ARRAY_FILTER_USE_BOTH));
     if (!$ro) {
         echo '<form method=post id="iptm-health-policy-form">'.fh('p=health').'<input type=hidden name=action value=health_policy_preview>';
         echo '<div class="ops"><button type=submit class=s name=preset value=restrictive>Profilo restrittivo · verifica</button><button type=submit class=s name=preset value=current>Impostazioni correnti · verifica</button></div>';
@@ -253,6 +261,7 @@ function pg_health_policy(): void {
     } else echo '<p class=mut>La modifica della policy richiede un account amministratore.</p>';
     if (is_array($preview) && $marker===null) {
         echo '<div class="card" data-iptm-layout="ui-c53ea1da23"><h3>Risultato preflight della proposta</h3>';
+        if(($preview['genietto']??false)===true)echo '<p>Bozza Genietto: verifica limitata alla rimozione delle autorizzazioni semanticamente coperte. Nessuna modifica delle altre opzioni; trial e conferma restano espliciti.</p>';
         foreach ((array)($preview['errors']??[]) as $e) echo '<p class="msg err">'.h($e).'</p>';
         foreach (array_slice((array)($preview['warnings']??[]),0,12) as $e) echo '<p class="mut">⚠ '.h($e).'</p>';
         if (empty($preview['errors'])) {

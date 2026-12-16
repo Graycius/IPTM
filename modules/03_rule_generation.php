@@ -4,7 +4,7 @@
 //   # >>> IPTM:<id> ...   /   # <<< IPTM:<id>
 // dentro rules.v4. Il resto del file (le tue regole) non viene toccato.
 function S_def(): array {
-    return ['inactive_ifs'=>'', 'inactive_nets'=>'', 'tuya_bindings'=>[], 'iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'time_gate4'=>'', 'time_gate_local4'=>'', 'wg_egress4'=>'', 'wg_egress6'=>'', 'wg_profiles4' => '', 'wg_cloud4'=>'', 'docker_published4'=>'inherit', 'docker_extra_bridges4'=>'', 'docker_dns_guard4'=>0, 'wg_profiles_enabled' => 0, 'wg_profiles_direct' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'nat11'=>'', 'nat11_hairpin'=>0, 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
+    return ['semantic_wg_input4'=>0,'semantic_wg_forward4'=>0,'inactive_ifs'=>'', 'inactive_nets'=>'', 'tuya_bindings'=>[], 'iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'time_gate4'=>'', 'time_gate_local4'=>'', 'wg_egress4'=>'', 'wg_egress6'=>'', 'wg_profiles4' => '', 'wg_cloud4'=>'', 'docker_published4'=>'inherit', 'docker_extra_bridges4'=>'', 'docker_dns_guard4'=>0, 'wg_profiles_enabled' => 0, 'wg_profiles_direct' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'nat11'=>'', 'nat11_hairpin'=>0, 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
         'spi' => 0, 'antispoof' => 0, 'antispoof_mc' => 0, 'spoof_on' => 0, 'spoof_if' => '', 'spoof_nets' => '', 'invalid' => 0, 'blockping' => 0, 'ident' => 0, 'multicast' => 0,
         'icmp_limit' => 0, 'icmp_echo_rate' => '2/sec', 'icmp_echo_burst' => 5, 'icmp_other_rate' => '5/sec', 'icmp_other_burst' => 10, 'igmp_accept' => 0,
         'lan_tcp_accept' => 0, 'docker_accept' => 0, 'docker_nets' => '172.16.0.0/12', 'bcast_accept' => 0, 'dhcp_accept' => 1, 'coap_accept' => 0, 'lan_out_fwd' => 0, 'cs_set_match' => 0,
@@ -1275,7 +1275,10 @@ function iptm_wg_direct_grants4(array $S): array {
         [$iface,$net,$local]=iptm_wg_discovery_lan($S,$p);
         $grants['INPUT'][]="-A INPUT -i $iface -s $net -d $local/32 -p udp --dport 62090:62097 -m conntrack --ctstate NEW -j ACCEPT";
     }
-    $grants['INPUT']=array_values(array_unique($grants['INPUT']));return $grants;
+    $grants['INPUT']=array_values(array_unique($grants['INPUT']));
+    foreach(['semantic_wg_input4'=>'INPUT','semantic_wg_forward4'=>'FORWARD'] as $flag=>$chain)
+        if(($S[$flag]??0)===1)$grants[$chain]=iptm_semantic_grant_plan($grants[$chain],$chain)['rules'];
+    return $grants;
 }
 /** Discovery is a separate, explicit grant for one directly connected private LAN.
  * Do not interpret existing local UDP ports as permission to proxy discovery. */

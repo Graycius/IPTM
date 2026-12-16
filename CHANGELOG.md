@@ -1,3 +1,8 @@
+## 7.0.35 — Genietto, ridondanze semantiche supervisionate
+
+- Analisi di inclusione conservativa delle autorizzazioni IPv4 WireGuard generate; preselezione delle opzioni dimostrabili, bozza verificata, trial e rollback espliciti. Nessuna applicazione autonoma.
+- Rifiuto di differenze estranee alla sola eliminazione provata; hash della bozza candidata verificato nuovamente prima del trial.
+
 ## 7.0.34 — Genietto Core 1.1.0
 
 - Priorità consultiva delle evidenze ricorrenti, solo da memoria locale già salvata. Confidenza, firewall, QoS e DNS invariati.
