@@ -11,11 +11,13 @@ import pathlib
 import sys
 import tempfile
 import zipfile
+from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "extensions"),
                 str(ROOT / "mailguard/4.4.11")]
-from genietto.runtime_adapters import iptm_comparison, mailguard_account_review
+from genietto.runtime_adapters import iptm_comparison, mailguard_account_review, ComparisonSession
+from genietto.advisory_checkpoint import AdvisoryCheckpoint
 import operator_insights as iptm
 import test_spam_4411 as mg_fixture
 
@@ -67,7 +69,28 @@ def iptm_tests():
         pass
     else:
         raise AssertionError("bounded scenarios")
-    print("IPTM actual simulator: unchanged sample, regression, opaque IPSet and bounded sanitized output")
+    # Exact same advisory output, less repeated work on a changed draft.
+    session = ComparisonSession()
+    with patch.object(iptm, "replay_filter", wraps=iptm.replay_filter) as replay:
+        first = iptm_comparison(iptm, before, after, cases, session=session, **kw)
+        check(replay.call_count == 2, "initial comparison evaluates both rulesets")
+        replay.reset_mock()
+        second = iptm_comparison(iptm, before, after, cases, session=session, **kw)
+        check(first == second and replay.call_count == 1, "baseline reuse")
+        replay.reset_mock()
+        fresh = iptm_comparison(iptm, before, after, cases, session=session,
+                                evidence={"TEST|192.0.2.2": True}, **kw)
+        check(first == fresh and replay.call_count == 2, "changed evidence invalidates cache")
+    with tempfile.TemporaryDirectory(prefix="genietto-checkpoint-") as directory:
+        with AdvisoryCheckpoint(directory, enabled=True, build_digest="a"*64) as checkpoint:
+            stored = iptm_comparison(iptm, before, after, cases, checkpoint=checkpoint, **kw)
+        with patch.object(iptm, "replay_filter", wraps=iptm.replay_filter) as replay:
+            with AdvisoryCheckpoint(directory, enabled=True, resume=True,
+                                    build_digest="a"*64) as checkpoint:
+                restored = iptm_comparison(iptm, before, after, cases, checkpoint=checkpoint, **kw)
+                check(checkpoint.status == "resumed", "persistent checkpoint resumed")
+            check(stored == restored and replay.call_count == 0, "no repeat after exact checkpoint")
+    print("IPTM actual simulator: unchanged sample, regression, opaque IPSet, session and checkpoint reuse")
 
 
 def mail_tests(package):
@@ -121,7 +144,12 @@ def mail_tests(package):
                 pass
             else:
                 raise AssertionError("reject writable connection")
-        print("MailGuard actual runtime: account isolation, pending intent, simulation, training, revision and read-only boundary")
+        # The candidate package contains the private core; use the actual UI.
+        page = m.learning_summary_v447(1)
+        check("Genietto condiviso" in page and "Nessuna azione autorizzata" in page,
+              "candidate advisory panel visible")
+        check("Operazioni da riconciliare" in page, "per-account pending operation visible")
+        print("MailGuard actual runtime: account isolation, pending intent, simulation, training, revision, read-only boundary and candidate panel")
 
 
 if __name__ == "__main__":
