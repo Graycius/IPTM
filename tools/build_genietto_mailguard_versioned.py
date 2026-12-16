@@ -157,7 +157,14 @@ def tests(stage,package,complete):
         write(fixture/name,read(ROOT/'mailguard/4.0.1'/name))
     for name in ('pagination','runtime','spam','hardening','wire'):
         p=MG/('test_'+name+'_4411.py')
-        text=read(p).decode().replace(OLD,NEW).replace('import build_4411 as b','import build_4412 as b')
+        text=read(p).decode()
+        if name=='spam':
+            # The original suite requests the next version (4.4.12) as
+            # well as rejecting its own version. Advance the future fixture
+            # first so both assertions retain their original meaning.
+            require(text.count('4.4.12')==2,'future-version test fixture drift')
+            text=text.replace('4.4.12','4.4.13')
+        text=text.replace(OLD,NEW).replace('import build_4411 as b','import build_4412 as b')
         write(stage/p.name,text)
     for name in ('pagination','runtime','spam','hardening','wire'):
         run(sys.executable,'-B',stage/('test_'+name+'_4411.py'),'--package',package,cwd=stage)
