@@ -91,14 +91,20 @@ jobs:
           path: mailguard/4.4.2/
           if-no-files-found: error
 
-  publish:
+  verify_historical:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Verify published package inventory
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify immutable historical package inventory
         run: |
           set -euo pipefail
+          git show mailguard-v4.4.2:mailguard/4.4.2/README.md > /tmp/archived-readme442
           cd mailguard/4.4.2
           sha256sum -c RELEASE_SHA256SUMS.txt
           python3 - <<'PY'
@@ -106,13 +112,10 @@ jobs:
           from pathlib import Path
           with zipfile.ZipFile('MailGuard_Rspamd_4.4.2_AGGIORNAMENTO_COMPLETO.zip') as z:
               assert z.testzip() is None
-              assert z.read('README.md') == Path('README.md').read_bytes()
+              assert z.read('README.md') == Path('/tmp/archived-readme442').read_bytes()
               assert z.read('MailGuard_Rspamd_4.4.2_UPDATE_SSH.zip') == Path('MailGuard_Rspamd_4.4.2_UPDATE_SSH.zip').read_bytes()
           PY
-      - name: Publish verified packages
+      - name: Confirm historical release without changing assets
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          cd mailguard/4.4.2
-          gh release create mailguard-v4.4.2 MailGuard_Rspamd_4.4.2*.zip RELEASE_SHA256SUMS.txt --target "$GITHUB_SHA" --title "MailGuard 4.4.2 — Addestramento AI e spostamento autonomo" --prerelease --notes-file README.md
+        run: gh release view mailguard-v4.4.2 --json tagName --jq .tagName
