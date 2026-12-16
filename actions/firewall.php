@@ -215,6 +215,29 @@ case 'rule_op': {
         }
         case 'rules_cleanup_apply': {
             $back='p=apply';
+            if(($_POST['genietto_manual']??null)==='1'){
+                if(pending()||iptm_health_policy_marker_read()!==null){flash('Concludi la transazione in corso.','err');break;}
+                $current=get_draft();$settings=S_get();
+                if(!is_string($_POST['semantic_sha']??null)||!hash_equals(hash('sha256',$current),$_POST['semantic_sha'])||
+                   !is_string($_POST['settings_sha']??null)||!hash_equals(hash('sha256',serialize($settings)),$_POST['settings_sha'])){
+                    flash('Bozza o impostazioni cambiate: ripeti audit Genietto.','err');break;
+                }
+                $proposal=iptm_genietto_manual_candidate($current,$settings,$_POST['manual_ids']??[],$_POST['manual_groups']??[]);
+                $candidate=$proposal['candidate'];
+                if(iptm_reject_unsafe_rules($candidate)!==''){flash('Bozza bloccata dal controllo di sicurezza.','err');break;}
+                [$rc,$output,$error]=priv('test',$candidate);
+                if($rc!==0){flash('Test nativo non superato: nessuna bozza salvata.','err');break;}
+                $dir=DATA_DIR.'/backups';
+                if(is_link($dir)||(!is_dir($dir)&&!@mkdir($dir,0700,true))){flash('Backup non disponibile: bozza invariata.','err');break;}
+                $backup=$dir.'/rules.v4.'.date('Ymd-His').'-'.bin2hex(random_bytes(4));
+                if(!atomic_data_write($backup,$current,0600)||!hash_equals(hash('sha256',$current),(string)@hash_file('sha256',$backup))){flash('Backup non verificato: bozza invariata.','err');break;}
+                if(!put_draft($candidate)){flash('Bozza non salvata.','err');break;}
+                $rev=hash('sha256',$candidate);unset($_SESSION['health_policy_preview'],$_SESSION['rules_cleanup']);
+                audit('genietto_manual_draft n='.$proposal['removed']);
+                flash('Bozza verificata: '.$proposal['removed'].' regole manuali rimosse; backup disponibile. Nessuna regola attiva modificata. Usa Applica con rollback.');
+                break;
+            }
+
             $preview=$_SESSION['rules_cleanup']['source_sha256']??null;
             if (!is_string($preview) || !hash_equals($preview, hash('sha256', ser($M)))) { flash('Bozza modificata o anteprima mancante: ripeti analisi.', 'err'); break; }
             $cats = $_POST['cats'] ?? [];

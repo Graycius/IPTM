@@ -1,3 +1,11 @@
+# IPTM 7.1.1 — estensione Genietto, candidato QA
+
+- Piano ragionato per problema: riscontri, proposte native, singole opzioni e gruppi, dipendenza anti-lockout e verifica dei servizi.
+- Ridondanze manuali individuali o per catena: solo copertura plain ACCEPT dimostrata; revisione esatta, test nativo, backup e bozza; nessuna modifica automatica.
+- Confronto simbolico FILTER IPv4/IPv6 per classi di equivalenza, con controesempi, UNKNOWN e budget; ripresa manuale della stessa anteprima web, legata al boot. L'anteprima delle opzioni native resta IPv4.
+- Modello consultivo di dipendenze del gateway con distinzione impostazioni, fotografie, campioni e misure. Non dimostra lo stato completo dei servizi o il percorso reale stateful.
+- Core MailGuard pubblicato invariato. Candidato non collaudato sul gateway fisico.
+
 # IPTM 7.1.1 — candidato QA locale
 
 - Simulazione AUTO ingresso IPv4/IPv6: lookup delle tabelle attuali dopo DNAT per attivo e bozza separatamente.

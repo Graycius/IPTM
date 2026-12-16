@@ -290,6 +290,8 @@ function pg_health_policy(): void {
             foreach((array)($preview['review_rows']??[]) as $row)echo '<p><b>'.h($row['label']).'</b> · '.h($row['expected']).' · '.h($row['risk']).'</p>';
             echo iptm_genietto_review_diff_ui((array)($preview['review_diff']??[]));
         }
+        if(($preview['genietto']??false)||($preview['genietto_review']??false))echo iptm_genietto_symbolic_ui((array)($preview['symbolic_compare']??[]));
+        if(!$ro&&empty($preview['errors'])&&is_array($preview['symbolic_checkpoint']??null))echo '<form method="post">'.fh('p=health').'<input type="hidden" name="action" value="health_policy_preview"><input type="hidden" name="preset" value="genietto-symbolic-resume"><button class="s" type="submit">Continua analisi simbolica (stessa fotografia)</button></form>';
         foreach ((array)($preview['errors']??[]) as $e) echo '<p class="msg err">'.h($e).'</p>';
         foreach (array_slice((array)($preview['warnings']??[]),0,12) as $e) echo '<p class="mut">⚠ '.h($e).'</p>';
         if (empty($preview['errors'])) {

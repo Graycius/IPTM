@@ -72,13 +72,22 @@ jobs:
       - name: Compare with individually reviewed inventory (no suppression)
         run: |
           python3 - <<'PY'
-          import collections,json,pathlib
+          import collections,json,pathlib,hashlib
           baseline=json.loads(pathlib.Path('docs/audit/codeql-7034-4411-inventory.json').read_text())
           current=json.loads(pathlib.Path('/tmp/audit/findings.json').read_text())
           def key(r):return (r['rule'],r['path'],r['line'])
           reviewed=baseline['findings']
           assert len(reviewed)==baseline['findings_total']==37
           assert len({key(r) for r in reviewed})==37
+          # Review of the exact archived installer copy; keep every query enabled.
+          original=[r for r in reviewed if key(r)==('py/overly-permissive-file','mailguard/4.0.1/install_401.py',466)]
+          assert len(original)==1
+          src=pathlib.Path('mailguard/4.0.1/install_401.py').read_bytes()
+          copy=pathlib.Path('mailguard/4.4.12/install_401.py').read_bytes()
+          assert src==copy
+          assert hashlib.sha1(b'blob '+str(len(src)).encode()+b'\0'+src).hexdigest()=='105403f80a99ecd4d0f10ca7efe0000dbb6b134e'
+          reviewed=reviewed+[dict(original[0],path='mailguard/4.4.12/install_401.py')]
+          assert len({key(r) for r in reviewed})==38
           before=collections.Counter(map(key,reviewed))
           after=collections.Counter(map(key,current))
           def rows(c):return [dict(rule=k[0],path=k[1],line=k[2],count=n) for k,n in sorted(c.items(),key=lambda x:repr(x[0]))]
