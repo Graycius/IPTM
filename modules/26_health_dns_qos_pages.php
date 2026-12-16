@@ -261,7 +261,13 @@ function pg_health_policy(): void {
     } else echo '<p class=mut>La modifica della policy richiede un account amministratore.</p>';
     if (is_array($preview) && $marker===null) {
         echo '<div class="card" data-iptm-layout="ui-c53ea1da23"><h3>Risultato preflight della proposta</h3>';
-        if(($preview['genietto']??false)===true)echo '<p>Bozza Genietto: verifica limitata alla rimozione delle autorizzazioni semanticamente coperte. Nessuna modifica delle altre opzioni; trial e conferma restano espliciti.</p>';
+        if(($preview['genietto']??false)===true){
+            echo '<p>Bozza Genietto: verifica limitata alla rimozione delle autorizzazioni semanticamente coperte. Nessuna modifica delle altre opzioni; trial e conferma restano espliciti.</p>';
+            echo '<details open><summary>Differenze proposte · regole eliminate e regole conservate</summary>';
+            foreach((array)($preview['semantic_proofs']??[]) as $p)foreach((array)($p['proofs']??[]) as $row)
+                echo '<p>Rimuovere <code>'.h($row['removed']).'</code><br>Coperta da <code>'.h($row['covered_by']).'</code></p>';
+            echo '</details>';
+        }
         foreach ((array)($preview['errors']??[]) as $e) echo '<p class="msg err">'.h($e).'</p>';
         foreach (array_slice((array)($preview['warnings']??[]),0,12) as $e) echo '<p class="mut">⚠ '.h($e).'</p>';
         if (empty($preview['errors'])) {

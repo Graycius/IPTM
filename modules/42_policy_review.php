@@ -617,7 +617,7 @@ function iptm_semantic_grant_plan(array $rules,string $chain): array {
         // Each removed predicate must still be covered by a surviving rule
         // in this same run, never across an opaque barrier.
         foreach($run as $i=>[$raw,$p])if(!$keep[$i]){
-            $covered=false;foreach($run as $j=>[$cover,$wide])if($keep[$j]&&iptm_shadow_covers($wide,$p)){$covered=true;break;}
+            $covered=false;foreach($run as $j=>[$cover,$wide]){if(--$budget<0)break;if($keep[$j]&&iptm_shadow_covers($wide,$p)){$covered=true;break;}}
             if(!$covered){$budget=-1;break;}
             $proofs[]=['removed'=>$raw,'covered_by'=>$cover];
         }

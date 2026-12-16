@@ -235,6 +235,7 @@ case 'cs_autodetect': {
             $preset=(string)($_POST['preset']??'');
             $genietto=$preset==='genietto';
             if($genietto){
+                unset($_SESSION['health_policy_preview']);
                 $draft=get_draft();
                 if(!is_string($_POST['semantic_sha']??null)||!hash_equals(hash('sha256',$draft),$_POST['semantic_sha']))throw new RuntimeException('Bozza cambiata: ripeti analisi Genietto.');
                 $flags=iptm_health_policy_selected($_POST['semantic_flags']??[]);
@@ -251,7 +252,9 @@ case 'cs_autodetect': {
             $draft=get_draft(); $pf=iptm_health_policy_preview($S,$selected,$draft,$genietto);
             $_SESSION['health_policy_preview']=[
                 'selected'=>$selected,'settings_hash'=>hash('sha256',serialize($S)),
-                'draft_hash'=>hash('sha256',$draft),'candidate_hash'=>hash('sha256',$pf['txt']),'genietto'=>$genietto,'errors'=>$pf['errors'],
+                'draft_hash'=>hash('sha256',$draft),'candidate_hash'=>hash('sha256',$pf['txt']),'genietto'=>$genietto,
+                'semantic_proofs'=>$genietto?array_intersect_key($available,array_flip($flags)):[],
+                'errors'=>$pf['errors'],
                 'warnings'=>array_slice($pf['warnings'],0,25),'changed'=>$pf['changed'],'ts'=>time()];
             flash(empty($pf['errors'])?'Preflight sicurezza superato: proposta pronta per una prova temporanea.':'Preflight bloccato: nessuna modifica al sistema.',empty($pf['errors'])?'ok':'err');
             break;
@@ -275,7 +278,8 @@ case 'cs_autodetect': {
             $GLOBALS['_iptm_post_stage']='health:staging';
             $guard=bin2hex(random_bytes(16));
             $state=['txid'=>$guard,'settings_hash'=>(string)$plan['settings_hash'],
-                'selected'=>$plan['selected'],'original_draft'=>$draft,'trial_hash'=>hash('sha256',$result['txt'])];
+                'selected'=>$plan['selected'],'original_draft'=>$draft,'trial_hash'=>hash('sha256',$result['txt']),
+                'genietto'=>($plan['genietto']??false)===true,'candidate_settings_hash'=>hash('sha256',serialize($result['candidate']))];
             if (!atomic_data_write(iptm_health_policy_marker(),json_encode(['token'=>$guard,'status'=>'starting']),0600)) {
                 flash('Impossibile proteggere la prova: nessuna regola applicata.','err');break;
             }
@@ -331,6 +335,8 @@ case 'cs_autodetect': {
                 throw new RuntimeException('Impostazioni modificate durante la prova: conferma bloccata, usa Ripristina.');
             [$candidate,$notes,$blocked]=iptm_health_policy_candidate($old,$tx['selected']);
             if ($blocked) throw new RuntimeException('Opzioni ora non consentite: usa Ripristina.');
+            if(($tx['genietto']??false)===true&&(!is_string($tx['candidate_settings_hash']??null)||!hash_equals($tx['candidate_settings_hash'],hash('sha256',serialize($candidate)))))
+                throw new RuntimeException('Impostazioni candidate cambiate durante il trial Genietto: usa Ripristina.');
             S_put($candidate); // If write fails, independent watchdog stays armed.
             try { $err=confirm_pending((string)$tx['txid'],(string)($GLOBALS['_settings_read_sha']??'')); }
             catch(Throwable $failure) {
