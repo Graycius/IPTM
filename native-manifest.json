@@ -10,7 +10,7 @@
     "actions/iot.php": "7cced1a407562356ddf9297b24104b8298ad81f4e64915752e9b5ab78644c6f4",
     "actions/network.php": "5465e96605fe66667ac1df13abfa1720614191886a473b336e22099512bc1fe0",
     "actions/qos.php": "312353114f0cc32f812c9724db0718e8db760340a8e4af743c54b317f45c4136",
-    "actions/security.php": "7d6ef10f470e6211e6efcef7b4b1fcc48bfe76955134f220fd6b7e0ad0aceaf3",
+    "actions/security.php": "4a411284ae9422c48c3e23c3b2f24e7b9becc07742592e1071e1160b4d5478fd",
     "actions/system.php": "4a7811e14512c7c458ebde61d73e54a4397e91a61a3aac1adf6e5550d939f313",
     "actions/update_backup.php": "9291b6a7180318914e7c934dd826f5567c8970b8abbdfd220dd0ccfc5294819f",
     "assets/app.css": "18bd7208cd5db3133d28cf51cbe2b665c250709f55d29c093c4660d5a92530e9",

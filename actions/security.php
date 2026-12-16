@@ -237,10 +237,10 @@ case 'cs_autodetect': {
             if($genietto){
                 unset($_SESSION['health_policy_preview']);
                 $draft=get_draft();
-                if(!is_string($_POST['semantic_sha']??null)||!hash_equals(hash('sha256',$draft),$_POST['semantic_sha']))throw new RuntimeException('Bozza cambiata: ripeti analisi Genietto.');
+                if(!is_string($_POST['semantic_sha']??null)||!hash_equals(hash('sha256',$draft),$_POST['semantic_sha'])){flash('Bozza cambiata: ripeti analisi Genietto.','err');break;}
                 $flags=iptm_health_policy_selected($_POST['semantic_flags']??[]);
                 $available=iptm_genietto_semantic_options($draft);
-                if(!$flags||array_diff($flags,array_keys($available)))throw new RuntimeException('Selezione Genietto non verificata.');
+                if(!$flags||array_diff($flags,array_keys($available))){flash('Selezione Genietto non verificata: ripeti analisi.','err');break;}
                 $selected=array_values(array_unique(array_merge(array_keys(array_filter(iptm_health_policy_catalog(),fn($r,$k)=>!empty($S[$k]),ARRAY_FILTER_USE_BOTH)),$flags)));
             }
             elseif($geniettoReview){
@@ -248,7 +248,7 @@ case 'cs_autodetect': {
                 $draft=get_draft();
                 if(!is_string($_POST['semantic_sha']??null)||!hash_equals(hash('sha256',$draft),$_POST['semantic_sha'])||
                    !is_string($_POST['settings_sha']??null)||!hash_equals(hash('sha256',serialize($S)),$_POST['settings_sha']))
-                    throw new RuntimeException('Bozza o impostazioni cambiate: ripeti audit Genietto.');
+                    {flash('Bozza o impostazioni cambiate: ripeti audit Genietto.','err');break;}
                 $review=iptm_genietto_review_select($_POST['review_groups']??[],$S);
                 $selected=array_values(array_unique(array_merge(array_keys(array_filter(iptm_health_policy_catalog(),fn($r,$k)=>!empty($S[$k]),ARRAY_FILTER_USE_BOTH)),$review['flags'])));
             }
