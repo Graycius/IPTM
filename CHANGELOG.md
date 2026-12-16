@@ -1,3 +1,8 @@
+## 7.0.34 — Genietto Core 1.1.0
+
+- Priorità consultiva delle evidenze ricorrenti, solo da memoria locale già salvata. Confidenza, firewall, QoS e DNS invariati.
+- Validazione conservativa del nucleo comune; nessuna azione automatica nuova.
+
 ## 7.0.33 — Genietto, candidato
 
 - Memoria aggregata automatica a fine osservazione, solo con consenso per sessione.
