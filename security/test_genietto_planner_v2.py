@@ -7,6 +7,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from genietto.planner import Proposal, Snapshot, plan
 from genietto.domain_plans import CATALOGS, domain_snapshot, review, revalidate
 from genietto.filter_trace import Chain, Rule, trace
+from genietto.feedback import Feedback, feedback_summary, MAX_AGE
 
 SCOPE = "1" * 64
 REV = "2" * 64
@@ -123,6 +124,27 @@ class FilterTraceTests(unittest.TestCase):
                      Rule(True,"REJECT"),Rule(True,"ACCEPT"))),)
         self.assertEqual(trace(graph,"FORWARD")["verdict"],"REJECT")
 
+
+
+class FeedbackTests(unittest.TestCase):
+    def test_isolation_and_advisory_only(self):
+        def event(n, outcome, revision=REV, domain="mailguard", scope=SCOPE, stamp=100):
+            return Feedback(domain, scope, revision, ("%064x" % n), "review_spam_move", outcome, stamp)
+        rows = (event(1,"confirmed"), event(2,"corrected_ham", "3"*64))
+        summary = feedback_summary(rows, domain="mailguard", scope=SCOPE, revision=REV, now=101)
+        self.assertTrue(summary["advisory_only"])
+        self.assertTrue(summary["rows"]["review_spam_move"]["caution"])
+        self.assertEqual(summary["historical"], 1)
+        for invalid in ((event(1,"confirmed"),event(1,"confirmed")),
+                        (event(3,"rollback"),),
+                        (event(4,"confirmed",scope="4"*64),),
+                        (event(5,"confirmed",domain="iptm"),)):
+            with self.assertRaises(ValueError):
+                feedback_summary(invalid,domain="mailguard",scope=SCOPE,revision=REV,now=101)
+        summary=feedback_summary((event(6,"confirmed",stamp=0),),
+                                 domain="mailguard",scope=SCOPE,revision=REV,now=MAX_AGE+1)
+        self.assertEqual(summary["expired"],1)
+        self.assertEqual(summary["rows"],{})
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
