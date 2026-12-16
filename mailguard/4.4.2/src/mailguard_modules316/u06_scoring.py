@@ -62,6 +62,9 @@ def bind(_mg_context316):
         c.execute('INSERT OR REPLACE INTO campaign_v292 VALUES(?,?,?,?,?,?)', (a['id'], identity, digest, f'{sketch:016x}', classification, now))
         c.execute('DELETE FROM campaign_v292 WHERE account=? AND (identity!=? OR created<?)', (a['id'], identity, now - _mg_context316.CAMPAIGN_TTL))
         c.execute('DELETE FROM campaign_v292 WHERE rowid IN (SELECT rowid FROM campaign_v292 WHERE account=? ORDER BY created DESC,rowid DESC LIMIT -1 OFFSET ?)', (a['id'], _mg_context316.CAMPAIGN_MAX))
+        # Invalidate outstanding scan verdicts in the same commit as training.
+        c.execute("UPDATE engine_settings SET value=CAST(CAST(value AS INTEGER)+1 AS TEXT) WHERE key='score_epoch_v290'")
+        c.execute('DELETE FROM score_cache_v290 WHERE account=?',(a['id'],))
     _mg_context316.campaign_record = campaign_record
 
     def learned_campaign_v442(a, raw):
