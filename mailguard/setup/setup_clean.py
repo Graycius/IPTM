@@ -17,7 +17,7 @@ REDIS=P('/etc/iptm-rspamd-redis.conf')
 IO='iptm-rspamd-io'
 USER='iptm-mailguard'
 UNITS=('iptm-rspamd-redis.service','iptm-rspamd.service','iptm-mailguard.service','iptm-mailguard-web.service','iptm-mailguard-update.service','iptm-mailguard-update.timer','iptm-mailguard-backup.service','iptm-mailguard-backup.timer')
-PACKAGES=('rspamd','redis-server','lighttpd','python3-cryptography','ca-certificates','iproute2','curl')
+PACKAGES=('rspamd','redis-server','lighttpd','python3-cryptography','ca-certificates','iproute2','curl','util-linux')
 FILES={'SETUP_SHA256.json','setup_clean.py','INSTALLA.sh','README.md',PACKAGE,'backup_admin.py','install_401.py','full_update.py','update_worker.py','update_format.py','scheduled_backup.py','imap-policy.lua','rspamd-probe.py'}
 RFC1918=tuple(ipaddress.IPv4Network(x) for x in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16'))
 def need(ok,msg):
@@ -77,16 +77,19 @@ def preflight(bind,port,ui):
         try:grp.getgrnam(name)
         except KeyError:pass
         else:raise RuntimeError('Gruppo preesistente: '+name)
-    need(not active('rspamd.service') and run('dpkg-query','-W','-f=\${db:Status-Status}','rspamd',capture=True,check=False).stdout.strip()!='installed','Rspamd preesistente: non modifico')
+    need(not active('rspamd.service') and run('dpkg-query','-W','-f=${db:Status-Status}','rspamd',capture=True,check=False).stdout.strip()!='installed','Rspamd preesistente: non modifico')
     ips={a.get('local') for d in json.loads(output('ip','-j','addr','show')) for a in d.get('addr_info',[])}
     need(bind in ips,'Indirizzo bind non assegnato al sistema')
     ports=[('127.0.0.1',8787),('127.0.0.1',11335),('127.0.0.1',port),(bind,port)]
     if ui:ports.extend([('127.0.0.1',11334),(bind,11334)])
     for host,p in set(ports):
         with socket.socket() as s:s.bind((host,p))
+def installed(name):
+    return run('dpkg-query','-W','-f=${db:Status-Status}',name,capture=True,check=False).stdout.strip()=='installed'
 def install_deps():
     # APT may install dependencies, but cannot remove/upgrade existing
     # packages or start default shared services on our behalf.
+    existing={name:installed(name) for name in ('redis-server','lighttpd')}
     env={**os.environ,'DEBIAN_FRONTEND':'noninteractive','LC_ALL':'C'}
     run('apt-get','update',timeout=900,env=env)
     plan=run('apt-get','-s','--no-install-recommends','--no-upgrade','install',*PACKAGES,capture=True,env=env,timeout=180).stdout
@@ -110,6 +113,10 @@ def install_deps():
     # Preserve pre-existing shared Redis and lighttpd instances, their
     # configuration and enablement. Only prevent the new Rspamd default unit.
     run('systemctl','disable','rspamd.service')
+    for name,present in existing.items():
+        if not present:
+            need(not active(name+'.service'),'Servizio predefinito inatteso: '+name)
+            run('systemctl','disable',name+'.service')
 def put(p,b,mode=0o644,uid=0,gid=0):
     if isinstance(b,str):b=b.encode()
     fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,mode)
@@ -123,21 +130,21 @@ def password_hash(password):
     import pty,select,errno
     pid,fd=pty.fork()
     if pid==0:
-        os.execv('/usr/bin/rspamadm',['rspamadm','pw','-q'])
+        os.execv('/usr/bin/rspamadm',['rspamadm','pw'])
     raw=b'';sent=0;deadline=time.monotonic()+15
     try:
         while time.monotonic()<deadline:
-            if not select.select([fd],[],[],.2)[0]:continue
-            try:b=os.read(fd,4096)
-            except OSError as e:
-                if e.errno==errno.EIO:break
-                raise
-            if not b:break
-            raw+=b
+            if select.select([fd],[],[],.2)[0]:
+                try:b=os.read(fd,4096)
+                except OSError as e:
+                    if e.errno==errno.EIO:break
+                    raise
+                if not b:break
+                raw+=b
             # A quiet build may display no prompt; write after tty echo is off.
             import termios
             if sent<2 and not termios.tcgetattr(fd)[3]&termios.ECHO:
-                if sent==0 or re.search(rb'(?i)(repeat|confirm|again|reenter)',raw):
+                if sent==0 or re.search(rb'(?i)(repeat|confirm|again|reenter|enter passphrase again)',raw):
                     os.write(fd,password.encode()+b'\n');sent+=1
             if len(raw)>8192:raise RuntimeError('Output rspamadm inatteso')
         else:raise RuntimeError('Timeout generazione hash Rspamd')
@@ -226,9 +233,9 @@ def configure(data,payload,bind,nets,port,ui):
     import backup_admin as admin
     admin.register_446(payload);admin.install_tools();admin.persist_registry()
     admin.atomic_private(ADMIN/'staged.zip',data[PACKAGE])
-    put(P('/usr/local/sbin/mailguardctl'),'#!/bin/sh\ncase "\${1:-status}" in\nstatus) exec systemctl status iptm-mailguard.service iptm-mailguard-web.service iptm-rspamd.service iptm-rspamd-redis.service --no-pager;;\nlogs) exec journalctl -u iptm-mailguard.service -n 100 --no-pager;;\npassword) [ "$(id -u)" = 0 ] || exit 1; exec cat /etc/iptm-mailguard/access.txt;;\nbackup) [ "$(id -u)" = 0 ] || exit 1; exec systemctl start iptm-mailguard-backup.service;;\n*) echo "Uso: mailguardctl {status|logs|password|backup}"; exit 2;;\nesac\n',0o755)
+    put(P('/usr/local/sbin/mailguardctl'),'#!/bin/sh\ncase "${1:-status}" in\nstatus) exec systemctl status iptm-mailguard.service iptm-mailguard-web.service iptm-rspamd.service iptm-rspamd-redis.service --no-pager;;\nlogs) exec journalctl -u iptm-mailguard.service -n 100 --no-pager;;\npassword) [ "$(id -u)" = 0 ] || exit 1; exec cat /etc/iptm-mailguard/access.txt;;\nbackup) [ "$(id -u)" = 0 ] || exit 1; exec systemctl start iptm-mailguard-backup.service;;\n*) echo "Uso: mailguardctl {status|logs|password|backup}"; exit 2;;\nesac\n',0o755)
     run('systemctl','daemon-reload')
-    run('runuser','-u',ruser,'--','rspamadm','configtest',timeout=120)
+    run('setpriv','--reuid',ruser,'--regid',IO,'--groups',rg,'--','rspamadm','configtest',timeout=120)
     run('runuser','-u','www-data','--','lighttpd','-tt','-f',APP/'lighttpd.conf')
     run('systemctl','start',UNITS[0],UNITS[1])
     for _ in range(60):
