@@ -766,7 +766,9 @@ def simulate_manual(d):
     for preview in (first['live'],first['draft']):
         if preview and preview['pre']['verdict']=='dnat':scenarios[key(dict(p,dst=preview['translated_dst'],port=preview['translated_port']))]=1
     evidence=sample_ipsets(raw,scenarios,draft)
-    result=isolated_sample({'simulate':p,'rules':raw,'draft':draft,'local_ips':ips,'nonether':nonether,'evidence':evidence},timeout=12)
+    # No new membership evidence: the first isolated simulation already
+    # evaluated exactly these inputs. Never reuse across separate requests.
+    result=isolated_sample({'simulate':p,'rules':raw,'draft':draft,'local_ips':ips,'nonether':nonether,'evidence':evidence},timeout=12) if evidence else first
     result['updated']=int(time.time());asave('simulation.json',result)
     return {'ok':True}
 
@@ -1365,6 +1367,13 @@ def isolated_sample(payload,timeout=35):
     return out
 
 
+def simulate_pair(raw,draft,packet,evidence,local_ips,nonether=()):
+    """Read-only comparison for the isolated analyzer; exact-input reuse."""
+    live=simulate_path(raw,packet,evidence,local_ips,nonether)
+    proposed=(live if draft==raw else simulate_path(draft,packet,evidence,local_ips,nonether)) if draft else None
+    return {'packet':packet,'live':live,'draft':proposed,'ipset_probe_count':len(evidence)}
+
+
 def analyzer_entry():
     import ctypes
     if ctypes.CDLL(None,use_errno=True).prctl(38,1,0,0,0)!=0:raise ValueError('Impossibile impostare NoNewPrivileges')
@@ -1376,7 +1385,7 @@ def analyzer_entry():
     d=strict_json_loads(data)
     if 'simulate' in d:
         p=d['simulate'];raw=d['rules'];draft=d.get('draft','');e=d.get('evidence',{});ips=d.get('local_ips',[])
-        return {'packet':p,'live':simulate_path(raw,p,e,ips,d.get('nonether',[])),'draft':simulate_path(draft,p,e,ips,d.get('nonether',[])) if draft else None,'ipset_probe_count':len(e)}
+        return simulate_pair(raw,draft,p,e,ips,d.get('nonether',[]))
     r=d['report']
     if d.get('rules') is not None:
         raw=d['rules'];digest=guard_observation(r,raw,d.get('evidence',{}),d.get('draft',''),d.get('nonether',[]))
