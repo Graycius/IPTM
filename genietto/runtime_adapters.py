@@ -106,7 +106,7 @@ def _cacheable(summary):
 
 def iptm_comparison(runtime, before, candidate, scenarios, *,
                     key, gateway_id, evidence=None, local_ips=(), nonether=(),
-                    session=None):
+                    session=None, checkpoint=None):
     """Bounded comparison of existing simulator results, not equivalence.
 
     Inputs are server-collected rules and scenario tuples. The scenario's
@@ -131,9 +131,17 @@ def iptm_comparison(runtime, before, candidate, scenarios, *,
         raise ValueError("invalid local topology")
     scope = _token(key, "iptm", "scope", gateway_id)
     baseline_digest = hashlib.sha256(before.encode()).hexdigest()
+    candidate_digest = hashlib.sha256(candidate.encode()).hexdigest()
     revision = _token(key, "iptm", "revision",
-                      [gateway_id, baseline_digest,
-                       hashlib.sha256(candidate.encode()).hexdigest()])
+                      [gateway_id, baseline_digest, candidate_digest])
+    if checkpoint is not None:
+        from .advisory_checkpoint import AdvisoryCheckpoint
+        if type(checkpoint) is not AdvisoryCheckpoint:
+            raise ValueError("invalid checkpoint")
+        checkpoint.bind(key=key, gateway_id=gateway_id,
+                        before_digest=baseline_digest, candidate_digest=candidate_digest,
+                        scenarios=scenarios, evidence=evidence,
+                        local_ips=local_ips, nonether=nonether)
     if session is None:
         session = ComparisonSession()
     if type(session) is not ComparisonSession:
@@ -155,6 +163,16 @@ def iptm_comparison(runtime, before, candidate, scenarios, *,
         if type(packet) is not dict or set(packet) - {
                 "chain", "src", "dst", "proto", "port", "sport", "in", "out", "mac"}:
             raise ValueError("invalid scenario packet")
+        if checkpoint is not None:
+            restored = checkpoint.get(sid, expected)
+            if restored is not None:
+                try:
+                    runtime.simulation_packet(dict(packet, confirm=True))
+                except (ValueError, KeyError, TypeError, OSError):
+                    pass  # normal evaluation below produces UNKNOWN
+                else:
+                    rows.append(restored)
+                    continue
         verdicts = []
         stages = []
         translations = []
@@ -197,8 +215,11 @@ def iptm_comparison(runtime, before, candidate, scenarios, *,
             state = "improvement_candidate"
         else:
             state = "unchanged_sample"
-        rows.append({"id": sid, "expected": expected,
-                     "before": verdicts[0], "after": verdicts[1], "state": state})
+        row = {"id": sid, "expected": expected,
+               "before": verdicts[0], "after": verdicts[1], "state": state}
+        rows.append(row)
+        if checkpoint is not None:
+            checkpoint.record(row)
     states = {x["state"] for x in rows}
     facts = {}
     if states & {"regression", "unexpected", "translation_changed"}:
@@ -233,6 +254,24 @@ def mailguard_account_review(runtime, conn, account_id, *, key):
     if type(rows) is not list or len(rows) != 1 or rows[0].get("id") != aid:
         raise ValueError("account evidence mismatch")
     item = rows[0]
+    return mailguard_review_row(item, account_id=aid, revision=rev,
+                                enabled=enabled, active=active, key=key)
+
+
+def mailguard_review_row(item, *, account_id, revision, enabled, active, key):
+    """Review a trusted row from one existing consistent read snapshot.
+
+    No database, IMAP, classifier, model, action or persistence. Only the
+    aggregate row is consumed. The caller must enforce snapshot ownership.
+    """
+    aid = _int(account_id, 1)
+    rev = _int(revision)
+    _int(enabled, 0, 1)
+    _int(active, 0, 1)
+    if type(item) is not dict or _int(item.get("id"), 1) != aid:
+        raise ValueError("account evidence mismatch")
+    if "revision" in item and _int(item["revision"]) != rev:
+        raise ValueError("inconsistent account revision")
     known = _bool(item["known"])
     restricted = _bool(item["restricted"])
     blocked = _bool(item["blocked"])
