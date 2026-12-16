@@ -1,13 +1,13 @@
-# MailGuard — versione corrente 4.4.1
+# MailGuard — versione corrente 4.4.2
 
-**Prerelease pubblicata e collaudata automaticamente.** Aggiornamento cumulativo per installazioni ufficiali 4.0.1–4.4.0 (4.0.1, 4.0.2, 4.0.3, 4.1.0, 4.1.1, 4.2.0, 4.3.0–4.3.8, 4.4.0). Non è un installatore autonomo per un host pulito. Non modifica IPTM né i servizi Rspamd, Redis, CrowdSec e Suricata.
+**Prerelease pubblicata e collaudata automaticamente.** Aggiornamento cumulativo per installazioni ufficiali 4.0.1–4.4.1 (4.0.1, 4.0.2, 4.0.3, 4.1.0, 4.1.1, 4.2.0, 4.3.0–4.3.8, 4.4.0–4.4.1). Non è un installatore autonomo per un host pulito. Non modifica IPTM né i servizi Rspamd, Redis, CrowdSec e Suricata.
 
 ## Download
 
-- [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.1/MailGuard_Rspamd_4.4.1_AGGIORNAMENTO_COMPLETO.zip)
-- [Runtime SSH](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.1/MailGuard_Rspamd_4.4.1_UPDATE_SSH.zip)
-- [Sorgenti](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.1/MailGuard_Rspamd_4.4.1_SOURCE.zip)
-- [Impronte SHA-256](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.1/RELEASE_SHA256SUMS.txt)
+- [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.2/MailGuard_Rspamd_4.4.2_AGGIORNAMENTO_COMPLETO.zip)
+- [Runtime SSH](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.2/MailGuard_Rspamd_4.4.2_UPDATE_SSH.zip)
+- [Sorgenti](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.2/MailGuard_Rspamd_4.4.2_SOURCE.zip)
+- [Impronte SHA-256](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.2/RELEASE_SHA256SUMS.txt)
 
 ## Aggiornamento automatico da SSH
 
@@ -17,7 +17,7 @@ Mettere in pausa la coda manuale e verificare che non vi siano operazioni in cor
 cd /root
 bash <<'BASH'
 set -euo pipefail
-VERSION=4.4.1
+VERSION=4.4.2
 BASE="https://github.com/Graycius/IPTM/releases/download/mailguard-v$VERSION"
 PKG="MailGuard_Rspamd_${VERSION}_AGGIORNAMENTO_COMPLETO.zip"
 TMP=$(mktemp -d)
@@ -30,7 +30,7 @@ test -s verifica.txt
 sha256sum -c verifica.txt
 python3 -m zipfile -e "$PKG" setup
 cd setup
-python3 install_441.py --verify-only
+python3 install_442.py --verify-only
 bash INSTALLA.sh
 grep '^VERSION =' /opt/iptm-mailguard/mailguard.py
 systemctl is-active iptm-mailguard.service
@@ -58,19 +58,17 @@ Il passaggio da 4.3.6 può conservare un lotto cestino pendente soltanto se evid
 
 Con coda manuale non sospesa, il worker tenta il recupero a intervalli di 60 secondi, una casella per turno. Gli apprendimenti incerti coerenti sono isolati automaticamente: l'impronta e l'esito originale rimangono nel database, senza riaddestramento né dichiarazione di successo. I MOVE sono verificati in sola lettura. I lotti interrotti recuperabili sono liberati se non restano intenti incerti, la casella è in pausa e la revisione coincide. Gli altri task continuano; il filtro non viene riattivato. Non è necessario aprire Diagnostica per ogni evento recuperabile. Esiti realmente non dimostrabili o evidenze incoerenti restano da verificare. L'installer dalla 4.3.7 conserva anche gli intenti Bayes validi non ancora archiviati.
 
-## Protezione AI: nessun SSH
+## Protezione AI e addestramento: nessun SSH
 
-Dalla versione 4.4.0, aprire **Impostazioni e strumenti → Aggiornamenti → Scarica e installa versione ufficiale**, digitare **4.4.1** e confermare. Poi aprire **Panoramica → Abilita protezione AI**. Non occorre inserire una chiave o creare drop-in systemd. Il pulsante resta attivo dopo i riavvii. Il motore nativo adattivo rinforza le prossime analisi compatibili senza riattivare caselle sospese. Il backend IPTM è utilizzato automaticamente dal worker già installato, quando disponibile e con risorse sufficienti, senza duplicare il runtime e senza fornire la chiave al browser. Se il modello non è disponibile, rimane operativa la protezione nativa. La seconda opinione generativa usa soltanto dati aggregati, è consultiva e non decide gli spostamenti di singole email. Il collaudo con un modello reale sul DietPi resta necessario.
-
-[Dettagli della versione](4.4.1/README.md#protezione-ai-un-solo-clic).
+Da 4.4.1, aprire **Impostazioni e strumenti → Aggiornamenti → Scarica e installa versione ufficiale**, digitare **4.4.2** e confermare. Poi aprire **Analisi intelligente → Abilita spostamento autonomo AI**. Il consenso è separato dalla protezione AI ordinaria. Usare **Impara spam**, **Impara non spam** e le correzioni esistenti: il classificatore supervisionato locale riutilizza le firme distinte dei feedback confermati per casella (ultimi 90 giorni, fino a 1000 esempi). Richiede almeno 10 esempi distinti per classe, tre firme spam simili, nessuna firma non spam vicina e riscontri Rspamd. Può autorizzare uno spostamento sotto soglia entro due punti, nel rispetto delle protezioni, delle politiche locali e dell'antivirus obbligatorio. Solo il filtro INBOX già attivo può effettuare MOVE verso Spam; in simulazione mostra i candidati senza spostarli. Non riattiva caselle sospese, non cancella definitivamente, non si addestra sui propri esiti. La disattivazione della protezione AI disattiva anche la modalità autonoma. Il modello generativo IPTM resta consultivo e non riceve il contenuto delle email. Il classificatore non è un fine-tuning di llama.cpp. Non servono SSH né credenziali manuali. [Dettagli versione](4.4.2/README.md).
 
 ## Verifiche e limiti
 
-- [Sorgente canonico](4.4.1/src/mailguard_modules316/) e [README incluso nella release](4.4.1/README.md).
-- [Pull request #52](https://github.com/Graycius/IPTM/pull/52), merge `0613aa4d65b6799bc0494567aca088071993aae8`.
-- [Collaudo automatico riuscito](https://github.com/Graycius/IPTM/actions/runs/49673445443), [pubblicazione e verifica archivi riuscite](https://github.com/Graycius/IPTM/actions/runs/49673625471).
-- [Report accessibilità](4.4.1/ACCESSIBILITY_441.json).
+- [Sorgente canonico](4.4.2/src/mailguard_modules316/) e [README incluso nella release](4.4.2/README.md).
+- [Pull request #54](https://github.com/Graycius/IPTM/pull/54), merge `a7707c9c6666ce2dc6570eecf03275e5315ff253`.
+- [Collaudo automatico riuscito](https://github.com/Graycius/IPTM/actions/runs/49736001085), [pubblicazione e verifica archivi riuscite](https://github.com/Graycius/IPTM/actions/runs/49736183920).
+- [Report accessibilità](4.4.2/ACCESSIBILITY_442.json).
 
 I test di regressione, integrazione IMAP simulata, TLS/IMAP locale, installer, browser e accessibilità sono superati; non equivalgono a un benchmark su DietPi fisico, Gmail/PEC reali o a una certificazione WCAG. Lo stato degli alert CodeQL aperti deve essere verificato separatamente.
 
-**Precisazione sulla documentazione storica:** i paragrafi ereditati dalla 4.3.5 sul MOVE individuale descrivono il percorso precedente e il fallback, non il percorso Gmail multiplo della 4.4.1. Il divieto assoluto di aggiornamento con lotti multipli pendenti della 4.3.6 è stato sostituito dalle condizioni di compatibilità sopra descritte. I file e gli SHA della release pubblicata restano immutati.
+**Precisazione sulla documentazione storica:** i paragrafi ereditati dalla 4.3.5 sul MOVE individuale descrivono il percorso precedente e il fallback, non il percorso Gmail multiplo della 4.4.2. Il divieto assoluto di aggiornamento con lotti multipli pendenti della 4.3.6 è stato sostituito dalle condizioni di compatibilità sopra descritte. I file e gli SHA della release pubblicata restano immutati.
