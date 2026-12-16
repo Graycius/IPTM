@@ -112,37 +112,60 @@ def plan(snapshot, proposals, selected=(), *, domain, scope, revision):
         rows.append({"id": key, "group": p.group, "risk": p.risk,
                      "unknown": missing, "failed": failed,
                      "eligible": not blocked[key], "selected": key in selected})
-    def clash(a, b):
-        return b in ids[a].conflicts or a in ids[b].conflicts
+    # Index only selected conflict pairs; mark all conflict endpoints for
+    # conservative preselections. Store each pair once, even if symmetric.
+    conflict_endpoints = set()
+    conflicts = {}
+    for p in proposals:
+        for other in p.conflicts:
+            conflict_endpoints.add(p.id)
+            conflict_endpoints.add(other)
+            if p.id not in selected or other not in selected:
+                continue
+            if p.id < other:
+                conflicts.setdefault(p.id, []).append(other)
+            elif p.id not in ids[other].conflicts:
+                conflicts.setdefault(other, []).append(p.id)
     preselected = []
     # Only independently proved low-risk choices, with no possible conflict
     # or unselected dependency. No auto-selection of policy-changing actions.
     for key in sorted(ids):
         p = ids[key]
         if (domain == "iptm" and p.equivalent and not blocked[key]
-                and not p.requires
-                and not any(clash(key, other) for other in ids if other != key)):
+                and not p.requires and key not in conflict_endpoints):
             preselected.append(key)
     errors = []
-    for key in sorted(selected):
+    # Count missing dependencies too: they must never become ready.
+    remaining = {}
+    dependents = {}
+    selected_keys = sorted(selected)
+    for key in selected_keys:
         if blocked[key]:
             errors.append((key, "guard_not_satisfied"))
-        for dep in sorted(set(ids[key].requires) - selected):
+        requires = ids[key].requires
+        remaining[key] = len(requires)
+        for dep in sorted(set(requires) - selected):
             errors.append((key, "requires:" + dep))
-        for other in sorted(selected):
-            if key < other and clash(key, other):
-                errors.append((key, "conflict:" + other))
-    # Kahn ordering, bounded by proposal and edge limits. Cycles never execute.
-    waiting = set(selected)
+        for dep in requires:
+            if dep in selected:
+                dependents.setdefault(dep, []).append(key)
+        for other in sorted(conflicts.get(key, ())):
+            errors.append((key, "conflict:" + other))
+    # Layered Kahn ordering preserves the original deterministic batch order.
+    # Each dependency edge is visited once; missing dependencies stay blocked.
     order = []
-    while waiting:
-        batch = sorted(k for k in waiting
-                       if set(ids[k].requires) <= set(order))
-        if not batch:
-            errors.append(("", "unresolved_dependencies"))
-            break
+    batch = [key for key in selected_keys if remaining[key] == 0]
+    while batch:
         order.extend(batch)
-        waiting.difference_update(batch)
+        next_batch = []
+        for key in batch:
+            for dependent in dependents.get(key, ()):
+                remaining[dependent] -= 1
+                if remaining[dependent] == 0:
+                    next_batch.append(dependent)
+        batch = sorted(next_batch)
+    if len(order) != len(selected):
+        errors.append(("", "unresolved_dependencies"))
     ready = bool(selected) and not errors
     return {"ready": ready, "reason": "constraints_met" if ready else "not_ready",
             "rows": tuple(rows), "order": tuple(order) if ready else (),
