@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     paths:
-      - '.github/workflows/genietto-publish-7032-445.yml'
+      - '.github/workflows/assurance-publish-7032-445.yml'
   workflow_dispatch:
 permissions:
   contents: write
