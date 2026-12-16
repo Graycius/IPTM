@@ -1,0 +1,64 @@
+name: Repository hygiene and real screenshots
+on:
+  push:
+    branches: [docs/project-handbook-cleanup]
+    paths:
+      - 'tools/capture_docs.py'
+      - 'tools/check_repository.py'
+      - '.github/workflows/project-handbook.yml'
+      - '.gitignore'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  docs:
+    if: github.ref == 'refs/heads/docs/project-handbook-cleanup'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Check clean inventory, canonical core and immutable release sources
+        run: |
+          set -euo pipefail
+          python3 -B tools/check_repository.py
+          git diff --exit-code a3087f0a9b31cd1e1873d0540b422e497e2d0c43 HEAD -- native-manifest.json loader modules actions extensions runtime assets installer genietto 'mailguard/4.4.6/src' 'mailguard/4.4.6/*.zip' 'mailguard/4.4.6/*.py'
+          (cd mailguard/4.4.6 && sha256sum -c RELEASE_SHA256SUMS.txt)
+      - name: Browser prerequisites
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/docs-qa
+          /tmp/docs-qa/bin/pip install --disable-pip-version-check 'cryptography==44.0.2' 'playwright==1.51.0'
+          /tmp/docs-qa/bin/python -m playwright install chromium
+          mkdir /tmp/axe
+          cd /tmp/axe
+          npm pack axe-core@4.10.3 --silent
+          tar -xzf axe-core-4.10.3.tgz
+          php -v
+      - name: Capture actual application pages
+        run: /tmp/docs-qa/bin/python -B tools/capture_docs.py /tmp/axe/package/axe.min.js
+      - name: Verify README local image links
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          for p in (Path('README.md'),Path('mailguard/README.md')):
+              for link in re.findall(r'!\[[^\]]*\]\(([^)]+)\)',p.read_text()):
+                  assert (p.parent/link).is_file(),link
+          PY
+      - name: Commit only captured documentation PNGs
+        run: |
+          set -euo pipefail
+          git add docs/images/screenshots/*.png
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Real Chromium screenshots of IPTM 7.0.32 and MailGuard 4.4.6'
+            git push origin HEAD:refs/heads/docs/project-handbook-cleanup
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: real-application-screenshots
+          path: docs/images/screenshots/*.png
+          if-no-files-found: error
