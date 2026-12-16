@@ -170,7 +170,7 @@ def proxy_config(bind,nets,port,ui):
         for i in reversed(range(len(nets))):s+='  '*(i+1)+'}\n'
         for h in block:s+='  $REQUEST_HEADER["'+h+'"] =~ ".+" { url.access-deny = ( "" ) }\n'
         return s+'}\n'
-    s='server.modules = ( "mod_access", "mod_proxy" )\nserver.document-root = "/opt/iptm-mailguard/web-empty"\nserver.bind = "127.0.0.1"\nserver.port = '+str(port)+'\nserver.pid-file = "/run/iptm-mailguard-web/lighttpd.pid"\nserver.errorlog = "/dev/stderr"\nserver.max-request-size = 25600\n'
+    s='server.modules = ( "mod_access", "mod_proxy" )\nserver.document-root = "/opt/iptm-mailguard/web-empty"\nserver.bind = "127.0.0.1"\nserver.port = '+str(port)+'\nserver.pid-file = "/run/iptm-mailguard-web/lighttpd.pid"\nserver.max-request-size = 25600\n'
     # Base loopback socket uses the same ACL; explicit socket for LAN.
     for host in sorted({'127.0.0.1',bind}):
         s+=listener(host,port,8787,())
