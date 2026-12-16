@@ -773,20 +773,97 @@ def simulate_manual(d):
     return {'ok':True}
 
 
+# Existing private report is the checkpoint. Reuse is advisory only and
+# requires a new complete table snapshot and fresh membership evidence.
+_FILTER_CACHE_TTL=24*3600
+_FILTER_KNOWN=frozenset(('accept','drop','reject'))
+
+
+def _filter_digest(*parts):
+    h=hashlib.sha256()
+    for part in parts:
+        data=json.dumps(part,sort_keys=True,ensure_ascii=True,allow_nan=False,separators=(',',':')).encode('ascii')
+        h.update(len(data).to_bytes(8,'big'));h.update(data)
+    return h.hexdigest()
+
+
+def _filter_checkpoint_key(report,snap,candidate,scenarios,evidence,nonether):
+    if (not scenarios or not snap['complete'] or (candidate is not None and not candidate['complete'])
+            or type(report.get('started')) is not int or type(report.get('boot_id')) is not str
+            or not report['boot_id'] or type(evidence) is not dict or len(evidence)>256
+            or any(type(k) is not str or len(k)>80 or type(v) is not bool for k,v in evidence.items())
+            or type(nonether) not in (tuple,list) or len(nonether)>128
+            or any(type(x) is not str or len(x)>64 for x in nonether)
+            or any(type(k) is not str or len(k)>160 or type(n) is not int or n<0 for k,n in scenarios)):
+        return None
+    try:
+        # Bind to the actual installed analyzer and interpreter. Never
+        # replay checkpoints from a different release or analyzer build.
+        with open(__file__,'rb') as f:build=hashlib.file_digest(f,'sha256').hexdigest()
+        boot_scope='opt-in' if report.get('resume_after_boot') is True else report['boot_id']
+        return _filter_digest('filter-checkpoint-v1',build,sys.version,str(Path(__file__).resolve()),
+                              report['started'],boot_scope,snap,
+                              'identical' if candidate==snap else candidate,
+                              [k for k,_ in scenarios],evidence,list(nonether))
+    except (OSError,ValueError,TypeError):
+        return None
+
+
+def _filter_known_rows(out,comparison,scenarios,candidate):
+    if type(out) is not list or type(comparison) is not list or len(out)!=len(scenarios):
+        return False
+    if len(comparison)!=(len(scenarios) if candidate is not None else 0):
+        return False
+    fields=('chain','src','dst','proto','port','in','out')
+    for index,(row,(key,_)) in enumerate(zip(out,scenarios)):
+        if (type(row) is not dict or row.get('verdict') not in _FILTER_KNOWN
+                or '|'.join(str(row.get(k,'')) for k in fields)!=key):
+            return False
+        if candidate is not None:
+            c=comparison[index]
+            if (type(c) is not dict or any(c.get(k)!=row.get(k) for k in fields)
+                    or c.get('live')!=row['verdict'] or c.get('draft') not in _FILTER_KNOWN
+                    or c.get('comparable') is not True):
+                return False
+    return True
+
+
 def filter_observation(report,raw,evidence=None,draft='',nonether=()):
     snap=filter_snapshot(raw);out=[];comparison=[];candidate=(snap if draft==raw else filter_snapshot(draft)) if draft else None
     same_filter=candidate is snap or candidate==snap
-    for key,count in sorted(report.get('filter_scenarios',{}).items(),key=lambda x:-x[1])[:24]:
+    scenarios=sorted(report.get('filter_scenarios',{}).items(),key=lambda x:-x[1])[:24]
+    evidence={} if evidence is None else evidence
+    now=int(time.time())
+    key=_filter_checkpoint_key(report,snap,candidate,scenarios,evidence,nonether)
+    old=report.pop('filter_replay_checkpoint',None)
+    reused=0;created=now
+    if key is not None and type(old) is dict and old.get('key')==key:
         try:
-            chain,src,dst,proto,port,i,o=key.split('|');packet={'chain':chain,'src':src,'dst':dst,'proto':proto,'port':int(port),'in':i,'out':o}
-            hypothesis=dict(packet,set_evidence=evidence or {},mac_absent=i in nonether)
-            result=replay_filter(snap,hypothesis)
-            out.append(dict(packet,logs=count,**result))
-            if candidate and candidate['complete']:
-                proposed=result if same_filter else replay_filter(candidate,hypothesis)
-                comparison.append(dict(packet,live=result['verdict'],draft=proposed['verdict'],live_point=result['at_chain'],draft_point=proposed['at_chain'],comparable=False if 'unknown' in (result['verdict'],proposed['verdict']) else True))
-        except (ValueError,TypeError):continue
-    report['draft_comparison']=comparison;report['draft_available']=bool(candidate and candidate['complete']);report['ipset_probe_count']=len(evidence or {});report['filter_replay']=out;report['filter_replay_complete']=snap['complete'];report['filter_replay_at']=int(time.time())
+            old_rows=report.get('filter_replay');old_comparison=report.get('draft_comparison')
+            if (type(old.get('created')) is int and 0<=now-old['created']<=_FILTER_CACHE_TTL
+                    and _filter_known_rows(old_rows,old_comparison,scenarios,candidate)
+                    and old.get('result')==_filter_digest(old_rows,old_comparison)):
+                out=[dict(row,logs=count) for row,(_,count) in zip(old_rows,scenarios)]
+                comparison=old_comparison
+                created=old['created']
+                reused=len(out)*(2 if candidate is not None and not same_filter else 1)
+        except (ValueError,TypeError,KeyError):
+            out=[];comparison=[];reused=0;created=now
+    if not reused:
+        for scenario,count in scenarios:
+            try:
+                chain,src,dst,proto,port,i,o=scenario.split('|');packet={'chain':chain,'src':src,'dst':dst,'proto':proto,'port':int(port),'in':i,'out':o}
+                hypothesis=dict(packet,set_evidence=evidence or {},mac_absent=i in nonether)
+                result=replay_filter(snap,hypothesis)
+                out.append(dict(packet,logs=count,**result))
+                if candidate and candidate['complete']:
+                    proposed=result if same_filter else replay_filter(candidate,hypothesis)
+                    comparison.append(dict(packet,live=result['verdict'],draft=proposed['verdict'],live_point=result['at_chain'],draft_point=proposed['at_chain'],comparable=False if 'unknown' in (result['verdict'],proposed['verdict']) else True))
+            except (ValueError,TypeError):continue
+    if key is not None and _filter_known_rows(out,comparison,scenarios,candidate):
+        report['filter_replay_checkpoint']={'key':key,'result':_filter_digest(out,comparison),'created':created}
+    report['filter_replay_reused']=reused
+    report['draft_comparison']=comparison;report['draft_available']=bool(candidate and candidate['complete']);report['ipset_probe_count']=len(evidence or {});report['filter_replay']=out;report['filter_replay_complete']=snap['complete'];report['filter_replay_at']=now
 
 
 def guard_observation(report,raw,evidence=None,draft='',nonether=()):
