@@ -1,0 +1,94 @@
+name: MailGuard 4.4.9 worklists and operation archive
+on:
+  push:
+    branches: [feature/mailguard-worklists-449]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Materialize 4.4.9
+        run: python3 -B security/prepare_mailguard_449.py
+      - name: Build exact runtime
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.4.9/build_449.py --out /tmp/mg449
+      - name: Pagination regression
+        run: python3 mailguard/4.4.9/test_pagination_449.py --package /tmp/mg449/MailGuard_Rspamd_4.4.9_UPDATE_SSH.zip
+      - name: Native runtime regression
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.4.9/test_runtime_449.py --package /tmp/mg449/MailGuard_Rspamd_4.4.9_UPDATE_SSH.zip
+      - name: Provider spam integration and real HTTP browser flow
+        run: python3 mailguard/4.4.9/test_spam_449.py --package /tmp/mg449/MailGuard_Rspamd_4.4.9_UPDATE_SSH.zip
+      - name: IMAP metadata and policy regression
+        run: python3 mailguard/4.4.9/test_hardening_449.py --package /tmp/mg449/MailGuard_Rspamd_4.4.9_UPDATE_SSH.zip
+      - name: Real TLS and IMAP wire protocol
+        run: python3 mailguard/4.4.9/test_wire_449.py --package /tmp/mg449/MailGuard_Rspamd_4.4.9_UPDATE_SSH.zip
+      - name: Verify installer and root worker
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.4.9/install_449.py --verify-only --package /tmp/mg449/MailGuard_Rspamd_4.4.9_UPDATE_SSH.zip
+          sudo -n python3 mailguard/4.4.9/test_deployment_449.py mailguard/4.0.1/MailGuard_Rspamd_4.0.1_UPDATE_SSH.zip mailguard/4.0.2/MailGuard_Rspamd_4.0.2_UPDATE_SSH.zip mailguard/4.0.3/MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip mailguard/4.1.0/MailGuard_Rspamd_4.1.0_UPDATE_SSH.zip mailguard/4.1.1/MailGuard_Rspamd_4.1.1_UPDATE_SSH.zip mailguard/4.2.0/MailGuard_Rspamd_4.2.0_UPDATE_SSH.zip mailguard/4.3.0/MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip mailguard/4.3.1/MailGuard_Rspamd_4.3.1_UPDATE_SSH.zip mailguard/4.3.2/MailGuard_Rspamd_4.3.2_UPDATE_SSH.zip mailguard/4.3.3/MailGuard_Rspamd_4.3.3_UPDATE_SSH.zip mailguard/4.3.4/MailGuard_Rspamd_4.3.4_UPDATE_SSH.zip mailguard/4.3.5/MailGuard_Rspamd_4.3.5_UPDATE_SSH.zip mailguard/4.3.6/MailGuard_Rspamd_4.3.6_UPDATE_SSH.zip mailguard/4.3.7/MailGuard_Rspamd_4.3.7_UPDATE_SSH.zip mailguard/4.3.8/MailGuard_Rspamd_4.3.8_UPDATE_SSH.zip mailguard/4.4.0/MailGuard_Rspamd_4.4.0_UPDATE_SSH.zip mailguard/4.4.1/MailGuard_Rspamd_4.4.1_UPDATE_SSH.zip mailguard/4.4.2/MailGuard_Rspamd_4.4.2_UPDATE_SSH.zip mailguard/4.4.3/MailGuard_Rspamd_4.4.3_UPDATE_SSH.zip mailguard/4.4.4/MailGuard_Rspamd_4.4.4_UPDATE_SSH.zip mailguard/4.4.5/MailGuard_Rspamd_4.4.5_UPDATE_SSH.zip mailguard/4.4.6/MailGuard_Rspamd_4.4.6_UPDATE_SSH.zip mailguard/4.4.7/MailGuard_Rspamd_4.4.7_UPDATE_SSH.zip mailguard/4.4.8/MailGuard_Rspamd_4.4.8_UPDATE_SSH.zip /tmp/mg449/MailGuard_Rspamd_4.4.9_UPDATE_SSH.zip
+      - name: Official full update trust and orchestration
+        run: sudo -n python3 mailguard/4.4.9/test_full_update_449.py
+      - name: Real browser and accessibility checks
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/mg449-qa
+          /tmp/mg449-qa/bin/pip install --disable-pip-version-check 'cryptography==44.0.2' 'playwright==1.51.0'
+          /tmp/mg449-qa/bin/python -m playwright install chromium
+          mkdir /tmp/mg449-axe
+          cd /tmp/mg449-axe
+          npm pack axe-core@4.10.3 --silent
+          tar -xzf axe-core-4.10.3.tgz
+          cd "$GITHUB_WORKSPACE"
+          /tmp/mg449-qa/bin/python mailguard/4.4.9/test_browser_449.py --package /tmp/mg449/MailGuard_Rspamd_4.4.9_UPDATE_SSH.zip --axe /tmp/mg449-axe/package/axe.min.js
+          cp /tmp/mg449/ACCESSIBILITY_449.json mailguard/4.4.9/
+      - name: Assemble verified offline update
+        run: |
+          set -euo pipefail
+          dest=mailguard/4.4.9
+          cp /tmp/mg449/MailGuard_Rspamd_4.4.9*.zip "$dest/"
+          mkdir /tmp/mg449-completo
+          cp "$dest"/{build_449.py,backup_admin.py,install_449.py,update_worker.py,full_update.py,INSTALLA.sh,README.md,MailGuard_Rspamd_4.4.9_UPDATE_SSH.zip} /tmp/mg449-completo/
+          cp mailguard/4.0.1/install_401.py /tmp/mg449-completo/
+          cp -a "$dest/src" /tmp/mg449-completo/src
+          bash -n /tmp/mg449-completo/INSTALLA.sh
+          (cd /tmp/mg449-completo && python3 install_449.py --verify-only)
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          root=Path('/tmp/mg449-completo')
+          dest=Path('mailguard/4.4.9/MailGuard_Rspamd_4.4.9_AGGIORNAMENTO_COMPLETO.zip')
+          with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
+              for p in sorted(root.rglob('*')):
+                  if p.is_file() and '__pycache__' not in p.parts: z.write(p,p.relative_to(root))
+          with zipfile.ZipFile(dest) as z:
+              assert z.testzip() is None
+              assert z.read('MailGuard_Rspamd_4.4.9_UPDATE_SSH.zip')==(root/'MailGuard_Rspamd_4.4.9_UPDATE_SSH.zip').read_bytes()
+          PY
+          (cd "$dest" && sha256sum MailGuard_Rspamd_4.4.9*.zip > RELEASE_SHA256SUMS.txt && sha256sum -c RELEASE_SHA256SUMS.txt)
+      - name: Commit verified source and archives
+        run: |
+          set -euo pipefail
+          git add mailguard/4.4.9
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Verified MailGuard 4.4.9 worklists and operation archive'
+            git push origin HEAD:refs/heads/feature/mailguard-worklists-449
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MailGuard-4.4.9-candidate
+          path: |
+            mailguard/4.4.9/*.zip
+            mailguard/4.4.9/RELEASE_SHA256SUMS.txt
+          if-no-files-found: error

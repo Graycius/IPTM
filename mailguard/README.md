@@ -1,25 +1,25 @@
 # MailGuard — protezione IMAP centralizzata
 
-**Versione corrente: 4.4.8**, con Genietto Core 1.0.1. [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.8) · [Guida integrata IPTM/MailGuard](../README.md#mailguard) · [Changelog della versione](4.4.8/README.md).
+**Versione corrente: 4.4.9**, con Genietto Core 1.0.1. [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.9) · [Guida integrata IPTM/MailGuard](../README.md#mailguard) · [Changelog della versione](4.4.9/README.md).
 
 ![Dashboard MailGuard reale in CI](../docs/images/screenshots/mailguard-dashboard-desktop.png)
 
 ## Installazione e aggiornamento
 
-Sono disponibili due pacchetti distinti: [setup autonomo per host pulito Debian 13 / DietPi amd64](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6-setup1), verificato in container systemd reale ([guida passo passo](setup/README.md) · [installazione da zero nel manuale principale](../README.md#installazione-e-prerequisiti)), e aggiornamento cumulativo per base ufficiale 4.0.1–4.4.7 già funzionante. Il setup installa la base 4.4.6; aggiornare successivamente alla 4.4.8. Il setup rifiuta installazioni MailGuard/Rspamd esistenti. Non usare il pacchetto di aggiornamento su host vuoto. Le istruzioni seguenti riguardano il solo aggiornamento.
+Sono disponibili due pacchetti distinti: [setup autonomo per host pulito Debian 13 / DietPi amd64](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6-setup1), verificato in container systemd reale ([guida passo passo](setup/README.md) · [installazione da zero nel manuale principale](../README.md#installazione-e-prerequisiti)), e aggiornamento cumulativo per base ufficiale 4.0.1–4.4.8 già funzionante. Il setup installa la base 4.4.6; aggiornare successivamente alla 4.4.9. Il setup rifiuta installazioni MailGuard/Rspamd esistenti. Non usare il pacchetto di aggiornamento su host vuoto. Le istruzioni seguenti riguardano il solo aggiornamento.
 
 1. Mettere in pausa la coda manuale e attendere la fine delle operazioni in corso.
 2. Salvare un backup verificabile, incluse configurazioni e database.
-3. In WebUI aprire **Impostazioni e strumenti → Aggiornamenti → Scarica e installa versione ufficiale**, digitare 4.4.8 e confermare. In alternativa, da root:
+3. In WebUI aprire **Impostazioni e strumenti → Aggiornamenti → Scarica e installa versione ufficiale**, digitare 4.4.9 e confermare. In alternativa, da root:
 
 ~~~bash
-curl -fLsS --retry 3 --proto '=https' --proto-redir '=https' https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.8/AGGIORNA_4.4.8.sh -o /root/AGGIORNA_4.4.8.sh && bash /root/AGGIORNA_4.4.8.sh
+curl -fLsS --retry 3 --proto '=https' --proto-redir '=https' https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.9/AGGIORNA_4.4.9.sh -o /root/AGGIORNA_4.4.9.sh && bash /root/AGGIORNA_4.4.9.sh
 ~~~
 
 4. Verificare versione e servizio; riprendere la coda se era attiva. Non aggirare i controlli se il setup rileva intenti incompatibili.
 5. Se la base non è compatibile consultare la documentazione della specifica release; non sovrascrivere l'installazione.
 
-[ZIP completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.8/MailGuard_Rspamd_4.4.8_AGGIORNAMENTO_COMPLETO.zip) · [Runtime](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.8/MailGuard_Rspamd_4.4.8_UPDATE_SSH.zip) · [Sorgenti](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.8/MailGuard_Rspamd_4.4.8_SOURCE.zip) · [Checksum](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.8/RELEASE_SHA256SUMS.txt).
+[ZIP completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.9/MailGuard_Rspamd_4.4.9_AGGIORNAMENTO_COMPLETO.zip) · [Runtime](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.9/MailGuard_Rspamd_4.4.9_UPDATE_SSH.zip) · [Sorgenti](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.9/MailGuard_Rspamd_4.4.9_SOURCE.zip) · [Checksum](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.9/RELEASE_SHA256SUMS.txt).
 
 ## Uso quotidiano
 
@@ -45,8 +45,16 @@ Aprire **Analisi intelligente** oppure **Spam e addestramento**. Confermare esem
 
 La seconda opinione è facoltativa. Per Ollama (11434) o server compatibile (8000) già attivo sullo stesso host, premere **Rileva modelli**, selezionare un modello dal menu e autorizzare l'invio dei soli indicatori aggregati. Non vengono scaricati modelli e il server deve essere fidato e configurato per l'inferenza locale. Se non ci sono modelli disponibili, usare il motore nativo; IPTM viene collegato mediante il broker esistente. Genietto non richiede Ollama.
 
+
+
+### Liste da trattare e pulizia esiti (4.4.9)
+
+Le viste operative di Quarantena, sospetti e Spam del provider nascondono i messaggi con azioni confermate e classificazioni già registrate. **Archivio già trattati** e **Mostra anche già trattati** permettono di consultarli e usare le azioni compatibili. Il totale e la paginazione IMAP rimangono quelli della cartella remota; il filtro viene applicato alla pagina corrente. Non si presume che un'azione storica senza evidenza sia stata eseguita. Gli esiti realmente incerti restano in Diagnostica.
+
+In **Operazioni → Esiti delle operazioni**, scegliere uno stato (Completato, Annullato, Da verificare) e **Ripulisci stato** per archiviare cumulativamente gli esiti, anche per prefisso lotto se filtrato. In alternativa selezionare fino a 50 righe per volta per archiviare, annullare le sole attese o recuperare i rifiuti preventivi verificabili; il recupero richiede coda in pausa. L'archivio consente di riportare le righe nel registro. L'archiviazione non cambia gli stati, non rimuove le evidenze IMAP, non cancella messaggi e non azzera l'apprendimento. Le normali politiche di retention restano attive.
+
 ## Sviluppo e limiti
 
-[Sorgenti](4.4.8/src/mailguard_modules316/) · [Test](https://github.com/Graycius/IPTM/actions/runs/49764685112) · [Report accessibilità](4.4.8/ACCESSIBILITY_448.json). I test di integrazione locale, SQLite, IMAP/TLS, rollback e browser sono superati; il collaudo con provider e DietPi reali resta necessario. Le schermate sono reali con dati di prova. Non pubblicare il pannello HTTP su WAN.
+[Sorgenti](4.4.9/src/mailguard_modules316/) · [Test](https://github.com/Graycius/IPTM/actions/runs/49767901472) · [Report accessibilità](4.4.9/ACCESSIBILITY_449.json). I test di integrazione locale, SQLite, IMAP/TLS, rollback e browser sono superati; il collaudo con provider e DietPi reali resta necessario. Le schermate sono reali con dati di prova. Non pubblicare il pannello HTTP su WAN.
 
 [Documentazione storica completa](https://github.com/Graycius/IPTM/blob/a3087f0a9b31cd1e1873d0540b422e497e2d0c43/mailguard/README.md).
