@@ -50,6 +50,33 @@ patch(p,"'semantic_wg_forward4'=>['Compatta inoltro VPN','basso','Solo copertura
         'semantic_dns_fw4'=>['Compatta DNS VPN inoltrato','basso','Solo inclusione provata nella stessa sezione',false],""")
 patch('modules/23_firewall_pages.php',"echo iptm_genietto_semantic_ui(get_draft(),S_get());","echo iptm_genietto_full_audit_ui(get_draft(),S_get());\n    echo iptm_genietto_semantic_ui(get_draft(),S_get());")
 patch('modules/32_diagnostics_pages.php','Genietto · Ottimizza le regole e prepara una bozza</a></p>', 'Genietto · Ottimizza le regole e prepara una bozza</a> <a class="btn g" href="?p=rulesaudit&amp;genietto_audit=1#genietto-full-audit">Audit completo del sistema</a></p>')
+# Explicitly chosen policy improvements use the same guarded transaction.
+# The separate semantic mode remains strictly equivalent; no mixed plan may
+# bypass the full-rule-set check.
+p='modules/42_policy_review.php'
+q=ROOT/p;q.write_text(q.read_text()+'\n'+(ROOT/'security/genietto_review_7035.php').read_text().removeprefix('<?php\n'))
+patch(p,"return $out.'<p>Le proposte dimostrabili selezionabili sono nel pannello successivo; il resto richiede revisione delle impostazioni e normale preflight/trial.</p></section>';","return $out.'<p>Le proposte dimostrabili selezionabili sono nel pannello successivo. Le modifiche di policy richiedono una scelta esplicita e un nuovo preflight.</p></section>'.iptm_genietto_review_ui($draft,$S);")
+patch(p,"'DoH può condividere endpoint legittimi','dns');","'DoH può condividere endpoint legittimi','dnsaudit');")
+p='modules/26_health_dns_qos_pages.php'
+patch(p,"string $originalDraft, bool $genietto=false): array {","string $originalDraft, bool $genietto=false, bool $geniettoReview=false): array {")
+patch(p,"    if (strlen($txt)>2097152 || trim($txt)==='')","    if($geniettoReview&&(!iptm_genietto_review_validate($original,$candidate,$selected)||empty(iptm_genietto_review_diff($originalDraft,$txt)['available'])))\n        $errors[]='Genietto: cambiamenti non autorizzati nelle impostazioni o bozza non confrontabile.';\n    if (strlen($txt)>2097152 || trim($txt)==='')")
+patch(p,"        foreach ((array)($preview['errors']??[]) as $e)","        if(($preview['genietto_review']??false)===true){\n            echo '<p>Bozza Genietto con modifiche di policy esplicitamente selezionate: i verdetti possono cambiare. Verifica prima di avviare il trial.</p>';\n            foreach((array)($preview['review_rows']??[]) as $row)echo '<p><b>'.h($row['label']).'</b> · '.h($row['expected']).' · '.h($row['risk']).'</p>';\n            echo iptm_genietto_review_diff_ui((array)($preview['review_diff']??[]));\n        }\n        foreach ((array)($preview['errors']??[]) as $e)")
+p='actions/security.php'
+patch(p,"$genietto=$preset==='genietto';","$genietto=$preset==='genietto';$geniettoReview=$preset==='genietto-review';")
+patch(p,"            elseif ($preset==='restrictive')","""            elseif($geniettoReview){
+                unset($_SESSION['health_policy_preview']);
+                $draft=get_draft();
+                if(!is_string($_POST['semantic_sha']??null)||!hash_equals(hash('sha256',$draft),$_POST['semantic_sha'])||
+                   !is_string($_POST['settings_sha']??null)||!hash_equals(hash('sha256',serialize($S)),$_POST['settings_sha']))
+                    throw new RuntimeException('Bozza o impostazioni cambiate: ripeti audit Genietto.');
+                $review=iptm_genietto_review_select($_POST['review_groups']??[],$S);
+                $selected=array_values(array_unique(array_merge(array_keys(array_filter(iptm_health_policy_catalog(),fn($r,$k)=>!empty($S[$k]),ARRAY_FILTER_USE_BOTH)),$review['flags'])));
+            }
+            elseif ($preset==='restrictive')""")
+patch(p,"$pf=iptm_health_policy_preview($S,$selected,$draft,$genietto);","$pf=iptm_health_policy_preview($S,$selected,$draft,$genietto,$geniettoReview);")
+patch(p,"'semantic_proofs'=>$genietto?array_intersect_key($available,array_flip($flags)):[],","'semantic_proofs'=>$genietto?array_intersect_key($available,array_flip($flags)):[],\n                'genietto_review'=>$geniettoReview,'review_rows'=>$geniettoReview?$review['rows']:[],\n                'review_diff'=>$geniettoReview?iptm_genietto_review_diff($draft,$pf['txt']):[],")
+patch(p,"$result=iptm_health_policy_preview($S,$plan['selected'],$draft,($plan['genietto']??false)===true);","$result=iptm_health_policy_preview($S,$plan['selected'],$draft,($plan['genietto']??false)===true,($plan['genietto_review']??false)===true);")
+patch(p,"'genietto'=>($plan['genietto']??false)===true,'candidate_settings_hash'","'genietto'=>(($plan['genietto']??false)===true||($plan['genietto_review']??false)===true),'candidate_settings_hash'")
 p='CHANGELOG.md'
 q=ROOT/p;q.write_text('### Estensione audit Genietto (candidato)\n\n- Report per problema: evidenze, proposta, risultato atteso, vincoli e collegamento alla configurazione. Confronto bozza/kernel, IPv6 se disponibile, NAT, topologia, prestazioni e osservazioni.\n- Gruppi selezionabili di compattazione per servizi, software, discovery e DNS oltre a WireGuard; eliminazioni solo in sezioni gestite e con prova conservativa. Nessuna modifica automatica del firewall.\n\n'+q.read_text())
 for p in m['sha256']:m['sha256'][p]=sha((ROOT/p).read_bytes())
