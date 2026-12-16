@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from genietto.domain_plans import domain_snapshot, revalidate
-from genietto.runtime_adapters import ComparisonSession, iptm_comparison
+from genietto.iptm_runtime_adapters import ComparisonSession, iptm_comparison
 
 KEY = bytes(range(32))
 PACKET = dict(chain='INPUT', src='192.0.2.2', dst='192.0.2.1',

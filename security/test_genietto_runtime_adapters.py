@@ -17,7 +17,8 @@ from unittest.mock import patch
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "extensions"),
                 str(ROOT / "mailguard/4.4.11")]
-from genietto.runtime_adapters import iptm_comparison, mailguard_account_review, ComparisonSession
+from genietto.iptm_runtime_adapters import iptm_comparison, ComparisonSession
+from genietto.runtime_adapters import mailguard_account_review
 from genietto.advisory_checkpoint import AdvisoryCheckpoint
 import operator_insights as iptm
 import test_spam_4411 as mg_fixture
