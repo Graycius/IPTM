@@ -31,6 +31,20 @@ def require(value, message):
 
 def main():
     raw = read_source('native-manifest.json')
+    current=json.loads(raw)
+    if current.get('version')=='7.1.0':
+        require(len(current['sha256'])==129,'unexpected canonical inventory')
+        entries={name:read_source(name) for name in current['sha256']}
+        for name,data in entries.items():
+            require(sha(data)==current['sha256'][name],'canonical source drift: '+name)
+        with tempfile.TemporaryDirectory(prefix='iptm-canonical-qa-') as tmp:
+            package=Path(tmp)/'candidate-QA-NOT-FOR-INSTALL.zip'
+            make_zip(package,dict(entries,**{'native-manifest.json':raw}))
+            require(package.stat().st_size<=WEB_ARCHIVE_LIMIT,'web upload limit exceeded')
+            version,decoded=parse_package(package,sha(package.read_bytes()))
+            require(version=='7.1.0' and decoded==entries,'canonical parse mismatch')
+        print('Canonical native QA: 129 members verified')
+        return
     manifest_pin = subprocess.check_output(
         ['git', 'hash-object', '--stdin'], input=raw, cwd=ROOT, timeout=10).decode().strip()
     require(manifest_pin == PIN, 'historical manifest changed')
