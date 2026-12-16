@@ -39,8 +39,74 @@ def _verdict(value):
     return value if type(value) is str and value in _VERDICTS else "unknown"
 
 
+class ComparisonSession:
+    """Optional, sequential, in-memory memo for one trusted analysis workflow.
+
+    Reuse only known baseline samples with identical rules, scope, topology,
+    validated packet and freshly supplied IPSet evidence. Never persist or
+    share between users/threads or across runtime reloads. No authorization.
+    """
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self._runtime = None
+        self._context = None
+        self._samples = {}
+
+    def _bind(self, runtime, scope, baseline_digest, evidence, local_ips, nonether):
+        # Unknown evidence formats are still handled by the simulator itself,
+        # but are deliberately excluded from memoization.
+        if not callable(getattr(runtime, "prepare_simulation", None)) or any(
+                type(k) is not str or len(k) > 80 or type(v) is not bool
+                for k, v in evidence.items()):
+            self.clear()
+            return None
+        context = (scope, baseline_digest, tuple(sorted(evidence.items())),
+                   local_ips, nonether)
+        if self._runtime is not runtime or self._context != context:
+            self.clear()
+            self._runtime = runtime
+            self._context = context
+        return self._samples
+
+
+def _sample_key(packet):
+    if type(packet) is not dict or len(packet) > 10 or any(
+            type(k) is not str or len(k) > 16 or
+            not (v is None or type(v) is bool or
+                 (type(v) is int and 0 <= v <= 65535) or
+                 (type(v) is str and len(v) <= 64))
+            for k, v in packet.items()):
+        return None
+    # Include types: Python otherwise treats True and 1 as equal.
+    return tuple(sorted((k, type(v).__name__, v) for k, v in packet.items()))
+
+
+def _sample_summary(result):
+    verdict = _verdict(result.get("filter", {}).get("verdict"))
+    pre = result.get("pre", {}).get("verdict")
+    post = result.get("post", {}).get("verdict")
+    known = pre in ("unchanged", "dnat") and (
+        verdict != "accept" or post in
+        ("unchanged", "snat", "masquerade", "not-applicable"))
+    translations = (pre, result.get("translated_dst"),
+                    result.get("translated_port"), post,
+                    result.get("post", {}).get("address"),
+                    result.get("post", {}).get("port"))
+    return verdict, known, translations
+
+
+def _cacheable(summary):
+    verdict, known, translations = summary
+    return known and verdict != "unknown" and all(
+        v is None or (type(v) is str and len(v) <= 64) or
+        (type(v) is int and 0 <= v <= 65535) for v in translations)
+
+
 def iptm_comparison(runtime, before, candidate, scenarios, *,
-                    key, gateway_id, evidence=None, local_ips=(), nonether=()):
+                    key, gateway_id, evidence=None, local_ips=(), nonether=(),
+                    session=None):
     """Bounded comparison of existing simulator results, not equivalence.
 
     Inputs are server-collected rules and scenario tuples. The scenario's
@@ -64,9 +130,15 @@ def iptm_comparison(runtime, before, candidate, scenarios, *,
            for v in (local_ips, nonether)):
         raise ValueError("invalid local topology")
     scope = _token(key, "iptm", "scope", gateway_id)
+    baseline_digest = hashlib.sha256(before.encode()).hexdigest()
     revision = _token(key, "iptm", "revision",
-                      [gateway_id, hashlib.sha256(before.encode()).hexdigest(),
+                      [gateway_id, baseline_digest,
                        hashlib.sha256(candidate.encode()).hexdigest()])
+    if session is None:
+        session = ComparisonSession()
+    if type(session) is not ComparisonSession:
+        raise ValueError("invalid comparison session")
+    samples = session._bind(runtime, scope, baseline_digest, evidence, local_ips, nonether)
     rows = []
     seen = set()
     # At most two immutable rulesets; discard prepared tables after this batch.
@@ -89,23 +161,25 @@ def iptm_comparison(runtime, before, candidate, scenarios, *,
         for rules in (before, candidate):
             try:
                 p = runtime.simulation_packet(dict(packet, confirm=True))
-                if callable(prepare):
-                    if rules not in prepared:
-                        prepared[rules] = prepare(rules)
-                    result = prepared[rules](p, evidence, local_ips, nonether)
+                packet_key = _sample_key(p) if samples is not None and rules == before else None
+                if packet_key is not None and packet_key in samples:
+                    summary = samples[packet_key]
                 else:
-                    result = runtime.simulate_path(rules, p, evidence, local_ips, nonether)
-                verdicts.append(_verdict(result.get("filter", {}).get("verdict")))
-                pre = result.get("pre", {}).get("verdict")
-                post = result.get("post", {}).get("verdict")
-                # A known filter verdict does not certify unresolved NAT.
-                stages.append(pre in ("unchanged", "dnat") and
-                              (verdicts[-1] != "accept" or post in
-                               ("unchanged", "snat", "masquerade", "not-applicable")))
-                translations.append((pre, result.get("translated_dst"),
-                                     result.get("translated_port"), post,
-                                     result.get("post", {}).get("address"),
-                                     result.get("post", {}).get("port")))
+                    if callable(prepare):
+                        if rules not in prepared:
+                            prepared[rules] = prepare(rules)
+                        result = prepared[rules](p, evidence, local_ips, nonether)
+                    else:
+                        result = runtime.simulate_path(rules, p, evidence, local_ips, nonether)
+                    summary = _sample_summary(result)
+                    if packet_key is not None and _cacheable(summary):
+                        if len(samples) >= MAX_SCENARIOS:
+                            del samples[next(iter(samples))]
+                        samples[packet_key] = summary
+                verdict, known_sample, translation = summary
+                verdicts.append(verdict)
+                stages.append(known_sample)
+                translations.append(translation)
             except (ValueError, KeyError, TypeError, OSError):
                 verdicts.append("unknown")
                 stages.append(False)
