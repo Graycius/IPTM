@@ -69,6 +69,10 @@ def iptm_comparison(runtime, before, candidate, scenarios, *,
                        hashlib.sha256(candidate.encode()).hexdigest()])
     rows = []
     seen = set()
+    # At most two immutable rulesets; discard prepared tables after this batch.
+    # Older simulator runtimes continue through their existing API.
+    prepared = {}
+    prepare = getattr(runtime, "prepare_simulation", None)
     for item in scenarios:
         if type(item) is not tuple or len(item) != 3:
             raise ValueError("invalid scenario")
@@ -85,7 +89,12 @@ def iptm_comparison(runtime, before, candidate, scenarios, *,
         for rules in (before, candidate):
             try:
                 p = runtime.simulation_packet(dict(packet, confirm=True))
-                result = runtime.simulate_path(rules, p, evidence, local_ips, nonether)
+                if callable(prepare):
+                    if rules not in prepared:
+                        prepared[rules] = prepare(rules)
+                    result = prepared[rules](p, evidence, local_ips, nonether)
+                else:
+                    result = runtime.simulate_path(rules, p, evidence, local_ips, nonether)
                 verdicts.append(_verdict(result.get("filter", {}).get("verdict")))
                 pre = result.get("pre", {}).get("verdict")
                 post = result.get("post", {}).get("verdict")
