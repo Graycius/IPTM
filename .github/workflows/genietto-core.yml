@@ -24,6 +24,7 @@ jobs:
           python3 -B security/test_native_genietto.py
           python3 -B security/test_advisor_resume_7029.py
           python3 -B security/test_genietto_broker.py
+          python3 -B security/test_genietto_common.py
           python3 -B security/build_native_7031.py /tmp/iptm7031
           python3 -B installer/build_setup_7031.py --out /tmp/iptm7031 --ci-root-tests
       - name: Verify identical aggregate-only contracts

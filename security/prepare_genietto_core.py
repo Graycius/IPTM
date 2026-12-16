@@ -32,6 +32,7 @@ else:
         rel=str(p.relative_to(old)).replace('_443.py','_444.py')
         dst=new/rel;dst.parent.mkdir(parents=True,exist_ok=True)
         s=p.read_text().replace('4.4.3','4.4.4').replace('_443.py','_444.py').replace('register_443','register_444').replace('known443.json','known444.json').replace('ACCESSIBILITY_443.json','ACCESSIBILITY_444.json')
+        s=re.sub(r'\b(test_[a-z_]+|build|install)_443\b',r'\1_444',s)
         dst.write_text(s)
     with zipfile.ZipFile(old/'MailGuard_Rspamd_4.4.3_UPDATE_SSH.zip') as z:
         old_manifest=json.loads(z.read('manifest.json'))
@@ -111,3 +112,55 @@ def admin_lock(shared=True):''')
     p=new/'README.md'
     p.write_text('# MailGuard 4.4.4 — Genietto Core (candidato)\n\nAggiornamento dalla 4.4.3 senza migrazione del classificatore o del DB. La seconda opinione usa esclusivamente il broker IPTM 7.0.31; con IPTM precedente resta nativa. Nessuna lettura della chiave llama.cpp, nessuna configurazione IPTM sovrascritta, nessun accesso diretto al runtime. Gli aggiornamenti e rollback usano anche il lock software condiviso. I limiti e i veti della 4.4.3 restano intatti. Pacchetti candidati, non distribuire prima dei test congiunti.\n\nDocumentazione delle funzioni precedenti: ../4.4.3/README.md.\n')
 for p in new.rglob('*.py'):compile(p.read_bytes(),str(p),'exec')
+
+# Embed the same canonical pure core into the two independently signed/
+# manifest-verified runtime containers. This preserves the 129-member IPTM
+# archive contract and MailGuard's 24-module ABI, including independent rollback.
+canonical=(ROOT/'genietto/core.py').read_text().rstrip()+'\n'
+begin='# BEGIN GENIETTO CORE — generated, do not edit\n'
+end='# END GENIETTO CORE\n'
+def embed(p,anchor,transform):
+    source=p.read_text()
+    if begin in source:
+        a,b=source.split(begin,1);_,c=b.split(end,1)
+        p.write_text(a+begin+canonical+end+c)
+    else:
+        source=transform(source)
+        p.write_text(replace(source,anchor,begin+canonical+end+'\n'+anchor))
+
+def network_adapter(s):
+    start=s.index('    def track(name, value):',s.index('def native_sample('))
+    stop=s.index("    mem=metrics.get('available_mb')",start)
+    s=s[:start]+'''    def track(name,value):
+        genietto_track(signals.setdefault(name,{'valid':0,'hits':0,'streak':0,'longest':0}),value)
+    def learn(name,value,floor):
+        if value is None:return None
+        return genietto_baseline(base.setdefault(name,{'n':0,'mean':0.,'variance':0.,'held':0}),value,floor)
+'''+s[stop:]
+    start=s.index("        delta=n-v['mean']",s.index('def native_device_sample'))
+    stop=s.index('\n\n\ndef native_extra_recommendations',start)
+    s=s[:start]+'''        if genietto_baseline(v,n,5,upper_only=True,variance_key='var',held_key=None):
+            v['streak']+=1;v['peak']=max(v['peak'],v['streak'])
+        else:v['streak']=0'''+s[stop:]
+    start=s.index("        if not all(type(v) is int",s.index('def native_correlations'))
+    stop=s.index('        result.append(dict(signal=key',start)
+    s=s[:start]+'''        confidence=genietto_evidence_level(row,min_streak)
+        if confidence is None:return
+'''+s[stop:]
+    return s
+
+def mail_adapter(s):
+    start=s.index('            nearby=set()',s.index('    def learned_campaign_v442'))
+    stop=s.index('        except (ValueError,TypeError,OSError,LookupError,',start)
+    return s[:start]+'''            return genietto_neighbors(rows,counts,sketch,digest,_mg_context316.CAMPAIGN_TTL)
+'''+s[stop:]
+
+network=ROOT/'extensions/operator_insights.py'
+mail=new/'src/mailguard_modules316/u06_scoring.py'
+embed(network,'def native_sample(report, metrics, flow=None, backlog=None):',network_adapter)
+embed(mail,'def bind(_mg_context316):',mail_adapter)
+m['sha256']['extensions/operator_insights.py']=sha(network.read_bytes())
+mfile.write_text(json.dumps(m,indent=2,sort_keys=True)+'\n')
+for p in (network,mail):
+    compile(p.read_bytes(),str(p),'exec')
+    assert p.read_text().split(begin,1)[1].split(end,1)[0]==canonical
