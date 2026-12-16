@@ -113,18 +113,18 @@ fi
 def mailguard(axe):
     # Reuse the unchanged real-browser regression, adding capture only at
     # already-verified page states. Never edit the published release files.
-    src=ROOT/'mailguard/4.4.6/test_browser_446.py'
+    src=ROOT/'mailguard/4.4.9/test_browser_449.py'
     s=src.read_text()
     anchor="                    report.append({'page':label,'violations':violations})"
     assert s.count(anchor)==1
     s=s.replace(anchor,anchor+"\n                    page.screenshot(path=str(Path(os.environ['DOC_SHOTS'])/('mailguard-'+label.replace(' ','-')+'.png')),animations='disabled')")
     os.environ['DOC_SHOTS']=str(OUT)
     sys.path.insert(0,str(src.parent))
-    sys.argv=[str(src),'--package',str(ROOT/'mailguard/4.4.6/MailGuard_Rspamd_4.4.6_UPDATE_SSH.zip'),'--axe',str(axe)]
+    sys.argv=[str(src),'--package',str(ROOT/'mailguard/4.4.9/MailGuard_Rspamd_4.4.9_UPDATE_SSH.zip'),'--axe',str(axe)]
     # Report written by the test is redirected into a private copy, so the
     # checked-in accessibility report and archives remain unchanged.
     with tempfile.TemporaryDirectory(prefix='mg-docs-') as td:
-        pkg=Path(td)/'MailGuard_Rspamd_4.4.6_UPDATE_SSH.zip'
+        pkg=Path(td)/'MailGuard_Rspamd_4.4.9_UPDATE_SSH.zip'
         shutil.copyfile(sys.argv[2],pkg);sys.argv[2]=str(pkg)
         exec(compile(s,str(src),'exec'),{'__file__':str(src),'__name__':'__main__'})
 
@@ -132,7 +132,7 @@ if __name__=='__main__':
     OUT.mkdir(parents=True,exist_ok=True)
     iptm()
     mailguard(Path(sys.argv[1]).resolve())
-    for name in ('iptm-setup','iptm-login','iptm-rules','iptm-advisor','mailguard-dashboard-desktop','mailguard-spam-desktop','mailguard-advisor-autonomous-desktop','mailguard-quarantine-desktop'):
+    for name in ('iptm-setup','iptm-login','iptm-rules','iptm-advisor','mailguard-dashboard-desktop','mailguard-spam-desktop','mailguard-advisor-autonomous-desktop','mailguard-quarantine-desktop','mailguard-operations-selected-desktop','mailguard-operations-archive-desktop'):
         p=OUT/(name+'.png')
         assert p.is_file() and p.stat().st_size>10000 and p.read_bytes()[:8]==b'\x89PNG\r\n\x1a\n',name
     print('Real Chromium screenshots verified.')
