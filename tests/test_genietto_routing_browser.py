@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Real PHP/Chromium fixture, never calls the real privileged helper.
+Only two fixture-specific path constants are changed in a temporary copy.
+No system files, live firewall, IPSet, APT or systemd operations.
+"""
+import json,os,pathlib,pwd,shutil,socket,subprocess,tempfile,time,urllib.request
+from unittest.mock import patch
+from playwright.sync_api import sync_playwright
+import test_genietto_routing as t
+ROOT=t.ROOT
+
+def main():
+    with tempfile.TemporaryDirectory(prefix='iptm-browser-',dir='/tmp') as td:
+        output=pathlib.Path(os.environ.get('IPTM_TEST_BROWSER_OUT',td));output.mkdir(parents=True,exist_ok=True)
+        d=pathlib.Path(td);d.chmod(0o755)
+        release=d/'release';release.mkdir();web=d/'web';web.mkdir();data=d/'data';data.mkdir(mode=0o700);sessions=d/'sessions';sessions.mkdir(mode=0o700)
+        for name in ('modules','actions','assets'):shutil.copytree(ROOT/name,release/name)
+        # The app code remains unchanged except the two paths redirected to
+        # this temporary fixture. Root helper is a deny-by-default stub.
+        loader=(ROOT/'loader/iptables-manager.php').read_text();old="define('IPTM_RELEASE_DIR', '/usr/local/lib/iptables-manager/web/releases/7.1.1');";assert loader.count(old)==1
+        (web/'iptables-manager.php').write_text(loader.replace(old,f"define('IPTM_RELEASE_DIR', '{release}');"))
+        conf=d/'web.json';bootstrap=release/'modules/00_bootstrap.php';s=bootstrap.read_text();old="const WEB_CONF = '/etc/iptables-manager.web.json';";assert s.count(old)==1;bootstrap.write_text(s.replace(old,f"const WEB_CONF = '{conf}';"))
+        rules=d/'rules.v4';rules.write_text(t.LIVE);before=rules.read_bytes()
+        fixture=d/'fixture-sudo';result_file=data/'simulation-fixture.json';payload_file=data/'submitted-fixture.json'
+        saved=[]
+        def collector(args,*rest):return ('ok',t.LIVE) if args[0]=='/usr/sbin/iptables-save' else t.route_response(args,*rest)
+        def worker(a,**kw):return t.op.simulate_routed_pair(a) if 'simulate_routed' in a else t.op.simulate_pair(a['rules'],a['draft'],a['simulate'],a['evidence'],a['local_ips'],a['nonether'])
+        with patch.object(t.op,'bounded_output',side_effect=collector),patch.object(t.op,'read_draft',return_value=t.DRAFT),patch.object(t.op,'current_local_ips',return_value=t.IPS),patch.object(t.op,'current_nonether',return_value=['wg0']),patch.object(t.op,'sample_ipsets',return_value={}),patch.object(t.op,'isolated_sample',side_effect=worker),patch.object(t.op,'asave',side_effect=lambda n,v:saved.append(v)):
+            t.op.simulate_manual(dict(t.PACKET,chain='AUTO',confirm=True))
+        result_file.write_text(json.dumps(saved[0]));result_file.chmod(0o644)
+        fixture.write_text('''#!/usr/bin/python3
+import json, pathlib, sys
+args=sys.argv[1:]
+root=pathlib.Path(__file__).parent/'data'
+if args==['-n','/usr/bin/false','advisor','status']:
+    r={'ok':True,'config':{'provider':'native','model':'','host':'127.0.0.1','port':11434},'report':{'status':'complete','samples':6,'areas':['dns'],'recommendations':[]},'ai':{},'coverage':{},'local':{}}
+    if (root/'submitted-fixture.json').exists():r['simulation']=json.loads((root/'simulation-fixture.json').read_text())
+    print(json.dumps(r))
+elif args==['-n','/usr/bin/false','advisor','simulate']:
+    p=json.load(sys.stdin)
+    if p.get('chain')!='AUTO' or p.get('in')!='bond0' or p.get('out')!='' or p.get('sport')!=40000 or p.get('confirm') is not True:sys.exit(1)
+    (root/'submitted-fixture.json').write_text(json.dumps(p)); print('{"ok":true}')
+elif args==['-n','/usr/bin/false','version']:
+    print('7.1.1')
+else:sys.exit(1)
+''');fixture.chmod(0o755)
+        conf.write_text(json.dumps({'DATA_DIR':str(data),'RULES_FILE':str(rules),'ALLOWED_NETS':['127.0.0.0/8'],'BIN_SUDO':str(fixture),'HELPER':'/usr/bin/false','BIN_IP':'/usr/bin/false'}))
+        user=pwd.getpwnam('www-data');os.chown(data,user.pw_uid,user.pw_gid);os.chown(sessions,user.pw_uid,user.pw_gid)
+        with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+        url=f'http://127.0.0.1:{port}/iptables-manager.php';log=d/'server.log'
+        with log.open('wb') as out:
+            server=subprocess.Popen(['runuser','-u','www-data','--','php','-d','session.save_path='+str(sessions),'-d','display_errors=0','-S',f'127.0.0.1:{port}','-t',str(web)],stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
+            try:
+                for _ in range(50):
+                    try:
+                        if urllib.request.urlopen(url+'?iptm_health=1',timeout=.5).read()==b'IPTM_HEALTH 7.1.1':break
+                    except OSError:time.sleep(.1)
+                else:raise RuntimeError('server not ready')
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(executable_path=os.environ.get('IPTM_TEST_BROWSER_EXECUTABLE') or None,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+                    page=browser.new_page(viewport={'width':1440,'height':1000});page.set_default_timeout(12000)
+                    page.goto(url);page.get_by_text('Prima configurazione',exact=True).wait_for()
+                    token=(data/'setup-token.txt').read_text().strip();password='Fixture-local-only-83!'
+                    page.locator('input[name=token]').fill(token);page.locator('input[name=pw]').fill(password);page.locator('input[name=pw2]').fill(password);page.get_by_role('button',name='Imposta password').click();page.locator('input[name=pw]').fill(password);page.get_by_role('button',name='Entra',exact=True).click()
+                    page.goto(url+'?p=advisor',wait_until='domcontentloaded');page.get_by_text('Analisi intelligente IPTM',exact=True).first.wait_for()
+                    panel=page.locator('details').filter(has=page.get_by_text('Simula pacchetto e confronta bozza (senza applicare)',exact=True));panel.locator('summary').click();panel.locator('#sim-chain').select_option('AUTO');panel.locator('#sim-src').fill(t.PACKET['src']);panel.locator('#sim-dst').fill(t.PACKET['dst']);panel.locator('#sim-port').fill(str(t.PACKET['port']));panel.locator('#sim-sport').fill(str(t.PACKET['sport']));panel.locator('#sim-in').fill(t.PACKET['in']);panel.locator('input[name=confirm]').check();panel.get_by_role('button',name='Simula regole attive e bozza').click()
+                    page.get_by_text('Routing IPv4 consultivo:',exact=True).wait_for();table=page.get_by_role('table').filter(has=page.get_by_text('Risultati del lookup routing (consultivi)',exact=True));assert table.count()==1;assert 'FORWARD' in table.inner_text() and 'wg0' in table.inner_text() and 'INPUT' in table.inner_text();assert 'mark=0' in table.inner_text();assert json.loads(payload_file.read_text())['chain']=='AUTO';assert rules.read_bytes()==before
+                    # Check actual rendered layout on desktop and a phone-size viewport.
+                    result_panel=page.locator('details').filter(has=page.get_by_text('Ultima simulazione manuale (solo locale)',exact=True));result_panel.scroll_into_view_if_needed();result_panel.screenshot(path=str(output/'routing_desktop.png'));page.set_viewport_size({'width':390,'height':844});result_panel.scroll_into_view_if_needed();result_panel.screenshot(path=str(output/'routing_mobile.png'));assert page.locator('body').inner_text().find('Fatal error')<0
+                    print('PASS: real PHP authentication, AUTO form submission, typed controller payload, routing result table and warnings in Chromium desktop/mobile; rules unchanged; all privileged commands denied')
+                    browser.close()
+            except Exception:
+                print(log.read_text(errors='replace')[-7000:]);raise
+            finally:
+                import signal
+                try:os.killpg(server.pid,signal.SIGTERM)
+                except ProcessLookupError:pass
+                try:server.wait(timeout=5)
+                except subprocess.TimeoutExpired:server.kill()
+if __name__=='__main__':main()

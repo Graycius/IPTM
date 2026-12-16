@@ -1,0 +1,73 @@
+name: IPTM 7.1.1 complete candidate QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'native-manifest.json'
+      - 'tests/**'
+      - 'genietto/**'
+      - 'security/**'
+      - 'tools/build_iptm_711_qa.py'
+      - '.github/workflows/iptm-711-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install isolated test dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends php-cli iproute2 iptables python3-venv util-linux
+          python3 -m venv "$RUNNER_TEMP/iptm-venv"
+          "$RUNNER_TEMP/iptm-venv/bin/python" -m pip install playwright==1.57.0 requests==2.32.5 beautifulsoup4==4.14.3
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/iptm-chromium" "$RUNNER_TEMP/iptm-venv/bin/python" -m playwright install --with-deps chromium
+      - name: Verify native and paired source integrity
+        run: python3 -B tools/check_repository.py --lint
+      - name: Routing metadata IPv6 and audit regressions
+        run: |
+          set -euo pipefail
+          for test in routing metadata ipv6 audit_evidence; do
+            python3 -B "tests/test_genietto_$test.py"
+          done
+          python3 -B security/test_genietto_revision.py
+          python3 -B security/test_genietto_planner_v2.py
+          python3 -B security/test_genietto_runtime_adapters.py --package mailguard/4.4.12/MailGuard_Rspamd_4.4.12_UPDATE_SSH.zip
+          for test in semantic_grants_7035 semantic_compiler_7035 genietto_full_audit_7035 genietto_simple_7035; do
+            php "security/test_$test.php"
+          done
+      - name: Authenticated IPv4 and IPv6 HTTP contracts
+        run: |
+          set -euo pipefail
+          sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_routing_http.py
+          sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_ipv6_http.py
+      - name: Real Chromium desktop and mobile
+        run: |
+          sudo -n env PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/iptm-chromium" IPTM_TEST_BROWSER_OUT="$RUNNER_TEMP/iptm-browser" "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_routing_browser.py
+      - name: Build exact update and setup and run isolated installer tests
+        run: |
+          set -euo pipefail
+          python3 -B tools/build_iptm_711_qa.py --out "$RUNNER_TEMP/iptm-711"
+          git diff --exit-code
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: IPTM-7.1.1-QA-candidate-not-release
+          path: ${{ runner.temp }}/iptm-711/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: IPTM-7.1.1-browser-evidence
+          path: ${{ runner.temp }}/iptm-browser/
+          if-no-files-found: warn

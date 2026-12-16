@@ -6,6 +6,12 @@ on:
       - '**/*.py'
       - 'docs/audit/codeql-7034-4411-inventory.json'
       - '.github/workflows/current-security-audit.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - '**/*.py'
+      - 'docs/audit/codeql-7034-4411-inventory.json'
+      - '.github/workflows/current-security-audit.yml'
   workflow_dispatch:
 permissions:
   contents: read

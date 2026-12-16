@@ -472,12 +472,24 @@ def guard_snapshot(raw):
     return {'digest':hashlib.sha256('\n'.join(canonical).encode()).hexdigest(),'chains':chains,'terminal':terminal,'complete':complete and not oversize and all(k in declared for k in PEER_GUARDS)}
 
 
+def _unsigned_operand(text, maximum):
+    if type(text) is not str or len(text)>12 or not re.fullmatch(r'(?:0[xX][0-9a-fA-F]+|[0-9]+)',text):raise ValueError('operand')
+    value=int(text,16 if text.lower().startswith('0x') else 10)
+    if not 0<=value<=maximum:raise ValueError('operand')
+    return value
+
+
+def _masked_operand(text,maximum):
+    value,sep,mask=text.partition('/')
+    return _unsigned_operand(value,maximum),_unsigned_operand(mask,maximum) if sep else maximum
+
+
 def guard_match(rule,packet):
     try:words=shlex.split(rule)[2:]
     except ValueError:return None,''
     # Model a hypothetical NEW IPv4 TCP/UDP packet; no SYN flag, MAC,
     # ct original tuple or packet history is assumed from a log line.
-    unknown=False;negative=False;failed=False;target='';i=0;set_module=False;set_predicate=False;addrtype_module=False;addrtype_predicate=False;mac_module=False;mac_predicate=False
+    unknown=False;negative=False;failed=False;target='';i=0;set_module=False;set_predicate=False;addrtype_module=False;addrtype_predicate=False;mac_module=False;mac_predicate=False;mark_module=False;mark_predicate=False;dscp_module=False;dscp_predicate=False;tos_module=False;tos_predicate=False
     while i<len(words):
         opt=words[i];i+=1
         if opt=='!':
@@ -495,34 +507,53 @@ def guard_match(rule,packet):
                 if val=='set':set_module=True
                 elif val=='addrtype':addrtype_module=True
                 elif val=='mac':mac_module=True
+                elif val=='mark':mark_module=True
+                elif val=='dscp':dscp_module=True
+                elif val=='tos':tos_module=True
+                elif val=='conntrack' and packet.get('before_conntrack'):unknown=True
                 elif val not in ('conntrack','multiport','tcp','udp','comment','addrtype'):unknown=True
                 continue
             if opt in ('--reject-with','--comment'):
                 if negative:return None,''
                 continue
-            if opt in ('-s','-d'):match=ipaddress.IPv4Address(packet['src' if opt=='-s' else 'dst']) in ipaddress.IPv4Network(val,strict=False)
+            if opt in ('-s','-d'):
+                address=ipaddress.ip_address(packet['src' if opt=='-s' else 'dst']);network=ipaddress.ip_network(val,strict=False)
+                if address.version==network.version:match=address in network
             elif opt in ('-i','-o'):
                 actual=packet['in' if opt=='-i' else 'out']
                 if isinstance(actual,str):match=actual.startswith(val[:-1]) if val.endswith('+') else actual==val
             elif opt=='-p':
-                protocol={'6':'tcp','17':'udp','0':'all'}.get(val,val)
-                if protocol in ('all','tcp','udp','icmp','igmp'):match=protocol in ('all',packet['proto'])
+                protocol={'6':'tcp','17':'udp','0':'all','58':'ipv6-icmp','icmpv6':'ipv6-icmp'}.get(val,val)
+                if protocol in ('all','tcp','udp','icmp','igmp','ipv6-icmp'):
+                    match=protocol in ('all',packet['proto'])
+                    if match==negative:return False,target
+            elif opt=='--mark':
+                mark_predicate=True;value,mask=_masked_operand(val,0xffffffff)
+                if type(packet.get('mark')) is int:match=(packet['mark'] & mask)==value
+            elif opt=='--dscp':
+                dscp_predicate=True;value=_unsigned_operand(val,63)
+                if type(packet.get('tos')) is int:match=packet['tos']>>2==value
+            elif opt=='--tos':
+                tos_predicate=True;value,mask=_masked_operand(val,255)
+                if type(packet.get('tos')) is int:match=(packet['tos'] & mask)==value
             elif opt=='--ctstate':
                 states=val.split(',')
-                if 'NEW' in states:match=True
+                if packet.get('before_conntrack'):pass
+                elif 'NEW' in states:match=True
                 elif set(states)<= {'ESTABLISHED','RELATED','INVALID','UNTRACKED'}:match=False
                 elif set(states)<= {'ESTABLISHED','RELATED','INVALID','UNTRACKED','DNAT'} and type(packet.get('dnat'))==bool:match='DNAT' in states and packet['dnat']
             elif opt in ('--dport','--dports','--sport','--sports','--ctorigdstport'):
                 field='sport' if opt in ('--sport','--sports') else 'original_port' if opt=='--ctorigdstport' else 'port'
-                if type(packet.get(field))!=int:raise ValueError()
+                if type(packet.get(field))!=int or (opt=='--ctorigdstport' and packet.get('before_conntrack')):raise ValueError()
                 ranges=[]
                 for tok in val.split(','):
                     lo,sep,hi=tok.partition(':');a=int(lo);b=int(hi) if sep else a
                     if not 0<=a<=b<=65535:raise ValueError()
                     ranges.append((a,b))
                 match=any(a<=packet[field]<=b for a,b in ranges)
-            elif opt=='--ctorigdst' and packet.get('original_dst'):
-                match=ipaddress.IPv4Address(packet['original_dst']) in ipaddress.IPv4Network(val,strict=False)
+            elif opt=='--ctorigdst' and not packet.get('before_conntrack') and packet.get('original_dst'):
+                address=ipaddress.ip_address(packet['original_dst']);network=ipaddress.ip_network(val,strict=False)
+                if address.version==network.version:match=address in network
             elif opt=='--dst-type':
                 addrtype_predicate=True
                 if val=='LOCAL' and packet['dst'] in packet.get('local_ips',[]):match=True
@@ -539,14 +570,15 @@ def guard_match(rule,packet):
                     evidence=packet.get('set_evidence',{}).get(val+'|'+packet.get(direction,''))
                     if type(evidence)==bool:match=evidence
                 # Other dimensions, types, extensions and missing results remain unknown.
-            elif opt=='--ctdir' and packet.get('direction')=='ORIGINAL' and val in ('ORIGINAL','REPLY'):match=val=='ORIGINAL'
+            elif opt=='--ctdir' and not packet.get('before_conntrack') and packet.get('direction')=='ORIGINAL' and val in ('ORIGINAL','REPLY'):match=val=='ORIGINAL'
             elif opt in ('--ctdir','--ctorigdst','--ctorigdstport','--mac-source','--limit','--limit-burst','--log-prefix','--log-level','--sport','--sports'):unknown=True
             else:return None,''
         except (ValueError,TypeError,KeyError):unknown=True;match=None
         if match is None:unknown=True
         elif match==negative:failed=True
         negative=False
-    if negative or not target or set_module!=set_predicate or addrtype_module!=addrtype_predicate or mac_module!=mac_predicate:return None,target
+    if (negative or not target or set_module!=set_predicate or addrtype_module!=addrtype_predicate or mac_module!=mac_predicate
+            or mark_module!=mark_predicate or dscp_module!=dscp_predicate or tos_module!=tos_predicate):return None,target
     return (False if failed else None if unknown else True),target
 
 
@@ -600,7 +632,7 @@ def replay_filter(snapshot,packet):
         return {'verdict':verdict,'at_chain':chain,'rule':rule,'reason':reason,'path':trace[-12:]}
     if not snapshot.get('complete') or root not in FILTER_ROOTS:return result('unknown',reason='fotografia filter incompleta')
     try:
-        ipaddress.IPv4Address(packet['src']);ipaddress.IPv4Address(packet['dst'])
+        if ipaddress.ip_address(packet['src']).version!=ipaddress.ip_address(packet['dst']).version:raise ValueError()
         if packet['proto'] not in ('tcp','udp') or type(packet['port'])!=int or not 1<=packet['port']<=65535:raise ValueError()
         if not all(re.fullmatch(r'[A-Za-z0-9_.:+-]{0,15}',packet[k]) for k in ('in','out')):raise ValueError()
         if (root=='INPUT' and (not packet['in'] or packet['out'])) or (root=='OUTPUT' and (packet['in'] or not packet['out'])) or (root=='FORWARD' and (not packet['in'] or not packet['out'])):raise ValueError()
@@ -661,7 +693,18 @@ def replay_nat(snapshot,packet,hook):
             if target in ('DNAT','SNAT'):
                 if toopt!=('--to-destination' if target=='DNAT' else '--to-source'):return result('unknown','traduzione non valida')
                 try:
-                    address,sep,port=to.partition(':');address=str(ipaddress.IPv4Address(address))
+                    family=ipaddress.ip_address(packet['dst']).version
+                    if family==6:
+                        # ip6tables-save uses [IPv6]:port when a port is present.
+                        if to.startswith('['):
+                            match=re.fullmatch(r'\[([0-9a-fA-F:.]+)\]:(\d{1,5})',to)
+                            if not match:raise ValueError('translation')
+                            address,port=match.groups();sep=':'
+                        else:address,sep,port=to,'',''
+                        if '%' in address:raise ValueError('scope')
+                        address=str(ipaddress.IPv6Address(address))
+                    else:
+                        address,sep,port=to.partition(':');address=str(ipaddress.IPv4Address(address))
                     port=int(port) if sep else (packet['port'] if target=='DNAT' else packet.get('sport'))
                     if port is not None and not 1<=port<=65535:raise ValueError()
                 except (ValueError,TypeError):return result('unknown','intervallo o traduzione NAT non supportata')
@@ -679,6 +722,72 @@ def replay_nat(snapshot,packet,hook):
     out=walk(hook,())
     if out['verdict']=='return':return result('unchanged','fine catena base NAT') if snapshot['policies'][hook]=='ACCEPT' else result('unknown','policy NAT non supportata')
     return out
+
+
+_METADATA_ROOTS={'raw':('PREROUTING','OUTPUT'),
+                 'mangle':('PREROUTING','INPUT','FORWARD','OUTPUT','POSTROUTING')}
+
+
+def replay_metadata(raw, table, hook, packet, snapshots):
+    """Replay a bounded subset of IPv4 raw/mangle for one hypothetical NEW flow.
+
+    No rule execution, no real conntrack lookup. Only stateless, numeric
+    MARK/TOS/DSCP mutations, terminal verdicts and ordinary user-chain calls.
+    Missing tables mean no rules *in this snapshot*, not proof of kernel state.
+    """
+    def result(status,reason):
+        return {'status':status,'reason':reason,'mark':packet['mark'],'tos':packet['tos']}
+    if table not in snapshots:
+        snapshots[table]=(table_snapshot(raw,table,_METADATA_ROOTS[table])
+                          if any(line=='*'+table for line in raw.splitlines()) else None)
+    snap=snapshots[table]
+    if snap is None:return result('known','Tabella assente nella fotografia: nessuna trasformazione modellata')
+    if not snap['complete']:return result('unknown','Fotografia '+table+' incompleta')
+    steps=0
+    def walk(chain,stack):
+        nonlocal steps
+        if chain in stack or len(stack)>=16:return 'unknown','Salto ricorsivo o profondità massima '+table
+        for number,rule in enumerate(snap['chains'][chain],1):
+            steps+=1
+            if steps>4096:return 'unknown','Limite valutazione '+table
+            where=table+'/'+chain+':'+str(number)
+            try:
+                words=shlex.split(rule);mutation=None
+                # Only a single trailing supported operand after the target.
+                if len(words)>=6 and words[-4]=='-j' and words[-3] in ('MARK','TOS','DSCP'):
+                    target,option,operand=words[-3:];mutation=(target,option,operand);words=words[:-2]
+                matched,target=guard_match(shlex.join(words),packet)
+            except (ValueError,TypeError):return 'unknown','Regola non interpretabile '+where
+            if matched is False or target=='LOG':continue
+            if matched is None:return 'unknown','Predicato non modellato '+where
+            if target=='ACCEPT':return 'known','Terminazione '+table
+            if target=='DROP':return 'blocked','DROP in '+where
+            if target=='RETURN':return 'return','Ritorno '+where
+            if target in snap['chains'] and snap['policies'][target]=='-':
+                state,why=walk(target,stack+(chain,))
+                if state!='return':return state,why
+                continue
+            if table=='mangle' and mutation is not None and mutation[0]==target:
+                try:
+                    _,option,operand=mutation
+                    if target=='MARK' and option in ('--set-xmark','--set-mark'):
+                        value,mask=_masked_operand(operand,0xffffffff)
+                        cleared=packet['mark'] & (0xffffffff ^ mask)
+                        packet['mark']=(cleared ^ value) if option=='--set-xmark' else (cleared | value)
+                    elif target=='TOS' and option=='--set-tos':
+                        value,mask=_masked_operand(operand,255)
+                        packet['tos']=(packet['tos'] & (255 ^ mask)) ^ value
+                    elif target=='DSCP' and option=='--set-dscp':
+                        packet['tos']=(packet['tos'] & 3) | (_unsigned_operand(operand,63)<<2)
+                    else:raise ValueError('unsupported')
+                except ValueError:return 'unknown','Trasformazione non modellata '+where
+                continue
+            return 'unknown','Target non modellato '+where+': '+target
+        return 'return','Fine catena '+table
+    state,why=walk(hook,())
+    if state=='return':
+        state='known' if snap['policies'][hook]=='ACCEPT' else 'blocked';why='Policy '+table+'/'+hook
+    return result(state,why)
 
 
 def simulate_path(raw,packet,evidence,local_ips,nonether=()):
@@ -700,14 +809,41 @@ def prepare_simulation(raw):
 
 def _simulate_path(raw,packet,evidence,local_ips,nonether,snapshots):
     # NEW only. The operator supplies *post-DNAT* filter hook and interfaces.
-    # No routing, raw/mangle, IPS, bridge or connection history is inferred.
+    # Ingress raw/mangle metadata is partial; no routing, IPS, bridge or connection history is inferred here.
     root=packet['chain'];p=dict(packet,direction='ORIGINAL',set_evidence=evidence,local_ips=local_ips,original_dst=packet['dst'],original_port=packet['port'],mac_absent=packet['in'] in nonether)
+    family=ipaddress.ip_address(packet['dst']).version
+    if family==6:
+        if 'filter' not in snapshots:snapshots['filter']=filter_snapshot(raw)
+        if not snapshots['filter']['complete']:
+            return {'pre':{'verdict':'unknown','reason':'Fotografia filter IPv6 assente o incompleta'},'filter':{'verdict':'unknown'},'post':{'verdict':'unknown'},'translated_dst':p['dst'],'translated_port':p['port']}
     if 'nat' not in snapshots:snapshots['nat']=table_snapshot(raw,'nat',NAT_ROOTS)
     n=snapshots['nat']
+    # IPv6 ip6tables-save commonly has no NAT table. A complete filter
+    # snapshot without a NAT table models no translation in that snapshot.
+    if family==6 and 'nat_absent' not in snapshots:
+        snapshots['nat_absent']=not any(line=='*nat' for line in raw.splitlines())
+    def nat_at(q,hook):
+        if family==6 and snapshots.get('nat_absent'):
+            return {'verdict':'unchanged','reason':'Tabella NAT IPv6 assente nella fotografia','path':[]}
+        return replay_nat(n,q,hook)
     if p['mac_absent'] and p.get('mac'):return {'pre':{'verdict':'unknown','reason':'MAC dichiarato su ingresso WireGuard L3'},'filter':{'verdict':'unknown'},'post':{'verdict':'unknown'},'translated_dst':p['dst'],'translated_port':p['port']}
+    metadata={};routing_input=None
     before=dict(p,**{'out':''}) if root!='OUTPUT' else dict(p,**{'out':None})
-    pre=replay_nat(n,before,'OUTPUT' if root=='OUTPUT' else 'PREROUTING')
-    result={'pre':pre,'filter':{'verdict':'unknown','reason':'NAT precedente non determinabile'},'post':{'verdict':'unknown','reason':'filter non determinabile'},'translated_dst':p['dst'],'translated_port':p['port']}
+    if root!='OUTPUT':
+        # Hypothetical ingress mark/TOS initially zero; no historical conntrack.
+        before.update(mark=0,tos=0,before_conntrack=True)
+        metadata['raw']=replay_metadata(raw,'raw','PREROUTING',before,snapshots)
+        before.pop('before_conntrack',None)
+        if metadata['raw']['status']=='known':
+            metadata['mangle_pre']=replay_metadata(raw,'mangle','PREROUTING',before,snapshots)
+        if metadata['raw']['status']!='known' or metadata.get('mangle_pre',{}).get('status')!='known':
+            why=next(v['reason'] for v in metadata.values() if v['status']!='known')
+            return {'pre':{'verdict':'unknown','reason':why},'filter':{'verdict':'unknown','reason':'Stadio precedente non determinabile'},'post':{'verdict':'unknown'},'translated_dst':p['dst'],'translated_port':p['port'],'metadata':metadata}
+        p.update(mark=before['mark'],tos=before['tos'])
+        routing_input={'mark':p['mark'],'tos':p['tos']}
+    pre=nat_at(before,'OUTPUT' if root=='OUTPUT' else 'PREROUTING')
+    result={'pre':pre,'filter':{'verdict':'unknown','reason':'NAT precedente non determinabile'},'post':{'verdict':'unknown','reason':'filter non determinabile'},'translated_dst':p['dst'],'translated_port':p['port'],'metadata':metadata}
+    if routing_input is not None:result['routing_input']=routing_input
     if pre['verdict'] not in ('unchanged','dnat'):return result
     p['dnat']=pre['verdict']=='dnat'
     if p['dnat']:p['dst']=pre['address'];p['port']=pre['port']
@@ -715,10 +851,19 @@ def _simulate_path(raw,packet,evidence,local_ips,nonether,snapshots):
     # Explicit hook may conflict with a known local address after translation.
     if root=='FORWARD' and p['dst'] in local_ips or root=='INPUT' and local_ips and p['dst'] not in local_ips:
         result['filter']['reason']='hook dichiarato non coerente con indirizzi locali conosciuti';return result
+    if root!='OUTPUT':
+        metadata['mangle_filter']=replay_metadata(raw,'mangle',root,p,snapshots)
+        if metadata['mangle_filter']['status']!='known':
+            result['filter']['reason']=metadata['mangle_filter']['reason'];return result
     if 'filter' not in snapshots:snapshots['filter']=filter_snapshot(raw)
     result['filter']=replay_filter(snapshots['filter'],p)
     if result['filter']['verdict']=='accept' and root in ('OUTPUT','FORWARD'):
-        result['post']=replay_nat(n,dict(p,**{'in':''}),'POSTROUTING')
+        outgoing=dict(p,**{'in':''})
+        if root=='FORWARD':
+            metadata['mangle_post']=replay_metadata(raw,'mangle','POSTROUTING',outgoing,snapshots)
+            if metadata['mangle_post']['status']!='known':
+                result['post']['reason']=metadata['mangle_post']['reason'];return result
+        result['post']=nat_at(outgoing,'POSTROUTING')
     elif root=='INPUT':result['post']={'verdict':'not-applicable','reason':'destinazione locale'}
     return result
 
@@ -727,14 +872,16 @@ def simulation_packet(d):
     required={'chain','src','dst','proto','port','sport','in','out','confirm'}
     if not required<=set(d) or set(d)-required-{'mac'} or d['confirm'] is not True:raise ValueError('Conferma e tupla completa richieste')
     if d['chain'] not in FILTER_ROOTS or d['proto'] not in ('tcp','udp'):raise ValueError('Hook o protocollo non valido')
+    addresses={}
     for key in ('src','dst'):
-        if not isinstance(d[key],str) or len(d[key])>15:raise ValueError('IPv4 non valido')
-        ipaddress.IPv4Address(d[key])
+        if type(d[key]) is not str or len(d[key])>45 or '%' in d[key]:raise ValueError('Indirizzo IP non valido')
+        addresses[key]=ipaddress.ip_address(d[key])
+    if addresses['src'].version!=addresses['dst'].version:raise ValueError('Famiglie IP differenti')
     if type(d['port'])!=int or not 1<=d['port']<=65535 or (d['sport'] is not None and (type(d['sport'])!=int or not 1<=d['sport']<=65535)):raise ValueError('Porta non valida')
     if not all(isinstance(d[k],str) and re.fullmatch(r'[A-Za-z0-9_.:-]{0,15}',d[k]) for k in ('in','out')):raise ValueError('Interfaccia non valida')
     if (d['chain']=='INPUT' and (not d['in'] or d['out'])) or (d['chain']=='OUTPUT' and (d['in'] or not d['out'])) or (d['chain']=='FORWARD' and (not d['in'] or not d['out'])):raise ValueError('Interfacce incoerenti con hook dichiarato')
     if 'mac' in d and (not isinstance(d['mac'],str) or (d['mac'] and not re.fullmatch(r'(?:[a-fA-F0-9]{2}:){5}[a-fA-F0-9]{2}',d['mac']))):raise ValueError('MAC non valido')
-    return {k:v for k,v in d.items() if k!='confirm' and not (k=='mac' and not v)}
+    return {k:(str(addresses[k]) if k in addresses else v) for k,v in d.items() if k!='confirm' and not (k=='mac' and not v)}
 
 
 def current_local_ips():
@@ -742,6 +889,14 @@ def current_local_ips():
     if st!='ok':return []
     try:
         rows=strict_json_loads(raw);return sorted({str(ipaddress.IPv4Address(a['local'])) for row in rows for a in row.get('addr_info',[]) if a.get('family')=='inet'})[:128]
+    except (ValueError,TypeError,KeyError,AttributeError):return []
+
+
+def current_local_ips6():
+    st,raw=bounded_output(['/usr/sbin/ip','-j','-6','addr','show'],131072,2)
+    if st!='ok':return []
+    try:
+        rows=strict_json_loads(raw);return sorted({str(ipaddress.IPv6Address(a['local'])) for row in rows for a in row.get('addr_info',[]) if a.get('family')=='inet6' and '%' not in a['local']})[:128]
     except (ValueError,TypeError,KeyError,AttributeError):return []
 
 
@@ -754,21 +909,147 @@ def current_nonether():
     except (ValueError,TypeError,KeyError,AttributeError):return []
 
 
+def routing_hypothesis(packet, preview, *, runner=None):
+    """One read-only kernel RPDB lookup, conditional on explicit NEW tuple.
+
+    This is not a network probe or proof of policy equivalence. The running
+    routing tables are used for both live and draft. Packet metadata is the
+    bounded hypothetical raw/mangle replay; VRFs, real initial metadata,
+    conntrack and actual traffic are not reconstructed. Ingress only:
+    local OUTPUT can depend on the originating process UID/socket.
+    """
+    unknown=lambda reason: {'status':'unknown','reason':reason}
+    if packet['chain']=='OUTPUT':return unknown('Routing OUTPUT dipendente dal processo: non valutato')
+    if packet['sport'] is None:return unknown('Porta sorgente necessaria per lookup RPDB completo della tupla')
+    if not isinstance(preview,dict) or not isinstance(preview.get('pre'),dict) or preview['pre'].get('verdict') not in ('unchanged','dnat'):
+        return unknown('Destinazione dopo NAT non determinabile')
+    try:
+        family=ipaddress.ip_address(packet['dst']).version
+        translated=ipaddress.ip_address(preview['translated_dst'])
+        if translated.version!=family or '%' in str(translated):raise ValueError('family')
+        dst=str(translated)
+        port=preview['translated_port']
+        if type(port) is not int or not 1<=port<=65535:raise ValueError('port')
+        context=preview.get('routing_input')
+        if type(context) is not dict or set(context)!={'mark','tos'}:return unknown('Mark/TOS prima del routing non determinabili')
+        mark,tos=context['mark'],context['tos']
+        if type(mark) is not int or not 0<=mark<=0xffffffff or type(tos) is not int or not 0<=tos<=255:raise ValueError('metadata')
+        # Validate all command arguments again at the privileged boundary.
+        validated=simulation_packet(dict(packet,confirm=True))
+        args=['/usr/sbin/ip','-j','-'+str(family),'route','get',dst,'from',validated['src'],
+              'iif',validated['in'],'ipproto',validated['proto'],'sport',str(validated['sport']),
+              'dport',str(port),'mark',str(mark),'tos',hex(tos) if tos else '0']
+        status,raw=(runner or bounded_output)(args,16384,1.5)
+        if status!='ok':return unknown('Lookup del kernel indisponibile o non riuscito')
+        rows=strict_json_loads(raw)
+        if type(rows) is not list or len(rows)!=1 or type(rows[0]) is not dict:raise ValueError('route')
+        row=rows[0];kind=row.get('type','unicast');dev=row.get('dev')
+        if type(row.get('dst')) is not str or str(ipaddress.ip_address(row['dst']))!=dst or type(dev) is not str or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,15}',dev):raise ValueError('route')
+        if kind not in ('local','unicast') or any(k in row for k in ('multipath','nexthops','encap','nhid','vrf')):return unknown('Tipo o percorso routing non modellato')
+        chain='INPUT' if kind=='local' else 'FORWARD'
+        out='' if chain=='INPUT' else dev
+        return {'status':'sampled','chain':chain,'out':out,'device':dev,
+                'family':family,'mark':mark,'tos':tos,'reason':f'Lookup kernel attuale: mark={mark}, TOS={tos}; ingresso iniziale 0/0, raw/mangle parziale, VRF e conntrack non simulati'}
+    except (ValueError,TypeError,KeyError,OSError):
+        return unknown('Risposta routing non interpretabile')
+
+
+def route_hypotheses(packet, result, *, runner=None):
+    # At most two queries; identical translated tuples reuse the first lookup
+    # within this one manual request, never across requests or boots.
+    routes={};seen={}
+    for side in ('live','draft'):
+        sample=result.get(side)
+        if sample is None:continue
+        pre=sample.get('pre',{}) if isinstance(sample,dict) else {}
+        context=sample.get('routing_input') if isinstance(sample,dict) else None
+        key=(pre.get('verdict'),sample.get('translated_dst'),sample.get('translated_port'),context.get('mark'),context.get('tos')) if isinstance(pre,dict) and isinstance(context,dict) else ()
+        if (len(key)==5 and type(key[0]) is str and type(key[1]) is str and all(type(x) is int for x in key[2:])):
+            if key not in seen:seen[key]=routing_hypothesis(packet,sample,runner=runner)
+            route=dict(seen[key])
+        else:route={'status':'unknown','reason':'Fotografia NAT non interpretabile'}
+        if route['status']=='sampled':
+            route['matches_declared']=route['chain']==packet['chain'] and route['out']==packet['out']
+        routes[side]=route
+    return routes
+
+
+def simulation_policy_digest(raw):
+    """Digest exact policy lines, ignoring save timestamps and counters only.
+
+    Shared format with the PHP audit; never used as apply authorization.
+    """
+    if type(raw) is not str or len(raw.encode('utf-8'))>524288:return None
+    if not filter_snapshot(raw)['complete']:return None
+    lines=[]
+    for line in raw.split('\n'):
+        line=line.strip(' \t\r')
+        if not line or line.startswith('#'):continue
+        line=re.sub(r'^\[\d+:\d+\]\s+(?=-A )','',line)
+        line=re.sub(r'^(:\S+ (?:ACCEPT|DROP|-)) \[\d+:\d+\]$',r'\1 [0:0]',line)
+        if not (line.startswith(('*',':','-A ')) or line=='COMMIT'):return None
+        lines.append(line)
+    return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()
+
+
 def simulate_manual(d):
-    p=simulation_packet(d)
-    st,raw=bounded_output(['/usr/sbin/iptables-save','-c'],524288,5)
-    if st!='ok':raise ValueError('Fotografia regole attive indisponibile')
-    draft=read_draft();ips=current_local_ips();nonether=current_nonether()
+    auto=d.get('chain')=='AUTO'
+    # AUTO describes ingress only. Validate using the existing INPUT tuple
+    # parser; no arbitrary command arguments and no change to other callers.
+    p=simulation_packet(dict(d,chain='INPUT') if auto else d)
+    family=ipaddress.ip_address(p['dst']).version
+    st,raw=bounded_output(['/usr/sbin/ip6tables-save' if family==6 else '/usr/sbin/iptables-save','-c'],524288,5)
+    if st!='ok' or (family==6 and not filter_snapshot(raw)['complete']):raise ValueError('Fotografia regole attive IPv'+str(family)+' indisponibile o incompleta')
+    draft=read_draft6() if family==6 else read_draft();ips=current_local_ips6() if family==6 else current_local_ips();nonether=current_nonether()
     # First derive only destinations of deterministic translations; no root execution of targets.
     key=lambda q:'|'.join(str(q[k]) for k in ('chain','src','dst','proto','port','in','out'))
     scenarios={key(p):1}
     first=isolated_sample({'simulate':p,'rules':raw,'draft':draft,'local_ips':ips,'nonether':nonether,'evidence':{}},timeout=8)
     for preview in (first['live'],first['draft']):
         if preview and preview['pre']['verdict']=='dnat':scenarios[key(dict(p,dst=preview['translated_dst'],port=preview['translated_port']))]=1
-    evidence=sample_ipsets(raw,scenarios,draft)
+    evidence=sample_ipsets(raw,scenarios,draft,family=6) if family==6 else sample_ipsets(raw,scenarios,draft)
     # No new membership evidence: the first isolated simulation already
     # evaluated exactly these inputs. Never reuse across separate requests.
     result=isolated_sample({'simulate':p,'rules':raw,'draft':draft,'local_ips':ips,'nonether':nonether,'evidence':evidence},timeout=12) if evidence else first
+    routes=route_hypotheses(p,result)
+    if auto:
+        # The first simulation was only a NAT preview. Replay both rulesets
+        # in one existing unprivileged worker using their own derived hooks.
+        # UNKNOWN routing must never turn a preview into an ACCEPT verdict.
+        packets={}
+        for side,route in routes.items():
+            route.pop('matches_declared',None)
+            if route['status']=='sampled':
+                packets[side]=simulation_packet(dict(p,chain=route['chain'],out=route['out'],confirm=True))
+        if packets:
+            routed=isolated_sample({'simulate_routed':packets,'rules':raw,'draft':draft,
+                'local_ips':ips,'nonether':nonether,'evidence':evidence},timeout=8)
+            for side,packet in packets.items():
+                candidate=routed.get(side)
+                prior=result[side]
+                # A changed NAT hypothesis is not evidence for the route
+                # used by this replay; discard instead of silently accepting.
+                if (isinstance(candidate,dict) and candidate.get('pre')==prior.get('pre')
+                        and candidate.get('translated_dst')==prior.get('translated_dst')
+                        and candidate.get('translated_port')==prior.get('translated_port')
+                        and candidate.get('routing_input')==prior.get('routing_input')):
+                    result[side]=candidate
+                else:
+                    routes[side]={'status':'unknown','reason':'Traduzione NAT non coerente con lookup'}
+        for side,route in routes.items():
+            if route['status']!='sampled':
+                result[side]['filter']={'verdict':'unknown','reason':'Hook di routing non determinabile'}
+                result[side]['post']={'verdict':'unknown','reason':'Percorso successivo non determinabile'}
+        result['packet']=dict(p,chain='AUTO')
+    result['routing']={'mode':'auto-ingress' if auto else 'declared',
+        'coverage':'current-kernel-ipv'+str(family)+'-new-tuple-bounded-raw-mangle', 'paths':routes,
+        'advisory_only':True}
+    # Keep only digests of rule snapshots, no additional raw addresses or rules.
+    # Topology/IPSet/routes can change even when policy digests agree.
+    try:boot=advisor_boot_id()
+    except (OSError,ValueError):boot=None
+    result['policy_identity']={'schema':1,'family':family,'live':simulation_policy_digest(raw),
+                               'draft':simulation_policy_digest(draft) if draft else None,'boot':boot}
     result['updated']=int(time.time());asave('simulation.json',result)
     return {'ok':True}
 
@@ -1330,15 +1611,17 @@ def arecommend(report):
     return sorted(correlated+rec,key=lambda x:{'alta':0,'media':1,'bassa':2}.get(x['confidence'],3))[:24]
 
 
-# 7.1.0: bounded, read-only collection and a privilege-separated policy analyzer.
+# 7.1.1: bounded, read-only collection and a privilege-separated policy analyzer.
 # Only single IPv4 address hash:ip/net sets are probed, without dumping members.
-def _ipset_probe_pairs(raw,scenarios,draft=''):
+def _ipset_probe_pairs(raw,scenarios,draft='',*,family=4):
     # Same priority and 40-probe ceiling as the original collector.
     # No membership result is cached across acquisitions.
     addresses=[]
     for key,count in sorted(scenarios.items(),key=lambda x:-x[1])[:8]:
         try:
-            _,src,dst,_,_,_,_=key.split('|');ipaddress.IPv4Address(src);ipaddress.IPv4Address(dst)
+            _,src,dst,_,_,_,_=key.split('|');a=ipaddress.ip_address(src);b=ipaddress.ip_address(dst)
+            if a.version!=family or b.version!=family or '%' in src or '%' in dst:continue
+            src,dst=str(a),str(b)
         except (ValueError,TypeError):continue
         addresses.append((src,dst))
     if not addresses:return []
@@ -1358,16 +1641,17 @@ def _ipset_probe_pairs(raw,scenarios,draft=''):
     return pairs
 
 
-def sample_ipsets(raw,scenarios,draft=''):
+def sample_ipsets(raw,scenarios,draft='',*,family=4):
     from command_transport import capture
-    pairs=_ipset_probe_pairs(raw,scenarios,draft)
+    if family not in (4,6):raise ValueError('family')
+    pairs=_ipset_probe_pairs(raw,scenarios,draft,family=family)
     results={};types={};deadline=time.monotonic()+4
     for name,address in pairs[:40]:
         if time.monotonic()>=deadline:break
         try:
             if name not in types:
                 st,header=bounded_output(['/usr/sbin/ipset','list',name,'-terse'],4096,min(0.7,max(.05,deadline-time.monotonic())))
-                types[name]=st=='ok' and bool(re.search(r'^Type: hash:(?:ip|net)$',header,re.M)) and bool(re.search(r'^Header:.*\bfamily inet\b',header,re.M))
+                types[name]=st=='ok' and bool(re.search(r'^Type: hash:(?:ip|net)$',header,re.M)) and bool(re.search(r'^Header:.*\bfamily '+('inet6' if family==6 else 'inet')+r'\b',header,re.M))
             if not types[name]:continue
             v=capture(['/usr/sbin/ipset','test',name,address],timeout=min(.7,max(.05,deadline-time.monotonic())),stdout_limit=4096,stderr_limit=4096,env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin','LC_ALL':'C'})
             msg=v.stdout+'\n'+v.stderr
@@ -1431,6 +1715,12 @@ def read_draft():
     except (OSError,ValueError,UnicodeError):return ''
 
 
+def read_draft6():
+    from command_transport import read_regular
+    try:return read_regular(Path('/var/lib/iptables-manager/draft6.rules'),limit=524288).decode('utf-8','strict')
+    except (OSError,ValueError,UnicodeError):return ''
+
+
 def isolated_sample(payload,timeout=35):
     # Explicit fixed UID/GID, no supplementary groups. Child cannot access root-only report or keys.
     # Inherits collector cgroup, no-IP policy and NoNewPrivileges. No raw file from web.
@@ -1451,6 +1741,20 @@ def simulate_pair(raw,draft,packet,evidence,local_ips,nonether=()):
     return {'packet':packet,'live':live,'draft':proposed,'ipset_probe_count':len(evidence)}
 
 
+def simulate_routed_pair(d):
+    """Pure bounded replay of the root collector’s two derived paths."""
+    packets=d['simulate_routed'];e=d.get('evidence',{});ips=d.get('local_ips',[])
+    if type(packets) is not dict or not packets or set(packets)-{'live','draft'}:raise ValueError('Percorsi non validi')
+    results={};memo={}
+    for side,packet in packets.items():
+        p=simulation_packet(dict(packet,confirm=True));raw=d['rules'] if side=='live' else d['draft']
+        if not raw:raise ValueError('Fotografia non disponibile')
+        k=(raw,tuple(sorted(p.items())))
+        if k not in memo:memo[k]=simulate_path(raw,p,e,ips,d.get('nonether',[]))
+        results[side]=memo[k]
+    return results
+
+
 def analyzer_entry():
     import ctypes
     if ctypes.CDLL(None,use_errno=True).prctl(38,1,0,0,0)!=0:raise ValueError('Impossibile impostare NoNewPrivileges')
@@ -1460,6 +1764,10 @@ def analyzer_entry():
     data=sys.stdin.buffer.read(2500001)
     if len(data)>2500000:raise ValueError('Campione eccessivo')
     d=strict_json_loads(data)
+    if 'simulate_routed' in d:
+        # Root collector has already done the bounded kernel lookup. The
+        # isolated worker performs only pure NAT/filter replay.
+        return simulate_routed_pair(d)
     if 'simulate' in d:
         p=d['simulate'];raw=d['rules'];draft=d.get('draft','');e=d.get('evidence',{});ips=d.get('local_ips',[])
         return simulate_pair(raw,draft,p,e,ips,d.get('nonether',[]))

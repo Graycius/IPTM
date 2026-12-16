@@ -793,11 +793,41 @@ function iptm_genietto_compile_compaction(array $sections,array $S):array{
 
 /** Unified, bounded advisory report. All remediation is declarative; never
  * interpret findings or telemetry as commands. The native trial owns writes. */
-function iptm_genietto_full_audit(string $draft,array $S,?string $kernel=null,?string $v6=null,array $performance=[],array $observer=[]):array{
+/** Canonical policy digest used only to correlate a consultative sample. */
+function iptm_genietto_simulation_digest(?string $raw):?string{
+    if($raw===null||strlen($raw)>524288)return null;
+    try{iptm46_index($raw);}catch(Throwable $e){return null;}
+    $lines=[];foreach(explode("\n",$raw) as $line){
+        $line=trim($line," \t\r");if($line===''||$line[0]==='#')continue;
+        $line=preg_replace('/^\[\d+:\d+\]\s+(?=-A )/D','',$line);
+        $line=preg_replace('/^(:\S+ (?:ACCEPT|DROP|-)) \[\d+:\d+\]$/D','$1 [0:0]',$line);
+        $lines[]=$line;
+    }
+    return hash('sha256',implode("\n",$lines));
+}
+/** Only fresh, same-boot, exact-policy results are eligible for correlation.
+ * Even they are samples; current routes/IPSet/conntrack are not re-probed here.
+ */
+function iptm_genietto_simulation_evidence(array $sim,?string $live,?string $draft,int $family,string $boot,int $now):array{
+    $id=$sim['policy_identity']??null;$stamp=$sim['updated']??null;
+    if(!is_array($id)||($id['schema']??null)!==1||($id['family']??null)!==$family||$boot===''||($id['boot']??null)!==$boot||!is_int($stamp)||$stamp>$now||$now-$stamp>300)return ['state'=>'stale_or_unavailable'];
+    $l=iptm_genietto_simulation_digest($live);$d=iptm_genietto_simulation_digest($draft);
+    if($l===null||$d===null||($id['live']??null)!==$l||($id['draft']??null)!==$d)return ['state'=>'stale_or_unavailable'];
+    $route=$sim['routing']??[];if(($route['advisory_only']??null)!==true||($route['mode']??null)!=='auto-ingress')return ['state'=>'manual_only'];
+    $a=$sim['live']['filter']['verdict']??null;$b=$sim['draft']['filter']['verdict']??null;
+    if(!in_array($a,['accept','drop','reject'],true)||!in_array($b,['accept','drop','reject'],true)||($route['paths']['live']['status']??null)!=='sampled'||($route['paths']['draft']['status']??null)!=='sampled')return ['state'=>'unknown'];
+    // ACCEPT without a supported following NAT stage is not comparable.
+    foreach(['live','draft'] as $side)if(($sim[$side]['filter']['verdict']??null)==='accept'&&!in_array($sim[$side]['post']['verdict']??null,['unchanged','snat','masquerade','not-applicable'],true))return ['state'=>'unknown'];
+    $path=static fn($side)=>array_intersect_key((array)($route['paths'][$side]??[]),array_flip(['chain','out','mark','tos']));
+    $translation=static fn($side)=>[$sim[$side]['pre']['verdict']??null,$sim[$side]['translated_dst']??null,$sim[$side]['translated_port']??null,$sim[$side]['post']['verdict']??null,$sim[$side]['post']['address']??null,$sim[$side]['post']['port']??null];
+    return ['state'=>'sampled','before'=>$a,'after'=>$b,'path_changed'=>$path('live')!==$path('draft'),'translation_changed'=>$translation('live')!==$translation('draft')];
+}
+function iptm_genietto_full_audit(string $draft,array $S,?string $kernel=null,?string $v6=null,array $performance=[],array $observer=[],array $simulation=[],?string $draft6=null,string $boot='',?int $now=null):array{
     $groups=[];$coverage=[];$cap=60;$omitted=0;
     $add=static function(string $group,string $priority,string $title,string $evidence,string $proposal,string $expected,string $risk,string $route)use(&$groups,$cap,&$omitted):void{
         $groups[$group]??=[];if(count($groups[$group])>=$cap){$omitted++;return;}
-        $groups[$group][] = compact('priority','title','evidence','proposal','expected','risk','route');
+        $id='GEN-'.strtoupper(substr(hash('sha256',$group."\n".$title."\n".$evidence),0,16));
+        $groups[$group][] = compact('id','priority','title','evidence','proposal','expected','risk','route');
     };
     foreach(['IPv4 bozza'=>$draft,'IPv4 kernel'=>$kernel,'IPv6'=>$v6] as $source=>$raw){
         if($raw===null||trim($raw)===''){$coverage[$source]=['available'=>false];continue;}
@@ -859,7 +889,13 @@ function iptm_genietto_full_audit(string $draft,array $S,?string $kernel=null,?s
         if(!is_array($f))continue;
         $add('Osservazione','medio',(string)($f['title']??'Segnale osservato'),(string)($f['evidence']??''),(string)($f['action']??'Verificare il segnale'),'Miglioramento da misurare in una nuova sessione','Correlazione non dimostra causalità; campioni non necessariamente attuali','advisor');
     }
-    return ['groups'=>$groups,'coverage'=>$coverage,'omitted'=>$omitted,'performance_available'=>($performance['ok']??false)===true,'observer_status'=>(string)($observer['status']??'non disponibile'),'draft_hash'=>hash('sha256',$draft)];
+    $family=($simulation['policy_identity']['family']??null)===6?6:4;
+    $sim=iptm_genietto_simulation_evidence($simulation,$family===6?$v6:$kernel,$family===6?$draft6:$draft,$family,$boot,$now??time());
+    if($sim['state']==='sampled'){
+        if($sim['before']!==$sim['after'])$add('Percorsi','alto','Differenza di verdetto IPv'.$family,'Campione AUTO associato alle due fotografie: '.$sim['before'].' → '.$sim['after'],'Ripetere la simulazione e verificare il servizio interessato prima del trial','Confermare le autorizzazioni desiderate','Mark iniziale ipotetico; IPSet, conntrack, routing e servizi possono cambiare','advisor');
+        if($sim['path_changed']||$sim['translation_changed'])$add('Percorsi','medio','Percorso o traduzione differente IPv'.$family,'Campione AUTO: '.($sim['path_changed']?'hook/interfaccia/mark/TOS differente; ':'').($sim['translation_changed']?'traduzione differente':''),'Verificare route, policy routing, NAT e percorso di ritorno','Percorso coerente con la topologia','Lookup non atomico, non certifica raggiungibilità','advisor');
+    }
+    return ['simulation_state'=>$sim['state'],'groups'=>$groups,'coverage'=>$coverage,'omitted'=>$omitted,'performance_available'=>($performance['ok']??false)===true,'observer_status'=>(string)($observer['status']??'non disponibile'),'draft_hash'=>hash('sha256',$draft)];
 }
 function iptm_genietto_rule_excerpt(string $rule):string{
     $rule=trim($rule);return strlen($rule)>400?substr($rule,0,400).' [estratto]':$rule;
@@ -868,14 +904,16 @@ function iptm_genietto_full_audit_ui(string $draft,array $S):string{
     // Explicit GET only; never run multiple expensive probes at every Advisor refresh.
     $out='<section class="card" id="genietto-full-audit"><h2>Genietto · Migliora il firewall</h2><p><b>1. Analisi → 2. Scelta → 3. Verifica e prova.</b> Nessuna modifica automatica.</p><p><a class="btn g" href="?p=rulesaudit&amp;genietto_audit=1#genietto-full-audit">Analizza / aggiorna risultati</a></p>';
     if(($_GET['genietto_audit']??'')!=='1'||($_SESSION['role']??'viewer')!=='admin')return $out.'</section>';
-    $kernel=null;$v6=null;$perf=[];$obs=[];
+    $kernel=null;$v6=null;$draft6=null;$perf=[];$obs=[];$simulation=[];$boot='';
     try{[$rc,$raw]=priv('save');if($rc===0&&is_string($raw)&&strlen($raw)<=2097152)$kernel=$raw;}catch(Throwable $e){}
     try{$perf=$kernel!==null?iptm_view_probe('rules-performance',[],$kernel):iptm_performance_snapshot('draft');}catch(Throwable $e){}
-    try{$j=iptm_view_probe('advisor',['status']);if(!empty($j['ok']))$obs=(array)($j['report']??[]);}catch(Throwable $e){}
+    try{$j=iptm_view_probe('advisor',['status']);if(!empty($j['ok'])){$obs=(array)($j['report']??[]);$simulation=(array)($j['simulation']??[]);}}catch(Throwable $e){}
     // IPv6 is passed only through the dedicated, existing read-only source
     // when available; absence is reported rather than inferred from IPv4.
     try{[$rc,$raw]=priv('save6');if($rc===0&&is_string($raw)&&strlen($raw)<=2097152)$v6=$raw;}catch(Throwable $e){}
-    $r=iptm_genietto_full_audit($draft,$S,$kernel,$v6,$perf,$obs);
+    if(($simulation['policy_identity']['family']??null)===6){try{$draft6=iptm_read_local_state(DATA_DIR.'/draft6.rules',524288,true);}catch(Throwable $e){}}
+    $boot=trim((string)@file_get_contents('/proc/sys/kernel/random/boot_id',false,null,0,64));
+    $r=iptm_genietto_full_audit($draft,$S,$kernel,$v6,$perf,$obs,$simulation,$draft6,$boot);
     $n=0;foreach($r['groups'] as $items)$n+=count($items);
     $proofs=iptm_genietto_semantic_options($draft);$removed=0;foreach($proofs as $p)$removed+=count($p['proofs']);
     $out.='<p><b>'.(int)$removed.' regole ridondanti dimostrate</b> · '.count(iptm_genietto_review_catalog($S)).' gruppi di modifiche opzionali · '.$n.' riscontri consultivi.</p></section>';
@@ -883,11 +921,12 @@ function iptm_genietto_full_audit_ui(string $draft,array $S):string{
     $out.='<section class="card"><h3>Altri riscontri e verifiche</h3><p>Questi risultati aiutano a decidere, ma non costituiscono modifiche autorizzate.</p><details><summary>Copertura effettiva e limiti</summary>';
     foreach($r['coverage'] as $source=>$c)$out.='<p><b>'.h($source).'</b>: '.(empty($c['available'])?'non disponibile / non verificato':h(implode(', ',array_map(fn($k,$v)=>$k.': '.$v,array_keys($c['tables']),$c['tables']))).' · modellate '.(int)$c['modeled'].'/'.(int)$c['seen'].' · non modellate '.(int)$c['skipped'].' · IPSet simbolici '.(int)$c['symbolic'].(!empty($c['limited'])?' · limite semantico raggiunto':'').(!empty($c['nat_limited'])?' · limite NAT raggiunto':'')).'</p>';
     $out.='<p>Prestazioni: '.($r['performance_available']?($kernel!==null?'audit kernel':'audit bozza'):'non verificate').' · osservazione: '.h($r['observer_status']).'. I limiti di analisi non equivalgono a esito positivo.</p>';
-    $out.='</details>';
+    $simulationLabels=['sampled'=>'campione AUTO recente, stesse fotografie (routing/IPSet possono essere cambiati)','unknown'=>'campione non determinabile','manual_only'=>'tupla manuale, non correlata automaticamente','stale_or_unavailable'=>'assente, scaduto, riavvio o fotografie diverse'];
+    $out.='<p>Simulazione: '.h($simulationLabels[$r['simulation_state']]??'non verificata').'. Non costituisce autorizzazione al trial.</p></details>';
     if($r['omitted'])$out.='<p class="msg warn">Ulteriori segnalazioni oltre il limite di visualizzazione: '.(int)$r['omitted'].'. Non considerate risolte.</p>';
     foreach($r['groups'] as $group=>$items){
         $out.='<details><summary><b>'.h($group).'</b> · '.count($items).' proposte consultive</summary>';
-        foreach($items as $f)$out.='<details><summary>'.h($f['title']).' · '.h($f['priority']).'</summary><p><b>Motivazione:</b> '.h($f['evidence']).'<br><b>Proposta:</b> '.h($f['proposal']).'<br><b>Risultato atteso:</b> '.h($f['expected']).'<br><b>Vincoli:</b> '.h($f['risk']).'</p><p><a href="?p='.h($f['route']).'">Verifica configurazione</a></p></details>';
+        foreach($items as $f)$out.='<details><summary>'.h($f['title']).' · '.h($f['priority']).'</summary><p><b>Identificativo evidenza:</b> '.h($f['id']??'').'<br><b>Motivazione:</b> '.h($f['evidence']).'<br><b>Proposta:</b> '.h($f['proposal']).'<br><b>Risultato atteso:</b> '.h($f['expected']).'<br><b>Vincoli:</b> '.h($f['risk']).'</p><p><a href="?p='.h($f['route']).'">Verifica configurazione</a></p></details>';
         $out.='</details>';
     }
     return $out.'<p><a href="?p=rulesaudit">Strumenti avanzati: analisi e importazione rules.v4</a></p></section>';

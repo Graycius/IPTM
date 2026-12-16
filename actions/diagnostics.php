@@ -119,7 +119,7 @@ if($a==='advisor_manage'){
             }
         }elseif($op==='simulate'){
             if(($_POST['confirm']??null)!=='1')throw new InvalidArgumentException('Conferma richiesta.');
-            foreach(['chain','src','dst','proto','port','sport','in','out'] as $k)if(!is_string($_POST[$k]??null)||strlen($_POST[$k])>15)throw new InvalidArgumentException('Tupla non valida.');
+            foreach(['chain','src','dst','proto','port','sport','in','out'] as $k)if(!is_string($_POST[$k]??null)||strlen($_POST[$k])>(in_array($k,['src','dst'],true)?45:15))throw new InvalidArgumentException('Tupla non valida.');
             if(!is_string($_POST['mac']??null)||strlen($_POST['mac'])>17||!ctype_digit($_POST['port'])||($_POST['sport']!==''&&!ctype_digit($_POST['sport'])))throw new InvalidArgumentException('Porta non valida.');
             $payload=['chain'=>$_POST['chain'],'src'=>$_POST['src'],'dst'=>$_POST['dst'],'proto'=>$_POST['proto'],'port'=>(int)$_POST['port'],'sport'=>$_POST['sport']===''?null:(int)$_POST['sport'],'mac'=>$_POST['mac'],'in'=>$_POST['in'],'out'=>$_POST['out'],'confirm'=>true];
         }elseif($op==='start'){
@@ -134,7 +134,7 @@ if($a==='advisor_manage'){
             $payload=$op!=='clear'?['consent'=>true,'preview_digest'=>is_string($_POST['preview_digest']??null)?$_POST['preview_digest']:'']:['confirm'=>true];
         }
         if($op!=='upload-chunk'&&!audit('intento advisor '.$op))throw new RuntimeException('Audit non disponibile.');
-        [$rc,$out,$err]=run([BIN_SUDO,'-n',HELPER,'advisor',$op],json_encode((object)$payload,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES),($op==='upload-finish'?180.0:($op==='simulate'?40.0:25.0)),32768);
+        [$rc,$out,$err]=run([BIN_SUDO,'-n',HELPER,'advisor',$op],json_encode((object)$payload,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES),($op==='upload-finish'?180.0:($op==='simulate'?55.0:25.0)),32768);
         $result=json_decode($out,true);
         if($rc!==0||!is_array($result)||($result['ok']??false)!==true)throw new RuntimeException(is_array($result)&&is_string($result['error']??null)?substr($result['error'],0,200):'Operazione Advisor non riuscita.');
         unset($payload);if($uploadJson){header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store, private');echo json_encode($result,JSON_THROW_ON_ERROR);exit;} flash('Operazione Advisor accettata. Aggiorna la pagina per lo stato effettivo.');

@@ -1,3 +1,11 @@
+# IPTM 7.1.1 — candidato QA locale
+
+- Simulazione AUTO ingresso IPv4/IPv6: lookup delle tabelle attuali dopo DNAT per attivo e bozza separatamente.
+- Replay limitato raw/mangle: MARK, TOS e DSCP numerici, con mark e TOS iniziali ipotizzati a zero; target non modellati e fotografie incomplete restano UNKNOWN.
+- Audit consultivo: correlazione del campione AUTO recente solo con digest di entrambe le policy e stesso boot; identificativi delle evidenze.
+- Nessun cambiamento autonomo di regole, route o servizi; nessun processo residente aggiuntivo.
+- Non pubblicato: collaudo fisico e suite CI integrale ancora necessari.
+
 # IPTM 7.1.0 — candidato QA Genietto 2.0
 
 - Riutilizzo delle fotografie NAT/filter e dei risultati consultivi.
