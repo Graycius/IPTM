@@ -9,6 +9,8 @@ function iptm_semantic_grant_predicate(string $rule,string $chain): ?array {
     // The existing shadow parser is deliberately restricted further here.
     // No comments, IPSet, negation, flags, dynamic extensions or opaque matches.
     if(!preg_match('/^(?:(?:-i|-o|-s|-d|-p|--ctstate|--dport|--dports|-m) [A-Za-z0-9_.,:\/-]+)(?: (?:-i|-o|-s|-d|-p|--ctstate|--dport|--dports|-m) [A-Za-z0-9_.,:\/-]+)*$/D',$m[1]))return null;
+    preg_match_all('/(?:^| )-m ([^ ]+)/',$m[1],$mods);
+    if(array_diff($mods[1],['tcp','udp','conntrack','multiport']))return null;
     $p=iptm_shadow_predicate($m[1]);
     if($p===null||array_diff(array_keys($p),['-i','-o','-s','-d','-p','--ctstate','--dport']))return null;
     if(($p['--ctstate']??null)!==['NEW']||!in_array($p['-p']??null,['tcp','udp'],true)||!isset($p['--dport'],$p['-s'],$p['-i']))return null;
@@ -33,8 +35,15 @@ function iptm_semantic_grant_plan(array $rules,string $chain): array {
                 if($i===$j||!$keep[$j]||!iptm_shadow_covers($wide,$p))continue;
                 // Equivalent predicates: keep the first occurrence.
                 if(iptm_shadow_covers($p,$wide)&&$j>$i)continue;
-                $keep[$i]=false;$proofs[]=['removed'=>$raw,'covered_by'=>$cover];break;
+                $keep[$i]=false;break;
             }
+        }
+        // Each removed predicate must still be covered by a surviving rule
+        // in this same run, never across an opaque barrier.
+        foreach($run as $i=>[$raw,$p])if(!$keep[$i]){
+            $covered=false;foreach($run as $j=>[$cover,$wide])if($keep[$j]&&iptm_shadow_covers($wide,$p)){$covered=true;break;}
+            if(!$covered){$budget=-1;break;}
+            $proofs[]=['removed'=>$raw,'covered_by'=>$cover];
         }
         foreach($run as $i=>[$raw,$p])if($keep[$i])$out[]=$raw;
         $run=[];
@@ -44,13 +53,6 @@ function iptm_semantic_grant_plan(array $rules,string $chain): array {
         if($p===null){$flush();$out[]=$rule;}else $run[]=[$rule,$p];
     }
     $flush();
-    // Resolve proof chains to a retained rule; no dangling proof references.
-    foreach($proofs as &$proof){
-        $p=iptm_semantic_grant_predicate($proof['removed'],$chain);$ok=false;
-        foreach($out as $r)if($r===$proof['covered_by']){$ok=true;break;}
-        if(!$ok){foreach($out as $r){$wide=is_string($r)?iptm_semantic_grant_predicate($r,$chain):null;if($wide!==null&&iptm_shadow_covers($wide,$p)){$proof['covered_by']=$r;$ok=true;break;}}}
-        if(!$ok)return ['rules'=>$rules,'proofs'=>[],'limited'=>true];
-    }unset($proof);
     if($budget<0)return ['rules'=>$rules,'proofs'=>[],'limited'=>true];
     return ['rules'=>$out,'proofs'=>$proofs,'limited'=>false];
 }
