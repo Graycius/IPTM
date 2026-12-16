@@ -55,7 +55,16 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/integration/genietto-2-release
           git add -- native-manifest.json CHANGELOG.md loader modules actions extensions runtime assets installer/build_setup_710.py mailguard/4.4.12
-          git diff --cached --check
+          # Preserve the already tested bytes. Only this historical file has
+          # inherited whitespace; prove exact version-only transformation.
+          python3 -B - <<'PY'
+          from pathlib import Path
+          old=Path('mailguard/4.4.11/src/mailguard_modules316/u19_training.py').read_bytes()
+          new=Path('mailguard/4.4.12/src/mailguard_modules316/u19_training.py').read_bytes()
+          if new!=old.replace(b'4.4.11',b'4.4.12'):
+              raise SystemExit('unexpected inherited source change')
+          PY
+          git diff --cached --check -- . ':(exclude)mailguard/4.4.12/src/mailguard_modules316/u19_training.py'
           git diff --exit-code
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
