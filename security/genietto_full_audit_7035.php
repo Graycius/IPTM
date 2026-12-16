@@ -2,9 +2,9 @@
 /** Unified, bounded advisory report. All remediation is declarative; never
  * interpret findings or telemetry as commands. The native trial owns writes. */
 function iptm_genietto_full_audit(string $draft,array $S,?string $kernel=null,?string $v6=null,array $performance=[],array $observer=[]):array{
-    $groups=[];$coverage=[];$cap=120;
-    $add=static function(string $group,string $priority,string $title,string $evidence,string $proposal,string $expected,string $risk,string $route)use(&$groups,$cap):void{
-        $groups[$group]??=[];if(count($groups[$group])>=$cap)return;
+    $groups=[];$coverage=[];$cap=60;$omitted=0;
+    $add=static function(string $group,string $priority,string $title,string $evidence,string $proposal,string $expected,string $risk,string $route)use(&$groups,$cap,&$omitted):void{
+        $groups[$group]??=[];if(count($groups[$group])>=$cap){$omitted++;return;}
         $groups[$group][] = compact('priority','title','evidence','proposal','expected','risk','route');
     };
     foreach(['IPv4 bozza'=>$draft,'IPv4 kernel'=>$kernel,'IPv6'=>$v6] as $source=>$raw){
@@ -31,6 +31,22 @@ function iptm_genietto_full_audit(string $draft,array $S,?string $kernel=null,?s
                 else $seen[$rule]=$i;
             }
         }
+        // NAT: compare only supported predicates with explicit translations.
+        // Overlap is diagnostic, NEVER a proof of interchangeable targets.
+        $budget=4000;$natLimited=false;
+        foreach($idx['nat']??[] as $chain=>$data){
+            $prior=[];
+            foreach($data['rules'] as $n=>$rule){
+                if(!preg_match('/^-A \S+ (.*?) -j (DNAT|SNAT|REDIRECT|NETMAP|MASQUERADE)(?: (.*))?$/D',$rule,$m)){$prior=[];continue;}
+                $p=iptm_shadow_predicate($m[1]);if($p===null||iptm_shadow_has_sets($p)){$prior=[];continue;}
+                foreach($prior as [$old,$q,$target]){
+                    if(--$budget<0){$natLimited=true;break 3;}
+                    if(iptm_shadow_intersects($q,$p))$add('NAT','medio',$source.' · '.$chain.' · traduzioni sovrapposte','Posizioni '.($old+1).' e '.($n+1).' · '.$target.' / '.$m[2].' '.($m[3]??''),'Verificare precedenza, destinazione originale e tuple di conntrack','Mappature esplicite e coerenti','NAT dipende dal primo pacchetto della connessione e dal percorso; nessuna eliminazione automatica','rulesaudit');
+                }
+                $prior[]=[$n,$p,$m[2].' '.($m[3]??'')];
+            }
+        }
+        $coverage[$source]['nat_limited']=$natLimited;
         if($source==='IPv4 bozza')foreach(iptm_policy_findings($raw,$S) as $f)$add('Sicurezza',$f['severity'],$f['title'],$f['where'].' · '.$f['detail'],'Verificare e correggere tramite la pagina di configurazione IPTM','Policy coerente con le autorizzazioni desiderate','Non modificare alla cieca; verificare accesso amministrativo','security');
     }
     if($kernel!==null&&($coverage['IPv4 kernel']['available']??false)&&($coverage['IPv4 bozza']['available']??false)){
@@ -46,7 +62,7 @@ function iptm_genietto_full_audit(string $draft,array $S,?string $kernel=null,?s
         if(!is_array($f))continue;
         $add('Osservazione','medio',(string)($f['title']??'Segnale osservato'),(string)($f['evidence']??''),(string)($f['action']??'Verificare il segnale'),'Miglioramento da misurare in una nuova sessione','Correlazione non dimostra causalità; campioni non necessariamente attuali','advisor');
     }
-    return ['groups'=>$groups,'coverage'=>$coverage,'performance_available'=>($performance['ok']??false)===true,'observer_status'=>(string)($observer['status']??'non disponibile'),'draft_hash'=>hash('sha256',$draft)];
+    return ['groups'=>$groups,'coverage'=>$coverage,'omitted'=>$omitted,'performance_available'=>($performance['ok']??false)===true,'observer_status'=>(string)($observer['status']??'non disponibile'),'draft_hash'=>hash('sha256',$draft)];
 }
 function iptm_genietto_full_audit_ui(string $draft,array $S):string{
     // Explicit GET only; never run multiple expensive probes at every Advisor refresh.
@@ -58,11 +74,12 @@ function iptm_genietto_full_audit_ui(string $draft,array $S):string{
     try{$j=iptm_view_probe('advisor',['status']);if(!empty($j['ok']))$obs=(array)($j['report']??[]);}catch(Throwable $e){}
     // IPv6 is passed only through the dedicated, existing read-only source
     // when available; absence is reported rather than inferred from IPv4.
-    try{if(function_exists('iptm_genietto_read_v6'))$v6=iptm_genietto_read_v6();}catch(Throwable $e){}
+    try{[$rc,$raw]=priv('save6');if($rc===0&&is_string($raw)&&strlen($raw)<=2097152)$v6=$raw;}catch(Throwable $e){}
     $r=iptm_genietto_full_audit($draft,$S,$kernel,$v6,$perf,$obs);
     $out.='<h4>Copertura effettiva</h4>';
-    foreach($r['coverage'] as $source=>$c)$out.='<p><b>'.h($source).'</b>: '.(empty($c['available'])?'non disponibile / non verificato':h(implode(', ',array_map(fn($k,$v)=>$k.': '.$v,array_keys($c['tables']),$c['tables']))).' · modellate '.(int)$c['modeled'].'/'.(int)$c['seen'].' · non modellate '.(int)$c['skipped'].' · IPSet simbolici '.(int)$c['symbolic'].(!empty($c['limited'])?' · limite raggiunto':'')).'</p>';
+    foreach($r['coverage'] as $source=>$c)$out.='<p><b>'.h($source).'</b>: '.(empty($c['available'])?'non disponibile / non verificato':h(implode(', ',array_map(fn($k,$v)=>$k.': '.$v,array_keys($c['tables']),$c['tables']))).' · modellate '.(int)$c['modeled'].'/'.(int)$c['seen'].' · non modellate '.(int)$c['skipped'].' · IPSet simbolici '.(int)$c['symbolic'].(!empty($c['limited'])?' · limite semantico raggiunto':'').(!empty($c['nat_limited'])?' · limite NAT raggiunto':'')).'</p>';
     $out.='<p>Prestazioni: '.($r['performance_available']?'disponibili':'non verificate').' · osservazione: '.h($r['observer_status']).'. I limiti di analisi non equivalgono a esito positivo.</p>';
+    if($r['omitted'])$out.='<p class="msg warn">Ulteriori segnalazioni oltre il limite di visualizzazione: '.(int)$r['omitted'].'. Non considerate risolte.</p>';
     foreach($r['groups'] as $group=>$items){
         $out.='<details><summary><b>'.h($group).'</b> · '.count($items).' proposte consultive</summary>';
         foreach($items as $f)$out.='<article><h4>'.h($f['title']).'</h4><p>Priorità: '.h($f['priority']).'</p><p><b>Motivazione:</b> '.h($f['evidence']).'</p><p><b>Modifica proposta:</b> '.h($f['proposal']).'</p><p><b>Risultato atteso:</b> '.h($f['expected']).'</p><p><b>Vincoli:</b> '.h($f['risk']).'</p><p><a href="?p='.h($f['route']).'">Verifica configurazione</a></p></article>';
