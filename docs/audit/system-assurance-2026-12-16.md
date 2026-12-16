@@ -1,5 +1,5 @@
 # System assurance — IPTM 7.0.31, MailGuard 4.4.4, Genietto 1.0.0
-Baseline: fe6b7b13f25f1887b2ecadea66a0390f011e9236. Released application commit eeb3e0368ec20dc9d9bd1c81678c5fca71ff77d3. Previous paired CI 49740987284 and publication 49741335538 succeeded. This branch is non-distributable: changed sources must be versioned and rebuilt before release.
+Baseline: fe6b7b13f25f1887b2ecadea66a0390f011e9236. Released application commit eeb3e0368ec20dc9d9bd1c81678c5fca71ff77d3. Previous paired CI 49740987284 and publication 49741335538 succeeded. The audit branch was initially non-distributable; the fixes were subsequently versioned, rebuilt, tested and published as IPTM 7.0.32 and MailGuard 4.4.5 with Genietto Core 1.0.1. MailGuard 4.4.6 adds recovery/resume hardening. See [delivery status](../releases/delivery-status-2026-12-16.md).
 
 | Finding | Severity | Evidence | Candidate mitigation |
 |---|---|---|---|

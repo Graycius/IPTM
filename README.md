@@ -4,7 +4,9 @@ Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/V
 
 ## Versioni e download
 
-**Genietto AI Core 1.0.1 — system assurance:** IPTM 7.0.32 (aggiornamento diretto dalla 7.0.29) e MailGuard 4.4.5. [Audit](docs/audit/system-assurance-2026-12-16.md) · [CI completa](https://github.com/Graycius/IPTM/actions/runs/49742491585). Prerelease dopo verifica di pubblicazione; nessun collaudo fisico dichiarato.
+**Versioni correnti pubblicate:** IPTM 7.0.32 (aggiornamento diretto dalla 7.0.29), MailGuard 4.4.6 e Genietto AI Core 1.0.1. [Audit](docs/audit/system-assurance-2026-12-16.md) · [Verifiche IPTM](https://github.com/Graycius/IPTM/actions/runs/49743750861) · [Verifiche MailGuard](https://github.com/Graycius/IPTM/actions/runs/49750498479) · [Pubblicazione MailGuard](https://github.com/Graycius/IPTM/actions/runs/49750878483). Prerelease pubblicate; nessun collaudo fisico dichiarato.
+
+[Stato di consegna e attività residue](docs/releases/delivery-status-2026-12-16.md).
 
 **Genietto AI Core 1.0.0** — candidati verificati IPTM 7.0.31 e MailGuard 4.4.4. [Architettura comune](docs/genietto-common-core.md) · [Collaudo congiunto](https://github.com/Graycius/IPTM/actions/runs/49740987284). [Pubblicazione completata](https://github.com/Graycius/IPTM/actions/runs/49741335538). Prerelease pubblicate; nessun deployment automatico o collaudo sul gateway fisico.
 
