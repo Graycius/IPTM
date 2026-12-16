@@ -350,3 +350,7 @@ Non è stata effettuata un penetration test indipendente, una prova di carico pr
 Per problemi allegare versione, descrizione riproducibile, log redatti e stato di eventuali transazioni. Non pubblicare password, token, indirizzi privati sensibili, messaggi o configurazioni complete non redatte.
 
 [Release](https://github.com/Graycius/IPTM/releases) · [Issues](https://github.com/Graycius/IPTM/issues) · [Documentazione precedente](https://github.com/Graycius/IPTM/blob/a3087f0a9b31cd1e1873d0540b422e497e2d0c43/README.md)
+
+### Verifica di sicurezza corrente
+
+[Audit CodeQL e permessi](docs/audit/current-codeql-7034-4411.md) · [Test di supervisione e confini operativi](security/test_supervised_boundary.py). Nessuna modifica firewall autonoma; i pacchetti già pubblicati restano immutati.
