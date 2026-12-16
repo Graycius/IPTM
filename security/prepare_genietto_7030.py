@@ -22,7 +22,7 @@ if m['version']=='7.0.29':
     # Forecasts on terminal reports are explicitly historical projections.
     old=b'Proiezione condizionale: circa {minutes} min, se la tendenza continua (6 campioni).'
     assert data[p].count(old)==1
-    data[p]=data[p].replace(old,b"Proiezione al momento dell'ultimo campione: circa {minutes} min, se la tendenza continua (6 campioni).")
+    data[p]=data[p].replace(old,b"Proiezione riferita al campione piu recente: circa {minutes} min, se la tendenza continua (6 campioni).")
     data['CHANGELOG.md']=(b'## 7.0.30 - Genietto: intelligenza nativa\n\n- Apprendimento incrementale, correlazioni, memoria locale facoltativa, feedback, proiezioni condizionali e profili dispositivi; nessuna modifica automatica del firewall.\n\n'+data['CHANGELOG.md'])
     for n,b in data.items():
         if sha(b)!=m['sha256'][n]:(ROOT/n).write_bytes(b)
