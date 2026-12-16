@@ -671,7 +671,7 @@ function iptm_genietto_semantic_verify(string $before,string $after,array $selec
 }
 function iptm_genietto_semantic_ui(string $draft,array $S):string{
     $plans=iptm_genietto_semantic_options($draft);
-    $out='<section class="card" id="genietto-semantic"><h3>Genietto · Ridondanze semantiche IPv4</h3><p>Analisi statica della bozza: autorizzazioni generate nei gruppi VPN, servizi, software, discovery e DNS con prova di inclusione nella stessa sezione. Guardie, NAT, IoT, Docker, blacklist e regole manuali restano intatti. I contatori delle regole eliminate cambieranno.</p>';
+    $out='<section class="card" id="genietto-semantic"><h3>Genietto · Ridondanze semantiche IPv4</h3><p>Preselezionate solo le ridondanze dimostrate. Deseleziona ciò che vuoi conservare; nessuna modifica alle autorizzazioni, salvo la redistribuzione dei contatori.</p>';
     if(!$plans)return $out.'<p>Nessuna ottimizzazione preselezionabile nel perimetro verificato. Le altre segnalazioni restano consultive. <a href="?p=rulesaudit#iptm-policy-review">Revisione completa</a>.</p></section>';
     if(($_SESSION['role']??'viewer')!=='admin')return $out.'<p>Preparazione riservata agli amministratori.</p></section>';
     $out.='<form method="post">'.fh('p=health').'<input type="hidden" name="action" value="health_policy_preview"><input type="hidden" name="preset" value="genietto"><input type="hidden" name="semantic_sha" value="'.h(hash('sha256',$draft)).'">';
@@ -681,7 +681,7 @@ function iptm_genietto_semantic_ui(string $draft,array $S):string{
         foreach($plan['proofs'] as $p)$out.='<p>Rimuovere <code>'.h($p['removed']).'</code><br>Coperta da <code>'.h($p['covered_by']).'</code></p>';
         $out.='<p><b>Motivazione:</b> ogni predicato rimosso è incluso in una regola ACCEPT conservata nello stesso blocco, senza attraversare altre azioni. <b>Risultato atteso:</b> '.count($plan['proofs']).' regole in meno; nessuna variazione prevista dei verdetti, contatori redistribuiti. Il risparmio CPU non è garantito.</p></details>';
     }
-    return $out.'<p>Genietto preseleziona solo le proposte dimostrabili. Deseleziona liberamente. Nessun caricamento nel kernel: prepara il preflight, verifica e avvia separatamente il trial protetto.</p><button class="g" type="submit">Prepara bozza verificata</button></form></section>';
+    return $out.'<p>La verifica non applica regole. Il trial e la conferma sono passaggi separati.</p><button class="g" type="submit">Prepara bozza verificata</button></form></section>';
 }
 
 /** Proof-based plans for compiler-owned, contiguous, side-effect-free rules.
@@ -804,11 +804,12 @@ function iptm_genietto_full_audit(string $draft,array $S,?string $kernel=null,?s
         try{$idx=iptm46_index($raw);}catch(Throwable $e){$coverage[$source]=['available'=>false];$add('Integrità','alto',$source.' non indicizzabile','Dump assente, incompleto o oltre i limiti','Acquisire un dump valido','Analisi ripetibile','Nessuna equivalenza dimostrata','rulesaudit');continue;}
         $a=iptm_shadow_analysis($raw);$counts=[];foreach($idx as $table=>$chains){$counts[$table]=0;foreach($chains as $data)$counts[$table]+=count($data['rules']);}
         $coverage[$source]=['available'=>true,'tables'=>$counts,'modeled'=>$a['modeled'],'seen'=>$a['seen'],'symbolic'=>$a['symbolic'],'limited'=>$a['limited'],'skipped'=>$a['skipped']];
+        $sourceLines=explode("\n",$raw);
         foreach($a['pairs'] as [$first,$later,$chain,$kind,$before,$after]){
             $conditional=str_starts_with($kind,'conditional-');
             $same=$before===$after;$shadow=str_ends_with($kind,'shadow');
             $add('Semantica',$same?'medio':'alto',$source.' · '.$chain.' · '.($shadow?'Oscuramento':'Intersezione'),
-                "Righe $first → $later: $before / $after. ".($conditional?'IPSet simbolico; contenuto non verificato.':'Inclusione/intersezione statica.'),
+                "Righe $first → $later: $before / $after. ".($conditional?'IPSet simbolico; contenuto non verificato.':'Inclusione/intersezione statica.').' Prima: '.iptm_genietto_rule_excerpt($sourceLines[$first-1]??'').' Dopo: '.iptm_genietto_rule_excerpt($sourceLines[$later-1]??''),
                 $same&&$shadow?'Verificare eliminazione della regola coperta nel generatore.':'Verificare ordine, intenzione e percorso; correggere la configurazione di origine.',
                 $same&&$shadow?'Possibile riduzione delle valutazioni e maggiore leggibilità.':'Possibile ripristino del verdetto desiderato.',
                 'Consultiva: precedenza, effetti collaterali, contatori e dipendenze devono essere verificati.','rulesaudit');
@@ -839,7 +840,11 @@ function iptm_genietto_full_audit(string $draft,array $S,?string $kernel=null,?s
             }
         }
         $coverage[$source]['nat_limited']=$natLimited;
-        if($source==='IPv4 bozza')foreach(iptm_policy_findings($raw,$S) as $f)$add('Sicurezza',$f['severity'],$f['title'],$f['where'].' · '.$f['detail'],'Verificare e correggere tramite la pagina di configurazione IPTM','Policy coerente con le autorizzazioni desiderate','Non modificare alla cieca; verificare accesso amministrativo','security');
+        if($source==='IPv4 bozza')foreach(iptm_policy_findings($raw,$S) as $f){
+            // Avoid repeating the same semantic pairs as security warnings.
+            if(preg_match('/^(?:Confronto condizionato IPSet|Verdetto oscurato|Regola oscurata|Conflitto parziale potenziale|Oscuramento congiunto) in /u',$f['title']))continue;
+            $add('Sicurezza',$f['severity'],$f['title'],$f['where'].' · '.$f['detail'],'Verificare e correggere tramite la pagina di configurazione IPTM','Policy coerente con le autorizzazioni desiderate','Non modificare alla cieca; verificare accesso amministrativo','security');
+        }
     }
     if($kernel!==null&&($coverage['IPv4 kernel']['available']??false)&&($coverage['IPv4 bozza']['available']??false)){
         if(iptm46_index($draft)!==iptm46_index($kernel))$add('Sistema reale','medio','Bozza diversa dal kernel','Tabelle, catene, policy o regole differiscono','Confrontare runtime Docker, CrowdSec, IPSet e modifiche non applicate','Evitare di ottimizzare una policy diversa da quella attiva','Differenza non necessariamente errore: hook dinamici attesi','performance');
@@ -856,28 +861,36 @@ function iptm_genietto_full_audit(string $draft,array $S,?string $kernel=null,?s
     }
     return ['groups'=>$groups,'coverage'=>$coverage,'omitted'=>$omitted,'performance_available'=>($performance['ok']??false)===true,'observer_status'=>(string)($observer['status']??'non disponibile'),'draft_hash'=>hash('sha256',$draft)];
 }
+function iptm_genietto_rule_excerpt(string $rule):string{
+    $rule=trim($rule);return strlen($rule)>400?substr($rule,0,400).' [estratto]':$rule;
+}
 function iptm_genietto_full_audit_ui(string $draft,array $S):string{
     // Explicit GET only; never run multiple expensive probes at every Advisor refresh.
-    $out='<section class="card" id="genietto-full-audit"><h3>Genietto · Audit completo delle regole</h3><p>Analisi statica, confronto con il kernel e riscontri delle osservazioni. Nessuna modifica automatica. Le proposte non dimostrabili sono consultive.</p><p><a class="btn g" href="?p=rulesaudit&amp;genietto_audit=1#genietto-full-audit">Esegui audit completo</a></p>';
+    $out='<section class="card" id="genietto-full-audit"><h2>Genietto · Migliora il firewall</h2><p><b>1. Analisi → 2. Scelta → 3. Verifica e prova.</b> Nessuna modifica automatica.</p><p><a class="btn g" href="?p=rulesaudit&amp;genietto_audit=1#genietto-full-audit">Analizza / aggiorna risultati</a></p>';
     if(($_GET['genietto_audit']??'')!=='1'||($_SESSION['role']??'viewer')!=='admin')return $out.'</section>';
     $kernel=null;$v6=null;$perf=[];$obs=[];
     try{[$rc,$raw]=priv('save');if($rc===0&&is_string($raw)&&strlen($raw)<=2097152)$kernel=$raw;}catch(Throwable $e){}
-    try{$perf=iptm_performance_snapshot('draft');}catch(Throwable $e){}
+    try{$perf=$kernel!==null?iptm_view_probe('rules-performance',[],$kernel):iptm_performance_snapshot('draft');}catch(Throwable $e){}
     try{$j=iptm_view_probe('advisor',['status']);if(!empty($j['ok']))$obs=(array)($j['report']??[]);}catch(Throwable $e){}
     // IPv6 is passed only through the dedicated, existing read-only source
     // when available; absence is reported rather than inferred from IPv4.
     try{[$rc,$raw]=priv('save6');if($rc===0&&is_string($raw)&&strlen($raw)<=2097152)$v6=$raw;}catch(Throwable $e){}
     $r=iptm_genietto_full_audit($draft,$S,$kernel,$v6,$perf,$obs);
-    $out.='<h4>Copertura effettiva</h4>';
+    $n=0;foreach($r['groups'] as $items)$n+=count($items);
+    $proofs=iptm_genietto_semantic_options($draft);$removed=0;foreach($proofs as $p)$removed+=count($p['proofs']);
+    $out.='<p><b>'.(int)$removed.' regole ridondanti dimostrate</b> · '.count(iptm_genietto_review_catalog($S)).' gruppi di modifiche opzionali · '.$n.' riscontri consultivi.</p></section>';
+    $out.=iptm_genietto_semantic_ui($draft,$S).iptm_genietto_review_ui($draft,$S);
+    $out.='<section class="card"><h3>Altri riscontri e verifiche</h3><p>Questi risultati aiutano a decidere, ma non costituiscono modifiche autorizzate.</p><details><summary>Copertura effettiva e limiti</summary>';
     foreach($r['coverage'] as $source=>$c)$out.='<p><b>'.h($source).'</b>: '.(empty($c['available'])?'non disponibile / non verificato':h(implode(', ',array_map(fn($k,$v)=>$k.': '.$v,array_keys($c['tables']),$c['tables']))).' · modellate '.(int)$c['modeled'].'/'.(int)$c['seen'].' · non modellate '.(int)$c['skipped'].' · IPSet simbolici '.(int)$c['symbolic'].(!empty($c['limited'])?' · limite semantico raggiunto':'').(!empty($c['nat_limited'])?' · limite NAT raggiunto':'')).'</p>';
-    $out.='<p>Prestazioni: '.($r['performance_available']?'disponibili':'non verificate').' · osservazione: '.h($r['observer_status']).'. I limiti di analisi non equivalgono a esito positivo.</p>';
+    $out.='<p>Prestazioni: '.($r['performance_available']?($kernel!==null?'audit kernel':'audit bozza'):'non verificate').' · osservazione: '.h($r['observer_status']).'. I limiti di analisi non equivalgono a esito positivo.</p>';
+    $out.='</details>';
     if($r['omitted'])$out.='<p class="msg warn">Ulteriori segnalazioni oltre il limite di visualizzazione: '.(int)$r['omitted'].'. Non considerate risolte.</p>';
     foreach($r['groups'] as $group=>$items){
         $out.='<details><summary><b>'.h($group).'</b> · '.count($items).' proposte consultive</summary>';
-        foreach($items as $f)$out.='<article><h4>'.h($f['title']).'</h4><p>Priorità: '.h($f['priority']).'</p><p><b>Motivazione:</b> '.h($f['evidence']).'</p><p><b>Modifica proposta:</b> '.h($f['proposal']).'</p><p><b>Risultato atteso:</b> '.h($f['expected']).'</p><p><b>Vincoli:</b> '.h($f['risk']).'</p><p><a href="?p='.h($f['route']).'">Verifica configurazione</a></p></article>';
+        foreach($items as $f)$out.='<details><summary>'.h($f['title']).' · '.h($f['priority']).'</summary><p><b>Motivazione:</b> '.h($f['evidence']).'<br><b>Proposta:</b> '.h($f['proposal']).'<br><b>Risultato atteso:</b> '.h($f['expected']).'<br><b>Vincoli:</b> '.h($f['risk']).'</p><p><a href="?p='.h($f['route']).'">Verifica configurazione</a></p></details>';
         $out.='</details>';
     }
-    return $out.'<p>Le proposte dimostrabili selezionabili sono nel pannello successivo. Le modifiche di policy richiedono una scelta esplicita e un nuovo preflight.</p></section>'.iptm_genietto_review_ui($draft,$S);
+    return $out.'<p><a href="?p=rulesaudit">Strumenti avanzati: analisi e importazione rules.v4</a></p></section>';
 }
 
 /** Only predefined native options, not arbitrary commands, may become
@@ -920,7 +933,7 @@ function iptm_genietto_review_validate(array $before,array $after,array $selecte
 }
 function iptm_genietto_review_diff(string $before,string $after):array{
     try{$a=iptm46_index($before);$b=iptm46_index($after);}catch(Throwable $e){return ['available'=>false];}
-    $rows=[];$changed=0;$omitted=0;
+    $rows=[];$changed=0;$omitted=0;$bytes=0;
     foreach(array_unique(array_merge(array_keys($a),array_keys($b))) as $t){
         foreach(array_unique(array_merge(array_keys($a[$t]??[]),array_keys($b[$t]??[]))) as $c){
             $x=$a[$t][$c]??null;$y=$b[$t][$c]??null;if($x===$y)continue;
@@ -928,27 +941,29 @@ function iptm_genietto_review_diff(string $before,string $after):array{
             $removed=[];$added=[];$nr=0;$na=0;
             foreach($old as $rule=>$n){$d=max(0,$n-($new[$rule]??0));$nr+=$d;if($d&&count($removed)<12)$removed[]=['rule'=>$rule,'count'=>$d];}
             foreach($new as $rule=>$n){$d=max(0,$n-($old[$rule]??0));$na+=$d;if($d&&count($added)<12)$added[]=['rule'=>$rule,'count'=>$d];}
-            if(count($rows)>=40){$omitted++;continue;}
-            $rows[]=['table'=>$t,'chain'=>$c,'old_policy'=>$x['policy']??'assente','new_policy'=>$y['policy']??'assente','removed'=>$removed,'added'=>$added,'nr'=>$nr,'na'=>$na,'order_only'=>$nr===0&&$na===0&&($x['rules']??[])!==($y['rules']??[])];
+            $oldText=implode("\n",$x['rules']??[]);$newText=implode("\n",$y['rules']??[]);
+            $bytes+=strlen($oldText)+strlen($newText);
+            if(count($rows)>=40||$bytes>262144){$omitted++;continue;}
+            $rows[]=['before_order'=>$oldText,'after_order'=>$newText,'table'=>$t,'chain'=>$c,'old_policy'=>$x['policy']??'assente','new_policy'=>$y['policy']??'assente','removed'=>$removed,'added'=>$added,'nr'=>$nr,'na'=>$na,'order_only'=>$nr===0&&$na===0&&($x['rules']??[])!==($y['rules']??[])];
         }
     }
-    return ['available'=>true,'changed'=>$changed,'omitted'=>$omitted,'rows'=>$rows];
+    return ['available'=>$omitted===0,'changed'=>$changed,'omitted'=>$omitted,'rows'=>$rows];
 }
 function iptm_genietto_review_ui(string $draft,array $S):string{
     $rows=iptm_genietto_review_catalog($S);if(!$rows)return '<p>Nessuna delle opzioni native di protezione qui verificabili risulta esplicitamente disattivata.</p>';
-    $out='<section class="card" id="genietto-review"><h3>Proposte che modificano la policy · scelta amministrativa</h3><p>Non sono preselezionate. Le opzioni sono quelle native di IPTM; il generatore e il preflight possono rifiutarle. Esamina la bozza prima del trial.</p>';
+    $out='<section class="card" id="genietto-review"><h3>Protezione: modifiche facoltative</h3><p>Non preselezionate: possono cambiare il traffico consentito. Provale separatamente dalle ottimizzazioni equivalenti.</p>';
     $out.='<form method="post">'.fh('p=health').'<input type="hidden" name="action" value="health_policy_preview"><input type="hidden" name="preset" value="genietto-review"><input type="hidden" name="semantic_sha" value="'.h(hash('sha256',$draft)).'"><input type="hidden" name="settings_sha" value="'.h(hash('sha256',serialize($S))).'">';
-    foreach($rows as $id=>$r)$out.='<article><p><label><input type="checkbox" name="review_groups[]" value="'.h($id).'"> <b>'.h($r['label']).'</b></label></p><p><b>Motivazione:</b> '.h($r['why']).'<br><b>Risultato atteso:</b> '.h($r['expected']).'<br><b>Vincoli:</b> '.h($r['risk']).'<br>Opzioni: '.h(implode(', ',$r['flags'])).'</p></article>';
+    foreach($rows as $id=>$r)$out.='<article><p><label><input type="checkbox" name="review_groups[]" value="'.h($id).'"> <b>'.h($r['label']).'</b></label></p><details><summary>Motivazione, risultato atteso e rischi</summary><p>'.h($r['why']).'<br><b>Risultato atteso:</b> '.h($r['expected']).'<br><b>Vincoli:</b> '.h($r['risk']).'<br>Opzioni: '.h(implode(', ',$r['flags'])).'</p></details></article>';
     return $out.'<button class="g" type="submit">Verifica le modifiche selezionate</button></form></section>';
 }
 function iptm_genietto_review_diff_ui(array $diff):string{
     if(empty($diff['available']))return '<p>Diff non disponibile: preflight bloccato.</p>';
-    $out='<details open><summary>Differenze di policy · '.(int)$diff['changed'].' catene</summary>';
+    $out='<details><summary>Differenze di policy · '.(int)$diff['changed'].' catene</summary>';
     foreach($diff['rows'] as $r){
         $out.='<h4>'.h($r['table'].'/'.$r['chain']).'</h4><p>Policy: '.h($r['old_policy']).' → '.h($r['new_policy']).' · rimozioni '.(int)$r['nr'].' · aggiunte '.(int)$r['na'].(!empty($r['order_only'])?' · ordine modificato':'').'</p>';
         foreach($r['removed'] as $x)$out.='<p>− '.h((string)$x['count']).' × <code>'.h($x['rule']).'</code></p>';
         foreach($r['added'] as $x)$out.='<p>+ '.h((string)$x['count']).' × <code>'.h($x['rule']).'</code></p>';
-        if(count($r['removed'])< $r['nr']||count($r['added'])< $r['na'])$out.='<p>Riepilogo limitato: consultare il dettaglio della bozza.</p>';
+        $out.='<details><summary>Ordine completo prima e dopo</summary><p><b>Prima</b></p><pre>'.h($r['before_order']).'</pre><p><b>Dopo</b></p><pre>'.h($r['after_order']).'</pre></details>';
     }
     return $out.($diff['omitted']?'<p>Altre catene non mostrate: '.(int)$diff['omitted'].'</p>':'').'</details>';
 }

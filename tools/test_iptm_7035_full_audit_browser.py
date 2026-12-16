@@ -107,7 +107,7 @@ fi
                     page.goto(url+'?p=advisor',wait_until='domcontentloaded',timeout=60000)
                     capture('advisor','Analisi intelligente IPTM')
                     assert page.get_by_text('Priorità di verifica:',exact=True).count()==1
-                    page.get_by_role('link',name='Genietto · Ottimizza le regole e prepara una bozza').click()
+                    page.get_by_role('link',name='Analizza e migliora il firewall').click()
                     capture('semantic','Genietto · Ridondanze semantiche IPv4')
                     panel=page.locator('#genietto-semantic')
                     box=panel.locator('input[name="semantic_flags[]"]')
@@ -135,9 +135,11 @@ fi
                     assert rules.read_bytes()==before
                     page.goto(url+'?p=rulesaudit&genietto_audit=1#genietto-full-audit',wait_until='domcontentloaded',timeout=60000)
                     capture('full-audit','Copertura effettiva')
-                    audit_panel=page.locator('#genietto-full-audit')
-                    assert audit_panel.get_by_text('IPv4 kernel',exact=True).count()==1
-                    assert 'non disponibile / non verificato' in audit_panel.inner_text()
+                    page.get_by_text('Copertura effettiva e limiti',exact=True).click()
+                    assert page.get_by_text('IPv4 kernel',exact=True).count()==1
+                    assert 'non disponibile / non verificato' in page.locator('body').inner_text()
+                    page.get_by_text('Copertura effettiva e limiti',exact=True).click()
+                    assert page.locator('#genietto-semantic').count()==1 and page.locator('#genietto-review').count()==1
                     review=page.locator('#genietto-review')
                     choices=review.locator('input[name="review_groups[]"]')
                     assert choices.count()>0

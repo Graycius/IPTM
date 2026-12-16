@@ -168,8 +168,15 @@ function iptm_health_policy_preview(array $original, array $selected, string $or
         if($a!==$b||!iptm_genietto_semantic_verify($originalDraft,$txt,$selected))
             $errors[]='Genietto: rigenerazione non equivalente alla sola rimozione verificata. Riallinea la bozza o ripeti analisi; nessuna modifica.';
     }
-    if($geniettoReview&&(!iptm_genietto_review_validate($original,$candidate,$selected)||empty(iptm_genietto_review_diff($originalDraft,$txt)['available'])))
-        $errors[]='Genietto: cambiamenti non autorizzati nelle impostazioni o bozza non confrontabile.';
+    if($geniettoReview){
+        if(!iptm_genietto_review_validate($original,$candidate,$selected)||empty(iptm_genietto_review_diff($originalDraft,$txt)['available']))
+            $errors[]='Genietto: impostazioni non autorizzate o differenze non interamente verificabili.';
+        try{
+            $baseline=parse_rules($originalDraft);regen($baseline,$original);
+            if(iptm46_index(ser($baseline))!==iptm46_index($originalDraft))
+                $errors[]='Genietto: bozza iniziale non allineata alle impostazioni correnti. Verifica e rigenera prima di riprovare.';
+        }catch(Throwable $e){$errors[]='Genietto: impossibile verificare la bozza iniziale.';}
+    }
     if (strlen($txt)>2097152 || trim($txt)==='') $errors[]='Bozza di regole non valida o troppo grande.';
     $unsafe=iptm_reject_unsafe_rules($txt); if ($unsafe!=='') $errors[]=$unsafe;
     if (!$errors) {
@@ -256,6 +263,8 @@ function pg_health_policy(): void {
     if (!empty($pd)) {echo '<div class="msg warn">Altra transazione firewall già aperta: completa o ripristina la modifica prima di usare questo modulo.</div></section>';return;}
     $selected=is_array($preview) && isset($preview['selected']) && is_array($preview['selected']) ? $preview['selected'] : array_keys(array_filter($cat,fn($r,$k)=>!empty($r[3])||(isset(iptm_semantic_grant_flags()[$k])&&!empty($S[$k])),ARRAY_FILTER_USE_BOTH));
     if (!$ro) {
+        $guided=is_array($preview)&&(!empty($preview['genietto'])||!empty($preview['genietto_review']));
+        if($guided)echo '<p><a href="?p=rulesaudit&amp;genietto_audit=1#genietto-full-audit">Torna alle proposte Genietto</a></p><details><summary>Configurazione avanzata manuale</summary>';
         echo '<form method=post id="iptm-health-policy-form">'.fh('p=health').'<input type=hidden name=action value=health_policy_preview>';
         echo '<div class="ops"><button type=submit class=s name=preset value=restrictive>Profilo restrittivo · verifica</button><button type=submit class=s name=preset value=current>Impostazioni correnti · verifica</button></div>';
         echo '<table><thead><tr><th>Protezione</th><th>Rischio</th><th>Attiva nella bozza</th><th>Stato attuale / effetto</th></tr></thead><tbody>';
@@ -265,13 +274,13 @@ function pg_health_policy(): void {
         }
         echo '</tbody></table><p class=mut>Le opzioni pericolose (SYNPROXY, rpfilter rigido, NOTRACK e filtri WAN non sicuri) restano escluse dal backend. Prima di abilitare DROP o SPI definisci la LAN in Setup; una simulazione non può provare la connettività del browser remoto.</p>';
         echo '<div class=ops><button class=g>1. Verifica bozza, compatibilità e rischio</button></div></form>';
-
+        if($guided)echo '</details>';
     } else echo '<p class=mut>La modifica della policy richiede un account amministratore.</p>';
     if (is_array($preview) && $marker===null) {
         echo '<div class="card" data-iptm-layout="ui-c53ea1da23"><h3>Risultato preflight della proposta</h3>';
         if(($preview['genietto']??false)===true){
             echo '<p>Bozza Genietto: verifica limitata alla rimozione delle autorizzazioni semanticamente coperte. Nessuna modifica delle altre opzioni; trial e conferma restano espliciti.</p>';
-            echo '<details open><summary>Differenze proposte · regole eliminate e regole conservate</summary>';
+            echo '<details><summary>Differenze proposte · regole eliminate e regole conservate</summary>';
             foreach((array)($preview['semantic_proofs']??[]) as $p)foreach((array)($p['proofs']??[]) as $row)
                 echo '<p>Rimuovere <code>'.h($row['removed']).'</code><br>Coperta da <code>'.h($row['covered_by']).'</code></p>';
             echo '</details>';

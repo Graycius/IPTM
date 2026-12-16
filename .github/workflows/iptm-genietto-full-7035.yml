@@ -12,6 +12,7 @@ on:
       - 'security/genietto_*_7035.php'
       - 'security/prepare_full_audit_7035.py'
       - 'security/test_genietto_full_audit_7035.php'
+      - 'security/test_genietto_simple_7035.php'
       - 'tools/test_iptm_7035_full_audit_browser.py'
       - '.github/workflows/iptm-genietto-full-7035.yml'
   workflow_dispatch:
@@ -52,6 +53,7 @@ jobs:
           php security/test_semantic_grants_7035.php
           php security/test_semantic_compiler_7035.php
           php security/test_genietto_full_audit_7035.php
+          php security/test_genietto_simple_7035.php
           python3 -B security/test_supervised_boundary.py
       - name: Dependencies for isolated regression tests
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends age php-cli iproute2 iptables iputils-ping util-linux
