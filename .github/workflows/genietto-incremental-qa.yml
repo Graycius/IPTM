@@ -54,5 +54,14 @@ jobs:
           php security/test_genietto_full_audit_7035.php
       - name: Native IPTM candidate archive compatibility
         run: timeout 120s python3 -B tools/check_genietto_iptm_candidate.py
+      - name: Versioned IPTM candidate update and setup
+        run: timeout 300s python3 -B tools/build_genietto_iptm_candidate.py --out /tmp/iptm710-qa
       - name: No tracked modifications during QA
         run: git diff --exit-code
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: IPTM-7.1.0-QA-candidate-not-release
+          path: /tmp/iptm710-qa/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
