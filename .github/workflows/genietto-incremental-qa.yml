@@ -1,0 +1,47 @@
+name: Genietto incremental QA
+on:
+  push:
+    branches: [qa/genietto-2-incremental]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: genietto-incremental-qa
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Shared planner and observer regressions
+        run: |
+          set -euo pipefail
+          python3 -B security/test_genietto_planner_v2.py
+          python3 -B security/test_genietto_common.py
+          python3 -B security/test_genietto_7033.py
+          python3 -B security/test_native_genietto.py
+          python3 -B security/test_advisor_resume_7029.py
+      - name: MailGuard baseline build and regressions
+        run: |
+          set -euo pipefail
+          python3 -B mailguard/4.4.11/build_4411.py --out /tmp/mg4411
+          package=/tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+          for name in pagination runtime spam hardening wire; do
+            python3 -B "mailguard/4.4.11/test_${name}_4411.py" --package "$package"
+          done
+      - name: Paired runtime adapters
+        run: python3 -B security/test_genietto_runtime_adapters.py --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+      - name: Semantic compiler and trial contracts
+        run: |
+          set -euo pipefail
+          php security/test_semantic_grants_7035.php
+          php security/test_semantic_compiler_7035.php
+          php security/test_genietto_full_audit_7035.php
+      - name: No tracked modifications during QA
+        run: git diff --exit-code
