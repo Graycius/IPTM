@@ -1,0 +1,109 @@
+[
+  {
+    "page": "setup",
+    "viewport": 1440,
+    "violations": []
+  },
+  {
+    "page": "setup",
+    "viewport": 390,
+    "violations": []
+  },
+  {
+    "page": "login",
+    "viewport": 1440,
+    "violations": []
+  },
+  {
+    "page": "login",
+    "viewport": 390,
+    "violations": []
+  },
+  {
+    "page": "rules",
+    "viewport": 1440,
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "nodes": [
+          [
+            ".iptm-rule-row:nth-child(1) > td:nth-child(2) > .iptm-rule-description > .b.b-ACCEPT"
+          ],
+          [
+            ".iptm-rule-row:nth-child(2) > td:nth-child(2) > .iptm-rule-description > .b.b-ACCEPT"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "page": "rules",
+    "viewport": 390,
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "nodes": [
+          [
+            ".iptm-rule-row:nth-child(1) > td:nth-child(2) > .iptm-rule-description > .b.b-ACCEPT"
+          ],
+          [
+            ".iptm-rule-row:nth-child(2) > td:nth-child(2) > .iptm-rule-description > .b.b-ACCEPT"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "page": "advisor",
+    "viewport": 1440,
+    "violations": [
+      {
+        "id": "link-in-text-block",
+        "impact": "serious",
+        "nodes": [
+          [
+            "p:nth-child(5) > a[href$=\"#advisor-config\"]"
+          ],
+          [
+            ".mut > a[href$=\"#advisor-config\"]"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "page": "advisor",
+    "viewport": 390,
+    "violations": [
+      {
+        "id": "link-in-text-block",
+        "impact": "serious",
+        "nodes": [
+          [
+            "p:nth-child(5) > a[href$=\"#advisor-config\"]"
+          ],
+          [
+            ".mut > a[href$=\"#advisor-config\"]"
+          ]
+        ]
+      },
+      {
+        "id": "target-size",
+        "impact": "serious",
+        "nodes": [
+          [
+            "#advisor-runtime-upload > label:nth-child(6) > input[name=\"confirm\"][value=\"1\"][required=\"\"]"
+          ],
+          [
+            "label:nth-child(4) > input[name=\"confirm\"][value=\"1\"][required=\"\"]"
+          ],
+          [
+            "fieldset > label:nth-child(8) > input[name=\"confirm\"][value=\"1\"][required=\"\"]"
+          ]
+        ]
+      }
+    ]
+  }
+]
