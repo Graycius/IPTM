@@ -13,3 +13,5 @@ La protezione facoltativa delle risorse può soltanto fermare l'osservatore; non
 
 ## Criterio di regressione
 Ogni evoluzione Genietto deve mantenere la separazione fra analisi e applicazione. Nessun comando o proposta del modello può essere interpretato come una richiesta di esecuzione. Le release 7.0.34 / 4.4.11 sono prerelease, con collaudi automatici e laboratori isolati; non rappresentano una verifica fisica o una certificazione di sicurezza/accessibilità.
+
+Il controllo di regressione [test_supervised_boundary.py](../security/test_supervised_boundary.py) verifica ad ogni push main e PR che le operazioni Advisor esposte restino nella lista esplicita, senza introdurre nuove operazioni di applicazione. [Esecuzione verificata](https://github.com/Graycius/IPTM/actions/runs/49791785104). Non sostituisce la revisione del codice o il collaudo fisico.
