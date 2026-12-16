@@ -29,6 +29,6 @@ PY
 cd setup
 python3 install_4410.py --verify-only
 bash INSTALLA.sh
-grep -E "^VERSION *= *['\"]4[.]4[.]9['\"]" /opt/iptm-mailguard/mailguard.py
+grep -E "^VERSION *= *['\"]4[.]4[.]10['\"]" /opt/iptm-mailguard/mailguard.py
 systemctl is-active iptm-mailguard.service
 echo "MailGuard 4.4.10: installazione e controllo servizio completati."
