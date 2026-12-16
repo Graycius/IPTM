@@ -144,6 +144,7 @@ function pg_advisor(): void {
         echo '<article class="card"><h3>'.h($item['title']??'').'</h3><p>Confidenza dell’evidenza (non gravità): '.h($item['confidence']??'').'</p><p><strong>Evidenza:</strong> '.h($item['evidence']??'').'</p><p><strong>Proposta:</strong> '.h($item['action']??'').'</p>';
         $signal=$item['signal']??'';$history=$memory['history'][$signal]??[];
         if(!empty($history['sessions']))echo '<p><strong>Memoria:</strong> rilevato in '.(int)$history['observed'].' di '.(int)$history['sessions'].' sessioni precedenti con campioni sufficienti. Valutazioni: '.(int)$history['useful'].' utili, '.(int)$history['not_useful'].' non utili. Non modifica la confidenza tecnica.</p>';
+        if(($memory['priority'][$signal]??false)===true)echo '<p><strong>Priorità di verifica:</strong> evidenza ricorrente nelle sessioni memorizzate. Nessuna modifica automatica.</p>';
         if(!$memoryBusy&&$memoryToken!==''&&in_array($signal,['dns_conntrack','resource_joint','qos_flow','dns_persistent','flow_shift'],true)){
             $rating=$memory['feedback'][$signal]??'';
             if($rating!=='')echo '<p>Valutazione salvata: '.($rating==='useful'?'utile':'non utile').'</p>';

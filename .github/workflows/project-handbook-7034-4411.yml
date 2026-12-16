@@ -1,0 +1,66 @@
+name: Paired release real screenshots and WCAG 2.2 sample audit
+on:
+  push:
+    branches: [release/genietto-1.1.0-paired]
+    paths:
+      - 'tools/capture_docs_7034_4411.py'
+      - 'tools/check_repository.py'
+      - '.github/workflows/project-handbook-7034-4411.yml'
+      - '.gitignore'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  docs:
+    if: github.ref == 'refs/heads/release/genietto-1.1.0-paired'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Check clean inventory, canonical core and immutable release sources
+        run: |
+          set -euo pipefail
+          python3 -B tools/check_repository.py
+          git diff --exit-code 3699a47a2642f35460b149f629b4143de8a1b9a4 HEAD -- native-manifest.json loader modules actions extensions runtime assets installer genietto 'mailguard/4.4.11/src' 'mailguard/4.4.11/*.zip' 'mailguard/4.4.11/*.py'
+          (cd mailguard/4.4.11 && sha256sum -c RELEASE_SHA256SUMS.txt)
+      - name: Browser prerequisites
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/docs-qa
+          /tmp/docs-qa/bin/pip install --disable-pip-version-check 'cryptography==44.0.2' 'playwright==1.51.0'
+          /tmp/docs-qa/bin/python -m playwright install chromium
+          mkdir /tmp/axe
+          cd /tmp/axe
+          npm pack axe-core@4.10.3 --silent
+          tar -xzf axe-core-4.10.3.tgz
+          php -v
+      - name: Capture actual application pages
+        run: /tmp/docs-qa/bin/python -B tools/capture_docs_7034_4411.py /tmp/axe/package/axe.min.js
+      - name: Verify README local image links
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          for p in (Path('README.md'),Path('mailguard/README.md')):
+              for link in re.findall(r'!\[[^\]]*\]\(([^)]+)\)',p.read_text()):
+                  assert (p.parent/link).is_file(),link
+          PY
+      - name: Commit only captured documentation PNGs
+        run: |
+          set -euo pipefail
+          git add docs/images/screenshots/*.png docs/images/screenshots/IPTM_ACCESSIBILITY_7034.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Real Chromium screenshots of IPTM 7.0.34 and MailGuard 4.4.11'
+            git push origin HEAD:refs/heads/release/genietto-1.1.0-paired
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: paired-7034-4411-browser-evidence
+          path: |
+            docs/images/screenshots/*.png
+            docs/images/screenshots/IPTM_ACCESSIBILITY_7034.json
+          if-no-files-found: error

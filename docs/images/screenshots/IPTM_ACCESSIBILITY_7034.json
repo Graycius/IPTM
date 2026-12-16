@@ -1,0 +1,42 @@
+[
+  {
+    "page": "setup",
+    "viewport": 1440,
+    "violations": []
+  },
+  {
+    "page": "setup",
+    "viewport": 390,
+    "violations": []
+  },
+  {
+    "page": "login",
+    "viewport": 1440,
+    "violations": []
+  },
+  {
+    "page": "login",
+    "viewport": 390,
+    "violations": []
+  },
+  {
+    "page": "rules",
+    "viewport": 1440,
+    "violations": []
+  },
+  {
+    "page": "rules",
+    "viewport": 390,
+    "violations": []
+  },
+  {
+    "page": "advisor",
+    "viewport": 1440,
+    "violations": []
+  },
+  {
+    "page": "advisor",
+    "viewport": 390,
+    "violations": []
+  }
+]

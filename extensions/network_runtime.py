@@ -26,7 +26,7 @@ import sys
 import tempfile
 import time
 
-VERSION = '7.0.33'
+VERSION = '7.0.34'
 ROOT = Path('/var/lib/iptm-network-runtime')
 STATE = ROOT / 'transaction.json'
 PLAN = ROOT / 'plan.json'
