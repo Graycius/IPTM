@@ -949,6 +949,78 @@ def native_sample(report, metrics, flow=None, backlog=None):
         track('qos_flow',bool(backlog and spike) if type(backlog) is bool and spike is not None else None)
 
 
+NATIVE_MEMORY_KEYS=('dns_conntrack','resource_joint','qos_flow','dns_persistent','flow_shift')
+NATIVE_MEMORY_LIMIT=32
+NATIVE_MEMORY_TTL=90*86400
+
+
+def native_memory_rows(doc,now=None):
+    """Bounded, typed local history. No network identifiers, free text or commands."""
+    now=int(time.time()) if now is None else now
+    if doc.get('schema')!=1 or not isinstance(doc.get('sessions'),list):return []
+    rows=[];seen=set()
+    for row in doc['sessions'][-NATIVE_MEMORY_LIMIT:]:
+        if not isinstance(row,dict):continue
+        stamp=row.get('stamp');token=row.get('token')
+        if type(stamp)!=int or not now-NATIVE_MEMORY_TTL<=stamp<=now or not isinstance(token,str) or not re.fullmatch(r'[a-f0-9]{64}',token) or token in seen:continue
+        outcomes=row.get('outcomes',{});feedback=row.get('feedback',{})
+        if not isinstance(outcomes,dict) or not isinstance(feedback,dict):continue
+        outcomes={k:v for k,v in outcomes.items() if k in NATIVE_MEMORY_KEYS and v in ('observed','not_observed')}
+        feedback={k:v for k,v in feedback.items() if outcomes.get(k)=='observed' and v in ('useful','not_useful')}
+        if not outcomes:continue
+        seen.add(token);rows.append(dict(stamp=stamp,token=token,outcomes=outcomes,feedback=feedback))
+    return rows
+
+
+def native_memory_token(report):
+    if report.get('status') not in ('complete','stopped') or type(report.get('started'))!=int or type(report.get('updated'))!=int:return ''
+    # Bind UI requests to the exact finished report; never store the raw report.
+    return hashlib.sha256(json.dumps(report,sort_keys=True,ensure_ascii=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+
+
+def native_memory_outcomes(report):
+    state=report.get('native_intelligence',{})
+    if state.get('schema')!=1:return {}
+    selected=set(report.get('areas',[]));signals=state.get('signals',{})
+    requirements={'dns_conntrack':{'dns','resources'},'resource_joint':{'resources'},'qos_flow':{'qos','firewall'},'dns_persistent':{'dns'},'flow_shift':{'firewall'}}
+    result={}
+    for key,areas in requirements.items():
+        row=signals.get(key,{})
+        valid,hits,longest=(row.get(x,0) for x in ('valid','hits','longest'))
+        if not areas<=selected or not all(type(x)==int for x in (valid,hits,longest)) or not 0<=longest<=hits<=valid or valid<5:continue
+        result[key]='observed' if longest>=3 else 'not_observed'
+    return result
+
+
+def native_memory_summary(rows):
+    summary={}
+    for key in NATIVE_MEMORY_KEYS:
+        eligible=[row for row in rows if key in row['outcomes']]
+        if eligible:
+            summary[key]=dict(sessions=len(eligible),observed=sum(row['outcomes'][key]=='observed' for row in eligible),
+                useful=sum(row['feedback'].get(key)=='useful' for row in eligible),
+                not_useful=sum(row['feedback'].get(key)=='not_useful' for row in eligible))
+    return summary
+
+
+def native_memory_record(doc,report,request,now=None):
+    now=int(time.time()) if now is None else now
+    rows=native_memory_rows(doc,now)
+    token=native_memory_token(report)
+    if not token or request.get('token')!=token:raise ValueError('Rapporto cambiato o non concluso')
+    outcomes=native_memory_outcomes(report)
+    if not outcomes:raise ValueError('Campioni Genietto insufficienti')
+    op=request.get('action')
+    if op=='save' and set(request)!={'action','token'}:raise ValueError('Richiesta memoria non valida')
+    if op=='feedback' and (set(request)!={'action','token','signal','rating'} or request.get('signal') not in NATIVE_MEMORY_KEYS or outcomes.get(request['signal'])!='observed' or request.get('rating') not in ('useful','not_useful')):raise ValueError('Valutazione non valida')
+    if op not in ('save','feedback'):raise ValueError('Azione memoria non valida')
+    row=next((x for x in rows if x['token']==token),None)
+    if row is None:
+        row=dict(stamp=now,token=token,outcomes=outcomes,feedback={});rows.append(row)
+    if op=='feedback':row['feedback'][request['signal']]=request['rating']
+    return dict(schema=1,sessions=rows[-NATIVE_MEMORY_LIMIT:])
+
+
 def native_correlations(report):
     """Diagnoses from co-observed evidence, not proof of causal attribution."""
     state=report.get('native_intelligence',{})
@@ -964,7 +1036,7 @@ def native_correlations(report):
         # A run of consecutive observations avoids equating scattered events
         # with persistent conditions. Missing data breaks the run.
         confidence='media' if hits>=5 and hits/valid>=0.4 else 'bassa'
-        result.append(dict(area=area,confidence=confidence,title=title,
+        result.append(dict(signal=key,area=area,confidence=confidence,title=title,
             evidence=f'{hits}/{valid} campioni valutabili; sequenza massima {longest}.',
             action=action,route=route))
     add('dns_conntrack','dns',['resources'],'DNS e pressione Conntrack concomitanti',
@@ -1896,7 +1968,10 @@ def _advisor_main(op):
         c=aconfig(aload('config.json') or DEFAULT);r=aload('report.json');a=aload('ai.json')
         for item,unit in ((r,'iptm-advisor'),(a,'iptm-advisor-ai')):
             if item.get('status') in ('queued','running') and not aactive(unit):item['status']='interrupted'
-        summary=preview_summary(c,r);return {'ok':True,'config':c,'report':r,'coverage':advisor_coverage(r),'ai':a,'simulation':aload('simulation.json'),'download':download,'download_active':download_active,'upload':browser_upload_status(),'preview':summary,'preview_digest':preview_digest(c,summary),'test_digest':preview_digest(c,preview_summary(c,r,True)),'keys':sorted(k for k in aload('keys.json') if k in PROVIDERS),'custom_key_present':bool(custom_key(c)),'config_backup_at':aload('config-backup.json').get('created',0),'hardware':metrics(),'ollama_installed':bool(shutil.which('ollama')),'llama_installed':bool(shutil.which('llama-server')),'local':dict(local_inventory(),active=aactive(LOCAL_UNIT),state=aload('local-state.json'),bundled=bundled_runtime_info())}
+        memory_rows=native_memory_rows(aload('native-memory.json'))
+        token=native_memory_token(r)
+        memory_current=next((x for x in memory_rows if x['token']==token),{})
+        summary=preview_summary(c,r);return {'ok':True,'native_memory':{'sessions':len(memory_rows),'history':native_memory_summary([x for x in memory_rows if x['token']!=token]),'token':token if native_memory_outcomes(r) else '', 'saved':bool(memory_current),'feedback':memory_current.get('feedback',{})},'config':c,'report':r,'coverage':advisor_coverage(r),'ai':a,'simulation':aload('simulation.json'),'download':download,'download_active':download_active,'upload':browser_upload_status(),'preview':summary,'preview_digest':preview_digest(c,summary),'test_digest':preview_digest(c,preview_summary(c,r,True)),'keys':sorted(k for k in aload('keys.json') if k in PROVIDERS),'custom_key_present':bool(custom_key(c)),'config_backup_at':aload('config-backup.json').get('created',0),'hardware':metrics(),'ollama_installed':bool(shutil.which('ollama')),'llama_installed':bool(shutil.which('llama-server')),'local':dict(local_inventory(),active=aactive(LOCAL_UNIT),state=aload('local-state.json'),bundled=bundled_runtime_info())}
     with domain_lock(ADIR/'control.lock',nonblocking=True):
         if op=='boot-resume':
             if arequest()!={}:raise ValueError('Richiesta boot non valida')
@@ -2017,6 +2092,10 @@ def _advisor_main(op):
         if op=='local-start':
             if set(d)!={'model','confirm'} or d['confirm'] is not True:raise ValueError('Conferma richiesta')
             local_start(d['model']);return {'ok':True}
+        if op=='native-memory':
+            require_no_browser_upload()
+            if d=={'action':'reset','confirm':True}:asave('native-memory.json',{});return {'ok':True}
+            asave('native-memory.json',native_memory_record(aload('native-memory.json'),aload('report.json'),d));return {'ok':True}
         if op=='simulate':return simulate_manual(d)
         if op=='clear':
             if d!={'confirm':True}:raise ValueError('Conferma richiesta')

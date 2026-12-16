@@ -66,4 +66,37 @@ class Genietto(unittest.TestCase):
         a.native_sample(r,{},(400,0,10,0),None)
         self.assertEqual(r['native_intelligence']['signals']['qos_flow']['streak'],0)
 
+class Memory(unittest.TestCase):
+    def report(self):
+        r={'status':'complete','started':100,'updated':200,'areas':['dns','resources']}
+        for _ in range(6):
+            a.native_sample(r,dict(available_mb=150,conntrack_count=850,conntrack_max=1000),(100,8,10,8))
+        return r
+    def test_save_and_feedback_idempotence(self):
+        r=self.report();token=a.native_memory_token(r)
+        doc=a.native_memory_record({},r,dict(action='save',token=token),300)
+        doc=a.native_memory_record(doc,r,dict(action='feedback',token=token,signal='dns_conntrack',rating='useful'),301)
+        doc=a.native_memory_record(doc,r,dict(action='feedback',token=token,signal='dns_conntrack',rating='not_useful'),302)
+        rows=a.native_memory_rows(doc,302)
+        self.assertEqual(len(rows),1)
+        self.assertEqual(a.native_memory_summary(rows)['dns_conntrack'],dict(sessions=1,observed=1,useful=0,not_useful=1))
+        self.assertEqual(a.native_memory_rows(doc,300+a.NATIVE_MEMORY_TTL+1),[])
+    def test_invalid_or_stale(self):
+        r=self.report();token=a.native_memory_token(r)
+        with self.assertRaises(ValueError):a.native_memory_record({},r,dict(action='save',token='x'),300)
+        with self.assertRaises(ValueError):a.native_memory_record({},r,dict(action='feedback',token=token,signal='unknown',rating='useful'),300)
+        r['status']='running'
+        with self.assertRaises(ValueError):a.native_memory_record({},r,dict(action='save',token=token),300)
+    def test_retention_and_privacy(self):
+        r=self.report();doc={}
+        for i in range(40):
+            r['updated']=200+i;r['private']='192.168.1.1'
+            doc=a.native_memory_record(doc,r,dict(action='save',token=a.native_memory_token(r)),300+i)
+        self.assertEqual(len(doc['sessions']),32)
+        self.assertNotIn('192.168.1.1',str(doc))
+        self.assertNotIn('private',str(doc))
+    def test_unknown_not_normal(self):
+        r=self.report();r['native_intelligence']['signals']['dns_conntrack']['valid']=0
+        self.assertNotIn('dns_conntrack',a.native_memory_outcomes(r))
+
 if __name__=='__main__':unittest.main(verbosity=2)
