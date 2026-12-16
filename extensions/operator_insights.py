@@ -682,10 +682,28 @@ def replay_nat(snapshot,packet,hook):
 
 
 def simulate_path(raw,packet,evidence,local_ips,nonether=()):
+    return _simulate_path(raw,packet,evidence,local_ips,nonether,{})
+
+
+def prepare_simulation(raw):
+    """Return a batch-local simulator; cache parsed tables, never verdicts.
+
+    Use sequentially for this immutable ruleset only. Packet, topology and
+    IPSet evidence remain explicit arguments evaluated on every call.
+    No global cache, privileged operation or persistent state.
+    """
+    snapshots={}
+    def run(packet,evidence,local_ips,nonether=()):
+        return _simulate_path(raw,packet,evidence,local_ips,nonether,snapshots)
+    return run
+
+
+def _simulate_path(raw,packet,evidence,local_ips,nonether,snapshots):
     # NEW only. The operator supplies *post-DNAT* filter hook and interfaces.
     # No routing, raw/mangle, IPS, bridge or connection history is inferred.
     root=packet['chain'];p=dict(packet,direction='ORIGINAL',set_evidence=evidence,local_ips=local_ips,original_dst=packet['dst'],original_port=packet['port'],mac_absent=packet['in'] in nonether)
-    n=table_snapshot(raw,'nat',NAT_ROOTS)
+    if 'nat' not in snapshots:snapshots['nat']=table_snapshot(raw,'nat',NAT_ROOTS)
+    n=snapshots['nat']
     if p['mac_absent'] and p.get('mac'):return {'pre':{'verdict':'unknown','reason':'MAC dichiarato su ingresso WireGuard L3'},'filter':{'verdict':'unknown'},'post':{'verdict':'unknown'},'translated_dst':p['dst'],'translated_port':p['port']}
     before=dict(p,**{'out':''}) if root!='OUTPUT' else dict(p,**{'out':None})
     pre=replay_nat(n,before,'OUTPUT' if root=='OUTPUT' else 'PREROUTING')
@@ -697,7 +715,8 @@ def simulate_path(raw,packet,evidence,local_ips,nonether=()):
     # Explicit hook may conflict with a known local address after translation.
     if root=='FORWARD' and p['dst'] in local_ips or root=='INPUT' and local_ips and p['dst'] not in local_ips:
         result['filter']['reason']='hook dichiarato non coerente con indirizzi locali conosciuti';return result
-    result['filter']=replay_filter(filter_snapshot(raw),p)
+    if 'filter' not in snapshots:snapshots['filter']=filter_snapshot(raw)
+    result['filter']=replay_filter(snapshots['filter'],p)
     if result['filter']['verdict']=='accept' and root in ('OUTPUT','FORWARD'):
         result['post']=replay_nat(n,dict(p,**{'in':''}),'POSTROUTING')
     elif root=='INPUT':result['post']={'verdict':'not-applicable','reason':'destinazione locale'}
