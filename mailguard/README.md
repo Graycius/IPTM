@@ -1,6 +1,8 @@
 # MailGuard — aggiornamento Genietto Core 4.4.4
 
-Candidato 4.4.4 verificato su CI, aggiornamento diretto dalla 4.4.3. [Nuova versione e guida](4.4.4/README.md) · [Collaudo](https://github.com/Graycius/IPTM/actions/runs/49740987284). La pubblicazione è gestita dal workflow congiunto; la guida sottostante riguarda la precedente 4.4.3.
+Prerelease 4.4.4 pubblicata e verificata su CI, aggiornamento diretto dalla 4.4.3. [Nuova versione e guida](4.4.4/README.md) · [Collaudo](https://github.com/Graycius/IPTM/actions/runs/49740987284). [Release e download](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.4) · [ZIP completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.4/MailGuard_Rspamd_4.4.4_AGGIORNAMENTO_COMPLETO.zip).
+
+Per aggiornare dalla 4.4.3: Impostazioni e strumenti → Aggiornamenti → Scarica e installa versione ufficiale → 4.4.4. Aggiornare IPTM a 7.0.31 prima di usare il broker condiviso. Il collaudo sul gateway fisico resta necessario. La guida sottostante riguarda la precedente 4.4.3.
 
 ## Versione precedente 4.4.3
 
