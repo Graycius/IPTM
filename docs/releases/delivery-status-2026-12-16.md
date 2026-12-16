@@ -3,7 +3,7 @@
 ## Release correnti
 - [IPTM 7.0.33](https://github.com/Graycius/IPTM/releases/tag/v7.0.33): setup completo e aggiornamento diretto dalla 7.0.29.
 - [MailGuard 4.4.10](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.10): aggiornamento cumulativo, runtime, sorgenti e script Bash.
-- [MailGuard setup diretto 4.4.9](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.9-setup1): installazione autonoma; non necessita di 4.4.6.
+- [MailGuard setup diretto 4.4.10](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.10-setup1): installazione autonoma; non richiede versioni intermedie.
 - Genietto Core 1.0.1 incorporato nei due prodotti.
 - [Suricata Atom3 8.0.8](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup), [IoT Discovery 1.0.2](https://github.com/Graycius/IPTM/releases/tag/v7.0.0): add-on opzionali.
 - [Guida installazione da zero](../INSTALLATION.md).
@@ -19,7 +19,7 @@
 | [MailGuard 4.4.10 pubblicazione](https://github.com/Graycius/IPTM/actions/runs/49787170741) | Superata |
 | [MailGuard 4.4.9 runtime/aggiornamento/browser](https://github.com/Graycius/IPTM/actions/runs/49767901472) | Superata |
 | [Integrità repository](https://github.com/Graycius/IPTM/actions/runs/49768253382) | Superata |
-| [MailGuard 4.4.9 setup systemd reale](https://github.com/Graycius/IPTM/actions/runs/49770575642) | Superata |
+| [MailGuard 4.4.10 setup systemd reale](https://github.com/Graycius/IPTM/actions/runs/49787776197) | Superata |
 | [Schermate reali correnti](https://github.com/Graycius/IPTM/actions/runs/49770575400) | Superata |
 
 ## Pull request
