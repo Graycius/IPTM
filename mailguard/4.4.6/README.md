@@ -1,0 +1,3 @@
+# MailGuard 4.4.6 — ripresa del filtro dopo recupero automatico
+
+Il recupero ogni 60 secondi conserva in SQLite la modalità precedente quando la ripresa dopo ripristino era autorizzata. La coda residua viene completata senza ripetere operazioni incerte; solo dopo si riabilita INBOX. Pausa manuale, cambio configurazione e incertezza MOVE impediscono la ripresa non autorizzata. In caso di protezione o ripristino non confermati riprende in simulazione. La modalità originaria dei lotti già eliminati dalle versioni precedenti non può essere ricostruita: riattivare una volta dalla dashboard dopo la verifica della coda. Nessuna modifica IPTM o riaddestramento.
