@@ -1,0 +1,42 @@
+name: Publish verified MailGuard 4.4.8
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mailguard-448-publish.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: mailguard-448-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Require exact verified candidate
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/49764685112 --jq .conclusion)" = success
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/49764685112 --jq .head_sha)" = 498de62182be0ddc6961a5ead7ab6f3cf89617c3
+          git diff --exit-code 3f243e099af6053e6469cb8b45bebcd2bf17136f HEAD -- mailguard/4.4.8 ':(exclude)mailguard/4.4.8/AGGIORNA_4.4.8.sh'
+          (cd mailguard/4.4.8 && sha256sum -c RELEASE_SHA256SUMS.txt)
+          bash -n mailguard/4.4.8/AGGIORNA_4.4.8.sh
+          python3 -B mailguard/4.4.8/build_448.py --out /tmp/mg448
+          cmp /tmp/mg448/MailGuard_Rspamd_4.4.8_UPDATE_SSH.zip mailguard/4.4.8/MailGuard_Rspamd_4.4.8_UPDATE_SSH.zip
+          cmp /tmp/mg448/MailGuard_Rspamd_4.4.8_SOURCE.zip mailguard/4.4.8/MailGuard_Rspamd_4.4.8_SOURCE.zip
+          python3 -B mailguard/4.4.8/install_448.py --verify-only
+          python3 -B tools/check_repository.py
+      - name: Publish new release
+        run: |
+          set -euo pipefail
+          gh release create mailguard-v4.4.8 mailguard/4.4.8/AGGIORNA_4.4.8.sh mailguard/4.4.8/*.zip mailguard/4.4.8/RELEASE_SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "MailGuard 4.4.8 — ripresa nella modalità originaria" --notes-file mailguard/4.4.8/README.md
