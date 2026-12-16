@@ -1,269 +1,296 @@
-# IPTM — Firewall & QoS Manager
+# IPTM · Firewall, rete e sicurezza della posta
 
-Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/VLAN, DNS e QoS CAKE/IFB.
+IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: firewall, indirizzamento, NAT, WireGuard, DNS, protezioni, qualità del traffico e diagnostica. MailGuard è il servizio IMAP antispam associato; Genietto è il nucleo nativo di analisi e apprendimento condiviso. I prodotti possono essere aggiornati separatamente.
 
-## Versioni e download
+**Ambiente di riferimento:** DietPi/Debian amd64, anche su sistemi a risorse contenute come Intel Atom N450. Non è un sistema operativo, un server di posta SMTP o una distribuzione firewall autonoma.
 
-**Versioni correnti pubblicate:** IPTM 7.0.32 (aggiornamento diretto dalla 7.0.29), MailGuard 4.4.6 e Genietto AI Core 1.0.1. [Audit](docs/audit/system-assurance-2026-12-16.md) · [Verifiche IPTM](https://github.com/Graycius/IPTM/actions/runs/49743750861) · [Verifiche MailGuard](https://github.com/Graycius/IPTM/actions/runs/49750498479) · [Pubblicazione MailGuard](https://github.com/Graycius/IPTM/actions/runs/49750878483). Prerelease pubblicate; nessun collaudo fisico dichiarato.
+| Componente | Versione | Download |
+| --- | --- | --- |
+| IPTM | **7.0.32** | [Setup da zero](https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip) · [Aggiornamento dalla 7.0.29](https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_UPDATE_DA_7.0.29_ATOM_N450.zip) |
+| MailGuard | **4.4.6** | [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.6/MailGuard_Rspamd_4.4.6_AGGIORNAMENTO_COMPLETO.zip) · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6) |
+| Genietto AI Core | **1.0.1** | Incluso nei due prodotti |
+| Suricata Atom3 | 8.0.8 | [Setup Debian 13](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
+| IoT Discovery | 1.0.2 | [Relay opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
 
-[Stato di consegna e attività residue](docs/releases/delivery-status-2026-12-16.md).
+Le release IPTM e MailGuard sono **prerelease con collaudi automatici superati**, non certificazioni di produzione. Il collaudo su gateway reale, provider IMAP reali e hardware N450 resta necessario.
 
-**Genietto AI Core 1.0.0** — candidati verificati IPTM 7.0.31 e MailGuard 4.4.4. [Architettura comune](docs/genietto-common-core.md) · [Collaudo congiunto](https://github.com/Graycius/IPTM/actions/runs/49740987284). [Pubblicazione completata](https://github.com/Graycius/IPTM/actions/runs/49741335538). Prerelease pubblicate; nessun deployment automatico o collaudo sul gateway fisico.
+[Installazione](#installazione-iptm-da-zero) · [Primo avvio](#prima-configurazione-e-collaudo) · [Guida IPTM](#guida-operativa-iptm) · [MailGuard](#mailguard) · [Genietto AI](#genietto-ai-core) · [Add-on](#componenti-opzionali) · [Aggiornamenti](#aggiornamenti-e-ripristino) · [Sviluppo](#sorgenti-build-e-controlli)
 
-| Componente | Versione | Stato |
-|---|---|---|
-| IPTM | **7.0.32** | [Release](https://github.com/Graycius/IPTM/releases/tag/v7.0.32) · [ZIP diretto da 7.0.29](https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_UPDATE_DA_7.0.29_ATOM_N450.zip) |
-| IPTM | 7.0.31 | [Prerelease](https://github.com/Graycius/IPTM/releases/tag/v7.0.31) · [Aggiornamento](https://github.com/Graycius/IPTM/releases/download/v7.0.31/IPTM_7.0.31_UPDATE_ATOM_N450.zip) · [Setup](https://github.com/Graycius/IPTM/releases/download/v7.0.31/IPTM_7.0.31_SETUP_COMPLETO_ATOM_N450.zip) |
-| IPTM | 7.0.29 | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/v7.0.29) · [PR #46 integrata](https://github.com/Graycius/IPTM/pull/46) |
-| IPTM | 7.0.28 | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/v7.0.28) · [PR #43 integrata](https://github.com/Graycius/IPTM/pull/43) |
-| IPTM | 7.0.27 | [Prerelease precedente](https://github.com/Graycius/IPTM/releases/tag/v7.0.27) |
-| IPTM | 7.0.0 | [Release pubblicata e setup storico](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
-| MailGuard | **4.4.6** | [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6) · [Aggiornamento](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.6/MailGuard_Rspamd_4.4.6_AGGIORNAMENTO_COMPLETO.zip) |
-| MailGuard | 4.4.5 | [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.5) · [Aggiornamento](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.5/MailGuard_Rspamd_4.4.5_AGGIORNAMENTO_COMPLETO.zip) |
-| MailGuard | 4.4.4 | [Prerelease](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.4) · [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.4/MailGuard_Rspamd_4.4.4_AGGIORNAMENTO_COMPLETO.zip) |
-| MailGuard | 4.4.3 | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.3) · [Guida e aggiornamento SSH](mailguard/README.md) |
-| Suricata | 8.0.8 Atom3 | [Setup dedicato](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
-| IoT Discovery | 1.0.2 | [Add-on opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
+## Architettura
 
-### IPTM 7.0.29 — ripresa opzionale dell'analisi
+![Schema dell'architettura IPTM](docs/images/architecture.svg)
 
-In **Sistema → Analisi intelligente** selezionare la casella di ripresa automatica dopo il riavvio (disattivata per default). Il worker riprende da checkpoint compatibile, preserva i campioni e la durata residua; nessuna richiesta IA esterna viene avviata automaticamente. La ripresa manuale è disponibile per sessioni interrotte della nuova versione.
+Il browser dialoga con il frontend PHP di IPTM. Il codice della release è separato dai dati scrivibili; le operazioni privilegiate passano attraverso l'helper. La generazione delle regole, le verifiche di configurazione e l'applicazione con rollback sono distinte. MailGuard usa un worker IMAP, SQLite e Rspamd; il suo runtime Python è separato. Genietto fornisce algoritmi comuni ai due adattatori, non un processo residente aggiuntivo. Il broker generativo locale è facoltativo e consultivo.
 
-| Pacchetto | Base | Download |
-|---|---|---|
-| Aggiornamento nativo | 7.0.28 verificata | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.29/IPTM_7.0.29_UPDATE_ATOM_N450.zip) |
-| Setup completo | Host pulito DietPi/Debian amd64 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.29/IPTM_7.0.29_SETUP_COMPLETO_ATOM_N450.zip) |
+| Area | Cosa permette di fare |
+| --- | --- |
+| Firewall IPv4/IPv6 | Regole, catene, IPSet, alias, importazione, ricerca, verifica precedenze e prove con rollback |
+| Rete | Indirizzamento, NAT, interfacce/VLAN, inoltro porte, inventario, topologia, zone IoT; configurare DHCP e integrazioni secondo la topologia |
+| WireGuard | Configurazione per peer, accessi espliciti Internet/LAN/router, porte per applicazione, discovery opt-in |
+| QoS | CAKE bidirezionale, IFB, DSCP, profili, calibrazione, controllo code e latenza |
+| DNS | Pi-hole, Unbound, DNSCrypt e diagnostica di risoluzione e privacy |
+| Sicurezza | CrowdSec, Suricata, liste e GeoIP, anti-spoofing, hardening, diagnostica e integrazioni antivirus |
+| Sistema | Backup, ripristino, retention, aggiornamenti transazionali, osservatori, IPFIX e salute del gateway |
+| MailGuard | Rspamd, analisi IMAP, quarantena/spam, addestramento, whitelist/blacklist, antivirus opzionale e riconciliazione |
+| Genietto | Statistica incrementale, correlazioni, previsione prudente, memoria valutazioni, classificazione supervisionata |
 
-[Guida e limiti](docs/releases/7.0.29.md) · [CI di pubblicazione](https://github.com/Graycius/IPTM/actions/runs/49661158891). 6 test mirati, 34 test setup/recovery e 129 componenti verificati; reboot reale del gateway ancora da collaudare. SHA-256 esterno facoltativo, verifica interna obbligatoria. Per basi più vecchie seguire prima il percorso 7.0.28.
+Non tutte le integrazioni sono installate dal setup IPTM; le funzioni che dipendono da servizi o capacità kernel richiedono componenti presenti e configurati. Un controllo non misurabile non prova che una funzione sia sicura o disponibile.
 
-### IPTM 7.0.28 — aggiornamenti
+## Schermate reali
 
-Gli archivi seguenti sono disponibili nella prerelease ufficiale v7.0.28. I sorgenti nativi sono integrati in `main`; la verifica finale di pubblicazione è riuscita. [GitHub Actions](https://github.com/Graycius/IPTM/actions/runs/49658598307).
+Le immagini sottostanti provengono dal codice web IPTM 7.0.32 e MailGuard 4.4.6, acquisito con Chromium in un ambiente isolato. Si tratta di schermate reali dell'applicazione con dati di test, non mockup grafici né immagini di un gateway in produzione. Per IPTM le operazioni privilegiate sono disabilitate; i valori eventualmente mostrati non sono misure di un gateway reale. Le schermate di errore del backend, se presenti, illustrano la modalità degradata.
 
-| Pacchetto | Base di partenza | Download |
-|---|---|---|
-| **Setup completo IPTM** | Host pulito DietPi/Debian amd64 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.28/IPTM_7.0.28_SETUP_COMPLETO_ATOM_N450.zip) |
-| Aggiornamento nativo | 7.0.17–7.0.27 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.28/IPTM_7.0.28_UPDATE_ATOM_N450.zip) |
-| Aggiornamento cumulativo | 7.0.8 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.28/IPTM_7.0.28_CUMULATIVO_DA_7.0.8_ATOM_N450.zip) |
-| Ponte 7.0.17 | 7.0.8 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.28/IPTM_7.0.17_BRIDGE_DA_7.0.8.zip) |
-| Impronte SHA-256 | Verifica esterna facoltativa | [Checksum](https://github.com/Graycius/IPTM/releases/download/v7.0.28/IPTM_7.0.28_SHA256SUMS.txt) |
+### IPTM — primo accesso e gestione
 
-[Documentazione 7.0.28](https://github.com/Graycius/IPTM/blob/64de73f969c0af8a8cbf2afe3c36f8dc034838cb/docs/releases/7.0.28.md) · [Importazione CI](https://github.com/Graycius/IPTM/actions/runs/49658321723) · [Validazione CI](https://github.com/Graycius/IPTM/actions/runs/49658475246).
+![IPTM — prima configurazione](docs/images/screenshots/iptm-setup.png)
 
-Da 7.0.17–7.0.27: backup e console di emergenza, quindi caricare lo ZIP nativo nella pagina aggiornamenti IPTM. Da 7.0.8: estrarre il cumulativo e installare prima il ponte 7.0.17, poi il nativo 7.0.28. Non usare il setup per host pulito come aggiornamento. L'updater precedente può ancora richiedere l'impronta al primo passaggio.
+![IPTM — accesso amministratore](docs/images/screenshots/iptm-login.png)
 
-### Prima installazione 7.0.28 (host pulito)
+![IPTM — gestione regole](docs/images/screenshots/iptm-rules.png)
 
-Il nuovo setup viene costruito dal manifest dei 129 componenti, senza modificare il runtime nativo. Verifica automatica dell'archivio e 34 test isolati di setup e recovery superati; [PR #44](https://github.com/Graycius/IPTM/pull/44) · [CI di pubblicazione](https://github.com/Graycius/IPTM/actions/runs/49659714966).
+![IPTM — analisi intelligente](docs/images/screenshots/iptm-advisor.png)
+
+### MailGuard — protezione posta
+
+![MailGuard — dashboard caselle](docs/images/screenshots/mailguard-dashboard-desktop.png)
+
+![MailGuard — addestramento e cartella spam](docs/images/screenshots/mailguard-spam-desktop.png)
+
+![MailGuard — protezione AI](docs/images/screenshots/mailguard-advisor-autonomous-desktop.png)
+
+![MailGuard — quarantena](docs/images/screenshots/mailguard-quarantine-desktop.png)
+
+[Guida e riproduzione delle schermate](docs/SCREENSHOTS.md).
+
+## Installazione IPTM da zero
+
+### 1. Preparare il sistema
+
+Usare un host dedicato con Debian 12/13 amd64 o DietPi basato su queste versioni, systemd, accesso amministrativo, repository APT funzionanti e console locale. Il setup richiede PHP 8.1 o successivo, Apache/mod_php con mpm_prefork, Python 3 e gli strumenti di rete. Il setup installa le dipendenze APT necessarie; non è un pacchetto offline completo di tutte le dipendenze. Il runtime generativo incluso richiede glibc >= 2.38; il motore nativo no. Non usare il setup su un'installazione IPTM già presente.
+
+Prima di procedere, annotare indirizzi LAN/WAN, gateway, DNS, interfacce e rete del PC amministrativo. Conservare un accesso console, soprattutto se l'host svolge già il ruolo di gateway.
 
 ~~~bash
-unzip IPTM_7.0.28_SETUP_COMPLETO_ATOM_N450.zip -d iptm-setup
+cat /etc/os-release
+uname -m
+ip -br address
+ip route
+free -h
+sudo apt-get update
+sudo apt-get install -y curl unzip ca-certificates
+~~~
+
+Verificare che l'architettura sia x86_64 e scegliere un indirizzo IP privato realmente assegnato alla macchina. Se necessario, configurare la rete persistente con gli strumenti della propria distribuzione prima di installare IPTM.
+
+### 2. Scaricare e verificare il setup
+
+~~~bash
+mkdir -p "$HOME/iptm-installazione"
+cd "$HOME/iptm-installazione"
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip' -o IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip.sha256' -o IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip.sha256
+sha256sum -c IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip.sha256
+unzip IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip -d iptm-setup
 cd iptm-setup
 bash install.sh --verify-only
-sudo bash install.sh
 ~~~
 
-Eseguire l'installazione soltanto dopo esito positivo della verifica. Per accesso LAN senza tunnel, usare `sudo bash install.sh --bind IP_PRIVATO --allow RETE_CIDR` sostituendo i valori con indirizzo locale e rete di amministrazione autorizzata. Non esporre HTTP a Internet. SHA-256 esterno facoltativo ([file checksum](https://github.com/Graycius/IPTM/releases/download/v7.0.28/IPTM_7.0.28_SETUP_COMPLETO_ATOM_N450.zip.sha256)); verifica interna automatica obbligatoria. Il motore IA locale incluso richiede glibc >= 2.38; il motore nativo non ne dipende. Add-on e policy non si attivano automaticamente. Il collaudo fisico resta necessario.
+Continuare soltanto con verifiche positive. L'impronta esterna è facoltativa per il flusso nativo, ma la verifica automatica interna rimane obbligatoria. Un checksum non costituisce da solo una firma indipendente del distributore.
 
-### Novità della 7.0.28
+### 3. Installare con accesso LAN (senza tunnel)
 
-- Analisi intelligente: risultati e guida operativa in primo piano, copertura per ambito, distinzione tra nessuna anomalia osservata e dati insufficienti; aggiornamento automatico prudente. Proposte ordinate per confidenza, dettagli avanzati separati. Seconda opinione IA facoltativa.
-
-- SHA-256 manuale facoltativo negli aggiornamenti web e da console, nei download/upload AI e nei percorsi Zapret interessati. Se fornito viene verificato; i controlli automatici di integrità restano attivi. HTTP senza checksum esterno non autentica il distributore e richiede conferma di provenienza.
-- Advisor con motore nativo, runtime locale llama.cpp per Atom N450, gestione modelli GGUF e binari alternativi; nessuna attivazione automatica delle integrazioni. Il binario è stato verificato in ambiente virtuale e sandbox; il collaudo fisico resta necessario. Il runtime incluso richiede GLIBC 2.38 o successiva (non disponibile su Debian 12 standard).
-- Aggiornamenti transazionali, recovery e gestione delle copie precedenti; nessuna modifica automatica alle policy firewall, WireGuard, DNS, QoS o blacklist.
-- Importazione e verifica CI completate: 129 componenti, 125 controlli sintattici e controllo dei parser nativi. Collaudi completi di sicurezza, accessibilità, blackout e stabilità sul gateway ancora aperti.
-
-### MailGuard 4.4.3 — Audit affidabilità e sicurezza AI
-
-Prerelease pubblicata, aggiornamento cumulativo autonomo delle installazioni ufficiali dalla 4.0.1 alla 4.4.2. Non è un setup per host pulito. Limiti di risorse fissi, paginazione 100–1000, rollback applicativo e conservazione delle ultime tre copie valide.
-
-| Pacchetto | Download |
-|---|---|
-| Installer di aggiornamento completo | [ZIP](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.3/MailGuard_Rspamd_4.4.3_AGGIORNAMENTO_COMPLETO.zip) |
-| Runtime SSH | [ZIP](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.3/MailGuard_Rspamd_4.4.3_UPDATE_SSH.zip) |
-| Sorgenti | [ZIP](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.3/MailGuard_Rspamd_4.4.3_SOURCE.zip) |
-| Impronte SHA-256 | [Checksum](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.3/RELEASE_SHA256SUMS.txt) |
-
-Protezione nativa adattiva e classificatore supervisionato locale, addestrato dai feedback confermati, con spostamento autonomo facoltativo e riscontri Rspamd. Seconda opinione locale tramite IPTM senza SSH. Recupero automatico degli apprendimenti non confermati e dei lotti interrotti recuperabili, senza ripetere operazioni incerte né riattivare il filtro. Accodamento delle operazioni spam anche durante spostamenti precedenti, verifica degli esiti incerti prima dell'esecuzione, MOVE multiplo Gmail fino a 20 UID per cestino e ripristino semplice su caselle già sospese; addestramento a turni e liste mittente/dominio differibili. Nessun SHA da inserire manualmente nel flusso ufficiale; verifica automatica tramite repository e HTTPS. MailGuard non viene aggiornato dal pacchetto nativo IPTM.
-
-[Guida corrente e Bash automatico](mailguard/README.md) · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.3) · [PR #57](https://github.com/Graycius/IPTM/pull/57) · [Test](https://github.com/Graycius/IPTM/actions/runs/49737835177) · [Pubblicazione](https://github.com/Graycius/IPTM/actions/runs/49737991672). Test automatici superati; collaudo operativo con provider reali ancora necessario.
-
-### Archivio 7.0.0 e installazione iniziale
-
-| Pacchetto storico | Download |
-|---|---|
-| Installer completo IPTM per host pulito | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_SETUP_COMPLETO.zip) |
-| Aggiornamento da RC50.12 | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_UPDATE_DA_RC50.12.zip) |
-| Sorgenti e add-on | [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_SORGENTI.zip) |
-| Relay IoT Discovery 1.0.2 | [RUN](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_IOT_DISCOVERY_1.0.2.run) · [ZIP](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_IOT_DISCOVERY_1.0.2.zip) |
-| Suricata 8.0.8 Atom3 — setup DietPi | [ZIP](https://github.com/Graycius/IPTM/releases/download/suricata-8.0.8-atom3-setup/Suricata_8.0.8_Atom3_DietPi_SETUP_COMPLETO.zip) |
-| Impronte SHA-256 storiche | [Checksum](https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_7.0.0_SHA256SUMS.txt) |
-
-Il setup storico contiene componenti MailGuard superati: per installazioni MailGuard esistenti usare gli aggiornamenti separati previsti dalla relativa guida. Il nuovo setup completo 7.0.28 è disponibile nella prerelease corrente; non è un aggiornamento e non include installazioni automatiche degli add-on. Non è stato dichiarato un percorso diretto da 7.0.0 a 7.0.28. [Criteri di rilascio 7.0.0](docs/releases/7.0.0.md) · [Rapporto sicurezza](security/CODEQL-REMEDIATION.md).
-
-![Architettura](docs/images/architecture.svg)
-
-## Sicurezza e integrazioni — note storiche 7.0.0
-
-- Integrità di rete e servizi: rilevazione delle unità MailGuard, Rspamd, Redis dedicato e Discovery; RAM, swap e PSI CPU/memoria/I/O. Nessuna modifica ai servizi.
-- Il profilo adattivo di MailGuard 4.0.0 appartiene allo storico: la 4.4.3 usa limiti di risorse fissi.
-
-- TLS 1.2 minimo esplicito nei download HTTPS dei feed, senza indebolire la verifica dei certificati.
-- Risposta pubblica credenziali Pi-hole con campi consentiti e messaggi d'errore fissi; audit sudoers con solo metadati.
-- Relay: verifica del vincolo kernel alla specifica interfaccia prima del bind multicast; lock installer protetto anche contro hardlink.
-- Nessuna modifica alle regole firewall attive, alla politica discovery, ai peer WireGuard, QoS o MailGuard. Il relay è facoltativo e non parte con l'aggiornamento.
-- [Valutazione CodeQL](docs/security/RC50.11.md). Gli alert non vengono chiusi automaticamente.
-
-## Funzioni
-
-| Area | Funzionalità |
-|---|---|
-| Firewall | Regole IPv4/IPv6, alias, IPSet, analisi precedenza, snapshot e prova con rollback |
-| Rete | LAN, VLAN, DHCP, topologia, inventario, diagnostica |
-| WireGuard | Wizard per peer, accesso esclusivo IPv4 Internet/LAN/router, porte per applicazione, discovery opt-in |
-| QoS | CAKE bidirezionale, IFB, DSCP, profili e calibrazione |
-| DNS | Pi-hole, Unbound, controlli DNS e diagnostica |
-| Sicurezza | CrowdSec, Suricata, feed, anti-spoofing, diagnostica |
-| Manutenzione | Backup, retention, osservatori, IPFIX e aggiornamenti nativi |
-| Advisor (7.0.27) | Analisi assistita, motore nativo, AI locale e connettori configurabili |
-
-![Prova firewall](docs/images/firewall-workflow.svg)
-
-![QoS](docs/images/qos.svg)
-
-## Installazione su sistema pulito — setup storico 7.0.0
-
-DietPi/Debian 12 o 13 x86_64, systemd, Python 3.11+, Apache/mod_php, PHP 8.1+, accesso root, repository APT e console/SSH. Host dedicato; non sovrascrive una precedente installazione. Le dipendenze non sono incluse offline.
-
-Scaricare setup e file checksum nella stessa cartella; verificare prima di estrarre:
+Sostituire gli indirizzi dell'esempio con quelli reali: 192.168.1.1 è l'IP del gateway; 192.168.1.10 è il PC amministrativo autorizzato. L'ACL /32 limita l'accesso a quel singolo IPv4.
 
 ~~~bash
-grep '  IPTM_7.0.0_SETUP_COMPLETO.zip$' IPTM_7.0.0_SHA256SUMS.txt | sha256sum -c - &&
-unzip IPTM_7.0.0_SETUP_COMPLETO.zip -d iptm-setup &&
-cd iptm-setup &&
-bash install.sh --verify-only &&
-sudo bash install.sh
+sudo bash install.sh --bind 192.168.1.1 --allow 192.168.1.10/32
 ~~~
 
-Il setup usa per default HTTP su 127.0.0.1:8080. Da un client usare un tunnel SSH:
-~~~bash
-ssh -L 8080:127.0.0.1:8080 UTENTE@IP_DIETPI
-~~~
-Aprire http://127.0.0.1:8080/iptables-manager.php. Per accesso LAN scegliere esplicitamente bind e ACL (esempio da adattare): sudo bash install.sh --bind 192.168.1.1 --allow 192.168.1.10/32.
-Il codice iniziale si legge con sudo cat /var/lib/iptables-manager/setup-token.txt.
-HTTP non cifra credenziali o sessioni: non esporre IPTM su Internet. Il setup non applica nuove policy firewall o shaping; le integrazioni esterne richiedono configurazione.
+Aprire `http://192.168.1.1:8080/iptables-manager.php` dal PC autorizzato. Il setup senza argomenti usa invece il solo loopback. La porta 8080 è quella predefinita e può essere modificata con `--port`; verificare conflitti con altri servizi. **HTTP non cifra credenziali o sessioni**: usare una rete amministrativa fidata, VPN o un trasporto cifrato, mai pubblicare il pannello su WAN.
 
-## Aggiornamento storico da RC50.12 a 7.0.0
-
-Verificare che sia installata 6.99.50.12, salvare backup e completare eventuali prove o update pendenti. Scaricare il Native Update e verificare:
+### 4. Creare l'amministratore
 
 ~~~bash
-printf '%s  %s\n' '1c2ae7194e3886b798ed724dfcf64b9b038be0d3ed63d41401e73896ff60e4b5' 'IPTM_7.0.0_UPDATE_DA_RC50.12.zip' | sha256sum -c -
+sudo cat /var/lib/iptables-manager/setup-token.txt
 ~~~
 
-Caricare lo ZIP nella pagina aggiornamenti IPTM. Non usare il setup completo. Verificare versione, SSH, DHCP, DNS, LAN, VPN, IoT, QoS e CrowdSec prima di applicare nuove policy. Nessun aggiornamento diretto da altre basi è dichiarato collaudato. SHA-256 verifica integrità, non autenticità dell'autore.
+Nella schermata di prima configurazione inserire il codice di setup e una password lunga, confermare, poi accedere come `admin`. Non condividere token e password. Il setup non applica automaticamente una nuova policy firewall o QoS, non avvia il relay e non installa MailGuard/Suricata.
 
-## Relay IoT Discovery 1.0.2 — installazione e configurazione
-
-Il relay è un proxy IPv4 di mDNS, SSDP, WS-Discovery e broadcast UDP opzionali. Una LAN privata RFC1918 direttamente connessa, massimo 8 peer, massimo 4 porte broadcast aggiuntive. Risposte unicast al solo peer richiedente; niente annunci spontanei, IPv6/Matter, L2 o AP/BLE. DynamicUser, nessuna capability, limite 48 MiB. Socket distinti per IP WireGuard, multicast e broadcast; vincolo kernel di interfaccia verificato prima del bind.
-
-### 1. Preparare il firewall
-
-Nel wizard WireGuard selezionare il peer IPv4, attivare modalità esclusiva, LAN TCP/UDP completa e Discovery IoT. Salvare, verificare e applicare con prova protetta. Sul server il peer deve avere AllowedIPs /32 e rotta via interfaccia VPN; il client deve inviare discovery nel tunnel. Non aggiungere reti multicast agli AllowedIPs lato server. Verificare con ip -4 addr show, ip -4 route show e sudo wg show wg0 allowed-ips. Non aprire porte generiche. Il relay non aggira INPUT/OUTPUT.
-
-### 2. Scaricare e verificare
+### 5. Verificare che l'installazione sia raggiungibile
 
 ~~~bash
-umask 077
-mkdir -p ~/iptm-discovery && cd ~/iptm-discovery
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_IOT_DISCOVERY_1.0.2.run' -o IPTM_IOT_DISCOVERY_1.0.2.run &&
-printf '%s  %s\n' 'd63032812be6b608c5f67d0811757fceec81e1257cb85ff07e6f71914c0ba63f' 'IPTM_IOT_DISCOVERY_1.0.2.run' | sha256sum -c - &&
+sudo systemctl is-active apache2
+curl -fsS 'http://127.0.0.1:8080/iptables-manager.php?iptm_health=1'
+sudo /usr/local/sbin/iptm-helper version
+~~~
+
+Il controllo di salute deve restituire la versione 7.0.32. Se la porta è stata personalizzata, adattare anche il comando curl. Il pannello locale non sostituisce una verifica di raggiungibilità dal PC autorizzato.
+
+## Prima configurazione e collaudo
+
+1. **Rete → Indirizzamento e NAT:** verificare la topologia (una o più interfacce, rete LAN, uscita WAN, subnet e gateway); non presumere che eth0 o bond0 abbiano lo stesso ruolo su tutti gli host.
+2. **Rete → Interfacce e VLAN:** dichiarare solo le interfacce reali e le VLAN necessarie. Verificare rotte e ritorno.
+3. **Firewall → Protezione firewall / Regole:** definire le reti di amministrazione, SSH e i servizi strettamente necessari; controllare precedenza, loopback, conntrack, anti-spoof e policy finali.
+4. **DNS → Resolver DNS:** configurare l'effettivo resolver locale; provare risoluzione e navigazione.
+5. Salvare la configurazione e creare una copia in **Sistema → Backup e ripristino**.
+6. Usare **Applica → Applica firewall IPv4** con prova protetta e rollback. Tenere aperta una console indipendente. Prima di confermare, verificare accesso amministrativo, LAN, DNS, navigazione e VPN; se falliscono, lasciare intervenire il rollback e correggere la bozza. IPv6 va verificato separatamente.
+7. Attivare QoS, IDS e altri servizi soltanto dopo aver collaudato la connettività di base.
+
+![Schema del processo di prova firewall](docs/images/firewall-workflow.svg)
+
+## Guida operativa IPTM
+
+### Firewall, NAT e applicazioni
+
+Usare **Firewall → Nuova regola / Regole / Analizza rules.v4** per inserire permessi espliciti, verificare i duplicati e controllare l'impatto. **Rete → Porte inoltrate** gestisce gli inoltri, che richiedono sia NAT sia regole di forwarding. Non trasformare una regola di accesso locale in un'apertura globale. Se Docker o altri servizi installano regole proprie, verificare anche la politica effettiva del kernel.
+
+### WireGuard e dispositivi IoT
+
+Configurare il tunnel e i peer, quindi in IPTM selezionare il peer e i permessi necessari per navigazione, accesso LAN e servizi locali. Usare indirizzi per peer, non aperture generiche. Testare un client via VPN, DNS, download e applicazioni IoT. Alcune app richiedono discovery broadcast/multicast: il relay opzionale ha limiti precisi e non è un bridge L2. Non ampliare le regole soltanto per ottenere un discovery funzionante.
+
+### DNS e protezioni
+
+Pi-hole, Unbound e DNSCrypt sono servizi distinti. Configurare il resolver scelto, verificare query UDP/TCP, DNS dei client VPN e risoluzione dopo riavvio. La presenza dei servizi non significa che siano già protetti da tutte le regole. CrowdSec e Suricata vanno verificati con le rispettive pagine e servizi; non attivare blocchi o IPS senza conoscere il percorso di rete.
+
+### QoS
+
+Aprire **QoS → Qualità del traffico**, selezionare le interfacce e misurare la banda reale. Impostare valori coerenti con il collo di bottiglia, verificare CAKE/IFB e latenza con traffico concorrente. Non scegliere valori universali: dipendono da linea, CPU e topologia. Su CPU lente verificare anche saturazione e throughput.
+
+![Schema CAKE/IFB](docs/images/qos.svg)
+
+### Diagnostica e manutenzione
+
+Le pagine **Sistema → Diagnostica**, **Salute sistema**, **Analisi intelligente**, **Versioni e backup** e **Pulizia** consentono di consultare gli esiti, eseguire verifiche e gestire le copie. Non cancellare manualmente journal o file di recovery. Le prove in namespace e le simulazioni non sostituiscono il traffico reale o il test di rollback.
+
+## MailGuard
+
+MailGuard è un filtro IMAP centralizzato: legge e classifica messaggi nelle caselle del provider e, quando autorizzato, li sposta nella cartella spam o esegue azioni richieste dall'utente. Non sostituisce il provider, non è un MTA, non elimina definitivamente la posta in autonomia. Rspamd rimane il motore antispam principale; Redis conserva i dati specialistici del motore. Le credenziali e il database locale rimangono separati da IPTM.
+
+### Installazione e prerequisiti
+
+**Importante:** il pacchetto 4.4.6 pubblicato è un aggiornamento cumulativo, non un installer autonomo per un host vuoto. Il setup IPTM 7.0.32 non installa automaticamente MailGuard. Per un server da zero è necessario predisporre un'installazione base MailGuard con servizio, updater, Rspamd e Redis dedicati. Il repository conserva installer e migrazioni storici, ma non pubblica oggi un percorso clean-install corrente completo e collaudato per MailGuard 4.4.6. Non usare le vecchie migrazioni alla cieca e non eseguire il cumulativo su un host senza base compatibile. Le installazioni ufficiali 4.0.1–4.4.5 sono il percorso supportato dall'installer corrente; per basi precedenti consultare le release storiche e i rispettivi prerequisiti. [Guida MailGuard](mailguard/README.md).
+
+### Aggiornamento di una base compatibile
+
+Dal pannello MailGuard, aprire **Impostazioni e strumenti → Aggiornamenti → Scarica e installa versione ufficiale**, scegliere `4.4.6` e confermare. In alternativa, da console root, dopo aver sospeso la coda manuale e verificato che non ci siano operazioni in corso:
+
+~~~bash
+curl -fLsS --retry 3 --proto '=https' --proto-redir '=https' https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.6/AGGIORNA_4.4.6.sh -o /root/AGGIORNA_4.4.6.sh && bash /root/AGGIORNA_4.4.6.sh
+~~~
+
+Lo script verifica le impronte e l'archivio, utilizza l'installer ufficiale con controlli e rollback, e controlla la versione e il servizio. Non occorre inserire SHA-256 a mano. Non forzare l'installazione se la base o un intento pendente non è compatibile.
+
+### Configurazione delle caselle
+
+1. Aprire il pannello all'indirizzo e porta configurati (tipicamente 8443, secondo lo schema HTTP/HTTPS dell'installazione). Non aprire la porta su Internet.
+2. Aggiungere una casella nel wizard; usare host IMAP, autenticazione e TLS richiesti dal provider. Per OAuth2 utilizzare una configurazione autorizzata; non è garantita la compatibilità con tutti i provider o con account aziendali.
+3. Rilevare la cartella spam e selezionare INBOX e altre cartelle autorizzate. Le cartelle aggiuntive sono per analisi; la modalità attiva riguarda INBOX.
+4. Iniziare in simulazione. Esaminare i sospetti, correggere falsi positivi, verificare le liste di mittenti e l'efficacia di Rspamd.
+5. Attivare il filtro dal cursore attuale soltanto dopo la verifica. Il riesame completo è una scelta separata e può essere lungo.
+6. In **Addestramento** selezionare la cartella spam e i messaggi, scegliere Impara spam/non spam, ripristino o azioni compatibili. In **Quarantena** verificare gli esiti. Le azioni pericolose o incompatibili non vengono rese disponibili per selezioni miste.
+
+### Recupero automatico e ripresa
+
+La verifica ogni 60 secondi, a coda manuale non sospesa e quando il worker può operare, tenta il recupero di una casella per turno. Gli apprendimenti incerti sono isolati, non ripetuti; il MOVE è riconciliato in sola lettura. Dalla 4.4.6 il controller conserva una richiesta persistente di ripresa: quando la coda residua termina, ripristina la modalità originaria **se autorizzata** e se lo stato è ancora coerente. Una pausa manuale o modifica di configurazione invalida la richiesta; un MOVE incerto blocca la ripresa, mentre un ripristino non confermato può consentire solo simulazione. Il registro perso in una versione precedente non può essere ricostruito: riattivare una volta dalla dashboard dopo la verifica della coda. Non azzerare SQLite né il cursore.
+
+## Genietto AI Core
+
+[Architettura comune](docs/genietto-common-core.md) · [Broker IPTM/MailGuard](docs/genietto-mailguard-core.md) · [Sorgente canonico](genietto/core.py)
+
+La stessa libreria nativa è incorporata nei due runtime. È codice deterministico senza dipendenze AI obbligatorie e senza ulteriore demone. Le strategie comuni gestiscono evidenze, statistiche incrementali, anomalie e classificazione; le decisioni e i dati rimangono nei rispettivi domini. La memoria di rete e l'addestramento per casella non vengono uniti.
+
+### Analisi intelligente IPTM
+
+Aprire **Sistema → Analisi intelligente**, scegliere ambiti e durata, avviare osservazione. Se desiderato, autorizzare la ripresa dopo riavvio. Leggere risultati, copertura, evidenze e proposte; memorizzare le sessioni concluse e valutare l'utilità delle proposte. Il motore rileva correlazioni e può formulare previsioni limitate; non prova causalità, non cambia autonomamente regole firewall e non identifica tutti gli attacchi. Nessun modello esterno è necessario.
+
+La seconda opinione è opzionale: il pannello permette di gestire il runtime locale compatibile e modelli GGUF. Rispettare disponibilità di RAM e compatibilità della CPU. Il broker può rinviare la richiesta se il gateway è occupato. Non scaricare o avviare modelli senza consenso; non confondere un LLM con l'apprendimento nativo.
+
+### Protezione AI MailGuard
+
+Aprire **Analisi intelligente → Abilita protezione AI**. Per autorizzare spostamenti aggiuntivi, usare il consenso separato **Abilita spostamento autonomo AI**. Addestrare con esempi confermati spam/non spam. Il classificatore usa firme distinte isolate per casella (massimo 1000 esempi, 90 giorni; almeno 10 distinti per classe, tre firme spam simili, nessun ham vicino e riscontro Rspamd). Può intervenire entro due punti sotto soglia, rispettando politiche, falsi positivi, veti e limite persistente di 25 tentativi AI aggiuntivi al giorno UTC per casella. Rspamd ordinario non è soggetto a tale limite. Non si auto-addestra sulle proprie previsioni. In simulazione non sposta messaggi; le caselle istituzionali e i casi non compatibili restano protetti. Il broker generativo riceve solo indicatori aggregati, non corpo email, credenziali o firme di addestramento.
+
+## Componenti opzionali
+
+### Suricata 8.0.8 Atom3
+
+Il pacchetto è destinato a Debian 13 amd64; non è un binario universale né una prova di stabilità sul N450. Scaricare lo [ZIP setup](https://github.com/Graycius/IPTM/releases/download/suricata-8.0.8-atom3-setup/Suricata_8.0.8_Atom3_DietPi_SETUP_COMPLETO.zip) e il file SHA-256 dalla [release](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup), verificare l'impronta ed estrarre in una directory privata.
+
+~~~bash
+bash INSTALLA.sh --verify-only
+sudo bash INSTALLA.sh --apply
+~~~
+
+Per una nuova installazione il servizio rimane fermo fino alla configurazione dell'interfaccia. Per migrazioni e Atom2 seguire i vincoli del [README Suricata](suricata-atom/README.md). Verificare YAML, regole e interfaccia prima di avviare; IPS inline richiede console e percorso di rollback.
+
+### Relay IoT Discovery 1.0.2
+
+Preparare prima le autorizzazioni WireGuard e verificare che la LAN privata sia direttamente connessa. Il relay è un proxy IPv4 di mDNS, SSDP, WS-Discovery e broadcast UDP espliciti; non inoltra annunci spontanei, IPv6/Matter o traffico L2. Massimo 8 peer e 4 porte broadcast aggiuntive. Esempio da adattare:
+
+~~~bash
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.0.0/IPTM_IOT_DISCOVERY_1.0.2.run' -o IPTM_IOT_DISCOVERY_1.0.2.run
+printf '%s  %s\n' 'd63032812be6b608c5f67d0811757fceec81e1257cb85ff07e6f71914c0ba63f' 'IPTM_IOT_DISCOVERY_1.0.2.run' | sha256sum -c -
 bash IPTM_IOT_DISCOVERY_1.0.2.run --verify-only
-~~~
-
-Se è già installato il relay 1.0.0 o 1.0.1, salvare la configurazione root in una directory privata e arrestarlo/rimuoverlo prima di installare 1.0.2. Il nuovo installer riconosce il formato di ownership v1: sudo bash IPTM_IOT_DISCOVERY_1.0.2.run --remove. Non sovrascrive installazioni preesistenti. Se la rimozione rifiuta file modificati, non forzarla.
-
-### 3. Verificare e installare
-
-Esempio: sostituire wg0, bond0, rete e IP peer con i propri valori.
-
-~~~bash
 sudo bash IPTM_IOT_DISCOVERY_1.0.2.run --check --wg wg0 --lan bond0 --network 192.168.1.0/24 --peer 10.8.0.2
 sudo bash IPTM_IOT_DISCOVERY_1.0.2.run --wg wg0 --lan bond0 --network 192.168.1.0/24 --peer 10.8.0.2
 ~~~
 
-Eseguire il secondo comando soltanto se il primo riesce. Ripetere --peer IP per altri peer autorizzati. Per broadcast proprietari usare --broadcast-port PORTA solo con specifica autorizzazione UDP locale. L'installer verifica rotte, peer /32, indirizzi, regole IPTM attive e range UDP 62090–62097, poi avvia e abilita soltanto il servizio relay. Non modifica sysctl, DNS, routing, WireGuard, QoS o firewall.
+Eseguire l'installazione solo dopo esito positivo di tutti i controlli; usare le proprie interfacce, LAN e IP peer /32. Per aggiornare un relay 1.0.0/1.0.1, salvare la configurazione e seguire il percorso di rimozione verificato (non sovrascrivere). Per modifiche/rimozione e limiti consultare [audit relay](discovery/AUDIT.txt) e [guida storica](https://github.com/Graycius/IPTM/blob/a3087f0a9b31cd1e1873d0540b422e497e2d0c43/README.md#relay-iot-discovery-102--installazione-e-configurazione).
 
-### 4. Diagnostica e rimozione
+## Aggiornamenti e ripristino
+
+### IPTM 7.0.29 → 7.0.32
+
+1. Salvare una copia della configurazione e predisporre la console di emergenza.
+2. Concludere trial, operazioni Advisor e transazioni pendenti.
+3. Scaricare lo [ZIP cumulativo](https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_UPDATE_DA_7.0.29_ATOM_N450.zip).
+4. Aprire **Sistema → Aggiornamenti** e caricare lo ZIP nativo. Non usare il setup completo. Non occorre inserire il checksum esterno a mano; i controlli interni rimangono obbligatori.
+5. Verificare versione, accesso SSH, LAN, DNS, VPN, IoT, QoS e integrazioni. Usare **Versioni e backup** se è necessario il rollback, senza forzare transazioni pendenti.
+
+Il parser originale della 7.0.29 ha verificato l'archivio 7.0.32 con 129 componenti; il collaudo fisico del salto resta da effettuare. Per basi più vecchie seguire i passaggi documentati nelle [release storiche](https://github.com/Graycius/IPTM/releases), non assumere compatibilità diretta. MailGuard si aggiorna separatamente. Per installazioni senza accesso Internet scaricare su un computer connesso e trasferire gli archivi verificati.
+
+### Backup e sicurezza operativa
+
+Conservare copie di configurazione e dati su supporto separato e protetto, controllare che siano ripristinabili. MailGuard mantiene le ultime tre copie valide per il rollback applicativo; ciò non sostituisce backup del database e delle credenziali. Non copiare database SQLite in uso con metodi che ignorano il WAL. Non modificare permessi privilegiati, timer, file manifest o journal per aggirare un errore. Un'installazione reale deve essere collaudata dopo ogni aggiornamento.
+
+## Sorgenti, build e controlli
+
+| Percorso | Contenuto |
+| --- | --- |
+| `loader/`, `modules/`, `actions/`, `assets/` | UI e controller IPTM (PHP, CSS, JS) |
+| `runtime/`, `extensions/` | Helper e moduli operativi Python/Bash, runtime locale opzionale |
+| `native-manifest.json` | Inventario con hash dei 129 componenti nativi |
+| `installer/`, `security/` | Builder, setup, strumenti di verifica e test |
+| `genietto/core.py` | Core nativo canonico |
+| `mailguard/4.4.6/src/mailguard_modules316/` | Runtime MailGuard corrente, modulare |
+| `mailguard/4.4.6/` | Builder, installer, test e pacchetti della versione |
+| `discovery/`, `suricata-atom/` | Add-on e test dedicati |
+| `releases/`, versioni storiche MailGuard | Pacchetti e basi necessarie per compatibilità e rollback |
+| `docs/`, `.github/workflows/` | Guide, audit e pipeline |
+
+La struttura mantiene versioni storiche intenzionalmente: gli installer e la CI verificano il passaggio da basi esatte. Non rimuovere file coperti da manifest o usati da test senza creare e collaudare una nuova release. La pulizia del repository rimuove soltanto cache Python generate; nessun pacchetto pubblicato o runtime è stato alterato. [Revisione e pulizia](docs/audit/repository-hygiene-2026-12-16.md).
+
+Esempi su una macchina di sviluppo, **non sul gateway operativo**:
 
 ~~~bash
-systemctl status iptm-iot-discovery.service --no-pager
-journalctl -u iptm-iot-discovery.service -n 80 --no-pager
-sudo cat /etc/iptm-discovery/config.json
+python3 -B tools/check_repository.py
+python3 -B security/test_genietto_common.py
+python3 -B security/test_genietto_assurance.py
+python3 -B security/test_genietto_broker.py
+python3 -B security/test_native_genietto.py
+python3 -B security/build_native_7032.py /tmp/iptm-build
+python3 -B mailguard/4.4.6/build_446.py --out /tmp/mailguard-build
 ~~~
 
-Per modificare rete o peer arrestare e rimuovere il relay, aggiornare i permessi IPTM e reinstallare con nuovi parametri. Non modificare direttamente config.json. Per rimuovere:
+Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runner effimero, non una macchina di produzione. I builder storici sono vincolati alle versioni corrispondenti.
 
-~~~bash
-sudo systemctl disable --now iptm-iot-discovery.service
-sudo bash IPTM_IOT_DISCOVERY_1.0.2.run --remove
-~~~
+## Verifiche e limiti
 
-Disabilitare anche il flag Discovery IoT e applicare con prova protetta. Prima di downgrade a RC50.9 o precedente rimuovere il campo discovery mentre si usa una versione compatibile. Le autorizzazioni manuali preesistenti restano separate. Android può non inviare multicast nel tunnel; le app possono rifiutare risposte proxy. Non utilizzare il relay su LAN che contengono dispositivi non autorizzati alla discovery.
+- [Audit sistemico](docs/audit/system-assurance-2026-12-16.md), [stato consegna](docs/releases/delivery-status-2026-12-16.md), [changelog](CHANGELOG.md).
+- [CI IPTM 7.0.32](https://github.com/Graycius/IPTM/actions/runs/49743750861): integrità, parser 7.0.29, setup e regressioni.
+- [CI MailGuard 4.4.6](https://github.com/Graycius/IPTM/actions/runs/49750498479): runtime, IMAP/TLS locale e simulato, installer, recupero, browser e accessibilità.
+- [Report accessibilità MailGuard](mailguard/4.4.6/ACCESSIBILITY_446.json): controlli axe-core sulle schermate campionate, non certificazione WCAG.
 
-## Test e limiti
+Non è stata effettuata una certificazione NASA, un penetration test indipendente, una prova di carico prolungata sul gateway fisico o un collaudo con tutti i provider. Gli alert CodeQL devono essere verificati separatamente. Le immagini CI non sono evidenza di un'installazione di produzione. Nessuna garanzia di prestazioni o compatibilità universale.
 
-[Test installer](installer/setup/TEST_SETUP.log) · [Audit relay](discovery/AUDIT.txt). Verifica manifest, compatibilità parser, sintassi e test offline; nessuna installazione end-to-end su DietPi/Android reale. CodeQL non copre PHP/Bash; non si dichiara certificazione di sicurezza o di compatibilità. L'analisi statica non sostituisce un collaudo di routing, kernel, firewall, rollback, CAKE e servizi esterni.
+Per problemi allegare versione, descrizione riproducibile, log redatti e stato di eventuali transazioni. Non pubblicare password, token, indirizzi privati sensibili, messaggi o configurazioni complete non redatte.
 
-## Struttura
-
-actions/, modules/, assets/, extensions/, runtime/, loader/: sorgenti nativi; installer/: setup e test; discovery/: relay opzionale; releases/: archivi; mailguard/: progetto indipendente invariato.
-
-## Storico MailGuard — versioni precedenti
-
-Le versioni in questa sezione sono conservate per consultazione; per gli aggiornamenti correnti fare riferimento alla 4.3.2.
-
-### IPTM MailGuard 3.1.7 — aggiornamento SSH
-
-Nuovo pacchetto cumulativo del runtime MailGuard, separato dal firewall IPTM. [Sorgenti, installer, ZIP e istruzioni](mailguard/3.1.7/README.md).
-
-Integra R6, recupero UID Gmail, riuso IMAP con verifica della revisione della casella, pausa/ripresa della coda, link Rspamd LAN/VPN e ripristino del proxy web. Per installazioni 3.1.6 originali e R6: usare esclusivamente l'installer SSH con verifica di integrità, backup e controllo dei due servizi. Gli ZIP non sono compatibili con il vecchio caricamento web. [Verifica CI](https://github.com/Graycius/IPTM/actions/runs/49390751931): 96 test sintetici, 28 controlli runtime/HTTP isolati, riproducibilità degli archivi. Candidato al rilascio, collaudo operativo DietPi/Gmail ancora richiesto. Non sostituisce automaticamente gli installer precedenti né modifica IPTM.
-
-### MailGuard 3.1.8 — ripristini a blocchi
-
-[Installazione SSH, pacchetti e risultati di verifica](mailguard/3.1.8/README.md). Candidata cumulativa: sospensione e ripresa controllata della singola casella per gruppi fino a cinque messaggi, riuso IMAP, registro durevole e gestione prudente degli esiti incerti. Nessuna modifica IPTM. Test automatici superati con IMAP simulato; collaudo sul DietPi ancora richiesto.
-
-### MailGuard 3.1.9 — recupero sicuro e blocco selettivo delle caselle
-
-[Installer SSH, pacchetti, verifica e istruzioni di recupero](mailguard/3.1.9/README.md). Candidata cumulativa: mantiene in attesa le operazioni delle caselle con intenti incerti; recupera, su conferma esplicita, i soli rifiuti preventivi compatibili senza cancellare lo storico. Le operazioni realmente incerte non vengono ripetute automaticamente. Nessuna modifica IPTM.
-
-### MailGuard 3.2.0 — scansione adattiva e Gmail
-
-[Installer SSH, pacchetti e verifica](mailguard/3.2.0/README.md). Candidata cumulativa: profilo di risorse adattivo, riuso cache Gmail in sola lettura, recupero UID dopo MOVE automatico, ripristini a blocchi anche con filtro già sospeso e revisione assistita dello storico. Nessuna modifica IPTM. Test automatici con IMAP simulato superati; collaudo operativo DietPi ancora richiesto.
-
-### MailGuard 3.2.1 — tabella ripristini storici
-
-[Installer SSH, pacchetti e test](mailguard/3.2.1/README.md). Selezione multipla fino a 100 righe per registrare la verifica manuale dei ripristini con UID ignoto. Nessuna modifica remota alla posta o ai filtri.
-
-### MailGuard 3.2.2 — audit cumulativo
-
-[Progetto, installatore SSH, sorgenti, test e audit](mailguard/3.2.2/README.md). Revisione delle transizioni, intenti di apprendimento, recupero, verifiche storiche, policy di spostamento e rollback. Supporto HTTP conservato; nessun cambio LDAP, IPTM o dipendenze. Candidata al collaudo operativo.
-
-### MailGuard 3.2.3 — riconciliazione riferimenti IMAP
-
-[Installer SSH, pacchetti e documentazione](mailguard/3.2.3/README.md). Distingue UID assenti verificati da FETCH incoerenti, conserva lo storico, verifica i riferimenti locali in sola lettura e corregge il contatore UID ignoti. Candidato al collaudo operativo.
-
-### MailGuard 3.2.4 e remediation CodeQL
-
-[MailGuard 3.2.4: installazione e pacchetti](mailguard/3.2.4/README.md) · [Interventi sui 14 alert del repository](security/CODEQL-REMEDIATION.md). Validazione email lineare, header HTTP sicuri, minimo TLS 1.2 dove TLS è già in uso, bind discovery su destinazioni esplicite e output pubblici limitati. Supporto HTTP invariato. Gli alert devono essere rivalutati dalla scansione CodeQL.
-
-
-### MailGuard 4.0.0 — consolidamento candidato
-
-[Installer SSH, pacchetti e documentazione](mailguard/4.0.0/README.md). Cumulativo fino alla 3.2.4, preserva le protezioni e aggiunge il profilo risorse. Non è un setup MailGuard autonomo da zero.
-
-
-### Suricata 8.0.8 Atom N450
-
-[Setup, pacchetti DEB, sorgenti delle modifiche e istruzioni](suricata-atom/README.md) · [Release dedicata](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup). Add-on separato, non attivato automaticamente da IPTM. Build Atom3 preesistente, backup Atom2 incluso; candidato al collaudo sul gateway reale.
+[Release](https://github.com/Graycius/IPTM/releases) · [Issues](https://github.com/Graycius/IPTM/issues) · [Documentazione precedente](https://github.com/Graycius/IPTM/blob/a3087f0a9b31cd1e1873d0540b422e497e2d0c43/README.md)

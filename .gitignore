@@ -1,0 +1,17 @@
+# Local Python and test by-products (never part of a native release)
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+.coverage
+htmlcov/
+# Editor / OS temporary files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+# Local frontend dependencies
+node_modules/
