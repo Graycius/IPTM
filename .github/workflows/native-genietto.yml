@@ -13,7 +13,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - run: python3 -B security/test_native_genietto.py
@@ -27,3 +27,37 @@ jobs:
           for path, digest in m['sha256'].items():
               assert hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()==digest,path
           PY
+
+  candidate:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/native-ai-genietto'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Materialize and verify 7.0.30
+        run: |
+          set -euo pipefail
+          python3 -B security/prepare_genietto_7030.py
+          python3 -B security/test_native_genietto.py
+          python3 -B security/test_advisor_resume_7029.py
+          python3 -B security/build_native_7030.py "${RUNNER_TEMP}/iptm-release"
+          python3 -B installer/build_setup_7030.py --out "${RUNNER_TEMP}/iptm-release" --ci-root-tests
+      - name: Commit verified release sources
+        run: |
+          set -euo pipefail
+          git add -u
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'IPTM 7.0.30: verified Genietto native candidate'
+            git push origin HEAD:refs/heads/feature/native-ai-genietto
+          fi
+          git rev-parse HEAD > "${RUNNER_TEMP}/iptm-release/source-commit.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: IPTM-7.0.30-candidate
+          path: ${{ runner.temp }}/iptm-release/*
+          if-no-files-found: error
