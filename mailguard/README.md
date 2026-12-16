@@ -1,25 +1,25 @@
 # MailGuard — protezione IMAP centralizzata
 
-**Versione corrente: 4.4.6**, con Genietto Core 1.0.1. [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6) · [Guida integrata IPTM/MailGuard](../README.md#mailguard) · [Changelog della versione](4.4.6/README.md).
+**Versione corrente: 4.4.7**, con Genietto Core 1.0.1. [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.7) · [Guida integrata IPTM/MailGuard](../README.md#mailguard) · [Changelog della versione](4.4.7/README.md).
 
 ![Dashboard MailGuard reale in CI](../docs/images/screenshots/mailguard-dashboard-desktop.png)
 
 ## Installazione e aggiornamento
 
-Sono disponibili due pacchetti distinti: [setup autonomo per host pulito Debian 13 / DietPi amd64](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6-setup1), verificato in container systemd reale ([guida passo passo](setup/README.md) · [installazione da zero nel manuale principale](../README.md#installazione-e-prerequisiti)), e aggiornamento cumulativo per base ufficiale 4.0.1–4.4.5 già funzionante. Il setup rifiuta installazioni MailGuard/Rspamd esistenti. Non usare il pacchetto di aggiornamento su host vuoto. Le istruzioni seguenti riguardano il solo aggiornamento.
+Sono disponibili due pacchetti distinti: [setup autonomo per host pulito Debian 13 / DietPi amd64](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6-setup1), verificato in container systemd reale ([guida passo passo](setup/README.md) · [installazione da zero nel manuale principale](../README.md#installazione-e-prerequisiti)), e aggiornamento cumulativo per base ufficiale 4.0.1–4.4.6 già funzionante. Il setup installa la base 4.4.6; aggiornare successivamente alla 4.4.7. Il setup rifiuta installazioni MailGuard/Rspamd esistenti. Non usare il pacchetto di aggiornamento su host vuoto. Le istruzioni seguenti riguardano il solo aggiornamento.
 
 1. Mettere in pausa la coda manuale e attendere la fine delle operazioni in corso.
 2. Salvare un backup verificabile, incluse configurazioni e database.
-3. In WebUI aprire **Impostazioni e strumenti → Aggiornamenti → Scarica e installa versione ufficiale**, digitare 4.4.6 e confermare. In alternativa, da root:
+3. In WebUI aprire **Impostazioni e strumenti → Aggiornamenti → Scarica e installa versione ufficiale**, digitare 4.4.7 e confermare. In alternativa, da root:
 
 ~~~bash
-curl -fLsS --retry 3 --proto '=https' --proto-redir '=https' https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.6/AGGIORNA_4.4.6.sh -o /root/AGGIORNA_4.4.6.sh && bash /root/AGGIORNA_4.4.6.sh
+curl -fLsS --retry 3 --proto '=https' --proto-redir '=https' https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.7/AGGIORNA_4.4.7.sh -o /root/AGGIORNA_4.4.7.sh && bash /root/AGGIORNA_4.4.7.sh
 ~~~
 
 4. Verificare versione e servizio; riprendere la coda se era attiva. Non aggirare i controlli se il setup rileva intenti incompatibili.
 5. Se la base non è compatibile consultare la documentazione della specifica release; non sovrascrivere l'installazione.
 
-[ZIP completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.6/MailGuard_Rspamd_4.4.6_AGGIORNAMENTO_COMPLETO.zip) · [Runtime](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.6/MailGuard_Rspamd_4.4.6_UPDATE_SSH.zip) · [Sorgenti](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.6/MailGuard_Rspamd_4.4.6_SOURCE.zip) · [Checksum](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.6/RELEASE_SHA256SUMS.txt).
+[ZIP completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.7/MailGuard_Rspamd_4.4.7_AGGIORNAMENTO_COMPLETO.zip) · [Runtime](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.7/MailGuard_Rspamd_4.4.7_UPDATE_SSH.zip) · [Sorgenti](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.7/MailGuard_Rspamd_4.4.7_SOURCE.zip) · [Checksum](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.7/RELEASE_SHA256SUMS.txt).
 
 ## Uso quotidiano
 
@@ -35,10 +35,18 @@ Il percorso Gmail compatibile supporta MOVE multipli fino a 20 UID per cestino e
 
 La protezione AI nativa e il consenso allo spostamento autonomo sono separati. Rspamd rimane principale; il classificatore supervisionato usa feedback confermati per casella e si astiene se non ha evidenze. Limite di 25 tentativi AI aggiuntivi al giorno UTC per casella, nessun consumo in simulazione. Per la seconda opinione aggregata usare IPTM 7.0.32; non è necessaria per l'antispam nativo.
 
-Il recupero ogni 60 secondi non ripete Bayes o MOVE incerti. La 4.4.6 conserva la richiesta di ripresa del filtro durante il recupero della coda: ripristina la modalità precedente se autorizzata, con revisione coerente e nessun intento bloccante. Pausa manuale e configurazione modificata prevalgono. Una protezione non dimostrata comporta ripresa al massimo in simulazione; una mutazione non riconciliata resta bloccante. Per lotti già isolati nelle versioni precedenti la modalità precedente può essere perduta: riattivare una volta dalla dashboard dopo il controllo, senza azzerare il cursore.
+Il recupero ogni 60 secondi non ripete Bayes o MOVE incerti. Dalla 4.4.6 si conserva la richiesta di ripresa del filtro durante il recupero della coda: ripristina la modalità precedente se autorizzata, con revisione coerente e nessun intento bloccante. Pausa manuale e configurazione modificata prevalgono. Una protezione non dimostrata comporta ripresa al massimo in simulazione; una mutazione non riconciliata resta bloccante. Per lotti già isolati nelle versioni precedenti la modalità precedente può essere perduta: riattivare una volta dalla dashboard dopo il controllo, senza azzerare il cursore.
+
+
+
+### Centro apprendimento nativo (4.4.7)
+
+Aprire **Analisi intelligente** oppure **Spam e addestramento**. Confermare esempi di entrambe le classi, controllare la copertura (minimo 10 firme distinte per classe) e gli eventuali conflitti; seguire le proposte per casella. Le rilevazioni giornaliere aggregate, raccolte quando la protezione AI è attiva, consentono il confronto con i giorni precedenti e scadono dopo 30 giorni. Non sono misure di precisione. Nessuna modifica automatica di soglia, consenso o modalità.
+
+La seconda opinione è facoltativa. Per Ollama (11434) o server compatibile (8000) già attivo sullo stesso host, premere **Rileva modelli**, selezionare un modello dal menu e autorizzare l'invio dei soli indicatori aggregati. Non vengono scaricati modelli e il server deve essere fidato e configurato per l'inferenza locale. Se non ci sono modelli disponibili, usare il motore nativo; IPTM viene collegato mediante il broker esistente. Genietto non richiede Ollama.
 
 ## Sviluppo e limiti
 
-[Sorgenti](4.4.6/src/mailguard_modules316/) · [Test](https://github.com/Graycius/IPTM/actions/runs/49750498479) · [Pubblicazione](https://github.com/Graycius/IPTM/actions/runs/49750878483) · [Report accessibilità](4.4.6/ACCESSIBILITY_446.json). I test di integrazione locale, SQLite, IMAP/TLS, rollback e browser sono superati; il collaudo con provider e DietPi reali resta necessario. Le schermate sono reali con dati di prova. Non pubblicare il pannello HTTP su WAN.
+[Sorgenti](4.4.7/src/mailguard_modules316/) · [Test](https://github.com/Graycius/IPTM/actions/runs/49762235406) · [Report accessibilità](4.4.7/ACCESSIBILITY_447.json). I test di integrazione locale, SQLite, IMAP/TLS, rollback e browser sono superati; il collaudo con provider e DietPi reali resta necessario. Le schermate sono reali con dati di prova. Non pubblicare il pannello HTTP su WAN.
 
 [Documentazione storica completa](https://github.com/Graycius/IPTM/blob/a3087f0a9b31cd1e1873d0540b422e497e2d0c43/mailguard/README.md).

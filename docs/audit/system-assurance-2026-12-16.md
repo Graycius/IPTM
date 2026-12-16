@@ -13,4 +13,4 @@ Baseline: fe6b7b13f25f1887b2ecadea66a0390f011e9236. Released application commit 
 | A08 | Unknown | Code scanning API unavailable through current connector | Check open CodeQL alerts directly in GitHub |
 | A09 | Unknown | Physical host, provider accounts, runtime RAM/CPU and network failover not available | Test on isolated real gateway with backup; never claim certification |
 
-Scope: active source inventory (129 IPTM manifest members, MailGuard 4.4.4 canonical modules and tooling, Genietto), syntax, existing regression and fault-injection suites, browser accessibility, root installer, authenticated HTTP, TLS/IMAP fixture, integrity and rollback. Historical packages not comprehensively re-audited; no external pentest, formal safety proof or NASA certification.
+Scope: active source inventory (129 IPTM manifest members, MailGuard 4.4.4 canonical modules and tooling, Genietto), syntax, existing regression and fault-injection suites, browser accessibility, root installer, authenticated HTTP, TLS/IMAP fixture, integrity and rollback. Historical packages not comprehensively re-audited; no external pentest, formal safety proof.
