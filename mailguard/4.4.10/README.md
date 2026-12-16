@@ -1,0 +1,3 @@
+# MailGuard 4.4.10 — priorità operazioni e continuità
+
+La scansione automatica cede il turno alla prima operazione manuale idonea della stessa casella prima del prossimo messaggio, senza interrompere un MOVE, un apprendimento o una transazione in corso. Le altre caselle proseguono. Nessun nuovo retry di mutazioni incerte; pausa, revisione, UIDVALIDITY, veti AI e protezione degli account istituzionali invariati. Nessuna migrazione distruttiva, nessun riaddestramento obbligatorio. L’apprendimento nativo continua dai feedback confermati. Le modalità già autorizzate e i cursori restano persistenti; non viene aggiunta un’attivazione automatica dopo boot. Le prestazioni effettive dipendono da IMAP, Rspamd e risorse del gateway. Collaudo fisico richiesto.

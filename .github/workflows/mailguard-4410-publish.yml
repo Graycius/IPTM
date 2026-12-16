@@ -1,0 +1,64 @@
+name: Publish verified MailGuard 4.4.10
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mailguard-4410-publish.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: mailguard-4410-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require exact CI-verified sources and archives
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/49786456439 --jq .conclusion)" = success
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/49786456439 --jq .head_sha)" = f0fc8c3f7d49ce5a10040bd47b4cb2f059aa5fd6
+          git diff --exit-code 2894cf636236a952fdb1023fb5bda1d8099a2fea HEAD -- mailguard/4.4.10 ':(exclude)mailguard/4.4.10/AGGIORNA_4.4.10.sh'
+          git diff --exit-code 608561393222cf61485cbd9e8c042b400bfd1e07 HEAD -- mailguard/4.4.10
+          (cd mailguard/4.4.10 && sha256sum -c RELEASE_SHA256SUMS.txt)
+          bash -n mailguard/4.4.10/AGGIORNA_4.4.10.sh
+          python3 -B mailguard/4.4.10/build_4410.py --out /tmp/mg4410
+          cmp /tmp/mg4410/MailGuard_Rspamd_4.4.10_UPDATE_SSH.zip mailguard/4.4.10/MailGuard_Rspamd_4.4.10_UPDATE_SSH.zip
+          cmp /tmp/mg4410/MailGuard_Rspamd_4.4.10_SOURCE.zip mailguard/4.4.10/MailGuard_Rspamd_4.4.10_SOURCE.zip
+          python3 -B mailguard/4.4.10/install_4410.py --verify-only
+          python3 -B tools/check_repository.py --lint
+      - name: Check direct update script health-version expression
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, zipfile
+          root=pathlib.Path('mailguard/4.4.10')
+          lines=[l for l in (root/'AGGIORNA_4.4.10.sh').read_text().splitlines() if l.startswith('grep -E ')]
+          assert len(lines)==1
+          with zipfile.ZipFile(root/'MailGuard_Rspamd_4.4.10_UPDATE_SSH.zip') as z:
+              code=z.read('mailguard.py')
+          pathlib.Path('/tmp/health-version.py').write_bytes(code)
+          line=lines[0].replace('/opt/iptm-mailguard/mailguard.py','/tmp/health-version.py')
+          subprocess.run(['bash','-ec',line],check=True)
+          pathlib.Path('/tmp/health-version.py').write_text('VERSION = "4.4.9"\n')
+          assert subprocess.run(['bash','-c',line]).returncode==1
+          PY
+      - name: Publish new prerelease without overwriting existing assets
+        run: |
+          set -euo pipefail
+          if gh release view mailguard-v4.4.10 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing overwrite"
+            exit 1
+          fi
+          gh release create mailguard-v4.4.10 mailguard/4.4.10/AGGIORNA_4.4.10.sh mailguard/4.4.10/*.zip mailguard/4.4.10/RELEASE_SHA256SUMS.txt mailguard/4.4.10/ACCESSIBILITY_4410.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "MailGuard 4.4.10 — priorità operazioni e continuità" --notes-file mailguard/4.4.10/README.md
+          gh release edit mailguard-v4.4.10 --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
