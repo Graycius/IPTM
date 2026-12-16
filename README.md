@@ -7,7 +7,7 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 | Componente | Versione | Download |
 | --- | --- | --- |
 | IPTM | **7.0.32** | [Setup da zero](https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip) · [Aggiornamento dalla 7.0.29](https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_UPDATE_DA_7.0.29_ATOM_N450.zip) |
-| MailGuard | **4.4.6** | [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.6/MailGuard_Rspamd_4.4.6_AGGIORNAMENTO_COMPLETO.zip) · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6) |
+| MailGuard | **4.4.6** | [Setup da zero](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6-setup1) · [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.6/MailGuard_Rspamd_4.4.6_AGGIORNAMENTO_COMPLETO.zip) · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6) |
 | Genietto AI Core | **1.0.1** | Incluso nei due prodotti |
 | Suricata Atom3 | 8.0.8 | [Setup Debian 13](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
 | IoT Discovery | 1.0.2 | [Relay opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
@@ -167,7 +167,26 @@ MailGuard è un filtro IMAP centralizzato: legge e classifica messaggi nelle cas
 
 ### Installazione e prerequisiti
 
-**Importante:** il pacchetto 4.4.6 pubblicato è un aggiornamento cumulativo, non un installer autonomo per un host vuoto. Il setup IPTM 7.0.32 non installa automaticamente MailGuard. Per un server da zero è necessario predisporre un'installazione base MailGuard con servizio, updater, Rspamd e Redis dedicati. Il repository conserva installer e migrazioni storici, ma non pubblica oggi un percorso clean-install corrente completo e collaudato per MailGuard 4.4.6. Non usare le vecchie migrazioni alla cieca e non eseguire il cumulativo su un host senza base compatibile. Le installazioni ufficiali 4.0.1–4.4.5 sono il percorso supportato dall'installer corrente; per basi precedenti consultare le release storiche e i rispettivi prerequisiti. [Guida MailGuard](mailguard/README.md).
+**Installazione da zero:** usare il nuovo [setup autonomo 4.4.6](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6-setup1), verificato in un ambiente Debian 13 con systemd, Rspamd e Redis reali. Il setup IPTM non installa MailGuard automaticamente. Non usare il cumulativo su host vuoto. Il setup autonomo rifiuta MailGuard/Rspamd preesistenti e non modifica il firewall o altri servizi. I repository APT devono essere funzionanti; può essere necessario scaricare dipendenze.
+
+~~~bash
+mkdir -p "$HOME/mailguard-setup" && cd "$HOME/mailguard-setup"
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.6-setup1/MailGuard_Rspamd_4.4.6_SETUP_COMPLETO.zip' -o MailGuard_Rspamd_4.4.6_SETUP_COMPLETO.zip
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.6-setup1/MailGuard_Rspamd_4.4.6_SETUP_COMPLETO.zip.sha256' -o MailGuard_Rspamd_4.4.6_SETUP_COMPLETO.zip.sha256
+sha256sum -c MailGuard_Rspamd_4.4.6_SETUP_COMPLETO.zip.sha256
+unzip MailGuard_Rspamd_4.4.6_SETUP_COMPLETO.zip -d setup
+cd setup
+bash INSTALLA.sh --verify-only
+~~~
+
+Proseguire solo dopo verifiche positive. Esempio LAN, adattare gli IP al proprio gateway e PC amministrativo:
+
+~~~bash
+sudo bash INSTALLA.sh --apply --bind 192.168.1.1 --allow 192.168.1.10/32
+sudo mailguardctl password
+~~~
+
+Aprire `http://192.168.1.1:8443`, accedere come admin con la password iniziale e aggiungere le caselle. Il default senza bind è loopback; aggiungere `--rspamd-ui` solo se si desidera il pannello Rspamd su porta 11334 nella rete autorizzata. HTTP non cifra le credenziali: non esporre a WAN. [Guida setup](mailguard/setup/README.md) · [Test di installazione reale in container](https://github.com/Graycius/IPTM/actions/runs/49760883536). Il gateway fisico e l'accesso LAN effettivo restano da collaudare.
 
 ### Aggiornamento di una base compatibile
 

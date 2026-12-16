@@ -6,7 +6,7 @@
 
 ## Installazione e aggiornamento
 
-La 4.4.6 è un aggiornamento per una base ufficiale 4.0.1–4.4.5 già funzionante con Rspamd, Redis dedicato, servizio e updater. Non è un setup da zero; l'attuale setup IPTM non installa automaticamente MailGuard. Gli installer storici non costituiscono un percorso clean-install verificato per la 4.4.6.
+Sono disponibili due pacchetti distinti: [setup autonomo per host pulito Debian 13 / DietPi amd64](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6-setup1), verificato in container systemd reale ([guida passo passo](setup/README.md) · [installazione da zero nel manuale principale](../README.md#installazione-e-prerequisiti)), e aggiornamento cumulativo per base ufficiale 4.0.1–4.4.5 già funzionante. Il setup rifiuta installazioni MailGuard/Rspamd esistenti. Non usare il pacchetto di aggiornamento su host vuoto. Le istruzioni seguenti riguardano il solo aggiornamento.
 
 1. Mettere in pausa la coda manuale e attendere la fine delle operazioni in corso.
 2. Salvare un backup verificabile, incluse configurazioni e database.
