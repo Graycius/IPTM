@@ -1,0 +1,37 @@
+name: Publish verified MailGuard 4.4.6
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mailguard-446-publish.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: mailguard-446-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Verify identical tested runtime and offline archives
+        run: |
+          set -euo pipefail
+          git diff --exit-code 5b19c3fff0dc984b3a1187544215393f7ea789db HEAD -- mailguard/4.4.6 ':(exclude)mailguard/4.4.6/AGGIORNA_4.4.6.sh'
+          (cd mailguard/4.4.6 && sha256sum -c RELEASE_SHA256SUMS.txt)
+          bash -n mailguard/4.4.6/AGGIORNA_4.4.6.sh
+          python3 -B mailguard/4.4.6/build_446.py --out /tmp/mg446
+          cmp /tmp/mg446/MailGuard_Rspamd_4.4.6_UPDATE_SSH.zip mailguard/4.4.6/MailGuard_Rspamd_4.4.6_UPDATE_SSH.zip
+          cmp /tmp/mg446/MailGuard_Rspamd_4.4.6_SOURCE.zip mailguard/4.4.6/MailGuard_Rspamd_4.4.6_SOURCE.zip
+          python3 -B mailguard/4.4.6/install_446.py --verify-only
+      - name: Publish without deploying
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create mailguard-v4.4.6 mailguard/4.4.6/AGGIORNA_4.4.6.sh mailguard/4.4.6/*.zip mailguard/4.4.6/RELEASE_SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "MailGuard 4.4.6 — ripresa automatica del filtro" --notes-file mailguard/4.4.6/README.md

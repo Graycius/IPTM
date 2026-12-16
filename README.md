@@ -16,7 +16,8 @@ Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/V
 | IPTM | 7.0.28 | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/v7.0.28) · [PR #43 integrata](https://github.com/Graycius/IPTM/pull/43) |
 | IPTM | 7.0.27 | [Prerelease precedente](https://github.com/Graycius/IPTM/releases/tag/v7.0.27) |
 | IPTM | 7.0.0 | [Release pubblicata e setup storico](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
-| MailGuard | **4.4.5** | [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.5) · [Aggiornamento](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.5/MailGuard_Rspamd_4.4.5_AGGIORNAMENTO_COMPLETO.zip) |
+| MailGuard | **4.4.6** | [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6) · [Aggiornamento](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.6/MailGuard_Rspamd_4.4.6_AGGIORNAMENTO_COMPLETO.zip) |
+| MailGuard | 4.4.5 | [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.5) · [Aggiornamento](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.5/MailGuard_Rspamd_4.4.5_AGGIORNAMENTO_COMPLETO.zip) |
 | MailGuard | 4.4.4 | [Prerelease](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.4) · [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.4/MailGuard_Rspamd_4.4.4_AGGIORNAMENTO_COMPLETO.zip) |
 | MailGuard | 4.4.3 | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.3) · [Guida e aggiornamento SSH](mailguard/README.md) |
 | Suricata | 8.0.8 Atom3 | [Setup dedicato](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
