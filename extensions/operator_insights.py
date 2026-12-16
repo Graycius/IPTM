@@ -896,6 +896,76 @@ def advisor_coverage(r):
 
 # Genietto: bounded online statistics, stored in the observation checkpoint.
 # No external models, subprocesses, raw traffic retention or policy writes.
+# BEGIN GENIETTO CORE — generated, do not edit
+"""Genietto native intelligence core: deterministic, dependency-free strategies.
+
+Domain adapters own all storage, feature extraction, thresholds and actions.
+The core accepts only supplied evidence; no I/O, network, model or privileges.
+"""
+import math as _genietto_math
+import re as _genietto_re
+
+GENIETTO_CORE_ABI=1
+GENIETTO_CORE_VERSION='1.0.0'
+
+
+def genietto_sufficient(valid, hits, minimum, required, veto=False):
+    """Common evidence gate: missing/invalid evidence and veto mean abstain."""
+    return (not veto and all(type(x) is int for x in (valid,hits,minimum,required))
+            and 0<=hits<=valid and valid>=minimum>=1 and hits>=required>=1)
+
+
+def genietto_track(row,value):
+    """A missing observation breaks continuity without becoming negative evidence."""
+    if value is None:
+        row['streak']=0
+        return
+    row['valid']+=1
+    if value:
+        row['hits']+=1
+        row['streak']+=1
+        row['longest']=max(row['longest'],row['streak'])
+    else:row['streak']=0
+
+
+def genietto_baseline(row,value,floor,*,upper_only=False,variance_key='variance',held_key='held'):
+    """Incremental bounded moments; hold outliers rather than learn them."""
+    if value is None:return None
+    n=row['n'];mean=row['mean'];delta=value-mean
+    spike=n>=10 and (delta if upper_only else abs(delta))>max(floor,4*_genietto_math.sqrt(max(0,row[variance_key])))
+    if spike:
+        if held_key is not None:row[held_key]+=1
+        return True
+    alpha=1/(n+1) if n<20 else .05
+    row.update(n=min(n+1,1000000000),mean=mean+alpha*delta)
+    row[variance_key]=(1-alpha)*(row[variance_key]+alpha*delta*delta)
+    return False
+
+
+def genietto_evidence_level(row,min_streak=3):
+    valid,hits,longest=(row.get(k,0) for k in ('valid','hits','longest'))
+    if type(longest) is not int or not genietto_sufficient(valid,hits,5,min_streak) or not min_streak<=longest<=hits:return None
+    return 'media' if hits>=5 and hits/valid>=.4 else 'bassa'
+
+
+def genietto_neighbors(rows,counts,sketch,digest,ttl):
+    """Conservative supervised strategy on supplied keyed sketches.
+    No storage, self-training, probability claim or action. A nearby ham vetoes.
+    """
+    if counts.get('ham',0)<10 or counts.get('spam',0)<10:return None
+    nearby=set()
+    for row in rows:
+        if not _genietto_re.fullmatch('[a-f0-9]{16}',row['sketch']):return None
+        distance=(int(row['sketch'],16)^sketch).bit_count()
+        if row['classification']=='ham' and distance<=8:return None
+        if row['classification']=='spam' and distance<=3 and row['digest']!=digest:
+            nearby.add(row['sketch'])
+    if rows and genietto_sufficient(len(rows),len(nearby),3,3):
+        return {'neighbors':len(nearby),'ham_examples':counts['ham'],'spam_examples':counts['spam'],
+                'valid_until':min(r['created'] for r in rows)+ttl}
+    return None
+# END GENIETTO CORE
+
 def native_sample(report, metrics, flow=None, backlog=None):
     state=report.setdefault('native_intelligence',{'schema':1,'baseline':{},'signals':{}})
     if state.get('schema')!=1:return
@@ -903,30 +973,11 @@ def native_sample(report, metrics, flow=None, backlog=None):
     base=state['baseline'];signals=state['signals']
     def number(x,limit):
         return type(x) in (int,float) and math.isfinite(x) and 0<=x<=limit
-    def track(name, value):
-        row=signals.setdefault(name,{'valid':0,'hits':0,'streak':0,'longest':0})
-        if value is None:
-            row['streak']=0
-            return
-        row['valid']+=1
-        if value:
-            row['hits']+=1;row['streak']+=1
-            row['longest']=max(row['longest'],row['streak'])
-        else:row['streak']=0
-    # Compare against preceding samples, then learn only from normal values.
+    def track(name,value):
+        genietto_track(signals.setdefault(name,{'valid':0,'hits':0,'streak':0,'longest':0}),value)
     def learn(name,value,floor):
         if value is None:return None
-        row=base.setdefault(name,{'n':0,'mean':0.0,'variance':0.0,'held':0})
-        n=row['n'];mean=row['mean'];delta=value-mean
-        spike=n>=10 and abs(delta)>max(floor,4*math.sqrt(max(0,row['variance'])))
-        if spike:
-            row['held']+=1
-            # Deliberately do not absorb sustained anomalies automatically.
-            return True
-        alpha=1/(n+1) if n<20 else 0.05
-        row.update(n=min(n+1,1000000000),mean=mean+alpha*delta,
-                   variance=(1-alpha)*(row['variance']+alpha*delta*delta))
-        return False
+        return genietto_baseline(base.setdefault(name,{'n':0,'mean':0.,'variance':0.,'held':0}),value,floor)
     mem=metrics.get('available_mb');ct=metrics.get('conntrack_count');cap=metrics.get('conntrack_max')
     low=mem<256 if number(mem,10**9) else None
     full=ct/cap>=0.75 if number(ct,10**9) and number(cap,10**9) and cap>0 else None
@@ -993,12 +1044,9 @@ def native_device_sample(report,sample):
         if v['last']==index:continue
         if v['last']!=index-1:v['streak']=0
         v['last']=index
-        delta=n-v['mean']
-        if v['n']>=10 and delta>max(5,4*math.sqrt(max(0,v['var']))):
+        if genietto_baseline(v,n,5,upper_only=True,variance_key='var',held_key=None):
             v['streak']+=1;v['peak']=max(v['peak'],v['streak'])
-        else:
-            v['streak']=0;alpha=1/(v['n']+1) if v['n']<20 else .05
-            v.update(n=min(v['n']+1,10**9),mean=v['mean']+alpha*delta,var=(1-alpha)*(v['var']+alpha*delta*delta))
+        else:v['streak']=0
 
 
 def native_extra_recommendations(report):
@@ -1105,11 +1153,8 @@ def native_correlations(report):
         if area not in areas or not all(a in areas for a in requires):return
         row=signals.get(key,{})
         valid=row.get('valid',0);hits=row.get('hits',0);longest=row.get('longest',0)
-        if not all(type(v) is int and v>=0 for v in (valid,hits,longest)):return
-        if valid<5 or not min_streak<=longest<=hits<=valid:return
-        # A run of consecutive observations avoids equating scattered events
-        # with persistent conditions. Missing data breaks the run.
-        confidence='media' if hits>=5 and hits/valid>=0.4 else 'bassa'
+        confidence=genietto_evidence_level(row,min_streak)
+        if confidence is None:return
         result.append(dict(signal=key,area=area,confidence=confidence,title=title,
             evidence=f'{hits}/{valid} campioni valutabili; sequenza massima {longest}.',
             action=action,route=route))
@@ -1164,7 +1209,7 @@ def arecommend(report):
     return sorted(correlated+rec,key=lambda x:{'alta':0,'media':1,'bassa':2}.get(x['confidence'],3))[:24]
 
 
-# 7.0.30: bounded, read-only collection and a privilege-separated policy analyzer.
+# 7.0.31: bounded, read-only collection and a privilege-separated policy analyzer.
 # Only single IPv4 address hash:ip/net sets are probed, without dumping members.
 def sample_ipsets(raw,scenarios,draft=''):
     from command_transport import capture
