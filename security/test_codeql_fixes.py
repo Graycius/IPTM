@@ -28,11 +28,30 @@ class CodeQLRemediation(unittest.TestCase):
             for v in ('//evil.example','/operations\r\nX-Test: yes','/\\evil.example','https://evil.example','/operations?x=\0'):
                 with self.assertRaises(ValueError):f['safe_location_v324'](v)
             with self.assertRaises(ValueError):f['safe_session_cookie_v324']('abc\r\nX-Test: yes')
+    def test_reply_wire_headers(self):
+        for p in ('mailguard/source/mailguard.py','mailguard/3.1.7/source/mailguard.py'):
+            f=extract(p,['safe_location_v324','safe_session_cookie_v324','reply'],{'urllib':urllib})
+            h=Mock()
+            h.server.web={'scheme':'https'}
+            f['reply'](h,303,location='/operations?q=%0D%0AX-Test%3A+yes',cookie='fixture123')
+            for call in h.send_header.call_args_list:
+                name,value=call.args
+                self.assertNotIn('\r',value)
+                self.assertNotIn('\n',value)
+            self.assertIn(('Location','/operations?q=%0D%0AX-Test%3A+yes'),[call.args for call in h.send_header.call_args_list])
+            h.reset_mock()
+            for kw in ({'location':'/operations\r\nX-Test: yes'},{'cookie':'abc\r\nX-Test: yes'}):
+                with self.assertRaises(ValueError):f['reply'](h,303,**kw)
+                h.send_response.assert_not_called()
     def test_explicit_tls_and_http(self):
         for p,count in [('mailguard/source/update_worker.py',1),('mailguard/source/rspamd_password.py',1),('mailguard/source/migrate.py',2)]:
             s=source(p)
             self.assertEqual(s.count('ctx.minimum_version = ssl.TLSVersion.TLSv1_2'),count)
             self.assertGreaterEqual(s.count('contextlib.nullcontext(raw)'),count)
+            self.assertEqual(s.count('ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)'),count)
+            self.assertEqual(s.count('ctx.verify_mode=ssl.CERT_REQUIRED'),count)
+            self.assertEqual(s.count('ctx.check_hostname=True'),count)
+            self.assertEqual(s.count('ctx.load_default_certs(ssl.Purpose.SERVER_AUTH)'),count)
         c=ssl.create_default_context();c.minimum_version=ssl.TLSVersion.TLSv1_2
         self.assertEqual(c.minimum_version,ssl.TLSVersion.TLSv1_2)
         self.assertTrue(c.check_hostname)
