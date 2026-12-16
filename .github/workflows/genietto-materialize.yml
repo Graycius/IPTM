@@ -36,7 +36,7 @@ jobs:
           test "$(gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17040857166 --jq .digest)" = sha256:f0904b3a12bdd55e77155345e721ee5b67cc05db9e2118cca798693a22414cf7
           gh run download "$run" -n IPTM-7.1.0-QA-candidate-not-release -D /tmp/iptm-validated
           gh run download "$run" -n MailGuard-4.4.12-QA-candidate-not-release -D /tmp/mg-validated
-      - name: Verify and materialize canonical source
+      - name: Verify and materialize canonical source with versioned runtime fixture
         run: |
           set -euo pipefail
           git diff --exit-code
