@@ -1,0 +1,104 @@
+name: Publish verified IPTM 7.0.33 prerelease
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'native-manifest.json'
+      - '.github/workflows/iptm-publish-7033.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: iptm-publish-7033
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      IPTM_AUDIT_OUT: /tmp/iptm7033-browser
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require exact CI-verified source inventory
+        run: |
+          set -euo pipefail
+          python3 -B -c 'import json;assert json.load(open("native-manifest.json"))["version"]=="7.0.33"'
+          git diff --exit-code c0d2cd6fb1477b54426c6c6f83386ed82e811410 HEAD -- native-manifest.json loader modules actions extensions runtime assets installer genietto security
+          python3 -B tools/check_repository.py --lint
+      - name: Genietto regression
+        run: |
+          set -euo pipefail
+          for name in test_genietto_7033 test_native_genietto test_advisor_resume_7029 test_genietto_common test_genietto_broker test_genietto_assurance; do
+            python3 -B "security/$name.py"
+          done
+      - name: Build and verify setup and previous parser admission
+        run: |
+          set -euo pipefail
+          python3 -B security/build_native_7033.py /tmp/iptm7033
+          python3 -B installer/build_setup_7033.py --out /tmp/iptm7033 --ci-root-tests
+          mkdir /tmp/parser7029
+          for f in native_update.py command_transport.py; do git show "v7.0.29:extensions/$f" > "/tmp/parser7029/$f"; done
+          (cd /tmp/parser7029 && python3 -B - <<'PY'
+          from pathlib import Path
+          import hashlib
+          from native_update import parse_package
+          p=Path('/tmp/iptm7033/IPTM_7.0.33_UPDATE_ATOM_N450.zip')
+          v,data=parse_package(p,hashlib.sha256(p.read_bytes()).hexdigest(),require_publisher=True)
+          assert v=='7.0.33' and len(data)==129
+          PY
+          )
+          cd /tmp/iptm7033
+          cp IPTM_7.0.33_UPDATE_ATOM_N450.zip IPTM_7.0.33_UPDATE_DA_7.0.29_ATOM_N450.zip
+          sha256sum IPTM_7.0.33_UPDATE_DA_7.0.29_ATOM_N450.zip > IPTM_7.0.33_UPDATE_DA_7.0.29_ATOM_N450.zip.sha256
+          sha256sum -c ./*.sha256
+      - name: Browser prerequisites
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/iptm-qa
+          /tmp/iptm-qa/bin/pip install --disable-pip-version-check 'playwright==1.51.0'
+          /tmp/iptm-qa/bin/python -m playwright install chromium
+          mkdir /tmp/axe
+          cd /tmp/axe
+          npm pack axe-core@4.10.3 --silent
+          tar -xzf axe-core-4.10.3.tgz
+      - name: Verify actual Advisor interface
+        run: /tmp/iptm-qa/bin/python -B tools/test_iptm_7033_browser.py /tmp/axe/package/axe.min.js
+      - name: Preserve accessibility evidence and source identity
+        run: |
+          set -euo pipefail
+          cp /tmp/iptm7033-browser/ACCESSIBILITY_7033.json /tmp/iptm7033/
+          git rev-parse HEAD > /tmp/iptm7033/SOURCE_COMMIT.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: iptm-7033-verified-release
+          path: /tmp/iptm7033/*
+          if-no-files-found: error
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: iptm-7033-verified-release
+          path: /tmp/iptm7033
+      - name: Publish without overwriting existing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd /tmp/iptm7033
+          test "$(cat SOURCE_COMMIT.txt)" = "$GITHUB_SHA"
+          sha256sum -c ./*.sha256
+          if gh release view v7.0.33 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Existing release; refusing overwrite'
+            exit 1
+          fi
+          gh release create v7.0.33 ./* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "IPTM 7.0.33 — Genietto" --notes "Memoria aggregata automatica e protezione dell'osservazione, entrambe facoltative per sessione; ripresa al boot separatamente autorizzata. Nessuna modifica automatica del firewall. Aggiornamento verificato dal parser 7.0.29; setup per host pulito. Test isolati e controlli mirati dell'interfaccia, non certificazione WCAG o collaudo del gateway fisico Atom N450."
+          gh release edit v7.0.33 --repo "$GITHUB_REPOSITORY" --draft=false --prerelease

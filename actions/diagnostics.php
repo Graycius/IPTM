@@ -124,8 +124,8 @@ if($a==='advisor_manage'){
             $payload=['chain'=>$_POST['chain'],'src'=>$_POST['src'],'dst'=>$_POST['dst'],'proto'=>$_POST['proto'],'port'=>(int)$_POST['port'],'sport'=>$_POST['sport']===''?null:(int)$_POST['sport'],'mac'=>$_POST['mac'],'in'=>$_POST['in'],'out'=>$_POST['out'],'confirm'=>true];
         }elseif($op==='start'){
             if(($_POST['confirm']??null)!=='1'||!is_string($_POST['hours']??null)||!ctype_digit($_POST['hours'])||!is_array($_POST['areas']??null))throw new InvalidArgumentException('Conferma, durata o ambiti mancanti.');
-            if(isset($_POST['resume_after_boot'])&&$_POST['resume_after_boot']!=='1')throw new InvalidArgumentException('Opzione ripresa non valida.');
-            $payload=['hours'=>(int)$_POST['hours'],'areas'=>array_values($_POST['areas']),'resume_after_boot'=>($_POST['resume_after_boot']??null)==='1'];
+            foreach(['resume_after_boot','auto_memory','protect_resources'] as $k)if(array_key_exists($k,$_POST)&&$_POST[$k]!=='1')throw new InvalidArgumentException('Opzione osservazione non valida.');
+            $payload=['hours'=>(int)$_POST['hours'],'areas'=>array_values($_POST['areas']),'resume_after_boot'=>($_POST['resume_after_boot']??null)==='1','auto_memory'=>($_POST['auto_memory']??null)==='1','protect_resources'=>($_POST['protect_resources']??null)==='1'];
         }elseif($op==='resume'){
             if(($_POST['confirm']??null)!=='1')throw new InvalidArgumentException('Conferma richiesta.');
             $payload=['confirm'=>true];

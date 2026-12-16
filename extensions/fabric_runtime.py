@@ -27,7 +27,7 @@ import time
 
 from multinic_manager import inventory, read_profile, validate, ValidationError
 
-VERSION = '7.0.32'
+VERSION = '7.0.33'
 STATE_DIR = Path('/var/lib/iptm-fabric-runtime')
 STATE = STATE_DIR / 'fabric-trial.json'
 LOCK = STATE_DIR / 'fabric-trial.lock'
