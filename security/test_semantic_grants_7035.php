@@ -1,10 +1,10 @@
 <?php
 require __DIR__.'/../modules/42_policy_review.php';
 function ensure($x,$msg){if(!$x)throw new RuntimeException($msg);}
-function grant($proto='tcp',$dst='',$port='1:65535',$peer='10.19.165.2/32',$if='bond0'){
+function grant($proto='tcp',$dst='',$port='1:65535',$peer='10.77.0.2/32',$if='bond0'){
  return '-A FORWARD -i wg0 -s '.$peer.' -m conntrack --ctstate NEW -o '.$if.($dst!==''?' -d '.$dst:'').' -p '.$proto.' --dport '.$port.' -j ACCEPT';
 }
-$tcp=grant('tcp','192.168.1.0/24');$udp=grant('udp','192.168.1.0/24');$alltcp=grant();$alludp=grant('udp');
+$tcp=grant('tcp','192.168.50.0/24');$udp=grant('udp','192.168.50.0/24');$alltcp=grant();$alludp=grant('udp');
 $rows=[$tcp,$udp,$alltcp,$alludp];
 $p=iptm_semantic_grant_plan($rows,'FORWARD');
 ensure($p['rules']===[$alltcp,$alludp]&&count($p['proofs'])===2,'LAN-specific redundant late grants');
@@ -12,7 +12,7 @@ ensure(iptm_semantic_grant_plan([$alltcp,$tcp],'FORWARD')['rules']===[$alltcp],'
 ensure(iptm_semantic_grant_plan([$tcp,$tcp],'FORWARD')['rules']===[$tcp],'equal keeps one');
 foreach(['-A FORWARD -p tcp -j DROP','-A FORWARD -j LOG','-A FORWARD -j CUSTOM','-A FORWARD -m set --match-set x src -j ACCEPT','-A FORWARD -m recent --name test --set -j ACCEPT'] as $barrier)
  ensure(iptm_semantic_grant_plan([$tcp,$barrier,$alltcp],'FORWARD')['rules']===[$tcp,$barrier,$alltcp],'opaque barrier preserved');
-foreach([grant('udp'),grant('tcp','','80'),grant('tcp','','1:65535','10.19.165.3/32'),grant('tcp','','1:65535','10.19.165.2/32','eth1')] as $different)
+foreach([grant('udp'),grant('tcp','','80'),grant('tcp','','1:65535','10.77.0.3/32'),grant('tcp','','1:65535','10.77.0.2/32','eth1')] as $different)
  ensure(iptm_semantic_grant_plan([$tcp,$different],'FORWARD')['rules']===[$tcp,$different],'different protocol, scope or range preserved');
 ensure(iptm_semantic_grant_plan(array_fill(0,513,$tcp),'FORWARD')['limited']===true,'bounded size');
 $guard="-A FORWARD -i wg0 -m conntrack --ctstate NEW -j GUARD\n";
