@@ -52,5 +52,7 @@ jobs:
           php security/test_semantic_grants_7035.php
           php security/test_semantic_compiler_7035.php
           php security/test_genietto_full_audit_7035.php
+      - name: Native IPTM candidate archive compatibility
+        run: timeout 120s python3 -B tools/check_genietto_iptm_candidate.py
       - name: No tracked modifications during QA
         run: git diff --exit-code
