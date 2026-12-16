@@ -16,6 +16,16 @@ Le release IPTM e MailGuard sono **prerelease con collaudi automatici superati**
 
 [Installazione congiunta da zero](docs/INSTALLATION.md) · [Installazione IPTM](#installazione-iptm-da-zero) · [Primo avvio](#prima-configurazione-e-collaudo) · [Guida IPTM](#guida-operativa-iptm) · [MailGuard](#mailguard) · [Genietto AI](#genietto-ai-core) · [Add-on](#componenti-opzionali) · [Aggiornamenti](#aggiornamenti-e-ripristino) · [Sviluppo](#sorgenti-build-e-controlli)
 
+## Candidati Genietto 2.0 in verifica
+
+I sorgenti candidati IPTM **7.1.0** e MailGuard **4.4.12** sono stati materializzati sul ramo di integrazione dagli artefatti QA verificati. Le versioni e i link di download nella tabella precedente restano quelli delle release già pubblicate.
+
+Il motore riutilizza le fotografie NAT/filter e le evidenze consultive ancora valide; l'osservatore riprende dopo il boot soltanto con consenso esplicito, con checkpoint a scadenza. MailGuard riusa le evidenze aggregate della casella senza duplicare i servizi. Le proposte non autorizzano modifiche al firewall o spostamenti IMAP; i controlli, il trial e il rollback rimangono obbligatori.
+
+Sorgenti: `native-manifest.json` (129 componenti), `mailguard/4.4.12/`, `genietto/`. [Collaudo dei candidati](https://github.com/Graycius/IPTM/actions/runs/49887194070) · [Consolidamento esatto dei sorgenti](https://github.com/Graycius/IPTM/actions/runs/49888363020).
+
+Non costituisce una release definitiva: la validazione della revisione materializzata e il collaudo fisico DietPi/Atom N450, DNS, WireGuard, IoT e provider IMAP restano necessari.
+
 ## Architettura
 
 ![Schema dell'architettura IPTM](docs/images/architecture.svg)
