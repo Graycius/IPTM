@@ -233,6 +233,11 @@ case 'cs_autodetect': {
             if (pending() || iptm_health_policy_marker_read() !== null) { flash('Concludi la transazione in corso prima di preparare una nuova policy.','err'); break; }
             $S=S_get();
             $preset=(string)($_POST['preset']??'');
+            if($preset==='genietto-symbolic-clear'){
+                if(!iptm_genietto_cache_clear()){flash('Checkpoint locale non cancellabile.','err');break;}
+                unset($_SESSION['health_policy_preview']['symbolic_persist'],$_SESSION['health_policy_preview']['symbolic_expires']);
+                flash('Checkpoint locale cancellato; nessuna regola modificata.');break;
+            }
             if($preset==='genietto-symbolic-resume'){
                 $plan=$_SESSION['health_policy_preview']??null;$draft=get_draft();
                 $boot=trim((string)@file_get_contents('/proc/sys/kernel/random/boot_id',false,null,0,64));
@@ -246,8 +251,14 @@ case 'cs_autodetect': {
                 if(!empty($pf['errors'])||!hash_equals((string)($plan['candidate_hash']??''),hash('sha256',$pf['txt']))){
                     unset($_SESSION['health_policy_preview']);flash('Bozza non più verificata: ripeti il preflight.','err');break;
                 }
-                $checkpoint=null;$plan['symbolic_compare']=iptm_genietto_symbolic_compare($draft,$pf['txt'],4,60000,$plan['symbolic_checkpoint'],$checkpoint);
-                $plan['symbolic_checkpoint']=$checkpoint;$_SESSION['health_policy_preview']=$plan;
+                $checkpoint=null;$plan['symbolic_compare']=iptm_genietto_symbolic_compare($draft,$pf['txt'],4,60000,$plan['symbolic_checkpoint'],$checkpoint,1000);
+                $plan['symbolic_checkpoint']=$checkpoint;
+                if(!empty($plan['genietto'])&&!empty($plan['symbolic_compare']['different_regions']))$plan['errors'][]='Controesempio FILTER: ottimizzazione equivalente bloccata.';
+                if(!empty($plan['symbolic_persist'])){
+                    $context=iptm_genietto_cache_context($draft,$pf['txt'],$S);
+                    if(!iptm_genietto_cache_save($context,$checkpoint,(int)($plan['symbolic_expires']??0),time())){$plan['symbolic_persist']=false;$plan['warnings'][]='Checkpoint persistente non aggiornato; resta la ripresa in sessione.';}
+                }
+                $_SESSION['health_policy_preview']=$plan;
                 flash('Analisi simbolica aggiornata; nessuna regola applicata.');break;
             }
             $genietto=$preset==='genietto';$geniettoReview=$preset==='genietto-review';
@@ -276,11 +287,19 @@ case 'cs_autodetect': {
             elseif ($preset==='') $selected=iptm_health_policy_selected($_POST['sec_flags']??[]);
             else throw new RuntimeException('Profilo preflight non riconosciuto.');
             $draft=get_draft(); $pf=iptm_health_policy_preview($S,$selected,$draft,$genietto,$geniettoReview);
-            $symbolic=[];$checkpoint=null;$symbolicBoot='';
+            $symbolic=[];$checkpoint=null;$symbolicBoot='';$persist=false;$expires=0;$restored=false;
             if(($genietto||$geniettoReview)&&empty($pf['errors'])){
-                $symbolic=iptm_genietto_symbolic_compare($draft,$pf['txt'],4,30000,null,$checkpoint);
+                $persist=($_POST['symbolic_persist']??null)==='1';$now=time();$expires=$now+86400;
+                $context=iptm_genietto_cache_context($draft,$pf['txt'],$S);
+                $cached=$persist?iptm_genietto_cache_load($context,$now):null;
+                if($cached!==null){$expires=$cached['expires'];$restored=true;}
+                $symbolic=iptm_genietto_symbolic_compare($draft,$pf['txt'],4,30000,$cached['checkpoint']??null,$checkpoint,1000);
+                // An invalid or unusable frontier never replaces fresh analysis.
+                if($restored&&$symbolic['slices']===1){$restored=false;$expires=$now+86400;$symbolic=iptm_genietto_symbolic_compare($draft,$pf['txt'],4,30000,null,$checkpoint,1000);}
                 $symbolicBoot=trim((string)@file_get_contents('/proc/sys/kernel/random/boot_id',false,null,0,64));
                 if($symbolicBoot==='')$checkpoint=null;
+                if($genietto&&!empty($symbolic['different_regions']))$pf['errors'][]='Controesempio FILTER: ottimizzazione equivalente bloccata.';
+                if($persist&&!iptm_genietto_cache_save($context,$checkpoint,$expires,$now)){$persist=false;$pf['warnings'][]='Checkpoint persistente non disponibile; resta la ripresa in sessione.';}
             }
             $_SESSION['health_policy_preview']=[
                 'selected'=>$selected,'settings_hash'=>hash('sha256',serialize($S)),
@@ -288,7 +307,7 @@ case 'cs_autodetect': {
                 'semantic_proofs'=>$genietto?array_intersect_key($available,array_flip($flags)):[],
                 'genietto_review'=>$geniettoReview,'review_rows'=>$geniettoReview?$review['rows']:[],
                 'review_diff'=>$geniettoReview?iptm_genietto_review_diff($draft,$pf['txt']):[],
-                'symbolic_compare'=>$symbolic,'symbolic_checkpoint'=>$checkpoint,'symbolic_boot'=>$symbolicBoot,
+                'symbolic_compare'=>$symbolic,'symbolic_checkpoint'=>$checkpoint,'symbolic_boot'=>$symbolicBoot,'symbolic_persist'=>$persist,'symbolic_expires'=>$expires,'symbolic_restored'=>$restored,
                 'errors'=>$pf['errors'],
                 'warnings'=>array_slice($pf['warnings'],0,25),'changed'=>$pf['changed'],'ts'=>time()];
             flash(empty($pf['errors'])?'Preflight sicurezza superato: proposta pronta per una prova temporanea.':'Preflight bloccato: nessuna modifica al sistema.',empty($pf['errors'])?'ok':'err');

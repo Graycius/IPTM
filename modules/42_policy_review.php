@@ -687,7 +687,7 @@ function iptm_genietto_semantic_ui(string $draft,array $S,?array $plans=null):st
         foreach($plan['proofs'] as $p)$out.='<p>Rimuovere <code>'.h($p['removed']).'</code><br>Coperta da <code>'.h($p['covered_by']).'</code></p>';
         $out.='<p><b>Motivazione:</b> ogni predicato rimosso è incluso in una regola ACCEPT conservata nello stesso blocco, senza attraversare altre azioni. <b>Risultato atteso:</b> '.count($plan['proofs']).' regole in meno; nessuna variazione prevista dei verdetti, contatori redistribuiti. Il risparmio CPU non è garantito.</p></details>';
     }
-    return $out.'<p>La verifica non applica regole. Il trial e la conferma sono passaggi separati.</p><button class="g" type="submit">Prepara bozza verificata</button></form></section>';
+    return $out.iptm_genietto_cache_optin_ui().'<p>La verifica non applica regole. Il trial e la conferma sono passaggi separati.</p><button class="g" type="submit">Prepara bozza verificata</button></form></section>';
 }
 
 /** Proof-based plans for compiler-owned, contiguous, side-effect-free rules.
@@ -819,6 +819,18 @@ function iptm_genietto_simulation_evidence(array $sim,?string $live,?string $dra
     if(!is_array($id)||($id['schema']??null)!==1||($id['family']??null)!==$family||$boot===''||($id['boot']??null)!==$boot||!is_int($stamp)||$stamp>$now||$now-$stamp>300)return ['state'=>'stale_or_unavailable'];
     $l=iptm_genietto_simulation_digest($live);$d=iptm_genietto_simulation_digest($draft);
     if($l===null||$d===null||($id['live']??null)!==$l||($id['draft']??null)!==$d)return ['state'=>'stale_or_unavailable'];
+    if(($sim['mode']??null)==='ct-existing-forward'){
+        $rows=[];
+        foreach(['original','reply'] as $direction){
+            $a=$sim['stateful']['live'][$direction]??[];$b=$sim['stateful']['draft'][$direction]??[];
+            $x=$a['filter']['verdict']??null;$y=$b['filter']['verdict']??null;
+            foreach([[$a,$x],[$b,$y]] as [$row,$verdict])if(!in_array($verdict,['accept','drop','reject'],true)||($row['route']['status']??null)!=='sampled'||($row['route']['chain']??null)!=='FORWARD'||($verdict==='accept'&&($row['post']['verdict']??null)!=='observed-binding'))return ['state'=>'unknown'];
+            $path=static fn($r)=>array_intersect_key((array)($r['route']??[]),array_flip(['out','mark','tos']));
+            if(($a['translated_dst']??null)!==($b['translated_dst']??null)||($a['translated_port']??null)!==($b['translated_port']??null)||($a['post_src']??null)!==($b['post_src']??null)||($a['post_sport']??null)!==($b['post_sport']??null))return ['state'=>'unknown'];
+            $rows[$direction]=['before'=>$x,'after'=>$y,'path_changed'=>$path($a)!==$path($b)];
+        }
+        return ['state'=>'stateful_sampled','directions'=>$rows];
+    }
     $route=$sim['routing']??[];if(($route['advisory_only']??null)!==true||($route['mode']??null)!=='auto-ingress')return ['state'=>'manual_only'];
     $a=$sim['live']['filter']['verdict']??null;$b=$sim['draft']['filter']['verdict']??null;
     if(!in_array($a,['accept','drop','reject'],true)||!in_array($b,['accept','drop','reject'],true)||($route['paths']['live']['status']??null)!=='sampled'||($route['paths']['draft']['status']??null)!=='sampled')return ['state'=>'unknown'];
@@ -901,6 +913,10 @@ function iptm_genietto_full_audit(string $draft,array $S,?string $kernel=null,?s
         if($sim['before']!==$sim['after'])$add('Percorsi','alto','Differenza di verdetto IPv'.$family,'Campione AUTO associato alle due fotografie: '.$sim['before'].' → '.$sim['after'],'Ripetere la simulazione e verificare il servizio interessato prima del trial','Confermare le autorizzazioni desiderate','Mark iniziale ipotetico; IPSet, conntrack, routing e servizi possono cambiare','advisor');
         if($sim['path_changed']||$sim['translation_changed'])$add('Percorsi','medio','Percorso o traduzione differente IPv'.$family,'Campione AUTO: '.($sim['path_changed']?'hook/interfaccia/mark/TOS differente; ':'').($sim['translation_changed']?'traduzione differente':''),'Verificare route, policy routing, NAT e percorso di ritorno','Percorso coerente con la topologia','Lookup non atomico, non certifica raggiungibilità','advisor');
     }
+    if($sim['state']==='stateful_sampled')foreach($sim['directions'] as $direction=>$row){
+        $label=$direction==='original'?'originale':'risposta';
+        if($row['before']!==$row['after']||$row['path_changed'])$add('Percorsi','alto','Differenza connessione esistente IPv'.$family.' · '.$label,'Binding Conntrack osservato; verdetto '.$row['before'].' → '.$row['after'].($row['path_changed']?' · ipotesi percorso diversa':''),'Verificare entrambi i versi e ripetere il confronto su una connessione nuova prima del trial','Conservare i percorsi essenziali e distinguere binding esistenti da nuove traduzioni','Campione non atomico, mark iniziale ipotetico; binding può scadere, non prova consegna','advisor');
+    }
     return ['simulation_state'=>$sim['state'],'groups'=>$groups,'coverage'=>$coverage,'omitted'=>$omitted,'performance_available'=>($performance['ok']??false)===true,'observer_status'=>(string)($observer['status']??'non disponibile'),'draft_hash'=>hash('sha256',$draft)];
 }
 function iptm_genietto_rule_excerpt(string $rule):string{
@@ -931,7 +947,7 @@ function iptm_genietto_full_audit_ui(string $draft,array $S):string{
     $out.='<section class="card"><h3>Altri riscontri e verifiche</h3><p>Questi risultati aiutano a decidere, ma non costituiscono modifiche autorizzate.</p><details><summary>Copertura effettiva e limiti</summary>';
     foreach($r['coverage'] as $source=>$c)$out.='<p><b>'.h($source).'</b>: '.(empty($c['available'])?'non disponibile / non verificato':h(implode(', ',array_map(fn($k,$v)=>$k.': '.$v,array_keys($c['tables']),$c['tables']))).' · modellate '.(int)$c['modeled'].'/'.(int)$c['seen'].' · non modellate '.(int)$c['skipped'].' · IPSet simbolici '.(int)$c['symbolic'].(!empty($c['limited'])?' · limite semantico raggiunto':'').(!empty($c['nat_limited'])?' · limite NAT raggiunto':'')).'</p>';
     $out.='<p>Prestazioni: '.($r['performance_available']?($kernel!==null?'audit kernel':'audit bozza'):'non verificate').' · osservazione: '.h($r['observer_status']).'. I limiti di analisi non equivalgono a esito positivo.</p>';
-    $simulationLabels=['sampled'=>'campione AUTO recente, stesse fotografie (routing/IPSet possono essere cambiati)','unknown'=>'campione non determinabile','manual_only'=>'tupla manuale, non correlata automaticamente','stale_or_unavailable'=>'assente, scaduto, riavvio o fotografie diverse'];
+    $simulationLabels=['sampled'=>'campione AUTO recente, stesse fotografie (routing/IPSet possono essere cambiati)','stateful_sampled'=>'binding Conntrack osservato e confronto consultivo recente dei due versi (può essere scaduto)','unknown'=>'campione non determinabile','manual_only'=>'tupla manuale, non correlata automaticamente','stale_or_unavailable'=>'assente, scaduto, riavvio o fotografie diverse'];
     $out.='<p>Simulazione: '.h($simulationLabels[$r['simulation_state']]??'non verificata').'. Non costituisce autorizzazione al trial.</p></details>';
     if($r['omitted'])$out.='<p class="msg warn">Ulteriori segnalazioni oltre il limite di visualizzazione: '.(int)$r['omitted'].'. Non considerate risolte.</p>';
     foreach($r['groups'] as $group=>$items){
@@ -1033,7 +1049,7 @@ function iptm_genietto_review_ui(string $draft,array $S):string{
         foreach($choices as $id=>$r)$out.='<article><p><label><input type="checkbox" name="review_groups[]" value="'.h($id).'"> <b>'.h($r['label']).'</b></label></p><details><summary>Motivazione, risultato atteso e rischi</summary><p>'.h($r['why']).'<br><b>Risultato atteso:</b> '.h($r['expected']).'<br><b>Vincoli:</b> '.h($r['risk']).'<br>Opzioni: '.h(implode(', ',$r['flags'])).'</p></details></article>';
         $out.='</fieldset>';
     }
-    return $out.'<button class="g" type="submit">Verifica le modifiche selezionate</button></form></section>';
+    return $out.iptm_genietto_cache_optin_ui().'<button class="g" type="submit">Verifica le modifiche selezionate</button></form></section>';
 }
 function iptm_genietto_review_diff_ui(array $diff):string{
     if(empty($diff['available']))return '<p>Diff non disponibile: preflight bloccato.</p>';
@@ -1173,10 +1189,10 @@ function iptm_symbolic_witness(array $cube):array{
  * never for real traffic, non-filter tables, side effects or services.
  * The result is deliberately small; budget cannot authorize a change.
  */
-function iptm_genietto_symbolic_compare(string $before,string $after,int $family=4,int $maxWork=30000,?array $resume=null,?array &$checkpoint=null):array{
-    $checkpoint=null;
+function iptm_genietto_symbolic_compare(string $before,string $after,int $family=4,int $maxWork=30000,?array $resume=null,?array &$checkpoint=null,int $maxMillis=0):array{
+    $checkpoint=null;$started=hrtime(true);
     $out=['scope'=>'filter-symbolic','family'=>$family,'complete'=>false,'equal_regions'=>0,'different_regions'=>0,'unknown_regions'=>0,'pending_regions'=>0,'witnesses'=>[],'work'=>0,'total_work'=>0,'slices'=>1,'resumable'=>false,'reason'=>''];
-    if(!in_array($family,[4,6],true)||$maxWork<100||$maxWork>100000){$out['reason']='parametri non validi';return $out;}
+    if(!in_array($family,[4,6],true)||$maxWork<100||$maxWork>100000||$maxMillis<0||$maxMillis>5000){$out['reason']='parametri non validi';return $out;}
     $budget=$maxWork;$size=$family===6?16:4;$zero=str_repeat("\0",$size);
     // Enumerate protocol and flag equivalence classes lazily (split at match
     // boundaries), using only one representative for unspecified interfaces.
@@ -1223,6 +1239,7 @@ function iptm_genietto_symbolic_compare(string $before,string $after,int $family
             foreach(['equal_regions','different_regions','unknown_regions','witnesses'] as $k)$out[$k]=$saved[$k];
         }
         while($work&&$budget>0){
+            if($maxMillis>0&&hrtime(true)-$started>=$maxMillis*1000000){$out['reason']='budget temporale raggiunto tra regioni';break;}
             if(count($work)>128){$out['reason']='limite regioni pendenti';break;}
             [$hook,$c]=array_pop($work);
             $x=iptm_symbolic_cube_verdict($left,$hook,$c,$budget);
@@ -1249,7 +1266,7 @@ function iptm_genietto_symbolic_compare(string $before,string $after,int $family
             if(strlen(serialize($candidate))<=262144){$checkpoint=$candidate;$out['resumable']=true;}
         }
     }catch(Throwable $e){$out['reason']='regole non indicizzabili o budget di preparazione esaurito';}
-    $out['work']=min($maxWork,max(0,$maxWork-$budget));if($out['total_work']===0)$out['total_work']=$out['work'];$out['witnesses']=array_values($out['witnesses']);
+    $out['work']=min($maxWork,max(0,$maxWork-$budget));if($out['total_work']===0)$out['total_work']=$out['work'];$out['witnesses']=array_values($out['witnesses']);$out['elapsed_ms']=(int)round((hrtime(true)-$started)/1000000);
     return $out;
 }
 function iptm_genietto_symbolic_ui(array $r):string{
@@ -1257,7 +1274,7 @@ function iptm_genietto_symbolic_ui(array $r):string{
     $out='<details><summary>Confronto simbolico FILTER · '.(int)$r['different_regions'].' regioni con verdetto diverso</summary>';
     $out.='<p>Modello astratto con header di trasporto presente: non certifica routing, NAT, conntrack reale, IPS, effetti collaterali o raggiungibilità. Nessun risultato autorizza il trial.</p>';
     $out.='<p>Regioni uguali: '.(int)$r['equal_regions'].' · diverse: '.(int)$r['different_regions'].' · indeterminate: '.(int)$r['unknown_regions'].' · pendenti: '.(int)$r['pending_regions'].' · '.h($r['reason']).'.</p>';
-    $out.='<p>Passate: '.(int)($r['slices']??1).' · lavoro cumulativo: '.(int)($r['total_work']??0).' operazioni contabilizzate.</p>';
+    $out.='<p>Passate: '.(int)($r['slices']??1).' · lavoro cumulativo: '.(int)($r['total_work']??0).' operazioni contabilizzate · ultimo passaggio '.(int)($r['elapsed_ms']??0).' ms.</p>';
     if(!empty($r['other_tables_changed']))$out.='<p class="msg warn">Altre tabelle modificate: il confronto FILTER non copre tali effetti.</p>';
     foreach((array)$r['witnesses'] as $w)$out.='<p><b>Controesempio ipotetico '.h($w['hook']).': '.h($w['before']).' → '.h($w['after']).'</b><br>'.h(json_encode($w['tuple'],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE)).'</p>';
     return $out.'</details>';
@@ -1461,7 +1478,7 @@ function iptm_genietto_system_model(array $S,array $audit,array $observer,array 
     };
     $nodes=[
         'filter'=>['label'=>'Firewall IPv4/IPv6','configured'=>'unknown','evidence'=>(!empty($audit['coverage']['IPv4 kernel']['available'])||!empty($audit['coverage']['IPv6']['available']))?'snapshot':'unknown'],
-        'routing'=>['label'=>'Routing e NAT','configured'=>$configured('nat_masq'),'evidence'=>($audit['simulation_state']??'')==='sampled'?'sampled':'unknown'],
+        'routing'=>['label'=>'Routing e NAT','configured'=>$configured('nat_masq'),'evidence'=>in_array($audit['simulation_state']??'',['sampled','stateful_sampled'],true)?'sampled':'unknown'],
         'vpn'=>['label'=>'WireGuard','configured'=>$configured('wg_on'),'evidence'=>$observed('firewall','vpn')],
         'dns'=>['label'=>'DNS e resolver (flag redirect)','configured'=>$configured('dns_redirect'),'evidence'=>$observed('flow','dns')],
         'iot'=>['label'=>'IoT e discovery','configured'=>is_array($S['iot_policies']??null)?($S['iot_policies']?'enabled':'disabled'):'unknown','evidence'=>$observed('isolated','iot')],
@@ -1489,4 +1506,92 @@ function iptm_genietto_system_ui(array $model):string{
     foreach($model['metrics'] as $m)$out.='<p>'.h($m['label']).': '.h((string)$m['value']).'</p>';
     if(!$model['metrics'])$out.='<p>Nessuna misura disponibile.</p>';
     return $out.'</details></details>';
+}
+
+/** Optional single-slot advisory cache. Only authenticated POST handlers may
+ * call these routines, under the existing request transaction lock. No
+ * settings, raw rules, session, trial token or authorization is persisted.
+ * Symbolic FILTER results are independent of boot; dynamic observations are
+ * not. A fresh preflight is required even if a cached frontier matches. */
+function iptm_genietto_cache_owner():?string{
+    $u=$_SESSION['u']??null;$stamp=$_SESSION['identity_stamp']??null;
+    if(($_SESSION['role']??null)!=='admin'||!is_string($u)||$u===''||strlen($u)>128||!is_string($stamp)||!preg_match('/^[a-f0-9]{64}$/D',$stamp))return null;
+    return hash('sha256',$u."\n".$stamp);
+}
+function iptm_genietto_cache_context(string $before,string $after,array $settings,int $family=4):string{
+    // Bind to the exact engine bytes as well as policy and setting revisions.
+    return hash('sha256',json_encode([1,hash_file('sha256',__FILE__),$family,hash('sha256',$before),hash('sha256',$after),hash('sha256',serialize($settings))],JSON_THROW_ON_ERROR));
+}
+function iptm_genietto_cache_read_private(string $name,int $limit):?string{
+    if(!in_array($name,['genietto-symbolic.key','genietto-symbolic.json'],true))throw new RuntimeException('Invalid cache name');
+    $dir=@lstat(DATA_DIR);$path=DATA_DIR.'/'.$name;
+    if(!is_array($dir)||($dir['mode']&0170000)!==0040000||($dir['mode']&0077)!==0)throw new RuntimeException('Cache directory not private');
+    clearstatcache(true,$path);$st=@lstat($path);
+    if($st!==false&&(($st['mode']&0170000)!==0100000||($st['mode']&0077)!==0||$st['uid']!==$dir['uid']||$st['nlink']!==1))throw new RuntimeException('Cache not private');
+    return iptm_read_local_state($path,$limit);
+}
+function iptm_genietto_cache_key(bool $create):?string{
+    $raw=iptm_genietto_cache_read_private('genietto-symbolic.key',64);
+    if($raw===null&&$create){
+        $raw=bin2hex(random_bytes(32));
+        if(!atomic_data_write(DATA_DIR.'/genietto-symbolic.key',$raw,0600))return null;
+    }
+    return is_string($raw)&&preg_match('/^[a-f0-9]{64}$/D',$raw)?hex2bin($raw):null;
+}
+/** Convert binary address representatives to hex for JSON storage. No PHP
+ * unserialize and no restoration of arbitrary objects or commands. */
+function iptm_genietto_cache_codec(array $cp,bool $encode):array{
+    if(!is_array($cp['work']??null)||!$cp['work']||count($cp['work'])>128||!is_array($cp['result']??null))throw new RuntimeException('Invalid checkpoint');
+    foreach($cp['work'] as &$item){
+        if(!is_array($item)||!is_array($item[1]??null))throw new RuntimeException('Invalid region');
+        foreach(['-s','-d'] as $axis){
+            if(!is_array($item[1][$axis]??null)||!$item[1][$axis]||count($item[1][$axis])>512)throw new RuntimeException('Invalid address axis');
+            foreach($item[1][$axis] as &$v){
+                if(!is_string($v))throw new RuntimeException('Invalid address atom');
+                if($encode){if(!in_array(strlen($v),[4,16],true))throw new RuntimeException('Invalid address size');$v=bin2hex($v);}
+                else{if(!preg_match('/^(?:[a-f0-9]{8}|[a-f0-9]{32})$/D',$v))throw new RuntimeException('Invalid encoded atom');$v=hex2bin($v);}
+            }unset($v);
+        }
+    }unset($item);
+    return $cp;
+}
+function iptm_genietto_cache_load(string $context,int $now):?array{
+    try{
+        $owner=iptm_genietto_cache_owner();if($owner===null)return null;
+        $raw=iptm_genietto_cache_read_private('genietto-symbolic.json',524288);if($raw===null)return null;
+        $env=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
+        if(!is_array($env)||($env['schema']??null)!==1||($env['owner']??null)!==$owner||($env['context']??null)!==$context||!is_int($env['expires']??null)||$env['expires']<=$now||$env['expires']>$now+86400||!is_string($env['payload']??null)||!is_string($env['mac']??null))return null;
+        $mac=$env['mac'];unset($env['mac']);$key=iptm_genietto_cache_key(false);
+        if($key===null||!hash_equals(hash_hmac('sha256',json_encode($env,JSON_THROW_ON_ERROR),$key),$mac))return null;
+        $cp=json_decode($env['payload'],true,32,JSON_THROW_ON_ERROR);
+        if(!is_array($cp))return null;
+        $cp=iptm_genietto_cache_codec($cp,false);
+        if(strlen(serialize($cp))>262144)return null;
+        return ['checkpoint'=>$cp,'expires'=>$env['expires']];
+    }catch(Throwable $e){return null;}
+}
+function iptm_genietto_cache_clear():bool{
+    // An explicit admin operation clears the one gateway-wide slot. A
+    // tombstone is atomically replaced, never follows or removes a symlink.
+    if(iptm_genietto_cache_owner()===null)return false;
+    try{iptm_genietto_cache_read_private('genietto-symbolic.json',524288);return atomic_data_write(DATA_DIR.'/genietto-symbolic.json','{"schema":0}',0600);}
+    catch(Throwable $e){return false;}
+}
+function iptm_genietto_cache_save(string $context,?array $cp,int $expires,int $now):bool{
+    try{
+        $owner=iptm_genietto_cache_owner();if($owner===null||$expires<=$now||$expires>$now+86400)return false;
+        if($cp===null){
+            // Do not erase another administrator's or another job's slot.
+            return iptm_genietto_cache_load($context,$now)===null||iptm_genietto_cache_clear();
+        }
+        if(strlen(serialize($cp))>262144)return false;
+        iptm_genietto_cache_read_private('genietto-symbolic.json',524288);
+        $env=['schema'=>1,'owner'=>$owner,'context'=>$context,'expires'=>$expires,'payload'=>json_encode(iptm_genietto_cache_codec($cp,true),JSON_THROW_ON_ERROR)];
+        $key=iptm_genietto_cache_key(true);if($key===null)return false;
+        $env['mac']=hash_hmac('sha256',json_encode($env,JSON_THROW_ON_ERROR),$key);
+        $raw=json_encode($env,JSON_THROW_ON_ERROR);return strlen($raw)<=524288&&atomic_data_write(DATA_DIR.'/genietto-symbolic.json',$raw,0600);
+    }catch(Throwable $e){return false;}
+}
+function iptm_genietto_cache_optin_ui():string{
+    return '<p><label><input type="checkbox" name="symbolic_persist" value="1"> Conserva il checkpoint FILTER incompleto sul disco (riuso entro 24 ore dopo nuovo preflight identico, anche dopo riavvio).</label> Un solo slot locale protetto; può contenere indirizzi della bozza fino a cancellazione o sostituzione. Nessun ripristino automatico della prova.</p>';
 }

@@ -276,6 +276,7 @@ function pg_health_policy(): void {
         echo '<div class=ops><button class=g>1. Verifica bozza, compatibilità e rischio</button></div></form>';
         if($guided)echo '</details>';
     } else echo '<p class=mut>La modifica della policy richiede un account amministratore.</p>';
+    if(!$ro&&$marker===null)echo '<form method="post">'.fh('p=health').'<input type="hidden" name="action" value="health_policy_preview"><input type="hidden" name="preset" value="genietto-symbolic-clear"><button class="s" type="submit">Cancella checkpoint Genietto locale (slot condiviso)</button></form>';
     if (is_array($preview) && $marker===null) {
         echo '<div class="card" data-iptm-layout="ui-c53ea1da23"><h3>Risultato preflight della proposta</h3>';
         if(($preview['genietto']??false)===true){
@@ -291,6 +292,8 @@ function pg_health_policy(): void {
             echo iptm_genietto_review_diff_ui((array)($preview['review_diff']??[]));
         }
         if(($preview['genietto']??false)||($preview['genietto_review']??false))echo iptm_genietto_symbolic_ui((array)($preview['symbolic_compare']??[]));
+        if(!empty($preview['symbolic_restored']))echo '<p>Frontiera FILTER consultiva ripresa da disco dopo un nuovo preflight; nessuna autorizzazione ripristinata.</p>';
+        if(!empty($preview['symbolic_persist'])&&is_array($preview['symbolic_checkpoint']??null))echo '<p>Checkpoint locale attivo; riutilizzabile per non oltre 24 ore dalla prima passata con la stessa bozza e impostazioni. Nessun riavvio automatico.</p>';
         if(!$ro&&empty($preview['errors'])&&is_array($preview['symbolic_checkpoint']??null))echo '<form method="post">'.fh('p=health').'<input type="hidden" name="action" value="health_policy_preview"><input type="hidden" name="preset" value="genietto-symbolic-resume"><button class="s" type="submit">Continua analisi simbolica (stessa fotografia)</button></form>';
         foreach ((array)($preview['errors']??[]) as $e) echo '<p class="msg err">'.h($e).'</p>';
         foreach (array_slice((array)($preview['warnings']??[]),0,12) as $e) echo '<p class="mut">⚠ '.h($e).'</p>';

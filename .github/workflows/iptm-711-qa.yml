@@ -36,13 +36,13 @@ jobs:
       - name: Routing metadata IPv6 and audit regressions
         run: |
           set -euo pipefail
-          for test in routing metadata ipv6 audit_evidence; do
+          for test in routing metadata ipv6 audit_evidence stateful; do
             python3 -B "tests/test_genietto_$test.py"
           done
           python3 -B security/test_genietto_revision.py
           python3 -B security/test_genietto_planner_v2.py
           python3 -B security/test_genietto_runtime_adapters.py --package mailguard/4.4.12/MailGuard_Rspamd_4.4.12_UPDATE_SSH.zip
-          for test in semantic_grants_7035 semantic_compiler_7035 genietto_full_audit_7035 genietto_simple_7035 genietto_symbolic_global genietto_problem_plan; do
+          for test in semantic_grants_7035 semantic_compiler_7035 genietto_full_audit_7035 genietto_simple_7035 genietto_symbolic_global genietto_problem_plan genietto_persistent genietto_stateful_audit; do
             php "security/test_$test.php"
           done
       - name: Authenticated IPv4 and IPv6 HTTP contracts
@@ -51,6 +51,7 @@ jobs:
           sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_routing_http.py
           sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_ipv6_http.py
           sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_manual_http.py
+          sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_stateful_http.py
       - name: Real Chromium desktop and mobile
         run: |
           sudo -n env PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/iptm-chromium" IPTM_TEST_BROWSER_OUT="$RUNNER_TEMP/iptm-browser" "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_routing_browser.py

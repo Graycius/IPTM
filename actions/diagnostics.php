@@ -122,6 +122,10 @@ if($a==='advisor_manage'){
             foreach(['chain','src','dst','proto','port','sport','in','out'] as $k)if(!is_string($_POST[$k]??null)||strlen($_POST[$k])>(in_array($k,['src','dst'],true)?45:15))throw new InvalidArgumentException('Tupla non valida.');
             if(!is_string($_POST['mac']??null)||strlen($_POST['mac'])>17||!ctype_digit($_POST['port'])||($_POST['sport']!==''&&!ctype_digit($_POST['sport'])))throw new InvalidArgumentException('Porta non valida.');
             $payload=['chain'=>$_POST['chain'],'src'=>$_POST['src'],'dst'=>$_POST['dst'],'proto'=>$_POST['proto'],'port'=>(int)$_POST['port'],'sport'=>$_POST['sport']===''?null:(int)$_POST['sport'],'mac'=>$_POST['mac'],'in'=>$_POST['in'],'out'=>$_POST['out'],'confirm'=>true];
+            if($_POST['chain']==='CT_EXISTING'){
+                if(!is_string($_POST['reply_in']??null)||!preg_match('/^[A-Za-z0-9_.:-]{1,15}$/D',$_POST['reply_in']))throw new InvalidArgumentException('Ingresso di risposta non valido.');
+                $payload['reply_in']=$_POST['reply_in'];
+            }
         }elseif($op==='start'){
             if(($_POST['confirm']??null)!=='1'||!is_string($_POST['hours']??null)||!ctype_digit($_POST['hours'])||!is_array($_POST['areas']??null))throw new InvalidArgumentException('Conferma, durata o ambiti mancanti.');
             foreach(['resume_after_boot','auto_memory','protect_resources'] as $k)if(array_key_exists($k,$_POST)&&$_POST[$k]!=='1')throw new InvalidArgumentException('Opzione osservazione non valida.');

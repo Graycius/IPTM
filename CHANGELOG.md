@@ -1,3 +1,10 @@
+# IPTM 7.1.1 — persistenza consultiva Genietto (QA)
+
+- Checkpoint FILTER facoltativo su disco, autenticato e legato al codice, account, impostazioni e policy; riuso dopo nuovo preflight identico anche dopo riavvio, scadenza fissa 24 ore. Slot unico cancellabile. Non conserva autorizzazioni al trial.
+- Budget temporale cooperativo tra regioni e misurazione del tempo per passata; il budget di operazioni resta attivo. Un controesempio FILTER blocca le ottimizzazioni dichiarate equivalenti.
+- Confronto consultivo di una connessione esistente TCP ESTABLISHED / UDP ASSURED in zona zero, IPv4/IPv6, entrambi i versi FORWARD: riuso binding DNAT/SNAT e lookup corrente con mark/TOS ipotetici, non inferisce nuove traduzioni.
+- Nessun nuovo demone; non è una simulazione stateful completa né un benchmark del gateway.
+
 # IPTM 7.1.1 — estensione Genietto, candidato QA
 
 - Piano ragionato per problema: riscontri, proposte native, singole opzioni e gruppi, dipendenza anti-lockout e verifica dei servizi.
