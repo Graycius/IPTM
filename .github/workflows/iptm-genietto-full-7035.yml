@@ -1,8 +1,14 @@
-name: IPTM 7.0.35 unified Genietto audit candidate
+name: IPTM 7.0.35 final materialized candidate validation
 on:
   push:
     branches: [release/iptm-7.0.35-semantic-draft]
     paths:
+      - 'modules/**'
+      - 'actions/**'
+      - 'extensions/**'
+      - 'runtime/**'
+      - 'native-manifest.json'
+      - 'installer/**'
       - 'security/genietto_*_7035.php'
       - 'security/prepare_full_audit_7035.py'
       - 'security/test_genietto_full_audit_7035.php'
@@ -10,7 +16,7 @@ on:
       - '.github/workflows/iptm-genietto-full-7035.yml'
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: iptm-genietto-full-7035
   cancel-in-progress: true
@@ -24,10 +30,19 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 0
-      - name: Verify previously tested application tree and materialize unified audit
+          persist-credentials: false
+      - name: Verify materialized candidate manifest without changing sources
         run: |
-          git diff --exit-code 3694caec142a22490359a975e4f8f32f3c615e07 HEAD -- native-manifest.json modules actions extensions runtime assets loader installer genietto
-          python3 -B security/prepare_full_audit_7035.py
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          m=json.loads(Path('native-manifest.json').read_bytes())
+          assert m['version']=='7.0.35' and len(m['sha256'])==129
+          for name, digest in m['sha256'].items():
+              assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==digest, name
+          print('All 129 native manifest entries verified')
+          PY
       - name: Semantic optimization invariants and no new advisor apply entry point
         run: |
           php -l modules/42_policy_review.php
@@ -100,17 +115,14 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           /tmp/iptm-qa/bin/python -B tools/test_iptm_7035_full_audit_browser.py /tmp/axe/package/axe.min.js
           cp /tmp/iptm7035-browser/IPTM_SEMANTIC_UI_7035.json /tmp/iptm7035/
+      - name: Confirm no tracked sources were changed by validation
+        run: |
+          git diff --exit-code
+          git rev-parse HEAD > /tmp/iptm7035/VALIDATED_COMMIT.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: IPTM-7.0.35-unified-audit-tested
+          name: IPTM-7.0.35-final-candidate-tested
           path: |
             /tmp/iptm7035/*
             /tmp/iptm7035-browser/*.png
           if-no-files-found: error
-      - name: Commit tested native sources only
-        if: github.ref == 'refs/heads/release/iptm-7.0.35-semantic-draft'
-        run: |
-          set -euo pipefail
-          git add -u
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Materialize tested unified Genietto audit and grouped proposals'
-          git push origin HEAD:refs/heads/release/iptm-7.0.35-semantic-draft
