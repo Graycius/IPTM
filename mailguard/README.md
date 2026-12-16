@@ -6,11 +6,11 @@
 
 ## Installazione e aggiornamento
 
-Sono disponibili due pacchetti distinti: [setup autonomo per host pulito Debian 13 / DietPi amd64](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.9-setup1), verificato in container systemd reale ([guida passo passo](setup-4.4.9/README.md) · [installazione da zero nel manuale principale](../README.md#installazione-e-prerequisiti)), e aggiornamento cumulativo per base ufficiale 4.0.1–4.4.9 già funzionante. Il setup installa direttamente la 4.4.9, da cui è possibile aggiornare alla 4.4.10. Il setup rifiuta installazioni MailGuard/Rspamd esistenti. Non usare il pacchetto di aggiornamento su host vuoto. 
+Sono disponibili due pacchetti distinti: [setup autonomo per host pulito Debian 13 / DietPi amd64](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.10-setup1), verificato in container systemd reale ([guida passo passo](setup-4.4.10/README.md) · [installazione da zero nel manuale principale](../README.md#installazione-e-prerequisiti)), e aggiornamento cumulativo per base ufficiale 4.0.1–4.4.9 già funzionante. Il setup installa direttamente la 4.4.10, senza versioni intermedie. Il setup rifiuta installazioni MailGuard/Rspamd esistenti. Non usare il pacchetto di aggiornamento su host vuoto. 
 
 ### Prima installazione
 
-[Scarica il setup autonomo 4.4.9](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.9-setup1/MailGuard_Rspamd_4.4.9_SETUP_COMPLETO.zip) · [Guida congiunta](../docs/INSTALLATION.md). Su Debian 13/DietPi Trixie amd64, scaricare ed estrarre in una directory nuova, verificare e installare con IP e ACL reali:
+[Scarica il setup autonomo 4.4.10](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.10-setup1/MailGuard_Rspamd_4.4.10_SETUP_COMPLETO.zip) · [Guida congiunta](../docs/INSTALLATION.md). Su Debian 13/DietPi Trixie amd64, scaricare ed estrarre in una directory nuova, verificare e installare con IP e ACL reali:
 
 ~~~bash
 bash INSTALLA.sh --verify-only
@@ -19,7 +19,7 @@ sudo mailguardctl password
 sudo mailguardctl status
 ~~~
 
-Aprire `http://192.168.1.1:8443`. Aggiungere le caselle con il wizard; iniziare in simulazione. La verifica del setup comprende Rspamd, Redis, proxy, backup e riavvio in container Debian 13; [evidenza CI](https://github.com/Graycius/IPTM/actions/runs/49770575642). Non esporre HTTP sulla WAN.
+Aprire `http://192.168.1.1:8443`. Aggiungere le caselle con il wizard; iniziare in simulazione. La verifica del setup comprende Rspamd, Redis, proxy, backup e riavvio in container Debian 13; [evidenza CI](https://github.com/Graycius/IPTM/actions/runs/49787776197). Non esporre HTTP sulla WAN.
 
 ### Aggiornamento di una installazione esistente
 
