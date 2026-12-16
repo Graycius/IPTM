@@ -61,7 +61,7 @@ if($a==='advisor_manage'){
     $uploadJson=is_string($_POST['advisor_op']??null)&&in_array($_POST['advisor_op'],['upload-begin','upload-chunk','upload-finish','upload-cancel'],true)&&($_POST['advisor_json']??null)==='1';
     try{
         if(($_SESSION['role']??'viewer')!=='admin')throw new InvalidArgumentException('Accesso riservato.');
-        $op=$_POST['advisor_op']??'';if(!is_string($op)||!in_array($op,['start','resume','stop','clear','configure','infer','test','key-save','key-remove','local-start','local-stop','local-install-bundled','local-remove-model','infer-stop','config-backup','config-restore','simulate','download-start','download-stop','download-custom','local-prepare','custom-key','upload-begin','upload-chunk','upload-finish','upload-cancel'],true))throw new InvalidArgumentException('Operazione non valida.');
+        $op=$_POST['advisor_op']??'';if(!is_string($op)||!in_array($op,['start','resume','stop','clear','native-memory','configure','infer','test','key-save','key-remove','local-start','local-stop','local-install-bundled','local-remove-model','infer-stop','config-backup','config-restore','simulate','download-start','download-stop','download-custom','local-prepare','custom-key','upload-begin','upload-chunk','upload-finish','upload-cancel'],true))throw new InvalidArgumentException('Operazione non valida.');
         if(in_array($op,['configure','key-save','key-remove','custom-key','test','config-backup','config-restore'],true))$back='p=advisor#advisor-config';
         elseif(in_array($op,['local-start','local-stop','local-install-bundled','local-remove-model','local-prepare','download-start','download-custom','download-stop','upload-cancel'],true))$back='p=advisor#advisor-models';
         $payload=[];
@@ -101,6 +101,22 @@ if($a==='advisor_manage'){
         }elseif(in_array($op,['local-stop','local-install-bundled','infer-stop','config-backup','config-restore','download-stop'],true)){
             if(($_POST['confirm']??null)!=='1')throw new InvalidArgumentException('Conferma richiesta.');
             $payload=['confirm'=>true];
+        }elseif($op==='native-memory'){
+            $action=$_POST['memory_action']??'';
+            if(!is_string($action)||!in_array($action,['save','feedback','reset'],true))throw new InvalidArgumentException('Azione memoria non valida.');
+            if($action==='reset'){
+                if(($_POST['confirm']??null)!=='1')throw new InvalidArgumentException('Conferma richiesta.');
+                $payload=['action'=>'reset','confirm'=>true];
+            }else{
+                $token=$_POST['memory_token']??'';
+                if(!is_string($token)||!preg_match('/^[a-f0-9]{64}$/D',$token))throw new InvalidArgumentException('Rapporto non valido.');
+                $payload=['action'=>$action,'token'=>$token];
+                if($action==='feedback'){
+                    $signal=$_POST['memory_signal']??'';$rating=$_POST['memory_rating']??'';
+                    if(!is_string($signal)||!in_array($signal,['dns_conntrack','resource_joint','qos_flow','dns_persistent','flow_shift'],true)||!is_string($rating)||!in_array($rating,['useful','not_useful'],true))throw new InvalidArgumentException('Valutazione non valida.');
+                    $payload['signal']=$signal;$payload['rating']=$rating;
+                }
+            }
         }elseif($op==='simulate'){
             if(($_POST['confirm']??null)!=='1')throw new InvalidArgumentException('Conferma richiesta.');
             foreach(['chain','src','dst','proto','port','sport','in','out'] as $k)if(!is_string($_POST[$k]??null)||strlen($_POST[$k])>15)throw new InvalidArgumentException('Tupla non valida.');

@@ -1,8 +1,12 @@
-## 7.0.29 - Ripresa facoltativa osservazione dopo il boot
+## 7.0.30 - Genietto: intelligenza nativa
+
+- Apprendimento incrementale, correlazioni, memoria locale facoltativa, feedback, proiezioni condizionali e profili dispositivi; nessuna modifica automatica del firewall.
+
+## 7.0.30 - Ripresa facoltativa osservazione dopo il boot
 
 - Checkpoint temporali e statistici, ripresa manuale o automatica autorizzata per sessione; nessuna richiesta IA automatica.
 
-## 7.0.29 - Analisi intelligente: risultati e copertura
+## 7.0.30 - Analisi intelligente: risultati e copertura
 
 - Risultati nativi in evidenza, guida operativa, raccomandazioni ordinate per confidenza, dettagli tecnici secondari e aggiornamento automatico prudente della schermata durante attività.
 - Distingue assenza di proposte, sorgenti mancanti, campioni parziali e raccolta interrotta. Copertura per ambito e nuovi contatori memoria/Conntrack; rapporti precedenti leggibili senza inventare metriche.
