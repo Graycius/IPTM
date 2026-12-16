@@ -26,5 +26,6 @@ patch(p,"""if(($preview['genietto']??false)===true)echo '<p>Bozza Genietto: veri
                 echo '<p>Rimuovere <code>'.h($row['removed']).'</code><br>Coperta da <code>'.h($row['covered_by']).'</code></p>';
             echo '</details>';
         }""")
-for p in ('actions/security.php','modules/26_health_dns_qos_pages.php'):m['sha256'][p]=sha((ROOT/p).read_bytes())
+patch('modules/42_policy_review.php',"$covered=false;foreach($run as $j=>[$cover,$wide])if($keep[$j]&&iptm_shadow_covers($wide,$p)){$covered=true;break;}","$covered=false;foreach($run as $j=>[$cover,$wide]){if(--$budget<0)break;if($keep[$j]&&iptm_shadow_covers($wide,$p)){$covered=true;break;}}")
+for p in ('actions/security.php','modules/26_health_dns_qos_pages.php','modules/42_policy_review.php'):m['sha256'][p]=sha((ROOT/p).read_bytes())
 mf.write_text(json.dumps(m,indent=2,sort_keys=True)+'\n')
