@@ -549,13 +549,13 @@ def exercise(path):
         # without storing a token on disk, even in a temporary directory.
         import stat
         from types import SimpleNamespace
-        real_open,real_read,real_fstat=os.open,os.read,os.fstat
+        real_open,real_read,real_fstat,real_close=os.open,os.read,os.fstat,os.close
         fixture_fd=real_open(os.devnull,os.O_RDONLY)
-        opened=[]
+        opened=set()
         def fixture_open(path,flags,*args,**kwargs):
             if os.fspath(path)==str(credential):
                 require(flags==(os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'credential open flags')
-                fd=os.dup(fixture_fd);opened.append(fd);return fd
+                fd=os.dup(fixture_fd);opened.add(fd);return fd
             return real_open(path,flags,*args,**kwargs)
         def fixture_read(fd,size):
             if fd in opened:
@@ -565,6 +565,9 @@ def exercise(path):
         def fixture_stat(fd):
             if fd in opened:return SimpleNamespace(st_mode=stat.S_IFREG|0o400,st_size=65)
             return real_fstat(fd)
+        def fixture_close(fd):
+            opened.discard(fd)
+            return real_close(fd)
         requests.clear()
         with contextlib.ExitStack() as stack:
             stack.callback(os.close,fixture_fd)
@@ -572,6 +575,7 @@ def exercise(path):
             stack.enter_context(patch.object(os,'open',fixture_open))
             stack.enter_context(patch.object(os,'read',fixture_read))
             stack.enter_context(patch.object(os,'fstat',fixture_stat))
+            stack.enter_context(patch.object(os,'close',fixture_close))
             m.advisor_start_v440({'backend':['iptm'],'model':[''],'confirm':['1']})
             for _ in range(100):
                 if m.ADVISOR_RESULT_V440['state']!='running':break
