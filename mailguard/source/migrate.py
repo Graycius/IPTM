@@ -230,8 +230,15 @@ def verify_controller(password):
 
 def webui_healthy(verbose=False):
     cfg=json.loads(root_read(CFG/'web.json')); host=cfg['hosts'][0].rsplit(':',1)[0]; tls=cfg['scheme']=='https'
-    ctx=ssl.create_default_context(cafile=str(CFG/'web-ca.crt') if cfg.get('local_ca') else None) if tls else None
-    if ctx is not None: ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx=None
+    if tls:
+        ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.verify_mode=ssl.CERT_REQUIRED
+        ctx.check_hostname=True
+        cafile=str(CFG/'web-ca.crt') if cfg.get('local_ca') else None
+        if cafile is not None: ctx.load_verify_locations(cafile=cafile)
+        else: ctx.load_default_certs(ssl.Purpose.SERVER_AUTH)
     try:
         password=root_read(PW).decode().strip()
         checks=[('/',None,(200,),''),('/stat',None,(401,403),''),('/stat',password,(200,),'')]
@@ -472,8 +479,15 @@ def restore(b,m):
 def web_healthy():
     cfg=json.loads(root_read(CFG/'web.json')); host=cfg['hosts'][0]; name=host.rsplit(':',1)[0]; port=cfg['port']
     tls=cfg.get('scheme','https')=='https'
-    ctx=ssl.create_default_context(cafile=str(CFG/'web-ca.crt') if cfg.get('local_ca') else None) if tls else None
-    if ctx is not None: ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx=None
+    if tls:
+        ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.verify_mode=ssl.CERT_REQUIRED
+        ctx.check_hostname=True
+        cafile=str(CFG/'web-ca.crt') if cfg.get('local_ca') else None
+        if cafile is not None: ctx.load_verify_locations(cafile=cafile)
+        else: ctx.load_default_certs(ssl.Purpose.SERVER_AUTH)
     try:
         with socket.create_connection(('127.0.0.1',port),timeout=3) as raw:
             with (ctx.wrap_socket(raw,server_hostname=name) if tls else contextlib.nullcontext(raw)) as sock:

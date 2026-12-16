@@ -590,9 +590,37 @@ def exercise(path):
     with tempfile.TemporaryDirectory() as creds:
         secret='a'*64
         credential=Path(creds)/'iptm-advisor-api'
-        credential.write_text(secret+'\n');credential.chmod(0o400)
+        # Synthetic credential: exercise the reader's open/read/fstat contract
+        # without storing a token on disk, even in a temporary directory.
+        import stat
+        from types import SimpleNamespace
+        real_open,real_read,real_fstat,real_close=os.open,os.read,os.fstat,os.close
+        fixture_fd=real_open(os.devnull,os.O_RDONLY)
+        opened=set()
+        def fixture_open(path,flags,*args,**kwargs):
+            if os.fspath(path)==str(credential):
+                require(flags==(os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'credential open flags')
+                fd=os.dup(fixture_fd);opened.add(fd);return fd
+            return real_open(path,flags,*args,**kwargs)
+        def fixture_read(fd,size):
+            if fd in opened:
+                require(size==129,'bounded credential read')
+                return (secret+'\n').encode()
+            return real_read(fd,size)
+        def fixture_stat(fd):
+            if fd in opened:return SimpleNamespace(st_mode=stat.S_IFREG|0o400,st_size=65)
+            return real_fstat(fd)
+        def fixture_close(fd):
+            opened.discard(fd)
+            return real_close(fd)
         requests.clear()
-        with patch.dict(os.environ,{'CREDENTIALS_DIRECTORY':creds}):
+        with contextlib.ExitStack() as stack:
+            stack.callback(os.close,fixture_fd)
+            stack.enter_context(patch.dict(os.environ,{'CREDENTIALS_DIRECTORY':creds}))
+            stack.enter_context(patch.object(os,'open',fixture_open))
+            stack.enter_context(patch.object(os,'read',fixture_read))
+            stack.enter_context(patch.object(os,'fstat',fixture_stat))
+            stack.enter_context(patch.object(os,'close',fixture_close))
             m.advisor_start_v440({'backend':['iptm'],'model':[''],'confirm':['1']})
             for _ in range(100):
                 if m.ADVISOR_RESULT_V440['state']!='running':break

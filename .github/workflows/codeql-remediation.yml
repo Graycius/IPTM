@@ -1,0 +1,87 @@
+name: CodeQL remediation regression
+on:
+  push:
+    branches: [fix/codeql-dec16]
+  pull_request:
+    branches: [main]
+    paths: ['mailguard/source/**','mailguard/3.1.7/source/**','mailguard/4.4.[0-9]/test_spam_44[0-9].py','security/test_codeql_fixes.py','.github/workflows/codeql-remediation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify published release integrity and targeted source tests
+        run: |
+          set -euo pipefail
+          python3 -B tools/check_repository.py
+          python3 -B security/test_codeql_fixes.py
+          # Exact archive comparison applies to this remediation only, not future releases.
+          if [ "$GITHUB_REF" = refs/heads/fix/codeql-dec16 ] || [ "${GITHUB_HEAD_REF:-}" = fix/codeql-dec16 ]; then
+            git diff --exit-code 80e08a069cf3266fac34c31fe27005d60f5ea270 HEAD -- 'mailguard/**/*.zip' 'mailguard/**/RELEASE_SHA256SUMS.txt' native-manifest.json 'mailguard/4.4.*/src/**'
+          fi
+      - name: Run every affected provider-spam regression against its official runtime
+        run: |
+          set -euo pipefail
+          for n in {0..9}; do
+            d=mailguard/4.4.$n
+            (cd "$d" && sha256sum -c RELEASE_SHA256SUMS.txt)
+            python3 -B "$d/test_spam_44$n.py" --package "$d/MailGuard_Rspamd_4.4.$n"_UPDATE_SSH.zip
+          done
+  codeql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          languages: python
+          build-mode: none
+          config: |
+            name: Repository Python security verification
+            queries:
+              - uses: security-extended
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          category: /language:python/remediation-verification
+          output: /tmp/remediation-sarif
+          upload: never
+          upload-database: false
+      - name: Report all findings and fail on the reported rules and files
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re
+          root=pathlib.Path('/tmp/remediation-sarif')
+          files=list(root.glob('*.sarif'))
+          assert files, 'Missing CodeQL SARIF'
+          hits=[]
+          for p in files:
+              for run in json.loads(p.read_text())['runs']:
+                  for r in run.get('results',[]):
+                      rule=r['ruleId']
+                      loc=r.get('locations',[{}])[0].get('physicalLocation',{})
+                      uri=loc.get('artifactLocation',{}).get('uri','')
+                      line=loc.get('region',{}).get('startLine',0)
+                      print(rule,uri,line)
+                      if ('clear-text-storage' in rule and re.search(r'mailguard/4\.4\.[0-9]/test_spam_44[0-9]\.py$',uri)) or ('insecure-ssl-version' in rule and any(uri.endswith('mailguard/source/'+n) for n in ('migrate.py','rspamd_password.py','update_worker.py'))) or ('http-response-splitting' in rule and (uri.endswith('mailguard/source/mailguard.py') or uri.endswith('mailguard/3.1.7/source/mailguard.py') or uri.endswith('mailguard/3.1.7/source/mailguard_modules316/u15_http.py'))):
+                          hits.append((rule,uri,line))
+          print('Remaining targeted findings:',len(hits),hits)
+          assert not hits,'Reported rule still present at an affected file'
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: codeql-remediation-sarif
+          path: /tmp/remediation-sarif
+          if-no-files-found: warn

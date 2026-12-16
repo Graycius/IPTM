@@ -39,8 +39,15 @@ def healthy(v):
     cfg=json.loads(root_file(Path('/etc/iptm-mailguard/web.json')))
     host=cfg['hosts'][0]; name=host.rsplit(':',1)[0]; port=cfg['port']
     tls=cfg.get('scheme','https')=='https'
-    ctx=ssl.create_default_context(cafile='/etc/iptm-mailguard/web-ca.crt' if cfg['local_ca'] else None) if tls else None
-    if ctx is not None: ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx=None
+    if tls:
+        ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.verify_mode=ssl.CERT_REQUIRED
+        ctx.check_hostname=True
+        cafile='/etc/iptm-mailguard/web-ca.crt' if cfg['local_ca'] else None
+        if cafile is not None: ctx.load_verify_locations(cafile=cafile)
+        else: ctx.load_default_certs(ssl.Purpose.SERVER_AUTH)
     for _ in range(10):
         try:
             with socket.create_connection(('127.0.0.1',port),timeout=3) as raw:
