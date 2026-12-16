@@ -218,7 +218,7 @@ La verifica ogni 60 secondi, a coda manuale non sospesa e quando il worker può 
 
 ## Genietto AI Core
 
-[Architettura comune](docs/genietto-common-core.md) · [Broker IPTM/MailGuard](docs/genietto-mailguard-core.md) · [Sorgente canonico](genietto/core.py)
+[Supervisione obbligatoria e verifica firewall](docs/genietto-supervisione.md) · [Architettura comune](docs/genietto-common-core.md) · [Broker IPTM/MailGuard](docs/genietto-mailguard-core.md) · [Sorgente canonico](genietto/core.py)
 
 La stessa libreria nativa è incorporata nei due runtime. È codice deterministico senza dipendenze AI obbligatorie e senza ulteriore demone. Le strategie comuni gestiscono evidenze, statistiche incrementali, anomalie e classificazione; le decisioni e i dati rimangono nei rispettivi domini. La memoria di rete e l'addestramento per casella non vengono uniti.
 
