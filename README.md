@@ -16,6 +16,14 @@ Le release IPTM e MailGuard sono **prerelease con collaudi automatici superati**
 
 [Installazione congiunta da zero](docs/INSTALLATION.md) · [Installazione IPTM](#installazione-iptm-da-zero) · [Primo avvio](#prima-configurazione-e-collaudo) · [Guida IPTM](#guida-operativa-iptm) · [MailGuard](#mailguard) · [Genietto AI](#genietto-ai-core) · [Add-on](#componenti-opzionali) · [Aggiornamenti](#aggiornamenti-e-ripristino) · [Sviluppo](#sorgenti-build-e-controlli)
 
+<!-- universal-pdf-sign-migration -->
+## Universal PDF Sign
+
+Progetto Windows autonomo per la firma digitale PDF, distinto da IPTM. **Trasferimento predisposto, non ancora completato**: la destinazione prevista è `Graycius/UniversalPDFSign`. Per il momento i sorgenti, la cronologia e i pacchetti ufficiali rimangono nel [ramo universal-pdf-sign](https://github.com/Graycius/IPTM/tree/universal-pdf-sign) e nelle [release storiche](https://github.com/Graycius/IPTM/releases?q=universal-pdf-sign).
+
+[Procedura di migrazione](docs/UNIVERSAL_PDF_SIGN_MIGRATION.md) · [Release 1.1.1](https://github.com/Graycius/IPTM/releases/tag/universal-pdf-sign-v1.1.1)
+<!-- /universal-pdf-sign-migration -->
+
 ## Architettura
 
 ![Schema dell'architettura IPTM](docs/images/architecture.svg)
