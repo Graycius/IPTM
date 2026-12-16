@@ -196,6 +196,13 @@ def build(out):
         files[package.name]=runtime
         zip_file(complete,files)
         require(complete.stat().st_size<=8*1024*1024,'full archive too large')
+        canonical=ROOT/'mailguard'/NEW
+        if canonical.exists():
+            require(canonical.is_dir() and not canonical.is_symlink(),'invalid canonical directory')
+            for name,data in files.items():
+                require(read(canonical/name)==data,'canonical MailGuard source drift: '+name)
+            for name in (PREFIX+'UPDATE_SSH.zip',PREFIX+'SOURCE.zip',PREFIX+'AGGIORNAMENTO_COMPLETO.zip'):
+                require(read(canonical/name)==read(out/name),'canonical package drift: '+name)
         tests(stage,package,complete)
         # Builder and sources are delivered separately for reproducibility.
         zip_file(out/'QA_BUILD_SOURCES.zip',files)
