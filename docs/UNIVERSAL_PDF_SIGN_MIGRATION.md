@@ -13,7 +13,7 @@ Prerequisiti: Python 3.10+, Git, Git LFS e GitHub CLI (`gh`) autenticata come Gr
 Scaricare [migrate_universal_pdf_sign.py](../tools/migrate_universal_pdf_sign.py), quindi eseguire:
 
 ```powershell
-gh auth login
+gh auth login --scopes workflow
 py -3 migrate_universal_pdf_sign.py
 ```
 

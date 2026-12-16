@@ -15,7 +15,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from urllib.parse import quote
 
 SOURCE = "Graycius/IPTM"
 TARGET = "Graycius/UniversalPDFSign"
@@ -45,6 +44,12 @@ def maybe_api(endpoint):
 def pages(endpoint):
     return [item for page in json.loads(out("gh", "api", "--paginate", "--slurp", endpoint)) for item in page]
 
+def find_release(repo, tag):
+    matches = [r for r in pages('repos/' + repo + '/releases?per_page=100') if r['tag_name'] == tag]
+    if len(matches) > 1:
+        raise RuntimeError('Release duplicata: ' + tag)
+    return matches[0] if matches else None
+
 def digest(path):
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -63,8 +68,11 @@ def validate_assets(assets):
 
 def verified_download(repo, tag, assets, folder):
     folder.mkdir(parents=True, exist_ok=True)
-    if assets:
-        call("gh", "release", "download", tag, "--repo", repo, "--dir", str(folder), "--pattern", "*")
+    for name, a in assets.items():
+        with (folder / name).open("wb") as stream:
+            subprocess.run(["gh", "api", "-H", "Accept: application/octet-stream",
+                            "repos/" + repo + "/releases/assets/" + str(a["id"])],
+                           env=ENV, stdout=stream, check=True)
     manifest = {}
     for name, a in assets.items():
         p = folder / name
@@ -87,7 +95,7 @@ def copy_release(release, work):
     print("Release:", tag, flush=True)
     folder = work / tag
     expected = verified_download(SOURCE, tag, src, folder / "source")
-    destination = maybe_api("repos/" + TARGET + "/releases/tags/" + quote(tag, safe=""))
+    destination = find_release(TARGET, tag)
     if destination is None:
         notes = folder / "notes.md"
         notes.write_text((release.get("body") or "") + "\n\nArchivio migrato da " + release["html_url"] +
@@ -98,7 +106,9 @@ def copy_release(release, work):
         if release.get("prerelease"):
             args.append("--prerelease")
         call(*args)
-        destination = api("repos/" + TARGET + "/releases/tags/" + quote(tag, safe=""))
+        destination = find_release(TARGET, tag)
+        if destination is None:
+            raise RuntimeError("Bozza non rilevata: " + tag)
     existing = validate_assets(destination["assets"])
     if set(existing) - set(src):
         raise RuntimeError("Release destinazione contiene asset estranei: " + tag)
@@ -107,7 +117,9 @@ def copy_release(release, work):
         raise RuntimeError("Release pubblicata incompleta: nessuna sovrascrittura automatica")
     for name in sorted(missing):
         call("gh", "release", "upload", tag, str(folder / "source" / name), "--repo", TARGET)
-    destination = api("repos/" + TARGET + "/releases/tags/" + quote(tag, safe=""))
+    destination = find_release(TARGET, tag)
+    if destination is None:
+        raise RuntimeError("Release destinazione non rilevata: " + tag)
     target_assets = validate_assets(destination["assets"])
     if set(target_assets) != set(src):
         raise RuntimeError("Asset destinazione incompleti: " + tag)
@@ -151,6 +163,8 @@ def main():
             raise RuntimeError(tool + " non installato")
     call("git", "lfs", "version")
     call("gh", "auth", "status")
+    # GitHub requires workflow scope when pushing historical workflow files via OAuth.
+    # A missing scope will stop the push; never obtain credentials automatically.
     if api("user")["login"].casefold() != "graycius":
         raise RuntimeError("Accedere con l'account GitHub Graycius")
     source = api("repos/" + SOURCE)
