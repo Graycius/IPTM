@@ -2,7 +2,7 @@
 """Build native update from current checked manifest; validate previous parser."""
 import hashlib, importlib.util, json, pathlib, subprocess, sys, tempfile
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-OUT=pathlib.Path(sys.argv[1])
+OUT=pathlib.Path(sys.argv[1]).resolve()
 OUT.mkdir(parents=True,exist_ok=True)
 sys.path.insert(0,str(ROOT/'installer'))
 from build_setup_7035 import make_zip, read_source
