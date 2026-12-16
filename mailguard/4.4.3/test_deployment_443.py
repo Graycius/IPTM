@@ -62,8 +62,8 @@ def main():
         reject(lambda:a.advisor_validate(dict(req,created=now-901),now))
         reject(lambda:a.advisor_validate(dict(req,data=dict(data,pending=True)),now))
         # A remembered model must not be restarted by a periodic request.
-        with patch.object(a,'ADVISOR_DIR',Path(td)),patch.object(a,'private'),patch.object(a,'advisor_read',return_value=b'{"model":"remembered"}'),patch.object(a,'advisor_active',return_value=False),patch.object(a,'advisor_ram',return_value=1024),patch('subprocess.run') as start:
-            check(a.advisor_model(dict(req,start=False)) is None and not start.called,'periodic advisor respects explicit stop')
+        with patch.object(a,'ADVISOR_DIR',Path(td)),patch.object(a,'private'),patch.object(a,'advisor_read',return_value=b'{"model":"remembered"}'),patch.object(a,'advisor_active',return_value=False),patch.object(a,'advisor_ram',return_value=1024),patch('subprocess.run') as start_mock:
+            check(a.advisor_model(dict(req,start=False)) is None and not start_mock.called,'periodic advisor respects explicit stop')
         key='b'*64
         with patch.object(a,'take_request',return_value=req),patch.object(a,'advisor_ram',return_value=1024),patch.object(a,'advisor_model',return_value=('fixture-model',key)),patch.object(a,'advisor_infer',return_value='Risultato sintetico') as infer,patch('full_update.pending',return_value=False):
             a.advisor_worker()
