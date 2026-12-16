@@ -608,7 +608,9 @@ def exercise(path):
             m.campaign_record(c,account(),(identity,format(101+i,'064x'),v),'spam')
     match=m.learned_campaign_v442(account(),RAW)
     require(match and match['ham_examples']==10 and match['spam_examples']==10 and match['neighbors']>=3,'real bounded neighbour matching')
-    old_score=m.score_message;old_inspect=m.inspect_local;old_policy=m.local_policy;old_campaign=m.campaign_match;old_sender=m.sender_feedback_signals
+    old_score=m.score_message;old_inspect=m.inspect_local;old_policy=m.local_policy;old_campaign=m.campaign_match;old_sender=m.sender_feedback_signals;old_lists=m.explicit_list_matches
+    # Isolate the classifier from the blacklist intentionally installed by earlier tests.
+    m.explicit_list_matches=lambda c,aid,raw,dkim:[]
     def score_stub(raw,online):
         m.SCORE_SYMBOLS.set(('BAYES_SPAM',))
         return 6.5
@@ -630,7 +632,7 @@ def exercise(path):
     require(not details.get('learned_campaign') and not m.policy_decision(a,score,details,policy)[0],'corrected evidence abstains')
     with m.db() as c:c.execute("DELETE FROM campaign_v292 WHERE classification='ham'")
     require(m.learned_campaign_v442(a,RAW) is None,'insufficient balanced training abstains')
-    m.local_policy=old_policy;m.score_message=old_score;m.inspect_local=old_inspect;m.campaign_match=old_campaign;m.sender_feedback_signals=old_sender;m.campaign_sketch=original_sketch
+    m.local_policy=old_policy;m.score_message=old_score;m.inspect_local=old_inspect;m.campaign_match=old_campaign;m.sender_feedback_signals=old_sender;m.campaign_sketch=original_sketch;m.explicit_list_matches=old_lists
     require('Disabilita spostamento autonomo AI' in m.ai_learning_panel_v442(),'learning UI')
     m.ai_protection_toggle_v441({'action':['disable-ai'],'csrf':['fixture']})
     require(not m.ai_autonomous_v442(),'disable protection also disables autonomous mode')
