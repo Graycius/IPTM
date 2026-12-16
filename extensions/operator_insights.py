@@ -1334,6 +1334,7 @@ def resume_observation(r,automatic=False):
     if os.path.lexists('/var/lib/iptm-update-recovery/pending.json'):
         raise ValueError('Aggiornamento pendente: ripresa non consentita')
     require_no_browser_upload()
+    release_shared_runtime()
     if any(aactive(u) for u in ('iptm-advisor','iptm-advisor-ai',LOCAL_UNIT,DOWNLOAD_UNIT)):
         raise ValueError('Altra attività Advisor in corso')
     r.update(status='queued',boot_id=boot,resumes=int(r.get('resumes',0))+1,updated=int(time.time()))
@@ -1898,7 +1899,7 @@ def managed_key(c):
     return ''
 
 
-def local_start(model_id):
+def local_start(model_id,select_provider=True):
     if not isinstance(model_id,str) or not MODEL_ID.fullmatch(model_id):raise ValueError('Modello non valido')
     inv=local_inventory()
     if not inv['runtime'] or model_id not in [x['id'] for x in inv['models']]:raise ValueError('Importare prima runtime e modello verificati')
@@ -1913,7 +1914,7 @@ def local_start(model_id):
     # No remote API, no filesystem writes or root, no automatic model download.
     # A separate service prevents the web/helper process from running the binary.
     args=['/usr/bin/systemd-run','--quiet','--collect','--unit='+LOCAL_UNIT,
-          '--property=Type=exec','--property=DynamicUser=yes','--property=LoadCredential=api-key:'+str(ADIR/'local-api.key'),'--property=RuntimeMaxSec=1800','--property=MemoryMax=512M','--property=MemorySwapMax=0','--property=CPUQuota=50%','--property=Nice=15','--property=TasksMax=32','--property=ProtectSystem=strict','--property=ProtectHome=yes','--property=PrivateTmp=yes','--property=PrivateDevices=yes','--property=ProtectProc=invisible','--property=NoNewPrivileges=yes','--property=CapabilityBoundingSet=','--property=ProtectKernelTunables=yes','--property=ProtectKernelModules=yes','--property=ProtectControlGroups=yes','--property=RestrictSUIDSGID=yes','--property=ProtectHostname=yes','--property=ProtectClock=yes','--property=RestrictNamespaces=yes','--property=RestrictRealtime=yes','--property=LockPersonality=yes','--property=SystemCallArchitectures=native','--property=RestrictAddressFamilies=AF_INET','--property=IPAddressDeny=any','--property=IPAddressAllow=localhost','--property=SocketBindDeny=any','--property=SocketBindAllow=ipv4:tcp:8080','--property=InaccessiblePaths=-/etc/shadow -/etc/gshadow -/etc/ssh -/etc/wireguard -/var/lib/iptables-manager -/var/lib/iptm-advisor -/var/lib/iptm-mailguard','--property=StandardOutput=null','--property=StandardError=null',str(LOCALDIR/'llama-server'),'-m',str(LOCALDIR/(model_id+'.gguf')),'--alias',model_id,'--offline','--no-webui','--no-webui-mcp-proxy','--api-key-file','/run/credentials/'+LOCAL_UNIT+'.service/api-key','--host','127.0.0.1','--port','8080','-t','1','-c','2048','-b','64','-ub','32','-np','1','-ngl','0']
+          '--property=Type=exec','--property=DynamicUser=yes','--property=LoadCredential=api-key:'+str(ADIR/'local-api.key'),('--property=RuntimeMaxSec=1800' if select_provider else '--property=RuntimeMaxSec=75'),'--property=MemoryMax=512M','--property=MemorySwapMax=0','--property=CPUQuota=50%','--property=Nice=15','--property=TasksMax=32','--property=ProtectSystem=strict','--property=ProtectHome=yes','--property=PrivateTmp=yes','--property=PrivateDevices=yes','--property=ProtectProc=invisible','--property=NoNewPrivileges=yes','--property=CapabilityBoundingSet=','--property=ProtectKernelTunables=yes','--property=ProtectKernelModules=yes','--property=ProtectControlGroups=yes','--property=RestrictSUIDSGID=yes','--property=ProtectHostname=yes','--property=ProtectClock=yes','--property=RestrictNamespaces=yes','--property=RestrictRealtime=yes','--property=LockPersonality=yes','--property=SystemCallArchitectures=native','--property=RestrictAddressFamilies=AF_INET','--property=IPAddressDeny=any','--property=IPAddressAllow=localhost','--property=SocketBindDeny=any','--property=SocketBindAllow=ipv4:tcp:8080','--property=InaccessiblePaths=-/etc/shadow -/etc/gshadow -/etc/ssh -/etc/wireguard -/var/lib/iptables-manager -/var/lib/iptm-advisor -/var/lib/iptm-mailguard','--property=StandardOutput=null','--property=StandardError=null',str(LOCALDIR/'llama-server'),'-m',str(LOCALDIR/(model_id+'.gguf')),'--alias',model_id,'--offline','--no-webui','--no-webui-mcp-proxy','--api-key-file','/run/credentials/'+LOCAL_UNIT+'.service/api-key','--host','127.0.0.1','--port','8080','-t','1','-c','2048','-b','64','-ub','32','-np','1','-ngl','0']
     try:r=subprocess.run(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=12)
     except Exception:
         # Startup outcome may be uncertain after timeout: retain credential
@@ -1923,12 +1924,88 @@ def local_start(model_id):
         (ADIR/'local-api.key').unlink(missing_ok=True)
         raise ValueError('Avvio modello locale rifiutato')
     try:
-        asave('local-state.json',{'model':model_id,'started':int(time.time())})
-        asave('config.json',aconfig(dict(provider='llama',model=model_id,host='127.0.0.1',port=8080)))
+        asave('local-state.json',{'model':model_id,'started':int(time.time()),'owner':'iptm' if select_provider else 'mailguard'})
+        if select_provider:asave('config.json',aconfig(dict(provider='llama',model=model_id,host='127.0.0.1',port=8080)))
     except Exception:
         subprocess.run(['/usr/bin/systemctl','stop',LOCAL_UNIT+'.service'],timeout=12,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         (ADIR/'local-api.key').unlink(missing_ok=True)
         raise
+
+
+MAILGUARD_NUMBERS=frozenset('accounts enabled pending running uncertain_tasks uncertain_moves uncertain_learning isolated_learning review_batches failed_messages feedback_ham feedback_spam protected_messages learned_campaigns ram_available_mib'.split())
+MAILGUARD_FLAGS=frozenset(('manual_paused','worker_healthy','maintenance'))
+
+
+def mailguard_request(req,now=None):
+    now=int(time.time()) if now is None else now
+    if not isinstance(req,dict) or set(req)!={'created','start','data'} or type(req['created'])!=int or not now-900<=req['created']<=now+10 or type(req['start'])!=bool:raise ValueError('Richiesta MailGuard non valida')
+    d=req['data']
+    if not isinstance(d,dict) or set(d)!=MAILGUARD_NUMBERS|MAILGUARD_FLAGS or not all(type(d[k])==int and 0<=d[k]<=2147483647 for k in MAILGUARD_NUMBERS) or not all(type(d[k])==bool for k in MAILGUARD_FLAGS):raise ValueError('Indicatori MailGuard non validi')
+    return d
+
+
+def release_shared_runtime():
+    """Only stop a runtime explicitly owned by this short-lived broker."""
+    state=aload('local-state.json')
+    if state.get('owner')!='mailguard':return
+    if aactive(LOCAL_UNIT):
+        subprocess.run(['/usr/bin/systemctl','stop',LOCAL_UNIT+'.service'],check=True,timeout=12,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    asave('local-state.json',{})
+    (ADIR/'local-api.key').unlink(missing_ok=True)
+
+
+def mailguard_diagnose(req):
+    # Caller holds the software-update lock and Advisor control lock. The
+    # native observer and asynchronous IPTM inference are excluded by unit.
+    import signal
+    d=mailguard_request(req)
+    def result(state,answer=''):return {'ok':True,'state':state,'answer':answer}
+    if d['pending'] or d['running'] or d['maintenance'] or not d['worker_healthy'] or any(aactive(u) for u in ('iptm-advisor','iptm-advisor-ai',DOWNLOAD_UNIT)) or metrics().get('available_mb',0)<256:return result('busy')
+    require_no_browser_upload()
+    previous=aload('local-state.json')
+    temporary=False
+    def expired(*_):raise TimeoutError('Tempo broker esaurito')
+    prev=signal.signal(signal.SIGALRM,expired)
+    signal.alarm(48)
+    try:
+        # A previous interrupted shared launch must not become a permanent
+        # model or silently change the user's selected provider.
+        if previous.get('owner')=='mailguard':
+            release_shared_runtime()
+            previous={}
+        if not aactive(LOCAL_UNIT):
+            if not req['start'] or metrics().get('available_mb',0)<768:return result('native')
+            choices=[x['id'] for x in local_inventory()['models'] if x.get('header_valid') is True]
+            model=previous.get('model','')
+            if model not in choices:model=choices[0] if len(choices)==1 else ''
+            if not model:return result('native')
+            temporary=True
+            local_start(model,select_provider=False)
+            # Do not retry inference. Only wait for the local server health.
+            deadline=time.monotonic()+8
+            opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+            while True:
+                try:
+                    with opener.open('http://127.0.0.1:8080/health',timeout=2) as f:
+                        if f.status==200:break
+                except (OSError,urllib.error.URLError):pass
+                if time.monotonic()>=deadline:return result('native')
+                time.sleep(.25)
+        state=aload('local-state.json');model=state.get('model','')
+        if not isinstance(model,str) or not MODEL_ID.fullmatch(model) or not aactive(LOCAL_UNIT) or metrics().get('available_mb',0)<256:return result('native')
+        key=managed_key(dict(provider='llama',model=model,host='127.0.0.1',port=8080))
+        if not key:return result('native')
+        messages=[{'role':'system','content':'Valuta solo gli indicatori aggregati antispam. Rispondi in italiano con al massimo tre suggerimenti prudenti, senza comandi. Non inventare dati.'},{'role':'user','content':'Indicatori MailGuard: '+json.dumps(d,sort_keys=True)}]
+        out=ahttp('http://127.0.0.1:8080/v1/chat/completions',dict(model=model,messages=messages,stream=False,max_tokens=96,temperature=.1),key,timeout=35)
+        answer=out['choices'][0]['message']['content']
+        if not isinstance(answer,str) or not answer.strip():return result('native')
+        return result('ready',''.join(x for x in answer.replace(key,'[redatto]')[:4000] if x in '\n\t' or 32<=ord(x)!=127))
+    except Exception:return result('native')
+    finally:
+        signal.alarm(0);signal.signal(signal.SIGALRM,prev)
+        if temporary and aload('local-state.json').get('owner')=='mailguard':
+            release_shared_runtime()
+            asave('local-state.json',previous)
 
 
 def local_admission(c):
@@ -2053,6 +2130,7 @@ def _advisor_main(op):
         memory_current=next((x for x in memory_rows if x['token']==token),{})
         summary=preview_summary(c,r);return {'ok':True,'native_memory':{'sessions':len(memory_rows),'history':native_memory_summary([x for x in memory_rows if x['token']!=token]),'comparison':native_compare_sessions(memory_rows,r),'token':token if native_memory_outcomes(r) else '', 'saved':bool(memory_current),'feedback':memory_current.get('feedback',{})},'config':c,'report':r,'coverage':advisor_coverage(r),'ai':a,'simulation':aload('simulation.json'),'download':download,'download_active':download_active,'upload':browser_upload_status(),'preview':summary,'preview_digest':preview_digest(c,summary),'test_digest':preview_digest(c,preview_summary(c,r,True)),'keys':sorted(k for k in aload('keys.json') if k in PROVIDERS),'custom_key_present':bool(custom_key(c)),'config_backup_at':aload('config-backup.json').get('created',0),'hardware':metrics(),'ollama_installed':bool(shutil.which('ollama')),'llama_installed':bool(shutil.which('llama-server')),'local':dict(local_inventory(),active=aactive(LOCAL_UNIT),state=aload('local-state.json'),bundled=bundled_runtime_info())}
     with domain_lock(ADIR/'control.lock',nonblocking=True):
+        if op=='mailguard-diagnose':return mailguard_diagnose(arequest())
         if op=='boot-resume':
             if arequest()!={}:raise ValueError('Richiesta boot non valida')
             return resume_observation(aload('report.json'),automatic=True)
@@ -2181,6 +2259,7 @@ def _advisor_main(op):
             if d!={'confirm':True}:raise ValueError('Conferma richiesta')
             asave('report.json',{});asave('ai.json',{});asave('simulation.json',{});return {'ok':True}
         if op=='start':
+            release_shared_runtime()
             if aactive(LOCAL_UNIT):raise ValueError('Arrestare prima il motore locale gestito per preservare le risorse del gateway')
             if set(d) not in ({'hours','areas'},{'hours','areas','resume_after_boot'}) or type(d.get('resume_after_boot',False)) is not bool or type(d['hours'])!=int or d['hours'] not in DURATIONS or not isinstance(d['areas'],list) or not d['areas'] or len(d['areas'])>len(AREAS) or any(x not in AREAS for x in d['areas']):raise ValueError('Durata o ambiti non validi')
             r={k:0 for k in ('samples','flow_samples','journal_samples','partial_samples','flow_mean','flow_peak','flow_anomalies','dns_bad_samples','ct_peak_pct','lowmem_samples','qos_samples','qos_backlog_samples','blacklist_events','firewall_samples','ids_alerts','memory_samples','memory_unavailable','conntrack_samples','conntrack_unavailable')}
