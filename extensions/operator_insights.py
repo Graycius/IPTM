@@ -682,10 +682,28 @@ def replay_nat(snapshot,packet,hook):
 
 
 def simulate_path(raw,packet,evidence,local_ips,nonether=()):
+    return _simulate_path(raw,packet,evidence,local_ips,nonether,{})
+
+
+def prepare_simulation(raw):
+    """Return a batch-local simulator; cache parsed tables, never verdicts.
+
+    Use sequentially for this immutable ruleset only. Packet, topology and
+    IPSet evidence remain explicit arguments evaluated on every call.
+    No global cache, privileged operation or persistent state.
+    """
+    snapshots={}
+    def run(packet,evidence,local_ips,nonether=()):
+        return _simulate_path(raw,packet,evidence,local_ips,nonether,snapshots)
+    return run
+
+
+def _simulate_path(raw,packet,evidence,local_ips,nonether,snapshots):
     # NEW only. The operator supplies *post-DNAT* filter hook and interfaces.
     # No routing, raw/mangle, IPS, bridge or connection history is inferred.
     root=packet['chain'];p=dict(packet,direction='ORIGINAL',set_evidence=evidence,local_ips=local_ips,original_dst=packet['dst'],original_port=packet['port'],mac_absent=packet['in'] in nonether)
-    n=table_snapshot(raw,'nat',NAT_ROOTS)
+    if 'nat' not in snapshots:snapshots['nat']=table_snapshot(raw,'nat',NAT_ROOTS)
+    n=snapshots['nat']
     if p['mac_absent'] and p.get('mac'):return {'pre':{'verdict':'unknown','reason':'MAC dichiarato su ingresso WireGuard L3'},'filter':{'verdict':'unknown'},'post':{'verdict':'unknown'},'translated_dst':p['dst'],'translated_port':p['port']}
     before=dict(p,**{'out':''}) if root!='OUTPUT' else dict(p,**{'out':None})
     pre=replay_nat(n,before,'OUTPUT' if root=='OUTPUT' else 'PREROUTING')
@@ -697,7 +715,8 @@ def simulate_path(raw,packet,evidence,local_ips,nonether=()):
     # Explicit hook may conflict with a known local address after translation.
     if root=='FORWARD' and p['dst'] in local_ips or root=='INPUT' and local_ips and p['dst'] not in local_ips:
         result['filter']['reason']='hook dichiarato non coerente con indirizzi locali conosciuti';return result
-    result['filter']=replay_filter(filter_snapshot(raw),p)
+    if 'filter' not in snapshots:snapshots['filter']=filter_snapshot(raw)
+    result['filter']=replay_filter(snapshots['filter'],p)
     if result['filter']['verdict']=='accept' and root in ('OUTPUT','FORWARD'):
         result['post']=replay_nat(n,dict(p,**{'in':''}),'POSTROUTING')
     elif root=='INPUT':result['post']={'verdict':'not-applicable','reason':'destinazione locale'}
@@ -747,24 +766,104 @@ def simulate_manual(d):
     for preview in (first['live'],first['draft']):
         if preview and preview['pre']['verdict']=='dnat':scenarios[key(dict(p,dst=preview['translated_dst'],port=preview['translated_port']))]=1
     evidence=sample_ipsets(raw,scenarios,draft)
-    result=isolated_sample({'simulate':p,'rules':raw,'draft':draft,'local_ips':ips,'nonether':nonether,'evidence':evidence},timeout=12)
+    # No new membership evidence: the first isolated simulation already
+    # evaluated exactly these inputs. Never reuse across separate requests.
+    result=isolated_sample({'simulate':p,'rules':raw,'draft':draft,'local_ips':ips,'nonether':nonether,'evidence':evidence},timeout=12) if evidence else first
     result['updated']=int(time.time());asave('simulation.json',result)
     return {'ok':True}
 
 
+# Existing private report is the checkpoint. Reuse is advisory only and
+# requires a new complete table snapshot and fresh membership evidence.
+_FILTER_CACHE_TTL=24*3600
+_FILTER_KNOWN=frozenset(('accept','drop','reject'))
+
+
+def _filter_digest(*parts):
+    h=hashlib.sha256()
+    for part in parts:
+        data=json.dumps(part,sort_keys=True,ensure_ascii=True,allow_nan=False,separators=(',',':')).encode('ascii')
+        h.update(len(data).to_bytes(8,'big'));h.update(data)
+    return h.hexdigest()
+
+
+def _filter_checkpoint_key(report,snap,candidate,scenarios,evidence,nonether):
+    if (not scenarios or not snap['complete'] or (candidate is not None and not candidate['complete'])
+            or type(report.get('started')) is not int or type(report.get('boot_id')) is not str
+            or not report['boot_id'] or type(evidence) is not dict or len(evidence)>256
+            or any(type(k) is not str or len(k)>80 or type(v) is not bool for k,v in evidence.items())
+            or type(nonether) not in (tuple,list) or len(nonether)>128
+            or any(type(x) is not str or len(x)>64 for x in nonether)
+            or any(type(k) is not str or len(k)>160 or type(n) is not int or n<0 for k,n in scenarios)):
+        return None
+    try:
+        # Bind to the actual installed analyzer and interpreter. Never
+        # replay checkpoints from a different release or analyzer build.
+        with open(__file__,'rb') as f:build=hashlib.file_digest(f,'sha256').hexdigest()
+        boot_scope='opt-in' if report.get('resume_after_boot') is True else report['boot_id']
+        return _filter_digest('filter-checkpoint-v1',build,sys.version,str(Path(__file__).resolve()),
+                              report['started'],boot_scope,snap,
+                              'identical' if candidate==snap else candidate,
+                              [k for k,_ in scenarios],evidence,list(nonether))
+    except (OSError,ValueError,TypeError):
+        return None
+
+
+def _filter_known_rows(out,comparison,scenarios,candidate):
+    if type(out) is not list or type(comparison) is not list or len(out)!=len(scenarios):
+        return False
+    if len(comparison)!=(len(scenarios) if candidate is not None else 0):
+        return False
+    fields=('chain','src','dst','proto','port','in','out')
+    for index,(row,(key,_)) in enumerate(zip(out,scenarios)):
+        if (type(row) is not dict or row.get('verdict') not in _FILTER_KNOWN
+                or '|'.join(str(row.get(k,'')) for k in fields)!=key):
+            return False
+        if candidate is not None:
+            c=comparison[index]
+            if (type(c) is not dict or any(c.get(k)!=row.get(k) for k in fields)
+                    or c.get('live')!=row['verdict'] or c.get('draft') not in _FILTER_KNOWN
+                    or c.get('comparable') is not True):
+                return False
+    return True
+
+
 def filter_observation(report,raw,evidence=None,draft='',nonether=()):
-    snap=filter_snapshot(raw);out=[];comparison=[];candidate=filter_snapshot(draft) if draft else None
-    for key,count in sorted(report.get('filter_scenarios',{}).items(),key=lambda x:-x[1])[:24]:
+    snap=filter_snapshot(raw);out=[];comparison=[];candidate=(snap if draft==raw else filter_snapshot(draft)) if draft else None
+    same_filter=candidate is snap or candidate==snap
+    scenarios=sorted(report.get('filter_scenarios',{}).items(),key=lambda x:-x[1])[:24]
+    evidence={} if evidence is None else evidence
+    now=int(time.time())
+    key=_filter_checkpoint_key(report,snap,candidate,scenarios,evidence,nonether)
+    old=report.pop('filter_replay_checkpoint',None)
+    reused=0;created=now
+    if key is not None and type(old) is dict and old.get('key')==key:
         try:
-            chain,src,dst,proto,port,i,o=key.split('|');packet={'chain':chain,'src':src,'dst':dst,'proto':proto,'port':int(port),'in':i,'out':o}
-            hypothesis=dict(packet,set_evidence=evidence or {},mac_absent=i in nonether)
-            result=replay_filter(snap,hypothesis)
-            out.append(dict(packet,logs=count,**result))
-            if candidate and candidate['complete']:
-                proposed=replay_filter(candidate,hypothesis)
-                comparison.append(dict(packet,live=result['verdict'],draft=proposed['verdict'],live_point=result['at_chain'],draft_point=proposed['at_chain'],comparable=False if 'unknown' in (result['verdict'],proposed['verdict']) else True))
-        except (ValueError,TypeError):continue
-    report['draft_comparison']=comparison;report['draft_available']=bool(candidate and candidate['complete']);report['ipset_probe_count']=len(evidence or {});report['filter_replay']=out;report['filter_replay_complete']=snap['complete'];report['filter_replay_at']=int(time.time())
+            old_rows=report.get('filter_replay');old_comparison=report.get('draft_comparison')
+            if (type(old.get('created')) is int and 0<=now-old['created']<=_FILTER_CACHE_TTL
+                    and _filter_known_rows(old_rows,old_comparison,scenarios,candidate)
+                    and old.get('result')==_filter_digest(old_rows,old_comparison)):
+                out=[dict(row,logs=count) for row,(_,count) in zip(old_rows,scenarios)]
+                comparison=old_comparison
+                created=old['created']
+                reused=len(out)*(2 if candidate is not None and not same_filter else 1)
+        except (ValueError,TypeError,KeyError):
+            out=[];comparison=[];reused=0;created=now
+    if not reused:
+        for scenario,count in scenarios:
+            try:
+                chain,src,dst,proto,port,i,o=scenario.split('|');packet={'chain':chain,'src':src,'dst':dst,'proto':proto,'port':int(port),'in':i,'out':o}
+                hypothesis=dict(packet,set_evidence=evidence or {},mac_absent=i in nonether)
+                result=replay_filter(snap,hypothesis)
+                out.append(dict(packet,logs=count,**result))
+                if candidate and candidate['complete']:
+                    proposed=result if same_filter else replay_filter(candidate,hypothesis)
+                    comparison.append(dict(packet,live=result['verdict'],draft=proposed['verdict'],live_point=result['at_chain'],draft_point=proposed['at_chain'],comparable=False if 'unknown' in (result['verdict'],proposed['verdict']) else True))
+            except (ValueError,TypeError):continue
+    if key is not None and _filter_known_rows(out,comparison,scenarios,candidate):
+        report['filter_replay_checkpoint']={'key':key,'result':_filter_digest(out,comparison),'created':created}
+    report['filter_replay_reused']=reused
+    report['draft_comparison']=comparison;report['draft_available']=bool(candidate and candidate['complete']);report['ipset_probe_count']=len(evidence or {});report['filter_replay']=out;report['filter_replay_complete']=snap['complete'];report['filter_replay_at']=now
 
 
 def guard_observation(report,raw,evidence=None,draft='',nonether=()):
@@ -1231,22 +1330,37 @@ def arecommend(report):
     return sorted(correlated+rec,key=lambda x:{'alta':0,'media':1,'bassa':2}.get(x['confidence'],3))[:24]
 
 
-# 7.0.35: bounded, read-only collection and a privilege-separated policy analyzer.
+# 7.1.0: bounded, read-only collection and a privilege-separated policy analyzer.
 # Only single IPv4 address hash:ip/net sets are probed, without dumping members.
-def sample_ipsets(raw,scenarios,draft=''):
-    from command_transport import capture
-    names=set()
-    for line in (raw+'\n'+draft).splitlines():
-        if line.startswith(('-A ','[')):
-            for m in re.finditer(r' --match-set ([A-Za-z0-9_][A-Za-z0-9_.:-]{0,30}) (src|dst)(?: |$)',line):names.add((m[1],m[2]))
-    pairs=[]
+def _ipset_probe_pairs(raw,scenarios,draft=''):
+    # Same priority and 40-probe ceiling as the original collector.
+    # No membership result is cached across acquisitions.
+    addresses=[]
     for key,count in sorted(scenarios.items(),key=lambda x:-x[1])[:8]:
         try:
             _,src,dst,_,_,_,_=key.split('|');ipaddress.IPv4Address(src);ipaddress.IPv4Address(dst)
         except (ValueError,TypeError):continue
-        for name,direction in sorted(names):
+        addresses.append((src,dst))
+    if not addresses:return []
+    names=set()
+    for rules in ((raw,) if raw==draft or not draft else (raw,draft)):
+        for line in rules.splitlines():
+            if line.startswith(('-A ','[')):
+                for m in re.finditer(r' --match-set ([A-Za-z0-9_][A-Za-z0-9_.:-]{0,30}) (src|dst)(?: |$)',line):names.add((m[1],m[2]))
+    ordered=sorted(names)
+    pairs=[];seen=set()
+    for src,dst in addresses:
+        for name,direction in ordered:
             pair=(name,src if direction=='src' else dst)
-            if pair not in pairs:pairs.append(pair)
+            if pair not in seen:
+                seen.add(pair);pairs.append(pair)
+                if len(pairs)==40:return pairs
+    return pairs
+
+
+def sample_ipsets(raw,scenarios,draft=''):
+    from command_transport import capture
+    pairs=_ipset_probe_pairs(raw,scenarios,draft)
     results={};types={};deadline=time.monotonic()+4
     for name,address in pairs[:40]:
         if time.monotonic()>=deadline:break
@@ -1330,6 +1444,13 @@ def isolated_sample(payload,timeout=35):
     return out
 
 
+def simulate_pair(raw,draft,packet,evidence,local_ips,nonether=()):
+    """Read-only comparison for the isolated analyzer; exact-input reuse."""
+    live=simulate_path(raw,packet,evidence,local_ips,nonether)
+    proposed=(live if draft==raw else simulate_path(draft,packet,evidence,local_ips,nonether)) if draft else None
+    return {'packet':packet,'live':live,'draft':proposed,'ipset_probe_count':len(evidence)}
+
+
 def analyzer_entry():
     import ctypes
     if ctypes.CDLL(None,use_errno=True).prctl(38,1,0,0,0)!=0:raise ValueError('Impossibile impostare NoNewPrivileges')
@@ -1341,7 +1462,7 @@ def analyzer_entry():
     d=strict_json_loads(data)
     if 'simulate' in d:
         p=d['simulate'];raw=d['rules'];draft=d.get('draft','');e=d.get('evidence',{});ips=d.get('local_ips',[])
-        return {'packet':p,'live':simulate_path(raw,p,e,ips,d.get('nonether',[])),'draft':simulate_path(draft,p,e,ips,d.get('nonether',[])) if draft else None,'ipset_probe_count':len(e)}
+        return simulate_pair(raw,draft,p,e,ips,d.get('nonether',[]))
     r=d['report']
     if d.get('rules') is not None:
         raw=d['rules'];digest=guard_observation(r,raw,d.get('evidence',{}),d.get('draft',''),d.get('nonether',[]))

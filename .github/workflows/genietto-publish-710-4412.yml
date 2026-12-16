@@ -1,0 +1,133 @@
+name: Publish verified Genietto 2.0 prereleases
+on:
+  push:
+    branches: [main, integration/genietto-2-release]
+    paths: ['.github/workflows/genietto-publish-710-4412.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: genietto-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require exact canonical source and validated artifact identities
+        run: |
+          set -euo pipefail
+          canonical=74abfccae33a8dd6bf928de07d7b1badff5c0d5a
+          git merge-base --is-ancestor "$canonical" HEAD
+          git diff --exit-code "$canonical" HEAD -- native-manifest.json CHANGELOG.md loader modules actions extensions runtime assets installer genietto mailguard security tools tests
+          python3 -B tools/check_repository.py --lint
+          for run in 49888545771 49888545857 49888545825 49888545888; do
+            test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq .conclusion)" = success
+            test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq .head_sha)" = 4484d176337d81a649b201db903fbe8409e4d559
+          done
+          run=49887194070
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq .conclusion)" = success
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq .head_sha)" = 6159f27bc8f0a5f2606b650d638084be182343b7
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17041600507 --jq .digest)" = sha256:da6c6795e54a3315d3f59679e95299353ae10210b186d08c182962141296b4bb
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17040857166 --jq .digest)" = sha256:f0904b3a12bdd55e77155345e721ee5b67cc05db9e2118cca798693a22414cf7
+          gh run download "$run" -n IPTM-7.1.0-QA-candidate-not-release -D /tmp/iptm-tested
+          gh run download "$run" -n MailGuard-4.4.12-QA-candidate-not-release -D /tmp/mg-tested
+      - name: Verify identical package bytes against canonical checkout
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/release/iptm /tmp/release/mailguard
+          python3 -B - <<'PY'
+          import hashlib,io,json,pathlib,shutil,zipfile
+          root=pathlib.Path('.')
+          ip=pathlib.Path('/tmp/iptm-tested')
+          mg=pathlib.Path('/tmp/mg-tested')
+          out=pathlib.Path('/tmp/release')
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          for p in (ip,mg):
+              assert (p/'SOURCE_COMMIT.txt').read_text().strip()=='6159f27bc8f0a5f2606b650d638084be182343b7'
+          manifest=(root/'native-manifest.json').read_bytes()
+          m=json.loads(manifest)
+          assert m['version']=='7.1.0' and len(m['sha256'])==129
+          native='IPTM_7.1.0_UPDATE_ATOM_N450.zip'
+          setup='IPTM_7.1.0_SETUP_COMPLETO_ATOM_N450.zip'
+          def verify_native(raw):
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  assert len(z.infolist())==130 and set(z.namelist())==set(m['sha256'])|{'native-manifest.json'}
+                  assert z.testzip() is None and z.read('native-manifest.json')==manifest
+                  for n,h in m['sha256'].items():assert sha(z.read(n))==h and z.read(n)==(root/n).read_bytes(),n
+          for n in (native,setup):
+              raw=(ip/n).read_bytes()
+              assert (ip/(n+'.sha256')).read_text().strip()==sha(raw)+'  '+n
+              for name in (n,n+'.sha256'):shutil.copyfile(ip/name,out/'iptm'/name)
+          raw=(ip/native).read_bytes();verify_native(raw)
+          with zipfile.ZipFile(ip/setup) as z:
+              assert z.testzip() is None and z.read('setup/native.zip')==raw
+              sums=json.loads(z.read('SETUP_SHA256.json'))
+              assert set(sums)|{'SETUP_SHA256.json'}==set(z.namelist())
+              for n,h in sums.items():assert sha(z.read(n))==h,n
+          canonical=root/'mailguard/4.4.12'
+          names=['MailGuard_Rspamd_4.4.12_'+suffix+'.zip' for suffix in ('UPDATE_SSH','SOURCE','AGGIORNAMENTO_COMPLETO')]
+          sums=''.join(sha((mg/n).read_bytes())+'  '+n+'\n' for n in sorted(names))
+          assert (mg/'RELEASE_SHA256SUMS.txt').read_text()==sums
+          assert (canonical/'RELEASE_SHA256SUMS.txt').read_text()==sums
+          for n in names:
+              assert (mg/n).read_bytes()==(canonical/n).read_bytes(),n
+              shutil.copyfile(mg/n,out/'mailguard'/n)
+          shutil.copyfile(mg/'RELEASE_SHA256SUMS.txt',out/'mailguard/RELEASE_SHA256SUMS.txt')
+          for directory in (out/'iptm',out/'mailguard'):
+              (directory/'VALIDATED_COMMIT.txt').write_text('6159f27bc8f0a5f2606b650d638084be182343b7\n')
+          print('Exact canonical IPTM and MailGuard package contents verified')
+          PY
+          (cd /tmp/release/iptm && sha256sum -c ./*.sha256)
+          (cd /tmp/release/mailguard && sha256sum -c RELEASE_SHA256SUMS.txt)
+          python3 -B security/test_genietto_runtime_adapters.py --package /tmp/release/mailguard/MailGuard_Rspamd_4.4.12_UPDATE_SSH.zip
+          git diff --exit-code
+          git rev-parse HEAD | tee /tmp/release/iptm/SOURCE_COMMIT.txt /tmp/release/mailguard/SOURCE_COMMIT.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: genietto-verified-publication
+          path: /tmp/release/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: genietto-verified-publication
+          path: /tmp/release
+      - name: Publish both as prereleases, never overwrite existing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for d in iptm mailguard; do test "$(cat /tmp/release/$d/SOURCE_COMMIT.txt)" = "$GITHUB_SHA"; done
+          (cd /tmp/release/iptm && sha256sum -c ./*.sha256)
+          (cd /tmp/release/mailguard && sha256sum -c RELEASE_SHA256SUMS.txt)
+          for tag in v7.1.0 mailguard-v4.4.12; do
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "Release already exists: $tag. Refusing overwrite."
+              exit 1
+            fi
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+              echo "Tag already exists: $tag. Refusing reuse."
+              exit 1
+            fi
+          done
+          gh release create v7.1.0 /tmp/release/iptm/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "IPTM 7.1.0 — Genietto 2.0" --notes "Candidato con test automatici superati. Riutilizzo delle simulazioni, checkpoint consultivi, ripresa al boot facoltativa, nessun nuovo demone. Trial e rollback obbligatori. Collaudo fisico DietPi/Atom N450, DNS, WireGuard e IoT non eseguito: prerelease, non certificazione di produzione."
+          gh release create mailguard-v4.4.12 /tmp/release/mailguard/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "MailGuard 4.4.12 — Genietto 2.0 condiviso" --notes "Aggiornamento cumulativo, rollback e conservazione database collaudati in ambiente isolato. Core consultivo condiviso, nessun nuovo servizio, controlli per singolo messaggio invariati. Provider reali e gateway fisico non collaudati. Prerelease."
+          gh release edit v7.1.0 --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
+          gh release edit mailguard-v4.4.12 --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
