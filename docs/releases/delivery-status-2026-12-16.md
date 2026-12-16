@@ -17,6 +17,11 @@
 | [Pubblicazione congiunta](https://github.com/Graycius/IPTM/actions/runs/49790728466) | Superata |
 | [Setup MailGuard 4.4.11 con systemd e pubblicazione](https://github.com/Graycius/IPTM/actions/runs/49790728199) | Superata |
 
+| [CodeQL esteso — codice pubblicato](https://github.com/Graycius/IPTM/actions/runs/49790728003) | Eseguito: 0 alert aperti API, 37 risultati SARIF da contestualizzare |
+| [Integrità e nuova regressione supervisione/permessi](https://github.com/Graycius/IPTM/actions/runs/49791785104) | Superata |
+
+[Valutazione dei risultati CodeQL](../audit/current-codeql-7034-4411.md).
+
 ### Evidenze storiche
 | Verifica | Risultato |
 |---|---|
@@ -29,7 +34,7 @@
 | [MailGuard 4.4.9 runtime/aggiornamento/browser](https://github.com/Graycius/IPTM/actions/runs/49767901472) | Superata |
 | [Integrità repository](https://github.com/Graycius/IPTM/actions/runs/49768253382) | Superata |
 | [MailGuard 4.4.10 setup systemd reale](https://github.com/Graycius/IPTM/actions/runs/49787776197) | Superata |
-| [Schermate reali correnti](https://github.com/Graycius/IPTM/actions/runs/49770575400) | Superata |
+| [Schermate reali storiche](https://github.com/Graycius/IPTM/actions/runs/49770575400) | Superata |
 
 ## Pull request
 Le PR #36, #26, #25 e #2 sono state chiuse perché obsolete o superate. La #3 è stata sostituita dal porting selettivo dei test (#65, 17 file), senza reintrodurre il runtime RC37. La #1 (Android) resta aperta: il client non è distribuito come prodotto di produzione. Le PR #63–#67 hanno introdotto setup, apprendimento, regressioni, ripresa esatta e archivio esiti. Le PR #70 e #71 hanno pubblicato IPTM 7.0.33 e MailGuard 4.4.10. La PR #72 ha pubblicato IPTM 7.0.34 e MailGuard 4.4.11 con Genietto 1.1.0. [Supervisione obbligatoria](../genietto-supervisione.md). Rami e tag storici conservati.
