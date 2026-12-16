@@ -1,0 +1,5 @@
+# Regression tests recovered from PR #3 (RC37)
+
+Provenance: d967b468f415435c834659ce3b7b6e4be27acb65. The eleven selected test files cover aggregation, counters, IPFIX export and receive, UDP flow interop, observer recovery, backup encryption, 1:1 NAT/hairpin zones, IPv6 policy routing and proxy ARP. No old runtime, installer, release archive or workflow copied. The tests operate on temporary files, loopback and simulated commands; the ownership-only backup test skips when non-root. Run on a development runner, not on the deployed gateway. Namespace traffic, browser role rendering and QoS/systemd cases from the historical branch are follow-up candidates and not claimed as executed here.
+
+`python3 -B tools/check_repository.py` checks the current release manifest; `python3 -B tests/<name>_test.py` and `php tests/<name>_test.php` run the individual cases. Portable backup tests require age and PHP CLI. See the regression workflow for actual results.
