@@ -25,6 +25,9 @@ def bind(_mg_context316):
     _mg_context316.campaign_identity = campaign_identity
 
     def campaign_sketch(raw, a):
+        # The classifier is optional; avoid parsing large MIME trees twice
+        # on low-memory gateways. Rspamd/AV and exact protection still apply.
+        if not raw or len(raw)>4*1024*1024:return None
         msg = _mg_context316.email.message_from_bytes(raw, policy=_mg_context316.email.policy.default)
         pieces = []
         budget = 32768
@@ -54,6 +57,17 @@ def bind(_mg_context316):
         return (identity, digest, sketch)
     _mg_context316.campaign_sketch = campaign_sketch
 
+    _mg_context316.CAMPAIGN_CACHE_V443=_mg_context316.contextvars.ContextVar('campaign_cache_v443',default=None)
+    def cached_campaign_sketch_v443(raw,a):
+        cached=_mg_context316.CAMPAIGN_CACHE_V443.get()
+        if cached is None:return _mg_context316.campaign_sketch(raw,a)
+        key=(a['id'],a['host'],a['username'])
+        if cached and cached[0] is raw and cached[1]==key:return cached[2]
+        sig=_mg_context316.campaign_sketch(raw,a)
+        _mg_context316.CAMPAIGN_CACHE_V443.set((raw,key,sig))
+        return sig
+    _mg_context316.cached_campaign_sketch_v443=cached_campaign_sketch_v443
+
     def campaign_record(c, a, signature, classification):
         if signature is None:
             return
@@ -75,10 +89,11 @@ def bind(_mg_context316):
             identity=_mg_context316.campaign_identity(a)
             cutoff=int(_mg_context316.time.time())-_mg_context316.CAMPAIGN_TTL
             with _mg_context316.db() as c:
+                c.execute('BEGIN')
                 counts=dict(c.execute("SELECT classification,COUNT(DISTINCT sketch) FROM campaign_v292 WHERE account=? AND identity=? AND created>=? GROUP BY classification",(a['id'],identity,cutoff)))
                 if counts.get('ham',0)<10 or counts.get('spam',0)<10:return None
                 rows=c.execute("SELECT sketch,classification,digest,created FROM campaign_v292 WHERE account=? AND identity=? AND created>=? ORDER BY created DESC LIMIT ?",(a['id'],identity,cutoff,_mg_context316.CAMPAIGN_MAX)).fetchall()
-            sig=_mg_context316.campaign_sketch(raw,a)
+            sig=_mg_context316.cached_campaign_sketch_v443(raw,a)
             if sig is None or sig[0]!=identity:return None
             _,digest,sketch=sig
             nearby=set()
@@ -101,7 +116,7 @@ def bind(_mg_context316):
             with _mg_context316.db() as c:
                 if not c.execute('SELECT 1 FROM campaign_v292 WHERE account=? AND created>=? LIMIT 1', (a['id'], int(_mg_context316.time.time()) - _mg_context316.CAMPAIGN_TTL)).fetchone():
                     return False
-            signature = _mg_context316.campaign_sketch(raw, a)
+            signature = _mg_context316.cached_campaign_sketch_v443(raw, a)
             if signature is None:
                 return False
             identity, _, sketch = signature
@@ -233,6 +248,7 @@ def bind(_mg_context316):
         active = bool(dict(a).get('active', 0))
         fast = _mg_context316.FAST_ALLOWED.set(not active or (_mg_context316.SCAN_CONTEXT.get() and _mg_context316.fast_engine_mode() == '2'))
         restricted = _mg_context316.NO_SHARED_BAYES.set(_mg_context316.restricted_account(a))
+        campaign_cache=_mg_context316.CAMPAIGN_CACHE_V443.set(())
         try:
             info = dict(a)
             online = bool(a['online'])
@@ -293,4 +309,5 @@ def bind(_mg_context316):
             _mg_context316.SCORE_ACTION.reset(action_marker)
             _mg_context316.FAST_ALLOWED.reset(fast)
             _mg_context316.NO_SHARED_BAYES.reset(restricted)
+            _mg_context316.CAMPAIGN_CACHE_V443.reset(campaign_cache)
     _mg_context316.evaluate_uncached = evaluate_uncached
