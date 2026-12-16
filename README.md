@@ -353,4 +353,4 @@ Per problemi allegare versione, descrizione riproducibile, log redatti e stato d
 
 ### Verifica di sicurezza corrente
 
-[Audit CodeQL e permessi](docs/audit/current-codeql-7034-4411.md) · [Test di supervisione e confini operativi](security/test_supervised_boundary.py). Nessuna modifica firewall autonoma; i pacchetti già pubblicati restano immutati.
+[Revisione integrale dei 37 risultati CodeQL](docs/audit/codeql-7034-4411-full-review.md) · [Audit CodeQL e permessi](docs/audit/current-codeql-7034-4411.md) · [Test di supervisione e confini operativi](security/test_supervised_boundary.py). Nessuna modifica firewall autonoma; i pacchetti già pubblicati restano immutati.
