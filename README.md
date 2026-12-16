@@ -7,7 +7,7 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 | Componente | Versione | Download |
 | --- | --- | --- |
 | IPTM | **7.0.32** | [Setup da zero](https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip) · [Aggiornamento dalla 7.0.29](https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_UPDATE_DA_7.0.29_ATOM_N450.zip) |
-| MailGuard | **4.4.8** | [Setup da zero](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6-setup1) · [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.8/MailGuard_Rspamd_4.4.8_AGGIORNAMENTO_COMPLETO.zip) · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.8) |
+| MailGuard | **4.4.9** | [Setup da zero](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6-setup1) · [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.9/MailGuard_Rspamd_4.4.9_AGGIORNAMENTO_COMPLETO.zip) · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.9) |
 | Genietto AI Core | **1.0.1** | Incluso nei due prodotti |
 | Suricata Atom3 | 8.0.8 | [Setup Debian 13](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
 | IoT Discovery | 1.0.2 | [Relay opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
@@ -167,7 +167,7 @@ MailGuard è un filtro IMAP centralizzato: legge e classifica messaggi nelle cas
 
 ### Installazione e prerequisiti
 
-**Installazione da zero:** installare la base 4.4.6 e poi aggiornare alla 4.4.8. Usare il [setup autonomo 4.4.6](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6-setup1), verificato in un ambiente Debian 13 con systemd, Rspamd e Redis reali. Il setup IPTM non installa MailGuard automaticamente. Non usare il cumulativo su host vuoto. Il setup autonomo rifiuta MailGuard/Rspamd preesistenti e non modifica il firewall o altri servizi. I repository APT devono essere funzionanti; può essere necessario scaricare dipendenze.
+**Installazione da zero:** installare la base 4.4.6 e poi aggiornare alla 4.4.9. Usare il [setup autonomo 4.4.6](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.6-setup1), verificato in un ambiente Debian 13 con systemd, Rspamd e Redis reali. Il setup IPTM non installa MailGuard automaticamente. Non usare il cumulativo su host vuoto. Il setup autonomo rifiuta MailGuard/Rspamd preesistenti e non modifica il firewall o altri servizi. I repository APT devono essere funzionanti; può essere necessario scaricare dipendenze.
 
 ~~~bash
 mkdir -p "$HOME/mailguard-setup" && cd "$HOME/mailguard-setup"
@@ -190,10 +190,10 @@ Aprire `http://192.168.1.1:8443`, accedere come admin con la password iniziale e
 
 ### Aggiornamento di una base compatibile
 
-Dal pannello MailGuard, aprire **Impostazioni e strumenti → Aggiornamenti → Scarica e installa versione ufficiale**, scegliere `4.4.8` e confermare. In alternativa, da console root, dopo aver sospeso la coda manuale e verificato che non ci siano operazioni in corso:
+Dal pannello MailGuard, aprire **Impostazioni e strumenti → Aggiornamenti → Scarica e installa versione ufficiale**, scegliere `4.4.9` e confermare. In alternativa, da console root, dopo aver sospeso la coda manuale e verificato che non ci siano operazioni in corso:
 
 ~~~bash
-curl -fLsS --retry 3 --proto '=https' --proto-redir '=https' https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.8/AGGIORNA_4.4.8.sh -o /root/AGGIORNA_4.4.8.sh && bash /root/AGGIORNA_4.4.8.sh
+curl -fLsS --retry 3 --proto '=https' --proto-redir '=https' https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.9/AGGIORNA_4.4.9.sh -o /root/AGGIORNA_4.4.9.sh && bash /root/AGGIORNA_4.4.9.sh
 ~~~
 
 Lo script verifica le impronte e l'archivio, utilizza l'installer ufficiale con controlli e rollback, e controlla la versione e il servizio. Non occorre inserire SHA-256 a mano. Non forzare l'installazione se la base o un intento pendente non è compatibile.
@@ -234,6 +234,14 @@ Aprire **Analisi intelligente → Abilita protezione AI**. Per autorizzare spost
 Aprire **Analisi intelligente** oppure **Spam e addestramento**. Confermare esempi di entrambe le classi, controllare la copertura (minimo 10 firme distinte per classe) e gli eventuali conflitti; seguire le proposte per casella. Le rilevazioni giornaliere aggregate, raccolte quando la protezione AI è attiva, consentono il confronto con i giorni precedenti e scadono dopo 30 giorni. Non sono misure di precisione. Nessuna modifica automatica di soglia, consenso o modalità.
 
 La seconda opinione è facoltativa. Per Ollama (11434) o server compatibile (8000) già attivo sullo stesso host, premere **Rileva modelli**, selezionare un modello dal menu e autorizzare l'invio dei soli indicatori aggregati. Non vengono scaricati modelli e il server deve essere fidato e configurato per l'inferenza locale. Se non ci sono modelli disponibili, usare il motore nativo; IPTM viene collegato mediante il broker esistente. Genietto non richiede Ollama.
+
+
+
+### Liste da trattare e pulizia esiti (4.4.9)
+
+Le viste operative di Quarantena, sospetti e Spam del provider nascondono i messaggi con azioni confermate e classificazioni già registrate. **Archivio già trattati** e **Mostra anche già trattati** permettono di consultarli e usare le azioni compatibili. Il totale e la paginazione IMAP rimangono quelli della cartella remota; il filtro viene applicato alla pagina corrente. Non si presume che un'azione storica senza evidenza sia stata eseguita. Gli esiti realmente incerti restano in Diagnostica.
+
+In **Operazioni → Esiti delle operazioni**, scegliere uno stato (Completato, Annullato, Da verificare) e **Ripulisci stato** per archiviare cumulativamente gli esiti, anche per prefisso lotto se filtrato. In alternativa selezionare fino a 50 righe per volta per archiviare, annullare le sole attese o recuperare i rifiuti preventivi verificabili; il recupero richiede coda in pausa. L'archivio consente di riportare le righe nel registro. L'archiviazione non cambia gli stati, non rimuove le evidenze IMAP, non cancella messaggi e non azzera l'apprendimento. Le normali politiche di retention restano attive.
 
 ## Componenti opzionali
 
@@ -287,8 +295,8 @@ Conservare copie di configurazione e dati su supporto separato e protetto, contr
 | `native-manifest.json` | Inventario con hash dei 129 componenti nativi |
 | `installer/`, `security/` | Builder, setup, strumenti di verifica e test |
 | `genietto/core.py` | Core nativo canonico |
-| `mailguard/4.4.8/src/mailguard_modules316/` | Runtime MailGuard corrente, modulare |
-| `mailguard/4.4.8/` | Builder, installer, test e pacchetti della versione |
+| `mailguard/4.4.9/src/mailguard_modules316/` | Runtime MailGuard corrente, modulare |
+| `mailguard/4.4.9/` | Builder, installer, test e pacchetti della versione |
 | `discovery/`, `suricata-atom/` | Add-on e test dedicati |
 | `releases/`, versioni storiche MailGuard | Pacchetti e basi necessarie per compatibilità e rollback |
 | `docs/`, `.github/workflows/` | Guide, audit e pipeline |
@@ -304,7 +312,7 @@ python3 -B security/test_genietto_assurance.py
 python3 -B security/test_genietto_broker.py
 python3 -B security/test_native_genietto.py
 python3 -B security/build_native_7032.py /tmp/iptm-build
-python3 -B mailguard/4.4.8/build_448.py --out /tmp/mailguard-build
+python3 -B mailguard/4.4.9/build_449.py --out /tmp/mailguard-build
 ~~~
 
 Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runner effimero, non una macchina di produzione. I builder storici sono vincolati alle versioni corrispondenti.
@@ -313,8 +321,8 @@ Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runn
 
 - [Audit sistemico](docs/audit/system-assurance-2026-12-16.md), [stato consegna](docs/releases/delivery-status-2026-12-16.md), [changelog](CHANGELOG.md).
 - [CI IPTM 7.0.32](https://github.com/Graycius/IPTM/actions/runs/49743750861): integrità, parser 7.0.29, setup e regressioni.
-- [CI MailGuard 4.4.8](https://github.com/Graycius/IPTM/actions/runs/49764685112): runtime, IMAP/TLS locale e simulato, installer, recupero, browser e accessibilità.
-- [Report accessibilità MailGuard](mailguard/4.4.8/ACCESSIBILITY_448.json): controlli axe-core sulle schermate campionate, non certificazione WCAG.
+- [CI MailGuard 4.4.9](https://github.com/Graycius/IPTM/actions/runs/49767901472): runtime, IMAP/TLS locale e simulato, installer, recupero, browser e accessibilità.
+- [Report accessibilità MailGuard](mailguard/4.4.9/ACCESSIBILITY_449.json): controlli axe-core sulle schermate campionate, non certificazione WCAG.
 
 Non è stata effettuata un penetration test indipendente, una prova di carico prolungata sul gateway fisico o un collaudo con tutti i provider. Gli alert CodeQL devono essere verificati separatamente. Le immagini CI non sono evidenza di un'installazione di produzione. Nessuna garanzia di prestazioni o compatibilità universale.
 
