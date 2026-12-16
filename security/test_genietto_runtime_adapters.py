@@ -115,7 +115,42 @@ def iptm_tests():
             saved = save.call_args.args[1]
             check(saved["ipset_probe_count"] == len(membership), "fresh evidence count")
             check(saved["draft"]["filter"]["verdict"] == "drop", "regression still visible")
-    print("IPTM actual simulator: unchanged sample, regression, opaque IPSet, session/checkpoint reuse and bounded manual workers")
+    scenario = "INPUT|192.0.2.2|192.0.2.1|tcp|443|bond0|"
+    report = {"started": 1234, "boot_id": "boot-a", "resume_after_boot": True,
+              "filter_scenarios": {scenario: 1}}
+    with patch.object(iptm, "replay_filter", wraps=iptm.replay_filter) as replay:
+        def observe(expected_calls, raw=before, draft=after, evidence=None):
+            replay.reset_mock()
+            iptm.filter_observation(report, raw, evidence, draft)
+            check(replay.call_count == expected_calls, ("observer replay count", expected_calls, replay.call_count))
+        observe(2)
+        check(report["draft_comparison"][0]["draft"] == "drop", "observer detects regression")
+        report["filter_scenarios"][scenario] = 2
+        observe(0, raw=before.replace(":INPUT DROP [0:0]", ":INPUT DROP [12:123]"))
+        check(report["filter_replay"][0]["logs"] == 2 and report["filter_replay_reused"] == 2,
+              "fresh counters with reused exact advisory verdict")
+        membership = {"TEST|192.0.2.2": False}
+        observe(2, evidence=membership)
+        report = json.loads(json.dumps(report))
+        report["boot_id"] = "boot-b"
+        observe(0, evidence=membership)
+        report["resume_after_boot"] = False
+        observe(2, evidence=membership)
+        report["boot_id"] = "boot-c"
+        observe(2, evidence=membership)
+        observe(0, evidence=membership)
+        report["filter_replay"][0]["verdict"] = "drop"
+        observe(2, evidence=membership)
+        check(report["filter_replay"][0]["verdict"] == "accept", "damaged cached result discarded")
+        report["filter_replay_checkpoint"]["created"] -= 86401
+        observe(2, evidence=membership)
+        observe(2, draft=unknown)
+        check("filter_replay_checkpoint" not in report, "unknown never retained")
+        observe(2, draft=unknown)
+        observe(1, draft=before)
+        observe(0, draft=before)
+        check(report["filter_replay_reused"] == 1, "identical tables count only one saved replay")
+    print("IPTM actual simulator: observer checkpoint, exact evidence, reboot opt-in, expiry and unknown handling")
 
 
 def mail_tests(package):
