@@ -584,13 +584,7 @@ def advisor_worker():
                 if answer:status.update(state='ready',answer=answer)
         except Exception:
             status.update(state='error',answer='Seconda opinione locale non disponibile. Nessun dato di posta o chiave pubblicato.')
-        # The web reader admits at most 8192 bytes, not 8192 characters.
-        # Avoid producing an unreadable response with non-ASCII text.
-        raw=json.dumps(status,ensure_ascii=False).encode('utf-8')
-        while len(raw)>8192 and status['answer']:
-            status['answer']=status['answer'][:len(status['answer'])//2]
-            raw=json.dumps(status,ensure_ascii=False).encode('utf-8')
-        atomic_private(out,raw,0o644)
+        atomic_private(out,json.dumps(status,ensure_ascii=True).encode(),0o644)
 
 def worker():
     # Called by existing dedicated update.timer, not by an HTTP thread.

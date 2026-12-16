@@ -7,7 +7,7 @@ import math as _genietto_math
 import re as _genietto_re
 
 GENIETTO_CORE_ABI=1
-GENIETTO_CORE_VERSION='1.0.0'
+GENIETTO_CORE_VERSION='1.0.1'
 
 
 def genietto_sufficient(valid, hits, minimum, required, veto=False):

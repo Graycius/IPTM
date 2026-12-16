@@ -906,7 +906,7 @@ import math as _genietto_math
 import re as _genietto_re
 
 GENIETTO_CORE_ABI=1
-GENIETTO_CORE_VERSION='1.0.0'
+GENIETTO_CORE_VERSION='1.0.1'
 
 
 def genietto_sufficient(valid, hits, minimum, required, veto=False):
@@ -1220,7 +1220,7 @@ def arecommend(report):
     return sorted(correlated+rec,key=lambda x:{'alta':0,'media':1,'bassa':2}.get(x['confidence'],3))[:24]
 
 
-# 7.0.31: bounded, read-only collection and a privilege-separated policy analyzer.
+# 7.0.32: bounded, read-only collection and a privilege-separated policy analyzer.
 # Only single IPv4 address hash:ip/net sets are probed, without dumping members.
 def sample_ipsets(raw,scenarios,draft=''):
     from command_transport import capture

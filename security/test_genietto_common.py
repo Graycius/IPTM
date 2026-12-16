@@ -27,9 +27,9 @@ class SharedCore(unittest.TestCase):
     def test_exact_runtime_core(self):
         source=(ROOT/'genietto/core.py').read_text().rstrip()+'\n'
         begin='# BEGIN GENIETTO CORE — generated, do not edit\n';end='# END GENIETTO CORE\n'
-        for p in (ROOT/'extensions/operator_insights.py',ROOT/'mailguard/4.4.4/src/mailguard_modules316/u06_scoring.py'):
+        for p in (ROOT/'extensions/operator_insights.py',ROOT/'mailguard/4.4.5/src/mailguard_modules316/u06_scoring.py'):
             self.assertEqual(p.read_text().split(begin,1)[1].split(end,1)[0],source)
         self.assertIn('genietto_baseline(base.setdefault',(ROOT/'extensions/operator_insights.py').read_text())
-        self.assertIn('return genietto_neighbors(rows,counts,sketch,digest,',(ROOT/'mailguard/4.4.4/src/mailguard_modules316/u06_scoring.py').read_text())
+        self.assertIn('return genietto_neighbors(rows,counts,sketch,digest,',(ROOT/'mailguard/4.4.5/src/mailguard_modules316/u06_scoring.py').read_text())
 
 if __name__=='__main__':unittest.main(verbosity=2)
