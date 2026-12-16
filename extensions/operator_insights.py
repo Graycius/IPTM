@@ -894,6 +894,283 @@ def advisor_coverage(r):
             'incomplete':sum(v['state']!='sampled' for v in selected)}
 
 
+# Genietto: bounded online statistics, stored in the observation checkpoint.
+# No external models, subprocesses, raw traffic retention or policy writes.
+# BEGIN GENIETTO CORE — generated, do not edit
+"""Genietto native intelligence core: deterministic, dependency-free strategies.
+
+Domain adapters own all storage, feature extraction, thresholds and actions.
+The core accepts only supplied evidence; no I/O, network, model or privileges.
+"""
+import math as _genietto_math
+import re as _genietto_re
+
+GENIETTO_CORE_ABI=1
+GENIETTO_CORE_VERSION='1.0.0'
+
+
+def genietto_sufficient(valid, hits, minimum, required, veto=False):
+    """Common evidence gate: missing/invalid evidence and veto mean abstain."""
+    return (not veto and all(type(x) is int for x in (valid,hits,minimum,required))
+            and 0<=hits<=valid and valid>=minimum>=1 and hits>=required>=1)
+
+
+def genietto_track(row,value):
+    """A missing observation breaks continuity without becoming negative evidence."""
+    if value is None:
+        row['streak']=0
+        return
+    row['valid']+=1
+    if value:
+        row['hits']+=1
+        row['streak']+=1
+        row['longest']=max(row['longest'],row['streak'])
+    else:row['streak']=0
+
+
+def genietto_baseline(row,value,floor,*,upper_only=False,variance_key='variance',held_key='held'):
+    """Incremental bounded moments; hold outliers rather than learn them."""
+    if value is None:return None
+    n=row['n'];mean=row['mean'];delta=value-mean
+    spike=n>=10 and (delta if upper_only else abs(delta))>max(floor,4*_genietto_math.sqrt(max(0,row[variance_key])))
+    if spike:
+        if held_key is not None:row[held_key]+=1
+        return True
+    alpha=1/(n+1) if n<20 else .05
+    row.update(n=min(n+1,1000000000),mean=mean+alpha*delta)
+    row[variance_key]=(1-alpha)*(row[variance_key]+alpha*delta*delta)
+    return False
+
+
+def genietto_evidence_level(row,min_streak=3):
+    valid,hits,longest=(row.get(k,0) for k in ('valid','hits','longest'))
+    if type(longest) is not int or not genietto_sufficient(valid,hits,5,min_streak) or not min_streak<=longest<=hits:return None
+    return 'media' if hits>=5 and hits/valid>=.4 else 'bassa'
+
+
+def genietto_neighbors(rows,counts,sketch,digest,ttl):
+    """Conservative supervised strategy on supplied keyed sketches.
+    No storage, self-training, probability claim or action. A nearby ham vetoes.
+    """
+    if counts.get('ham',0)<10 or counts.get('spam',0)<10:return None
+    nearby=set()
+    for row in rows:
+        if not _genietto_re.fullmatch('[a-f0-9]{16}',row['sketch']):return None
+        distance=(int(row['sketch'],16)^sketch).bit_count()
+        if row['classification']=='ham' and distance<=8:return None
+        if row['classification']=='spam' and distance<=3 and row['digest']!=digest:
+            nearby.add(row['sketch'])
+    if rows and genietto_sufficient(len(rows),len(nearby),3,3):
+        return {'neighbors':len(nearby),'ham_examples':counts['ham'],'spam_examples':counts['spam'],
+                'valid_until':min(r['created'] for r in rows)+ttl}
+    return None
+# END GENIETTO CORE
+
+def native_sample(report, metrics, flow=None, backlog=None):
+    state=report.setdefault('native_intelligence',{'schema':1,'baseline':{},'signals':{}})
+    if state.get('schema')!=1:return
+    areas=report.get('areas',[])
+    base=state['baseline'];signals=state['signals']
+    def number(x,limit):
+        return type(x) in (int,float) and math.isfinite(x) and 0<=x<=limit
+    def track(name,value):
+        genietto_track(signals.setdefault(name,{'valid':0,'hits':0,'streak':0,'longest':0}),value)
+    def learn(name,value,floor):
+        if value is None:return None
+        return genietto_baseline(base.setdefault(name,{'n':0,'mean':0.,'variance':0.,'held':0}),value,floor)
+    mem=metrics.get('available_mb');ct=metrics.get('conntrack_count');cap=metrics.get('conntrack_max')
+    low=mem<256 if number(mem,10**9) else None
+    full=ct/cap>=0.75 if number(ct,10**9) and number(cap,10**9) and cap>0 else None
+    if 'resources' in areas:
+        track('resource_joint',low and full if low is not None and full is not None else None)
+    if flow is None:
+        n=u=d=du=None
+    else:n,u,d,du=flow
+    valid=number(n,16000) and number(u,16000) and u<=n and number(d,16000) and d<=n and number(du,16000) and du<=d
+    if 'firewall' in areas:
+        spike=learn('flow_count',n if valid else None,20.0)
+        track('flow_shift',spike)
+    else:spike=None
+    if 'dns' in areas:
+        dns_bad=du/d>=0.5 if valid and d>=5 else None
+        track('dns_persistent',dns_bad)
+        if 'resources' in areas:
+            track('dns_conntrack',dns_bad and full if dns_bad is not None and full is not None else None)
+    if 'qos' in areas and 'firewall' in areas:
+        track('qos_flow',bool(backlog and spike) if type(backlog) is bool and spike is not None else None)
+
+
+NATIVE_MEMORY_KEYS=('dns_conntrack','resource_joint','qos_flow','dns_persistent','flow_shift')
+NATIVE_MEMORY_LIMIT=32
+NATIVE_MEMORY_TTL=90*86400
+
+
+def native_trend(report, metrics, stamp):
+    """Short-range extrapolation, not a probability or guaranteed forecast."""
+    if 'resources' not in report.get('areas',[]):return
+    state=report.setdefault('native_trend',{})
+    cap=metrics.get('conntrack_max');ct=metrics.get('conntrack_count');mem=metrics.get('available_mb')
+    def valid(x):return type(x) in (int,float) and math.isfinite(x) and 0<=x<=10**9
+    for key,value,threshold,direction,minimum in (
+        ('memory',mem,256,-1,2),('conntrack',100*ct/cap if valid(ct) and valid(cap) and cap>0 and ct<=cap else None,75,1,0.5)):
+        row=state.setdefault(key,{'points':[]})
+        row.pop('forecast_minutes',None)
+        points=row['points']
+        if not valid(value) or not valid(stamp):
+            row['points']=[];continue
+        if points and (not 0<stamp-points[-1][0]<=180 or (key=='conntrack' and row.get('capacity')!=cap)):
+            points=[]
+        if key=='conntrack':row['capacity']=cap
+        points=(points+[[stamp,value]])[-6:];row['points']=points
+        if len(points)<6:continue
+        slopes=[direction*(b[1]-a[1])*60/(b[0]-a[0]) for a,b in zip(points,points[1:])]
+        if min(slopes)<minimum:continue
+        slope=sorted(slopes)[2];distance=direction*(threshold-value)
+        if distance<=0:continue
+        minutes=distance/slope
+        if 0<minutes<=30:row['forecast_minutes']=max(1,math.ceil(minutes))
+
+
+def native_device_sample(report,sample):
+    """Learn per-neighbour snapshot volume; absence never means offline."""
+    if 'iot' not in report.get('areas',[]):return
+    index=report.get('samples',0);profiles=report.setdefault('native_devices',{})
+    for mac,row in sample.get('devices',{}).items():
+        if not re.fullmatch(r'(?:[a-f0-9]{2}:){5}[a-f0-9]{2}',mac):continue
+        n=row.get('flows')
+        if type(n)!=int or not 1<=n<=3500:continue
+        if mac not in profiles and len(profiles)>=48:continue
+        v=profiles.setdefault(mac,dict(n=0,mean=0.,var=0.,streak=0,last=-1,peak=0))
+        if v['last']==index:continue
+        if v['last']!=index-1:v['streak']=0
+        v['last']=index
+        if genietto_baseline(v,n,5,upper_only=True,variance_key='var',held_key=None):
+            v['streak']+=1;v['peak']=max(v['peak'],v['streak'])
+        else:v['streak']=0
+
+
+def native_extra_recommendations(report):
+    result=[]
+    def add(area,title,evidence,action,route):
+        result.append(dict(area=area,confidence='bassa',title=title,evidence=evidence,action=action,route=route))
+    if 'resources' in report.get('areas',[]):
+        for key,label,route in (('memory','Memoria disponibile','health'),('conntrack','Conntrack','conns')):
+            minutes=report.get('native_trend',{}).get(key,{}).get('forecast_minutes')
+            if type(minutes)==int and 1<=minutes<=30:
+                add('resources',label+' — soglia in avvicinamento',f'Proiezione riferita al campione piu recente: circa {minutes} min, se la tendenza continua (6 campioni).','Controllare i servizi e ripetere la misura. Non modificare automaticamente limiti o regole.',route)
+    if 'iot' in report.get('areas',[]):
+        index=report.get('samples',0)
+        devices=[mac for mac,row in report.get('native_devices',{}).items() if row['last']==index and row['streak']>=3]
+        if devices:add('iot','Variazione persistente del profilo dispositivi locali',f'{len(devices)} associazioni MAC con almeno tre campioni consecutivi sopra il profilo appreso.','Verificare i dispositivi nella pagina IoT; aggiornamenti, DHCP e variazioni legittime sono possibili. Nessun blocco automatico.','zones')
+    return result
+
+
+def native_compare_sessions(rows,report):
+    """Compare with most recent saved prior session; no causal claim."""
+    token=native_memory_token(report);started=report.get('started')
+    if not token or type(started)!=int:return {}
+    prior=[row for row in rows if row['token']!=token and row['stamp']<=started]
+    if not prior:return {}
+    old=max(prior,key=lambda row:row['stamp'])['outcomes'];new=native_memory_outcomes(report)
+    return {key:('unchanged' if old[key]==new[key] else 'improved' if new[key]=='not_observed' else 'worsened')
+            for key in NATIVE_MEMORY_KEYS if key in old and key in new}
+
+
+def native_memory_rows(doc,now=None):
+    """Bounded, typed local history. No network identifiers, free text or commands."""
+    now=int(time.time()) if now is None else now
+    if doc.get('schema')!=1 or not isinstance(doc.get('sessions'),list):return []
+    rows=[];seen=set()
+    for row in doc['sessions'][-NATIVE_MEMORY_LIMIT:]:
+        if not isinstance(row,dict):continue
+        stamp=row.get('stamp');token=row.get('token')
+        if type(stamp)!=int or not now-NATIVE_MEMORY_TTL<=stamp<=now or not isinstance(token,str) or not re.fullmatch(r'[a-f0-9]{64}',token) or token in seen:continue
+        outcomes=row.get('outcomes',{});feedback=row.get('feedback',{})
+        if not isinstance(outcomes,dict) or not isinstance(feedback,dict):continue
+        outcomes={k:v for k,v in outcomes.items() if k in NATIVE_MEMORY_KEYS and v in ('observed','not_observed')}
+        feedback={k:v for k,v in feedback.items() if outcomes.get(k)=='observed' and v in ('useful','not_useful')}
+        if not outcomes:continue
+        seen.add(token);rows.append(dict(stamp=stamp,token=token,outcomes=outcomes,feedback=feedback))
+    return rows
+
+
+def native_memory_token(report):
+    if report.get('status') not in ('complete','stopped') or type(report.get('started'))!=int or type(report.get('updated'))!=int:return ''
+    # Bind UI requests to the exact finished report; never store the raw report.
+    return hashlib.sha256(json.dumps(report,sort_keys=True,ensure_ascii=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+
+
+def native_memory_outcomes(report):
+    state=report.get('native_intelligence',{})
+    if state.get('schema')!=1:return {}
+    selected=set(report.get('areas',[]));signals=state.get('signals',{})
+    requirements={'dns_conntrack':{'dns','resources'},'resource_joint':{'resources'},'qos_flow':{'qos','firewall'},'dns_persistent':{'dns'},'flow_shift':{'firewall'}}
+    result={}
+    for key,areas in requirements.items():
+        row=signals.get(key,{})
+        valid,hits,longest=(row.get(x,0) for x in ('valid','hits','longest'))
+        if not areas<=selected or not all(type(x)==int for x in (valid,hits,longest)) or not 0<=longest<=hits<=valid or valid<5:continue
+        result[key]='observed' if longest>=3 else 'not_observed'
+    return result
+
+
+def native_memory_summary(rows):
+    summary={}
+    for key in NATIVE_MEMORY_KEYS:
+        eligible=[row for row in rows if key in row['outcomes']]
+        if eligible:
+            summary[key]=dict(sessions=len(eligible),observed=sum(row['outcomes'][key]=='observed' for row in eligible),
+                useful=sum(row['feedback'].get(key)=='useful' for row in eligible),
+                not_useful=sum(row['feedback'].get(key)=='not_useful' for row in eligible))
+    return summary
+
+
+def native_memory_record(doc,report,request,now=None):
+    now=int(time.time()) if now is None else now
+    rows=native_memory_rows(doc,now)
+    token=native_memory_token(report)
+    if not token or request.get('token')!=token:raise ValueError('Rapporto cambiato o non concluso')
+    outcomes=native_memory_outcomes(report)
+    if not outcomes:raise ValueError('Campioni Genietto insufficienti')
+    op=request.get('action')
+    if op=='save' and set(request)!={'action','token'}:raise ValueError('Richiesta memoria non valida')
+    if op=='feedback' and (set(request)!={'action','token','signal','rating'} or request.get('signal') not in NATIVE_MEMORY_KEYS or outcomes.get(request['signal'])!='observed' or request.get('rating') not in ('useful','not_useful')):raise ValueError('Valutazione non valida')
+    if op not in ('save','feedback'):raise ValueError('Azione memoria non valida')
+    row=next((x for x in rows if x['token']==token),None)
+    if row is None:
+        row=dict(stamp=now,token=token,outcomes=outcomes,feedback={});rows.append(row)
+    if op=='feedback':row['feedback'][request['signal']]=request['rating']
+    return dict(schema=1,sessions=rows[-NATIVE_MEMORY_LIMIT:])
+
+
+def native_correlations(report):
+    """Diagnoses from co-observed evidence, not proof of causal attribution."""
+    state=report.get('native_intelligence',{})
+    if state.get('schema')!=1:return []
+    signals=state.get('signals',{});areas=report.get('areas',[])
+    result=[]
+    def add(key,area,requires,title,action,route,min_streak=3):
+        if area not in areas or not all(a in areas for a in requires):return
+        row=signals.get(key,{})
+        valid=row.get('valid',0);hits=row.get('hits',0);longest=row.get('longest',0)
+        confidence=genietto_evidence_level(row,min_streak)
+        if confidence is None:return
+        result.append(dict(signal=key,area=area,confidence=confidence,title=title,
+            evidence=f'{hits}/{valid} campioni valutabili; sequenza massima {longest}.',
+            action=action,route=route))
+    add('dns_conntrack','dns',['resources'],'DNS e pressione Conntrack concomitanti',
+        'Verificare prima saturazione e timeout Conntrack, poi Pi-hole e Unbound. La concomitanza non dimostra causalità. Non ampliare le regole DNS.','dns')
+    add('resource_joint','resources',[],'Pressione simultanea su memoria e Conntrack',
+        'Verificare memoria, swap, servizi e numero di connessioni; evitare nuovi carichi e non cambiare limiti senza verifica.','health')
+    add('qos_flow','qos',['firewall'],'Code QoS durante variazioni del traffico',
+        'Controllare CAKE e latenza sotto carico; distinguere traffico atteso da congestione prima di ricalibrare.','qos')
+    add('dns_persistent','dns',[],'DNS senza risposta in campioni consecutivi',
+        'Verificare il percorso DNS del singolo client; ogni campione contiene almeno cinque flussi DNS, ma può includere connessioni già osservate.','dns')
+    add('flow_shift','firewall',[],'Variazione persistente rispetto al profilo appreso',
+        'Confrontare con attività pianificate, backup e IDS. Il profilo è relativo alla sessione e non identifica attacchi.','conns')
+    return result
+
+
 def arecommend(report):
     rec=[];areas=report.get('areas',[])
     def add(area,level,title,evidence,action,route):
@@ -928,10 +1205,11 @@ def arecommend(report):
     if report.get('qos_backlog_samples',0)>=3:add('qos','bassa','Code persistenti rilevate','Backlog non nullo in almeno tre campioni tc.','Controllare CAKE, latenza e rate effettivi prima di ricalibrare.','qos')
     if report.get('blacklist_events',0):add('firewall','alta','Traffico bloccato da liste IP',str(report['blacklist_events'])+' log osservati; conteggio limitato dal rate limit.','Solo informazione: blacklist e GeoIP non modificabili dall’Advisor.','security')
     if report.get('ids_alerts',0):add('ids','bassa','Alert Suricata presenti',str(report['ids_alerts'])+' alert nei campioni EVE periodici (copertura non completa)','Correlare con i log di CrowdSec e il traffico; non trasformare alert isolati in blocchi.','operations')
-    return sorted(rec,key=lambda x:{'alta':0,'media':1,'bassa':2}.get(x['confidence'],3))[:24]
+    correlated=native_correlations(report)+native_extra_recommendations(report)
+    return sorted(correlated+rec,key=lambda x:{'alta':0,'media':1,'bassa':2}.get(x['confidence'],3))[:24]
 
 
-# 7.0.29: bounded, read-only collection and a privilege-separated policy analyzer.
+# 7.0.31: bounded, read-only collection and a privilege-separated policy analyzer.
 # Only single IPv4 address hash:ip/net sets are probed, without dumping members.
 def sample_ipsets(raw,scenarios,draft=''):
     from command_transport import capture
@@ -1001,6 +1279,7 @@ def observed_nat_and_devices(raw,mapping):
 
 def accumulate_devices(report,sample):
     report['nat_observed']=sample['nat_observed'];report['snat_observed']=sample['snat_observed'];report['nat_sample_flows']=sample['parsed'];report['nat_sample_at']=int(time.time())
+    native_device_sample(report,sample)
     profiles=report.setdefault('device_profiles',{})
     for mac,row in sample['devices'].items():
         if mac not in profiles and len(profiles)>=48:continue
@@ -1100,6 +1379,7 @@ def resume_observation(r,automatic=False):
     if os.path.lexists('/var/lib/iptm-update-recovery/pending.json'):
         raise ValueError('Aggiornamento pendente: ripresa non consentita')
     require_no_browser_upload()
+    release_shared_runtime()
     if any(aactive(u) for u in ('iptm-advisor','iptm-advisor-ai',LOCAL_UNIT,DOWNLOAD_UNIT)):
         raise ValueError('Altra attività Advisor in corso')
     r.update(status='queued',boot_id=boot,resumes=int(r.get('resumes',0))+1,updated=int(time.time()))
@@ -1116,6 +1396,10 @@ def observe():
     remaining=resume_remaining(r)
     if r.get('status')!='queued' or remaining<=0:raise ValueError('Checkpoint osservazione non valido')
     r['status']='running';asave('report.json',r)
+    # A reboot or manual resume cannot establish continuity of resource trends.
+    r.pop('native_trend',None)
+    for row in r.get('native_devices',{}).values():row['streak']=0
+    for row in r.get('native_intelligence',{}).get('signals',{}).values():row['streak']=0
     base=r['observed_seconds'];segment_start=time.monotonic()
     deadline=segment_start+remaining;last=int(time.time())-1;eve_last=int(time.time()) if r.get('resumes',0) else r['started']
     valid,mean,m2=r.get('flow_statistics',[0,0.0,0.0])
@@ -1125,7 +1409,7 @@ def observe():
 
     try:
         while time.monotonic()<deadline:
-            m=metrics();r['samples']+=1;flows=None;mapping={}
+            m=metrics();r['samples']+=1;flows=None;mapping={};native_flow=None;native_backlog=None
             if 'available_mb' in m:
                 r['memory_samples']=r.get('memory_samples',0)+1
                 if m['available_mb']<256:r['lowmem_samples']+=1
@@ -1137,7 +1421,7 @@ def observe():
             if set(r['areas'])&{'vpn','iot','dns','resources','firewall','docker'}:
                 mode,raw=kernel_data()
                 if mode in ('kernel','netlink'):
-                    n,u,d,du=aflow(raw);r['flow_samples']+=1
+                    n,u,d,du=aflow(raw);native_flow=(n,u,d,du);r['flow_samples']+=1
                     if 'iot' in r['areas'] or 'docker' in r['areas']:
                         flows=raw
                         if 'iot' in r['areas']:
@@ -1164,7 +1448,10 @@ def observe():
                 st,raw=bounded_output(['/usr/sbin/tc','-s','qdisc','show'],131072,4)
                 if st=='ok':
                     r['qos_samples']+=1
-                    if re.search(r'backlog \S+ [1-9][0-9]*p',raw):r['qos_backlog_samples']+=1
+                    # An unrecognized tc format is missing evidence, not an empty queue.
+                    if re.search(r'backlog \S+ [0-9]+p',raw):
+                        native_backlog=bool(re.search(r'backlog \S+ [1-9][0-9]*p',raw))
+                    if native_backlog:r['qos_backlog_samples']+=1
                 else:
                     r['partial_samples']+=1;r['qos_unavailable']=r.get('qos_unavailable',0)+1
             if 'ids' in r['areas']:
@@ -1194,6 +1481,8 @@ def observe():
             if flows is not None or 'rules' in payload:
                 try:r=isolated_sample(payload);r['isolated_samples']=r.get('isolated_samples',0)+1
                 except (OSError,ValueError,subprocess.SubprocessError):r['partial_samples']+=1;r['isolated_unavailable']=r.get('isolated_unavailable',0)+1
+            native_sample(r,m,native_flow,native_backlog)
+            native_trend(r,m,time.monotonic())
             r['blacklist_events']=sum(n for k,n in r['blocks'].items() if k.startswith('blacklist|'))
             checkpoint();r['updated']=int(time.time());r['recommendations']=arecommend(r);asave('report.json',r)
             time.sleep(max(0,min(60,deadline-time.monotonic())))
@@ -1655,7 +1944,7 @@ def managed_key(c):
     return ''
 
 
-def local_start(model_id):
+def local_start(model_id,select_provider=True):
     if not isinstance(model_id,str) or not MODEL_ID.fullmatch(model_id):raise ValueError('Modello non valido')
     inv=local_inventory()
     if not inv['runtime'] or model_id not in [x['id'] for x in inv['models']]:raise ValueError('Importare prima runtime e modello verificati')
@@ -1670,7 +1959,7 @@ def local_start(model_id):
     # No remote API, no filesystem writes or root, no automatic model download.
     # A separate service prevents the web/helper process from running the binary.
     args=['/usr/bin/systemd-run','--quiet','--collect','--unit='+LOCAL_UNIT,
-          '--property=Type=exec','--property=DynamicUser=yes','--property=LoadCredential=api-key:'+str(ADIR/'local-api.key'),'--property=RuntimeMaxSec=1800','--property=MemoryMax=512M','--property=MemorySwapMax=0','--property=CPUQuota=50%','--property=Nice=15','--property=TasksMax=32','--property=ProtectSystem=strict','--property=ProtectHome=yes','--property=PrivateTmp=yes','--property=PrivateDevices=yes','--property=ProtectProc=invisible','--property=NoNewPrivileges=yes','--property=CapabilityBoundingSet=','--property=ProtectKernelTunables=yes','--property=ProtectKernelModules=yes','--property=ProtectControlGroups=yes','--property=RestrictSUIDSGID=yes','--property=ProtectHostname=yes','--property=ProtectClock=yes','--property=RestrictNamespaces=yes','--property=RestrictRealtime=yes','--property=LockPersonality=yes','--property=SystemCallArchitectures=native','--property=RestrictAddressFamilies=AF_INET','--property=IPAddressDeny=any','--property=IPAddressAllow=localhost','--property=SocketBindDeny=any','--property=SocketBindAllow=ipv4:tcp:8080','--property=InaccessiblePaths=-/etc/shadow -/etc/gshadow -/etc/ssh -/etc/wireguard -/var/lib/iptables-manager -/var/lib/iptm-advisor -/var/lib/iptm-mailguard','--property=StandardOutput=null','--property=StandardError=null',str(LOCALDIR/'llama-server'),'-m',str(LOCALDIR/(model_id+'.gguf')),'--alias',model_id,'--offline','--no-webui','--no-webui-mcp-proxy','--api-key-file','/run/credentials/'+LOCAL_UNIT+'.service/api-key','--host','127.0.0.1','--port','8080','-t','1','-c','2048','-b','64','-ub','32','-np','1','-ngl','0']
+          '--property=Type=exec','--property=DynamicUser=yes','--property=LoadCredential=api-key:'+str(ADIR/'local-api.key'),('--property=RuntimeMaxSec=1800' if select_provider else '--property=RuntimeMaxSec=75'),'--property=MemoryMax=512M','--property=MemorySwapMax=0','--property=CPUQuota=50%','--property=Nice=15','--property=TasksMax=32','--property=ProtectSystem=strict','--property=ProtectHome=yes','--property=PrivateTmp=yes','--property=PrivateDevices=yes','--property=ProtectProc=invisible','--property=NoNewPrivileges=yes','--property=CapabilityBoundingSet=','--property=ProtectKernelTunables=yes','--property=ProtectKernelModules=yes','--property=ProtectControlGroups=yes','--property=RestrictSUIDSGID=yes','--property=ProtectHostname=yes','--property=ProtectClock=yes','--property=RestrictNamespaces=yes','--property=RestrictRealtime=yes','--property=LockPersonality=yes','--property=SystemCallArchitectures=native','--property=RestrictAddressFamilies=AF_INET','--property=IPAddressDeny=any','--property=IPAddressAllow=localhost','--property=SocketBindDeny=any','--property=SocketBindAllow=ipv4:tcp:8080','--property=InaccessiblePaths=-/etc/shadow -/etc/gshadow -/etc/ssh -/etc/wireguard -/var/lib/iptables-manager -/var/lib/iptm-advisor -/var/lib/iptm-mailguard','--property=StandardOutput=null','--property=StandardError=null',str(LOCALDIR/'llama-server'),'-m',str(LOCALDIR/(model_id+'.gguf')),'--alias',model_id,'--offline','--no-webui','--no-webui-mcp-proxy','--api-key-file','/run/credentials/'+LOCAL_UNIT+'.service/api-key','--host','127.0.0.1','--port','8080','-t','1','-c','2048','-b','64','-ub','32','-np','1','-ngl','0']
     try:r=subprocess.run(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=12)
     except Exception:
         # Startup outcome may be uncertain after timeout: retain credential
@@ -1680,12 +1969,88 @@ def local_start(model_id):
         (ADIR/'local-api.key').unlink(missing_ok=True)
         raise ValueError('Avvio modello locale rifiutato')
     try:
-        asave('local-state.json',{'model':model_id,'started':int(time.time())})
-        asave('config.json',aconfig(dict(provider='llama',model=model_id,host='127.0.0.1',port=8080)))
+        asave('local-state.json',{'model':model_id,'started':int(time.time()),'owner':'iptm' if select_provider else 'mailguard'})
+        if select_provider:asave('config.json',aconfig(dict(provider='llama',model=model_id,host='127.0.0.1',port=8080)))
     except Exception:
         subprocess.run(['/usr/bin/systemctl','stop',LOCAL_UNIT+'.service'],timeout=12,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         (ADIR/'local-api.key').unlink(missing_ok=True)
         raise
+
+
+MAILGUARD_NUMBERS=frozenset('accounts enabled pending running uncertain_tasks uncertain_moves uncertain_learning isolated_learning review_batches failed_messages feedback_ham feedback_spam protected_messages learned_campaigns ram_available_mib'.split())
+MAILGUARD_FLAGS=frozenset(('manual_paused','worker_healthy','maintenance'))
+
+
+def mailguard_request(req,now=None):
+    now=int(time.time()) if now is None else now
+    if not isinstance(req,dict) or set(req)!={'created','start','data'} or type(req['created'])!=int or not now-900<=req['created']<=now+10 or type(req['start'])!=bool:raise ValueError('Richiesta MailGuard non valida')
+    d=req['data']
+    if not isinstance(d,dict) or set(d)!=MAILGUARD_NUMBERS|MAILGUARD_FLAGS or not all(type(d[k])==int and 0<=d[k]<=2147483647 for k in MAILGUARD_NUMBERS) or not all(type(d[k])==bool for k in MAILGUARD_FLAGS):raise ValueError('Indicatori MailGuard non validi')
+    return d
+
+
+def release_shared_runtime():
+    """Only stop a runtime explicitly owned by this short-lived broker."""
+    state=aload('local-state.json')
+    if state.get('owner')!='mailguard':return
+    if aactive(LOCAL_UNIT):
+        subprocess.run(['/usr/bin/systemctl','stop',LOCAL_UNIT+'.service'],check=True,timeout=12,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    asave('local-state.json',{})
+    (ADIR/'local-api.key').unlink(missing_ok=True)
+
+
+def mailguard_diagnose(req):
+    # Caller holds the software-update lock and Advisor control lock. The
+    # native observer and asynchronous IPTM inference are excluded by unit.
+    import signal
+    d=mailguard_request(req)
+    def result(state,answer=''):return {'ok':True,'state':state,'answer':answer}
+    if d['pending'] or d['running'] or d['maintenance'] or not d['worker_healthy'] or any(aactive(u) for u in ('iptm-advisor','iptm-advisor-ai',DOWNLOAD_UNIT)) or metrics().get('available_mb',0)<256:return result('busy')
+    require_no_browser_upload()
+    previous=aload('local-state.json')
+    temporary=False
+    def expired(*_):raise TimeoutError('Tempo broker esaurito')
+    prev=signal.signal(signal.SIGALRM,expired)
+    signal.alarm(48)
+    try:
+        # A previous interrupted shared launch must not become a permanent
+        # model or silently change the user's selected provider.
+        if previous.get('owner')=='mailguard':
+            release_shared_runtime()
+            previous={}
+        if not aactive(LOCAL_UNIT):
+            if not req['start'] or metrics().get('available_mb',0)<768:return result('native')
+            choices=[x['id'] for x in local_inventory()['models'] if x.get('header_valid') is True]
+            model=previous.get('model','')
+            if model not in choices:model=choices[0] if len(choices)==1 else ''
+            if not model:return result('native')
+            temporary=True
+            local_start(model,select_provider=False)
+            # Do not retry inference. Only wait for the local server health.
+            deadline=time.monotonic()+8
+            opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+            while True:
+                try:
+                    with opener.open('http://127.0.0.1:8080/health',timeout=2) as f:
+                        if f.status==200:break
+                except (OSError,urllib.error.URLError):pass
+                if time.monotonic()>=deadline:return result('native')
+                time.sleep(.25)
+        state=aload('local-state.json');model=state.get('model','')
+        if not isinstance(model,str) or not MODEL_ID.fullmatch(model) or not aactive(LOCAL_UNIT) or metrics().get('available_mb',0)<256:return result('native')
+        key=managed_key(dict(provider='llama',model=model,host='127.0.0.1',port=8080))
+        if not key:return result('native')
+        messages=[{'role':'system','content':'Valuta solo gli indicatori aggregati antispam. Rispondi in italiano con al massimo tre suggerimenti prudenti, senza comandi. Non inventare dati.'},{'role':'user','content':'Indicatori MailGuard: '+json.dumps(d,sort_keys=True)}]
+        out=ahttp('http://127.0.0.1:8080/v1/chat/completions',dict(model=model,messages=messages,stream=False,max_tokens=96,temperature=.1),key,timeout=35)
+        answer=out['choices'][0]['message']['content']
+        if not isinstance(answer,str) or not answer.strip():return result('native')
+        return result('ready',''.join(x for x in answer.replace(key,'[redatto]')[:4000] if x in '\n\t' or 32<=ord(x)!=127))
+    except Exception:return result('native')
+    finally:
+        signal.alarm(0);signal.signal(signal.SIGALRM,prev)
+        if temporary and aload('local-state.json').get('owner')=='mailguard':
+            release_shared_runtime()
+            asave('local-state.json',previous)
 
 
 def local_admission(c):
@@ -1805,8 +2170,12 @@ def _advisor_main(op):
         c=aconfig(aload('config.json') or DEFAULT);r=aload('report.json');a=aload('ai.json')
         for item,unit in ((r,'iptm-advisor'),(a,'iptm-advisor-ai')):
             if item.get('status') in ('queued','running') and not aactive(unit):item['status']='interrupted'
-        summary=preview_summary(c,r);return {'ok':True,'config':c,'report':r,'coverage':advisor_coverage(r),'ai':a,'simulation':aload('simulation.json'),'download':download,'download_active':download_active,'upload':browser_upload_status(),'preview':summary,'preview_digest':preview_digest(c,summary),'test_digest':preview_digest(c,preview_summary(c,r,True)),'keys':sorted(k for k in aload('keys.json') if k in PROVIDERS),'custom_key_present':bool(custom_key(c)),'config_backup_at':aload('config-backup.json').get('created',0),'hardware':metrics(),'ollama_installed':bool(shutil.which('ollama')),'llama_installed':bool(shutil.which('llama-server')),'local':dict(local_inventory(),active=aactive(LOCAL_UNIT),state=aload('local-state.json'),bundled=bundled_runtime_info())}
+        memory_rows=native_memory_rows(aload('native-memory.json'))
+        token=native_memory_token(r)
+        memory_current=next((x for x in memory_rows if x['token']==token),{})
+        summary=preview_summary(c,r);return {'ok':True,'native_memory':{'sessions':len(memory_rows),'history':native_memory_summary([x for x in memory_rows if x['token']!=token]),'comparison':native_compare_sessions(memory_rows,r),'token':token if native_memory_outcomes(r) else '', 'saved':bool(memory_current),'feedback':memory_current.get('feedback',{})},'config':c,'report':r,'coverage':advisor_coverage(r),'ai':a,'simulation':aload('simulation.json'),'download':download,'download_active':download_active,'upload':browser_upload_status(),'preview':summary,'preview_digest':preview_digest(c,summary),'test_digest':preview_digest(c,preview_summary(c,r,True)),'keys':sorted(k for k in aload('keys.json') if k in PROVIDERS),'custom_key_present':bool(custom_key(c)),'config_backup_at':aload('config-backup.json').get('created',0),'hardware':metrics(),'ollama_installed':bool(shutil.which('ollama')),'llama_installed':bool(shutil.which('llama-server')),'local':dict(local_inventory(),active=aactive(LOCAL_UNIT),state=aload('local-state.json'),bundled=bundled_runtime_info())}
     with domain_lock(ADIR/'control.lock',nonblocking=True):
+        if op=='mailguard-diagnose':return mailguard_diagnose(arequest())
         if op=='boot-resume':
             if arequest()!={}:raise ValueError('Richiesta boot non valida')
             return resume_observation(aload('report.json'),automatic=True)
@@ -1926,11 +2295,16 @@ def _advisor_main(op):
         if op=='local-start':
             if set(d)!={'model','confirm'} or d['confirm'] is not True:raise ValueError('Conferma richiesta')
             local_start(d['model']);return {'ok':True}
+        if op=='native-memory':
+            require_no_browser_upload()
+            if d=={'action':'reset','confirm':True}:asave('native-memory.json',{});return {'ok':True}
+            asave('native-memory.json',native_memory_record(aload('native-memory.json'),aload('report.json'),d));return {'ok':True}
         if op=='simulate':return simulate_manual(d)
         if op=='clear':
             if d!={'confirm':True}:raise ValueError('Conferma richiesta')
             asave('report.json',{});asave('ai.json',{});asave('simulation.json',{});return {'ok':True}
         if op=='start':
+            release_shared_runtime()
             if aactive(LOCAL_UNIT):raise ValueError('Arrestare prima il motore locale gestito per preservare le risorse del gateway')
             if set(d) not in ({'hours','areas'},{'hours','areas','resume_after_boot'}) or type(d.get('resume_after_boot',False)) is not bool or type(d['hours'])!=int or d['hours'] not in DURATIONS or not isinstance(d['areas'],list) or not d['areas'] or len(d['areas'])>len(AREAS) or any(x not in AREAS for x in d['areas']):raise ValueError('Durata o ambiti non validi')
             r={k:0 for k in ('samples','flow_samples','journal_samples','partial_samples','flow_mean','flow_peak','flow_anomalies','dns_bad_samples','ct_peak_pct','lowmem_samples','qos_samples','qos_backlog_samples','blacklist_events','firewall_samples','ids_alerts','memory_samples','memory_unavailable','conntrack_samples','conntrack_unavailable')}

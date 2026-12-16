@@ -126,10 +126,29 @@ function pg_advisor(): void {
     $renderResults=static function() use ($r,$j,$coverage,$outcome,$explanation,$active,$aiActive,$downloadActive,$uploadPending): void {
     echo '<div id="advisor-results"></div>';
     iptm_view_start('Risultati e proposte native','Le evidenze indicano controlli da eseguire, non autorizzazioni da applicare alla cieca. Ogni modifica passa dal normale salvataggio, rigenerazione, trial e rollback di IPTM.');
-    echo '<h3>'.h($outcome).'</h3><p>'.h($explanation).'</p><details><summary>Come vengono generate le proposte?</summary><p>Il motore nativo confronta i campioni con soglie e indizi specifici: ad esempio blocchi VPN ripetuti, duplicati firewall, almeno tre campioni di memoria ridotta o DNS senza risposta, code persistenti. Un singolo evento o una sorgente assente non producono necessariamente una proposta. Le soglie non sono una certificazione di sicurezza.</p></details>';
+    echo '<h3>'.h($outcome).'</h3><p>'.h($explanation).'</p><details><summary>Come vengono generate le proposte?</summary><p>Genietto, il motore nativo, combina soglie, un profilo statistico appreso durante la sessione e correlazioni tra campioni contemporanei. Distingue eventi sporadici da sequenze persistenti; le sorgenti assenti interrompono la sequenza e non sono considerate normali. Il profilo non viene modificato da picchi anomali. Le proposte non sono prove di causalità né regole da applicare automaticamente.</p></details>';
+    $memory=(array)($j['native_memory']??[]);$memoryToken=(string)($memory['token']??'');$memoryBusy=$active||$aiActive||$downloadActive||$uploadPending;
+    echo '<details><summary>Memoria Genietto — '.(int)($memory['sessions']??0).' sessioni</summary><p>Memorizza solo esiti statistici e valutazioni, non IP, MAC, traffico o credenziali. Conservazione massima 32 sessioni e 90 giorni; i dati scaduti vengono esclusi dai confronti. Nessun blocco automatico.</p>';
+    if(!$memoryBusy&&$memoryToken!==''&&empty($memory['saved'])){iptm_view_form('advisor','advisor_manage',['advisor_op'=>'native-memory','memory_action'=>'save','memory_token'=>$memoryToken]);iptm_view_submit('Memorizza risultati');}
+    elseif(!empty($memory['saved']))echo '<p>Risultati già memorizzati.</p>';
+    if(!$memoryBusy&&!empty($memory['sessions'])){iptm_view_form('advisor','advisor_manage',['advisor_op'=>'native-memory','memory_action'=>'reset']);echo '<label><input type="checkbox" name="confirm" value="1" required> Confermo azzeramento della memoria Genietto.</label>';iptm_view_submit('Azzera memoria','d');}echo '</details>';
+    if(!empty($memory['comparison'])){
+        $comparisonLabels=['dns_conntrack'=>'DNS e Conntrack','resource_joint'=>'Memoria e Conntrack','qos_flow'=>'QoS e flussi','dns_persistent'=>'DNS persistente','flow_shift'=>'Profilo connessioni'];
+        $comparisonStates=['unchanged'=>'Esito invariato','improved'=>'Condizione non più rilevata','worsened'=>'Condizione ora rilevata'];
+        echo '<details><summary>Confronto con ultima sessione salvata precedente</summary><p>Solo ambiti con evidenze sufficienti in entrambi i rapporti. Differenze di carico, durata o configurazione possono spiegare il risultato; non è una prova di efficacia dell’intervento.</p>';
+        $rows=[];foreach($memory['comparison'] as $key=>$value)$rows[]=[$comparisonLabels[$key]??$key,$comparisonStates[$value]??'Non confrontabile'];
+        iptm_view_table(['Condizione','Confronto'],$rows,'Confronto osservazioni');echo '</details>';
+    }
     $proposals=iptm_view_rows($r['recommendations']??[]);usort($proposals,static fn($x,$y)=>(['alta'=>0,'media'=>1,'bassa'=>2][$x['confidence']??'']??3)<=>(['alta'=>0,'media'=>1,'bassa'=>2][$y['confidence']??'']??3));
     foreach($proposals as $item){
         echo '<article class="card"><h3>'.h($item['title']??'').'</h3><p>Confidenza dell’evidenza (non gravità): '.h($item['confidence']??'').'</p><p><strong>Evidenza:</strong> '.h($item['evidence']??'').'</p><p><strong>Proposta:</strong> '.h($item['action']??'').'</p>';
+        $signal=$item['signal']??'';$history=$memory['history'][$signal]??[];
+        if(!empty($history['sessions']))echo '<p><strong>Memoria:</strong> rilevato in '.(int)$history['observed'].' di '.(int)$history['sessions'].' sessioni precedenti con campioni sufficienti. Valutazioni: '.(int)$history['useful'].' utili, '.(int)$history['not_useful'].' non utili. Non modifica la confidenza tecnica.</p>';
+        if(!$memoryBusy&&$memoryToken!==''&&in_array($signal,['dns_conntrack','resource_joint','qos_flow','dns_persistent','flow_shift'],true)){
+            $rating=$memory['feedback'][$signal]??'';
+            if($rating!=='')echo '<p>Valutazione salvata: '.($rating==='useful'?'utile':'non utile').'</p>';
+            foreach(['useful'=>'Utile','not_useful'=>'Non utile'] as $value=>$label){iptm_view_form('advisor','advisor_manage',['advisor_op'=>'native-memory','memory_action'=>'feedback','memory_token'=>$memoryToken,'memory_signal'=>$signal,'memory_rating'=>$value]);iptm_view_submit($label,'s');}
+        }
         $route=$item['route']??'';if(in_array($route,['vpn','zones','operations','dns','health','conns','sqm','security','rulesaudit'],true))echo iptm_view_link($route,'Verifica la configurazione (nessuna modifica automatica)');elseif($route==='qos')echo iptm_view_link('sqm','Apri configurazione QoS');echo '</article>';
     }
     if(!empty($coverage['selected'])){

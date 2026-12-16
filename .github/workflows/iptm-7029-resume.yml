@@ -3,7 +3,6 @@ on:
   push:
     branches:
       - release/iptm-7.0.29-advisor-resume
-      - main
     paths:
       - security/patch_advisor_resume_7029.py
       - security/test_advisor_resume_7029.py
@@ -18,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref == 'refs/heads/release/iptm-7.0.29-advisor-resume' || github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/release/iptm-7.0.29-advisor-resume'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
