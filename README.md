@@ -6,7 +6,7 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 
 | Componente | Versione | Download |
 | --- | --- | --- |
-| IPTM | **7.0.32** | [Setup da zero](https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip) · [Aggiornamento dalla 7.0.29](https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_UPDATE_DA_7.0.29_ATOM_N450.zip) |
+| IPTM | **7.0.33** | [Setup da zero](https://github.com/Graycius/IPTM/releases/download/v7.0.33/IPTM_7.0.33_SETUP_COMPLETO_ATOM_N450.zip) · [Aggiornamento dalla 7.0.29](https://github.com/Graycius/IPTM/releases/download/v7.0.33/IPTM_7.0.33_UPDATE_DA_7.0.29_ATOM_N450.zip) |
 | MailGuard | **4.4.9** | [Setup da zero](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.9-setup1) · [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.9/MailGuard_Rspamd_4.4.9_AGGIORNAMENTO_COMPLETO.zip) · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.9) |
 | Genietto AI Core | **1.0.1** | Incluso nei due prodotti |
 | Suricata Atom3 | 8.0.8 | [Setup Debian 13](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
@@ -15,16 +15,6 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 Le release IPTM e MailGuard sono **prerelease con collaudi automatici superati**, non certificazioni di produzione. Il collaudo su gateway reale, provider IMAP reali e hardware N450 resta necessario.
 
 [Installazione congiunta da zero](docs/INSTALLATION.md) · [Installazione IPTM](#installazione-iptm-da-zero) · [Primo avvio](#prima-configurazione-e-collaudo) · [Guida IPTM](#guida-operativa-iptm) · [MailGuard](#mailguard) · [Genietto AI](#genietto-ai-core) · [Add-on](#componenti-opzionali) · [Aggiornamenti](#aggiornamenti-e-ripristino) · [Sviluppo](#sorgenti-build-e-controlli)
-
-<!-- universal-pdf-sign-migration -->
-## Universal PDF Sign
-
-Il progetto Windows di firma e verifica digitale PDF di Vito Strano è indipendente da IPTM.
-
-**[Repository ufficiale](https://github.com/Graycius/UniversalPDFSign)** · [Guida illustrata](https://github.com/Graycius/UniversalPDFSign#readme) · [Download e release](https://github.com/Graycius/UniversalPDFSign/releases)
-
-Tutti gli aggiornamenti e le segnalazioni relative a Universal PDF Sign devono essere indirizzati al nuovo repository.
-<!-- /universal-pdf-sign-migration -->
 
 ## Architettura
 
@@ -101,10 +91,10 @@ Verificare che l'architettura sia x86_64 e scegliere un indirizzo IP privato rea
 ~~~bash
 mkdir -p "$HOME/iptm-installazione"
 cd "$HOME/iptm-installazione"
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip' -o IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip.sha256' -o IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip.sha256
-sha256sum -c IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip.sha256
-unzip IPTM_7.0.32_SETUP_COMPLETO_ATOM_N450.zip -d iptm-setup
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.0.33/IPTM_7.0.33_SETUP_COMPLETO_ATOM_N450.zip' -o IPTM_7.0.33_SETUP_COMPLETO_ATOM_N450.zip
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.0.33/IPTM_7.0.33_SETUP_COMPLETO_ATOM_N450.zip.sha256' -o IPTM_7.0.33_SETUP_COMPLETO_ATOM_N450.zip.sha256
+sha256sum -c IPTM_7.0.33_SETUP_COMPLETO_ATOM_N450.zip.sha256
+unzip IPTM_7.0.33_SETUP_COMPLETO_ATOM_N450.zip -d iptm-setup
 cd iptm-setup
 bash install.sh --verify-only
 ~~~
@@ -137,7 +127,7 @@ curl -fsS 'http://127.0.0.1:8081/iptables-manager.php?iptm_health=1'
 sudo /usr/local/sbin/iptm-helper version
 ~~~
 
-Il controllo di salute deve restituire la versione 7.0.32. Se la porta è stata personalizzata, adattare anche il comando curl. Il pannello locale non sostituisce una verifica di raggiungibilità dal PC autorizzato.
+Il controllo di salute deve restituire la versione 7.0.33. Se la porta è stata personalizzata, adattare anche il comando curl. Il pannello locale non sostituisce una verifica di raggiungibilità dal PC autorizzato.
 
 ## Prima configurazione e collaudo
 
@@ -287,15 +277,15 @@ Eseguire l'installazione solo dopo esito positivo di tutti i controlli; usare le
 
 ## Aggiornamenti e ripristino
 
-### IPTM 7.0.29 → 7.0.32
+### IPTM 7.0.29 → 7.0.33
 
 1. Salvare una copia della configurazione e predisporre la console di emergenza.
 2. Concludere trial, operazioni Advisor e transazioni pendenti.
-3. Scaricare lo [ZIP cumulativo](https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_UPDATE_DA_7.0.29_ATOM_N450.zip).
+3. Scaricare lo [ZIP cumulativo](https://github.com/Graycius/IPTM/releases/download/v7.0.33/IPTM_7.0.33_UPDATE_DA_7.0.29_ATOM_N450.zip).
 4. Aprire **Sistema → Aggiornamenti** e caricare lo ZIP nativo. Non usare il setup completo. Non occorre inserire il checksum esterno a mano; i controlli interni rimangono obbligatori.
 5. Verificare versione, accesso SSH, LAN, DNS, VPN, IoT, QoS e integrazioni. Usare **Versioni e backup** se è necessario il rollback, senza forzare transazioni pendenti.
 
-Il parser originale della 7.0.29 ha verificato l'archivio 7.0.32 con 129 componenti; il collaudo fisico del salto resta da effettuare. Per basi più vecchie seguire i passaggi documentati nelle [release storiche](https://github.com/Graycius/IPTM/releases), non assumere compatibilità diretta. MailGuard si aggiorna separatamente. Per installazioni senza accesso Internet scaricare su un computer connesso e trasferire gli archivi verificati.
+Il parser originale della 7.0.29 ha verificato l'archivio 7.0.33 con 129 componenti; il collaudo fisico del salto resta da effettuare. Per basi più vecchie seguire i passaggi documentati nelle [release storiche](https://github.com/Graycius/IPTM/releases), non assumere compatibilità diretta. MailGuard si aggiorna separatamente. Per installazioni senza accesso Internet scaricare su un computer connesso e trasferire gli archivi verificati.
 
 ### Backup e sicurezza operativa
 
@@ -328,7 +318,7 @@ python3 -B security/test_genietto_common.py
 python3 -B security/test_genietto_assurance.py
 python3 -B security/test_genietto_broker.py
 python3 -B security/test_native_genietto.py
-python3 -B security/build_native_7032.py /tmp/iptm-build
+python3 -B security/build_native_7033.py /tmp/iptm-build
 python3 -B mailguard/4.4.9/build_449.py --out /tmp/mailguard-build
 python3 -B mailguard/setup-4.4.9/build_clean.py --out /tmp/mailguard-setup-build
 ~~~
@@ -340,7 +330,7 @@ Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runn
 - [Correzione delle segnalazioni CodeQL #8–#11 e #17–#28](docs/audit/codeql-remediation-2026-12-16.md): fixture senza token su disco, contesti TLS espliciti e protezione header HTTP nei sorgenti storici. Le release operative non sono state modificate.
 
 - [Audit sistemico](docs/audit/system-assurance-2026-12-16.md), [stato consegna](docs/releases/delivery-status-2026-12-16.md), [changelog](CHANGELOG.md).
-- [CI IPTM 7.0.32](https://github.com/Graycius/IPTM/actions/runs/49743750861): integrità, parser 7.0.29, setup e regressioni.
+- [CI IPTM 7.0.33](https://github.com/Graycius/IPTM/actions/runs/49785302333): integrità, parser 7.0.29, setup e regressioni.
 - [CI MailGuard 4.4.9](https://github.com/Graycius/IPTM/actions/runs/49767901472): runtime, IMAP/TLS locale e simulato, installer, recupero, browser e accessibilità.
 - [Setup MailGuard 4.4.9 su Debian 13](https://github.com/Graycius/IPTM/actions/runs/49770575642): installazione effettiva, login, pagine operative, Rspamd/Redis, backup e riavvio.
 - [Regressioni IPTM RC37 recuperate](https://github.com/Graycius/IPTM/actions/runs/49765197269): 56 casi Python, 2 suite PHP e 4 laboratori kernel; nessun runtime storico reintrodotto.
