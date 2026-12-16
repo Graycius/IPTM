@@ -1,0 +1,72 @@
+name: Publish verified Genietto Core 1.0.1 candidates
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/genietto-publish-7032-445.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: genietto-7032-445-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Require exact CI-verified application trees
+        run: |
+          set -euo pipefail
+          git diff --exit-code 7475300373cdee64203236b522a34a0480531eba HEAD -- native-manifest.json loader modules actions extensions runtime assets installer security genietto mailguard/4.4.5 ':(exclude)mailguard/4.4.5/AGGIORNA_4.4.5.sh'
+          bash -n mailguard/4.4.5/AGGIORNA_4.4.5.sh
+          python3 -B security/test_genietto_common.py
+          python3 -B security/test_genietto_assurance.py
+          python3 -B security/audit_current_inventory.py
+          python3 -B security/test_genietto_broker.py
+          python3 -B security/test_native_genietto.py
+          python3 -B security/test_advisor_resume_7029.py
+      - name: Rebuild native packages and verify committed MailGuard packages
+        run: |
+          set -euo pipefail
+          python3 -B security/build_native_7032.py /tmp/iptm7032
+          python3 -B installer/build_setup_7032.py --out /tmp/iptm7032 --ci-root-tests
+          # Validate the exact final archive with the actual installed 7.0.29
+          # parser, including the publisher admission path used by migration.
+          mkdir /tmp/parser7029
+          for f in native_update.py command_transport.py; do git show "v7.0.29:extensions/$f" > "/tmp/parser7029/$f"; done
+          (cd /tmp/parser7029 && python3 -B - <<'PY'
+          from pathlib import Path
+          import hashlib
+          from native_update import parse_package
+          p=Path('/tmp/iptm7032/IPTM_7.0.32_UPDATE_ATOM_N450.zip')
+          v,data=parse_package(p,hashlib.sha256(p.read_bytes()).hexdigest(),require_publisher=True)
+          assert v=='7.0.32' and len(data)==129
+          print('7.0.29 direct native update parser: all 129 files verified')
+          PY
+          )
+          cp /tmp/iptm7032/IPTM_7.0.32_UPDATE_ATOM_N450.zip /tmp/iptm7032/IPTM_7.0.32_UPDATE_DA_7.0.29_ATOM_N450.zip
+          (cd /tmp/iptm7032 && sha256sum IPTM_7.0.32_UPDATE_DA_7.0.29_ATOM_N450.zip > IPTM_7.0.32_UPDATE_DA_7.0.29_ATOM_N450.zip.sha256 && sha256sum -c *.sha256)
+          (cd mailguard/4.4.5 && sha256sum -c RELEASE_SHA256SUMS.txt)
+          python3 -B mailguard/4.4.5/build_445.py --out /tmp/mg445
+          cmp /tmp/mg445/MailGuard_Rspamd_4.4.5_UPDATE_SSH.zip mailguard/4.4.5/MailGuard_Rspamd_4.4.5_UPDATE_SSH.zip
+          cmp /tmp/mg445/MailGuard_Rspamd_4.4.5_SOURCE.zip mailguard/4.4.5/MailGuard_Rspamd_4.4.5_SOURCE.zip
+          python3 -B mailguard/4.4.5/install_445.py --verify-only
+      - name: Publish paired candidates without deploying
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Refuse to overwrite any existing published version.
+          for tag in v7.0.32 mailguard-v4.4.5; do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "Release already exists: $tag; refusing overwrite"
+              exit 1
+            fi
+          done
+          gh release create v7.0.32 /tmp/iptm7032/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "IPTM 7.0.32 — Genietto AI Core 1.0.1" --notes "Core nativo comune con MailGuard, broker consultivo, nessuna modifica automatica del firewall. Aggiornamento verificato dal parser 7.0.29. Setup per host pulito. Test isolati completati, collaudo DietPi fisico ancora richiesto."
+          gh release create mailguard-v4.4.5 mailguard/4.4.5/AGGIORNA_4.4.5.sh mailguard/4.4.5/MailGuard_Rspamd_4.4.5*.zip mailguard/4.4.5/RELEASE_SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "MailGuard 4.4.5 — Genietto AI Core 1.0.1" --notes-file mailguard/4.4.5/README.md

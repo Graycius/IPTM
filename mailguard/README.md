@@ -1,3 +1,17 @@
+# MailGuard — versione 4.4.5 (Genietto Core 1.0.1)
+
+Aggiornamento cumulativo da 4.0.1–4.4.4 ufficiali, senza riaddestramento. [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.5) · [ZIP completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.5/MailGuard_Rspamd_4.4.5_AGGIORNAMENTO_COMPLETO.zip).
+
+Aggiornamento via web: Impostazioni e strumenti → Aggiornamenti → versione ufficiale `4.4.5`. In alternativa, come root, il seguente comando scarica lo script ufficiale e lo esegue:
+
+```bash
+curl -fLsS --proto '=https' --proto-redir '=https' https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.5/AGGIORNA_4.4.5.sh -o /root/AGGIORNA_4.4.5.sh && bash /root/AGGIORNA_4.4.5.sh
+```
+
+Lo script verifica automaticamente SHA-256, inventario ZIP, runtime riproducibile, installazione e servizio; l'installer conserva backup e controlli di sicurezza. Prima dell'aggiornamento, accertarsi che non vi siano operazioni pendenti e mettere in pausa la coda manuale. Riprendere dopo controllo. Collaudo fisico non eseguito.
+
+---
+
 # MailGuard — aggiornamento Genietto Core 4.4.4
 
 Prerelease 4.4.4 pubblicata e verificata su CI, aggiornamento diretto dalla 4.4.3. [Nuova versione e guida](4.4.4/README.md) · [Collaudo](https://github.com/Graycius/IPTM/actions/runs/49740987284). [Release e download](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.4) · [ZIP completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.4/MailGuard_Rspamd_4.4.4_AGGIORNAMENTO_COMPLETO.zip).

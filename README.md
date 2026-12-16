@@ -4,16 +4,20 @@ Console web per gateway DietPi/Debian: firewall IPv4/IPv6, WireGuard, reti LAN/V
 
 ## Versioni e download
 
+**Genietto AI Core 1.0.1 — system assurance:** IPTM 7.0.32 (aggiornamento diretto dalla 7.0.29) e MailGuard 4.4.5. [Audit](docs/audit/system-assurance-2026-12-16.md) · [CI completa](https://github.com/Graycius/IPTM/actions/runs/49742491585). Prerelease dopo verifica di pubblicazione; nessun collaudo fisico dichiarato.
+
 **Genietto AI Core 1.0.0** — candidati verificati IPTM 7.0.31 e MailGuard 4.4.4. [Architettura comune](docs/genietto-common-core.md) · [Collaudo congiunto](https://github.com/Graycius/IPTM/actions/runs/49740987284). [Pubblicazione completata](https://github.com/Graycius/IPTM/actions/runs/49741335538). Prerelease pubblicate; nessun deployment automatico o collaudo sul gateway fisico.
 
 | Componente | Versione | Stato |
 |---|---|---|
-| IPTM | **7.0.31** | [Prerelease](https://github.com/Graycius/IPTM/releases/tag/v7.0.31) · [Aggiornamento](https://github.com/Graycius/IPTM/releases/download/v7.0.31/IPTM_7.0.31_UPDATE_ATOM_N450.zip) · [Setup](https://github.com/Graycius/IPTM/releases/download/v7.0.31/IPTM_7.0.31_SETUP_COMPLETO_ATOM_N450.zip) |
+| IPTM | **7.0.32** | [Release](https://github.com/Graycius/IPTM/releases/tag/v7.0.32) · [ZIP diretto da 7.0.29](https://github.com/Graycius/IPTM/releases/download/v7.0.32/IPTM_7.0.32_UPDATE_DA_7.0.29_ATOM_N450.zip) |
+| IPTM | 7.0.31 | [Prerelease](https://github.com/Graycius/IPTM/releases/tag/v7.0.31) · [Aggiornamento](https://github.com/Graycius/IPTM/releases/download/v7.0.31/IPTM_7.0.31_UPDATE_ATOM_N450.zip) · [Setup](https://github.com/Graycius/IPTM/releases/download/v7.0.31/IPTM_7.0.31_SETUP_COMPLETO_ATOM_N450.zip) |
 | IPTM | 7.0.29 | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/v7.0.29) · [PR #46 integrata](https://github.com/Graycius/IPTM/pull/46) |
 | IPTM | 7.0.28 | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/v7.0.28) · [PR #43 integrata](https://github.com/Graycius/IPTM/pull/43) |
 | IPTM | 7.0.27 | [Prerelease precedente](https://github.com/Graycius/IPTM/releases/tag/v7.0.27) |
 | IPTM | 7.0.0 | [Release pubblicata e setup storico](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
-| MailGuard | **4.4.4** | [Prerelease](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.4) · [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.4/MailGuard_Rspamd_4.4.4_AGGIORNAMENTO_COMPLETO.zip) |
+| MailGuard | **4.4.5** | [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.5) · [Aggiornamento](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.5/MailGuard_Rspamd_4.4.5_AGGIORNAMENTO_COMPLETO.zip) |
+| MailGuard | 4.4.4 | [Prerelease](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.4) · [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.4/MailGuard_Rspamd_4.4.4_AGGIORNAMENTO_COMPLETO.zip) |
 | MailGuard | 4.4.3 | [Prerelease pubblicata](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.3) · [Guida e aggiornamento SSH](mailguard/README.md) |
 | Suricata | 8.0.8 Atom3 | [Setup dedicato](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
 | IoT Discovery | 1.0.2 | [Add-on opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
