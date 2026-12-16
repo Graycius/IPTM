@@ -90,7 +90,32 @@ def iptm_tests():
                 restored = iptm_comparison(iptm, before, after, cases, checkpoint=checkpoint, **kw)
                 check(checkpoint.status == "resumed", "persistent checkpoint resumed")
             check(stored == restored and replay.call_count == 0, "no repeat after exact checkpoint")
-    print("IPTM actual simulator: unchanged sample, regression, opaque IPSet, session and checkpoint reuse")
+    packet = iptm.simulation_packet(dict(PACKET, confirm=True))
+    with patch.object(iptm, "replay_filter", wraps=iptm.replay_filter) as replay:
+        pair = iptm.simulate_pair(before, before, packet, {}, ["192.0.2.1"])
+        check(pair["live"] == pair["draft"] and replay.call_count == 1,
+              "identical manual rulesets evaluated once")
+        replay.reset_mock()
+        pair = iptm.simulate_pair(before, after, packet, {}, ["192.0.2.1"])
+        check(pair["live"] != pair["draft"] and replay.call_count == 2,
+              "different rulesets independently evaluated")
+    for membership in ({}, {"TEST|192.0.2.2": False}):
+        with patch.object(iptm, "bounded_output", return_value=("ok", before)), \
+             patch.object(iptm, "read_draft", return_value=after), \
+             patch.object(iptm, "current_local_ips", return_value=["192.0.2.1"]), \
+             patch.object(iptm, "current_nonether", return_value=[]), \
+             patch.object(iptm, "sample_ipsets", return_value=membership), \
+             patch.object(iptm, "isolated_sample", side_effect=lambda d, **kw:
+                          iptm.simulate_pair(d["rules"], d["draft"], d["simulate"],
+                                             d["evidence"], d["local_ips"], d["nonether"])) as worker, \
+             patch.object(iptm, "asave") as save:
+            check(iptm.simulate_manual(dict(PACKET, confirm=True))["ok"], "manual result")
+            check(worker.call_count == (2 if membership else 1),
+                  "second isolated worker only for new evidence")
+            saved = save.call_args.args[1]
+            check(saved["ipset_probe_count"] == len(membership), "fresh evidence count")
+            check(saved["draft"]["filter"]["verdict"] == "drop", "regression still visible")
+    print("IPTM actual simulator: unchanged sample, regression, opaque IPSet, session/checkpoint reuse and bounded manual workers")
 
 
 def mail_tests(package):
