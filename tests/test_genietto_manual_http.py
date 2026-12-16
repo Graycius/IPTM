@@ -65,6 +65,12 @@ else:sys.exit(1)
                 page=audit_page();form=page.select_one('#genietto-manual form');values={'manual_ids[]':form.select('input[name="manual_ids[]"]')[0]['value']}
                 submit(form,dict(values,semantic_sha='0'*64));assert not payload_file.exists()
                 page=audit_page();form=page.select_one('#genietto-manual form');submit(form,{'manual_ids[]':'MAN-INVENTED'});assert not payload_file.exists()
+                # An unavailable audit journal must not silently permit a draft mutation.
+                journal=data/'audit.log';saved_journal=data/'audit.fixture.saved'
+                journal.rename(saved_journal);journal.mkdir(mode=0o700)
+                page=audit_page();form=page.select_one('#genietto-manual form');choices=form.select('input[name="manual_ids[]"]');submit(form,{'manual_ids[]':choices[0]['value']})
+                assert not (data/'draft.rules').exists(),'draft written without audit intent'
+                journal.rmdir();saved_journal.rename(journal)
                 page=audit_page();form=page.select_one('#genietto-manual form');choices=form.select('input[name="manual_ids[]"]');submit(form,{'manual_ids[]':choices[0]['value']})
                 draft=data/'draft.rules';assert draft.exists(), 'no verified draft saved'
                 expected=before.replace((narrow+'\n').encode(),b'');assert draft.read_bytes()==expected

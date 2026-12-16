@@ -13,13 +13,15 @@ function iptm_password_hash(string $pw): string {
 
 /** Constant-time-ish verify; always runs password_verify against a real hash. */
 function iptm_password_verify(string $pw, ?string $hash): bool {
-    static $dummy = null;
-    if ($dummy === null) {
-        $dummy = iptm_password_hash('iptm-dummy-password-not-a-secret');
-    }
-    $use = (is_string($hash) && $hash !== '') ? $hash : $dummy;
-    $ok = password_verify($pw, $use);
-    return $ok && is_string($hash) && $hash !== '';
+    // A fixed public, non-secret dummy hash costs one verification, not a
+    // fresh Argon2id hash plus a verification on every request. It can never
+    // authenticate an absent account, even if its plaintext is known.
+    $dummy = defined('PASSWORD_ARGON2ID')
+        ? '$argon2id$v=19$m=65536,t=4,p=1$NlhVdkJSOXZ0bUNXb00zSg$34UdWmNWVgYU3DilsnnjTvErUznI7KDED+yqENGran4'
+        : '$2y$12$O8f5w72FP1ia3ePUpAQFZ.hGNRaJTZyp9aE5fPdawvQYu2lvuJlhq';
+    $present = is_string($hash) && $hash !== '';
+    $ok = password_verify($pw, $present ? $hash : $dummy);
+    return $ok && $present;
 }
 
 /** Request-scoped nonce: never derive from session, user input or a persistent token. */
@@ -223,7 +225,7 @@ if (!ini_get('date.timezone')) {   // senza date.timezone PHP userebbe UTC: alli
  * The function is pure: the caller holds the stable fails.json.lock file.
  */
 function iptm_login_failures_prune(array $entries, int $now, string $current, int $maxSources = 4096): array {
-    $clean = [];
+    $clean = []; $accounts = []; $maxSources=max(1,min(4096,$maxSources));
     foreach ($entries as $address => $times) {
         if (!is_string($address) || strlen($address) > 100 || !is_array($times)) continue;
         if ($address !== $current && filter_var($address, FILTER_VALIDATE_IP) === false && !preg_match('/^acct:[a-z0-9_.-]{2,20}$/D', $address)) continue;
@@ -233,16 +235,25 @@ function iptm_login_failures_prune(array $entries, int $now, string $current, in
             if ((is_int($t) || is_float($t) || (is_string($t) && ctype_digit($t)))
                 && (int)$t > $now - 600 && (int)$t <= $now + 60) $valid[]=(int)$t;
         }
-        if ($valid) $clean[$address] = array_slice($valid, -8);
+        if ($valid) {
+            sort($valid,SORT_NUMERIC);
+            if(str_starts_with($address,'acct:')) $accounts[$address]=array_slice($valid,-8);
+            else $clean[$address]=array_slice($valid,-8);
+        }
     }
-    // Keep the most recent sources. An attacker cannot erase the current
-    // source's lockout by creating many distinct IPv6 privacy addresses.
-    $currentTimes = $clean[$current] ?? [];
-    uasort($clean, fn($a,$b) => end($b) <=> end($a));
-    if (count($clean) > $maxSources) $clean = array_slice($clean,0,$maxSources,true);
-    if ($currentTimes && !isset($clean[$current]) && count($clean) >= $maxSources) array_pop($clean);
-    if ($currentTimes) $clean[$current] = $currentTimes;
-    return $clean;
+    // Separate bounded namespaces: address churn must not evict the account
+    // lockout. The actual account store is limited to 4096 records. The login
+    // controller discards counters for unknown/deleted accounts before pruning.
+    uasort($accounts,fn($a,$b)=>end($b)<=>end($a));
+    $accounts=array_slice($accounts,0,4096,true);
+    $currentTimes=$clean[$current]??[];
+    uasort($clean,fn($a,$b)=>end($b)<=>end($a));
+    // Reserve room for a previously unseen current source before appending.
+    $room=$currentTimes?$maxSources:max(0,$maxSources-1);
+    $clean=array_slice($clean,0,$room,true);
+    if($currentTimes&&!isset($clean[$current])&&count($clean)>=$maxSources)array_pop($clean);
+    if($currentTimes)$clean[$current]=$currentTimes;
+    return $accounts+$clean;
 }
 /** A malformed ui_nets entry must never be interpreted as /0. */
 function ip_in_nets(string $ip, string $nets): bool {

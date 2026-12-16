@@ -1,3 +1,11 @@
+# IPTM 7.1.1 — revisione di affidabilità (QA)
+
+- Autenticazione: contatori IP e account separati; account inesistenti non consumano lo spazio dei contatori account. Una sola verifica costosa per richiesta di autenticazione.
+- Simulatore: OUTPUT locale non produce verdetti downstream quando raw/mangle OUTPUT non sono modellabili; mangle POSTROUTING esplicitamente indeterminato se non banale.
+- Audit: bozza IPv6 analizzata indipendentemente da una simulazione precedente, confronto con il kernel e riscontro di divergenza.
+- Pulizia manuale Genietto: registro di intento obbligatorio prima della modifica della bozza, backup e rollback invariati.
+- HTTP e aggiornamento HTTP invariati; nessuna modifica LDAP, dipendenza o pacchetto storico. Collaudo fisico ancora richiesto.
+
 # IPTM 7.1.1 — persistenza consultiva Genietto (QA)
 
 - Checkpoint FILTER facoltativo su disco, autenticato e legato al codice, account, impostazioni e policy; riuso dopo nuovo preflight identico anche dopo riavvio, scadenza fissa 24 ore. Slot unico cancellabile. Non conserva autorizzazioni al trial.

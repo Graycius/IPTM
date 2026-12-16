@@ -847,7 +847,7 @@ function iptm_genietto_full_audit(string $draft,array $S,?string $kernel=null,?s
         $id='GEN-'.strtoupper(substr(hash('sha256',$group."\n".$title."\n".$evidence),0,16));
         $groups[$group][] = compact('id','priority','title','evidence','proposal','expected','risk','route');
     };
-    foreach(['IPv4 bozza'=>$draft,'IPv4 kernel'=>$kernel,'IPv6'=>$v6] as $source=>$raw){
+    foreach(['IPv4 bozza'=>$draft,'IPv4 kernel'=>$kernel,'IPv6'=>$v6,'IPv6 bozza'=>$draft6] as $source=>$raw){
         if($raw===null||trim($raw)===''){$coverage[$source]=['available'=>false];continue;}
         try{$idx=iptm46_index($raw);}catch(Throwable $e){$coverage[$source]=['available'=>false];$add('Integrità','alto',$source.' non indicizzabile','Dump assente, incompleto o oltre i limiti','Acquisire un dump valido','Analisi ripetibile','Nessuna equivalenza dimostrata','rulesaudit');continue;}
         $a=iptm_shadow_analysis($raw);$counts=[];foreach($idx as $table=>$chains){$counts[$table]=0;foreach($chains as $data)$counts[$table]+=count($data['rules']);}
@@ -897,6 +897,8 @@ function iptm_genietto_full_audit(string $draft,array $S,?string $kernel=null,?s
     if($kernel!==null&&($coverage['IPv4 kernel']['available']??false)&&($coverage['IPv4 bozza']['available']??false)){
         if(iptm46_index($draft)!==iptm46_index($kernel))$add('Sistema reale','medio','Bozza diversa dal kernel','Tabelle, catene, policy o regole differiscono','Confrontare runtime Docker, CrowdSec, IPSet e modifiche non applicate','Evitare di ottimizzare una policy diversa da quella attiva','Differenza non necessariamente errore: hook dinamici attesi','performance');
     }
+    if(($coverage['IPv6']['available']??false)&&($coverage['IPv6 bozza']['available']??false)&&iptm46_index($draft6)!==iptm46_index($v6))
+        $add('Sistema reale','medio','Bozza IPv6 diversa dal kernel','Tabelle, catene, policy o regole IPv6 differiscono','Verificare policy IPv6 attiva, routing e servizi prima di applicare la bozza','Evitare di ottimizzare una policy diversa da quella attiva','Differenza non necessariamente errore: hook dinamici attesi','rulesaudit');
     if(!empty($S['single_nic'])||(!empty($S['wan_if'])&&($S['wan_if']??'')===($S['lan_if']??'')))$add('Topologia','alto','LAN e WAN condividono un ingresso','Configurazione single NIC/bond','Verificare mappa ingressi, isolamento AP/VLAN e percorso VPN','Limitare bypass L2 e falsi positivi anti-spoofing','Non imporre blocchi RFC1918 sulla porta condivisa','setup');
     if(!empty($S['dot_block'])||!empty($S['quic_block']))$add('DNS','medio','DoH su HTTPS non dimostrato bloccato','DoT/QUIC non equivalgono a blocco DoH TCP 443','Verificare resolver, client e log DNS; non bloccare HTTPS genericamente','Riduzione dei bypass senza interrompere navigazione e IoT','DoH può condividere endpoint legittimi','dnsaudit');
     foreach(array_slice((array)($performance['findings']??[]),0,25) as $f){
@@ -933,7 +935,7 @@ function iptm_genietto_full_audit_ui(string $draft,array $S):string{
     // IPv6 is passed only through the dedicated, existing read-only source
     // when available; absence is reported rather than inferred from IPv4.
     try{[$rc,$raw]=priv('save6');if($rc===0&&is_string($raw)&&strlen($raw)<=2097152)$v6=$raw;}catch(Throwable $e){}
-    if(($simulation['policy_identity']['family']??null)===6){try{$draft6=iptm_read_local_state(DATA_DIR.'/draft6.rules',524288,true);}catch(Throwable $e){}}
+    try{$draft6=iptm_read_local_state(DATA_DIR.'/draft6.rules',1048576,true);}catch(Throwable $e){}
     $boot=trim((string)@file_get_contents('/proc/sys/kernel/random/boot_id',false,null,0,64));
     $r=iptm_genietto_full_audit($draft,$S,$kernel,$v6,$perf,$obs,$simulation,$draft6,$boot);
     $n=0;foreach($r['groups'] as $items)$n+=count($items);

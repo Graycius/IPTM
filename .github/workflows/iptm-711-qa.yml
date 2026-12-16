@@ -45,6 +45,7 @@ jobs:
           for test in semantic_grants_7035 semantic_compiler_7035 genietto_full_audit_7035 genietto_simple_7035 genietto_symbolic_global genietto_problem_plan genietto_persistent genietto_stateful_audit; do
             php "security/test_$test.php"
           done
+          php security/test_iptm_reliability_711.php
       - name: Authenticated IPv4 and IPv6 HTTP contracts
         run: |
           set -euo pipefail

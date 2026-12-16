@@ -832,7 +832,20 @@ def _simulate_path(raw,packet,evidence,local_ips,nonether,snapshots):
     if p['mac_absent'] and p.get('mac'):return {'pre':{'verdict':'unknown','reason':'MAC dichiarato su ingresso WireGuard L3'},'filter':{'verdict':'unknown'},'post':{'verdict':'unknown'},'translated_dst':p['dst'],'translated_port':p['port']}
     metadata={};routing_input=None
     before=dict(p,**{'out':''}) if root!='OUTPUT' else dict(p,**{'out':None})
-    if root!='OUTPUT':
+    if root=='OUTPUT':
+        # Socket UID, initial packet marks and the pre-DNAT egress are not
+        # known for locally generated traffic. Only an empty, accepting
+        # raw/mangle OUTPUT hook can safely be skipped. Nontrivial hooks stay
+        # UNKNOWN rather than reporting a downstream FILTER verdict.
+        for table in ('raw','mangle'):
+            if table not in snapshots:
+                snapshots[table]=(table_snapshot(raw,table,_METADATA_ROOTS[table])
+                                  if any(line=='*'+table for line in raw.splitlines()) else None)
+            snap=snapshots[table]
+            if snap is not None and (not snap['complete'] or snap['policies'].get('OUTPUT')!='ACCEPT' or snap['chains'].get('OUTPUT')):
+                why='OUTPUT locale: '+table+' non modellabile senza contesto socket e percorso iniziale'
+                return {'pre':{'verdict':'unknown','reason':why},'filter':{'verdict':'unknown','reason':why},'post':{'verdict':'unknown'},'translated_dst':p['dst'],'translated_port':p['port'],'metadata':{table:{'status':'unknown','reason':why}}}
+    else:
         # Hypothetical ingress mark/TOS initially zero; no historical conntrack.
         before.update(mark=0,tos=0,before_conntrack=True)
         metadata['raw']=replay_metadata(raw,'raw','PREROUTING',before,snapshots)
@@ -866,6 +879,12 @@ def _simulate_path(raw,packet,evidence,local_ips,nonether,snapshots):
             metadata['mangle_post']=replay_metadata(raw,'mangle','POSTROUTING',outgoing,snapshots)
             if metadata['mangle_post']['status']!='known':
                 result['post']['reason']=metadata['mangle_post']['reason'];return result
+        else:
+            snap=snapshots.get('mangle')
+            if snap is not None and (not snap['complete'] or snap['policies'].get('POSTROUTING')!='ACCEPT' or snap['chains'].get('POSTROUTING')):
+                why='OUTPUT locale: mangle POSTROUTING non modellabile senza contesto socket'
+                metadata['mangle_post']={'status':'unknown','reason':why}
+                result['post']['reason']=why;return result
         result['post']=nat_at(outgoing,'POSTROUTING')
     elif root=='INPUT':result['post']={'verdict':'not-applicable','reason':'destinazione locale'}
     return result

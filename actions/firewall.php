@@ -231,6 +231,7 @@ case 'rule_op': {
                 if(is_link($dir)||(!is_dir($dir)&&!@mkdir($dir,0700,true))){flash('Backup non disponibile: bozza invariata.','err');break;}
                 $backup=$dir.'/rules.v4.'.date('Ymd-His').'-'.bin2hex(random_bytes(4));
                 if(!atomic_data_write($backup,$current,0600)||!hash_equals(hash('sha256',$current),(string)@hash_file('sha256',$backup))){flash('Backup non verificato: bozza invariata.','err');break;}
+                if(!audit('intento genietto_manual_draft n='.$proposal['removed'].' sha256='.hash('sha256',$candidate))){flash('Registro audit non disponibile: bozza invariata.','err');break;}
                 if(!put_draft($candidate)){flash('Bozza non salvata.','err');break;}
                 $rev=hash('sha256',$candidate);unset($_SESSION['health_policy_preview'],$_SESSION['rules_cleanup']);
                 audit('genietto_manual_draft n='.$proposal['removed']);

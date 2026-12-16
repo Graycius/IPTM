@@ -69,4 +69,17 @@ class MetadataTests(unittest.TestCase):
         result=simulate(t.LIVE,dict(t.PACKET,chain='OUTPUT',**{'in':'','out':'bond0'}))
         self.assertNotIn('routing_input',result)
         self.assertEqual(op.routing_hypothesis(dict(t.PACKET,chain='OUTPUT',**{'in':'','out':'bond0'}),result)['status'],'unknown')
+    def test_local_output_raw_and_mangle_cannot_be_ignored(self):
+        packet=dict(t.PACKET,chain='OUTPUT',**{'in':'','out':'bond0'})
+        for table in (raw('-A OUTPUT -j DROP'),mangle('-A OUTPUT -j MARK --set-mark 7')):
+            with self.subTest(table=table):
+                result=simulate(table+t.LIVE,packet)
+                self.assertEqual(result['filter']['verdict'],'unknown')
+                self.assertEqual(result['pre']['verdict'],'unknown')
+        result=simulate(mangle('-A POSTROUTING -j DROP')+t.LIVE,packet)
+        self.assertEqual(result['filter']['verdict'],'accept')
+        self.assertEqual(result['post']['verdict'],'unknown')
+        self.assertEqual(result['metadata']['mangle_post']['status'],'unknown')
+        result=simulate(mangle('')+t.LIVE,packet)
+        self.assertEqual(result['filter']['verdict'],'accept')
 if __name__=='__main__':unittest.main(verbosity=2)
