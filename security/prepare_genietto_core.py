@@ -109,6 +109,15 @@ def admin_lock(shared=True):''')
 '''+s[end:]
     p.write_text(s)
     p=new/'install_444.py';p.write_text(p.read_text().replace('4.4.2/4.4.4.','4.4.2/4.4.3/4.4.4.'))
+    # Keep the positive official-update test strictly newer than the running version.
+    # Preserve the negative same-version test unchanged.
+    p=new/'test_spam_444.py';s=p.read_text()
+    s=replace(s,"'version':'4.4.4','confirm':'1','csrf':session['csrf']})[0]==200,'official update request'","'version':'4.4.5','confirm':'1','csrf':session['csrf']})[0]==200,'official update request'")
+    s=replace(s,"{'action':'official430','version':'4.4.4'},'only fixed version in request'","{'action':'official430','version':'4.4.5'},'only fixed version in request'")
+    p.write_text(s)
+    p=new/'test_full_update_444.py';s=p.read_text()
+    s=replace(s,"admin.LOCK_PATH=root/'lock';","admin.LOCK_PATH=root/'lock';admin.SHARED_LOCK_PATH=root/'shared.lock';")
+    p.write_text(s)
     p=new/'README.md'
     p.write_text('# MailGuard 4.4.4 — Genietto Core (candidato)\n\nAggiornamento dalla 4.4.3 senza migrazione del classificatore o del DB. La seconda opinione usa esclusivamente il broker IPTM 7.0.31; con IPTM precedente resta nativa. Nessuna lettura della chiave llama.cpp, nessuna configurazione IPTM sovrascritta, nessun accesso diretto al runtime. Gli aggiornamenti e rollback usano anche il lock software condiviso. I limiti e i veti della 4.4.3 restano intatti. Pacchetti candidati, non distribuire prima dei test congiunti.\n\nDocumentazione delle funzioni precedenti: ../4.4.3/README.md.\n')
 for p in new.rglob('*.py'):compile(p.read_bytes(),str(p),'exec')
