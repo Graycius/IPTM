@@ -27,16 +27,14 @@ patch('modules/42_policy_review.php',"""if($plan['proofs']&&!$plan['limited'])$o
     }
     return array_merge($out,iptm_genietto_extra_options($draft));
 }""")
-patch('modules/42_policy_review.php',"""foreach(iptm_semantic_grant_flags() as $flag=>$chain){
-        if(!in_array($flag,$selected,true))continue;
-        if(!isset($plans[$flag]))continue; // Already-enabled flag without new deletions.
-        foreach($plans[$flag]['proofs'] as $proof){
-            $rows=&$base['filter'][$chain]['rules'];""","""foreach(iptm_genietto_audit_flags() as $flag=>$_){
-        if(!in_array($flag,$selected,true))continue;
-        if(!isset($plans[$flag]))continue; // Already-enabled flag without new deletions.
-        foreach($plans[$flag]['proofs'] as $proof){
-            if(!isset($base[$proof['table']][$proof['chain']]['rules']))return false;
-            $rows=&$base[$proof['table']][$proof['chain']]['rules'];""")
+p=ROOT/'modules/42_policy_review.php';s=p.read_text()
+a=s.index('function iptm_genietto_semantic_verify(');b=s.index('\nfunction iptm_genietto_semantic_ui(',a)
+s=s[:a]+'''function iptm_genietto_semantic_verify(string $before,string $after,array $selected):bool{
+    $expected=iptm_genietto_expected_draft($before,$selected);
+    if($expected===null)return false;
+    try{return $expected===iptm46_index($after);}catch(Throwable $e){return false;}
+}
+'''+s[b:];p.write_text(s)
 patch('modules/42_policy_review.php','<h3>Genietto · Ridondanze semantiche IPv4</h3><p>Analisi statica della bozza: solo autorizzazioni WireGuard generate e senza effetti collaterali, con prova di inclusione. Le guardie iniziali, DNS, IoT, Docker, blacklist e regole manuali restano intatte. I contatori delle regole eliminate cambieranno.</p>',
       '<h3>Genietto · Ridondanze semantiche IPv4</h3><p>Ottimizzazioni dimostrabili nelle sezioni generate autorizzate: WireGuard, servizi, discovery ed eccezioni egress. Le guardie iniziali, DNS/DoT, IoT, Docker, blacklist, NAT, QoS e regole manuali non vengono ottimizzate. I contatori delle regole eliminate cambieranno.</p>')
 patch('modules/42_policy_review.php',"""$label=$flag==='semantic_wg_input4'?'Servizi locali WireGuard':'Inoltro WireGuard';""","""$label=iptm_genietto_audit_label($flag);""")
