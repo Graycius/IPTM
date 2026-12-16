@@ -35,8 +35,17 @@ jobs:
           for name in pagination runtime spam hardening wire; do
             python3 -B "mailguard/4.4.11/test_${name}_4411.py" --package "$package"
           done
-      - name: Paired runtime adapters
-        run: python3 -B security/test_genietto_runtime_adapters.py --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+      - name: Candidate MailGuard build and paired runtime regressions
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp"' EXIT
+          package="$tmp/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip"
+          python3 -B tools/build_genietto_mailguard_qa.py --output "$package"
+          for name in pagination runtime spam hardening wire; do
+            timeout 180s python3 -B "mailguard/4.4.11/test_${name}_4411.py" --package "$package"
+          done
+          timeout 180s python3 -B security/test_genietto_runtime_adapters.py --package "$package"
       - name: Semantic compiler and trial contracts
         run: |
           set -euo pipefail
