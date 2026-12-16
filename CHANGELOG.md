@@ -1,3 +1,9 @@
+## 7.0.33 — Genietto, candidato
+
+- Memoria aggregata automatica a fine osservazione, solo con consenso per sessione.
+- Protezione facoltativa dell'osservatore sotto pressione RAM critica; nessuna modifica a firewall o servizi.
+- Ripresa dopo boot invariata e separatamente autorizzata; guida locale semplificata.
+
 ## 7.0.32 — Genietto Core 1.0.1, system assurance
 
 - Recupero avvio temporaneo, blocco con aggiornamento pendente, confine root e validazione rigorosa delle evidenze.

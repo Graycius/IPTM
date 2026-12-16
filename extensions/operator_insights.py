@@ -1220,7 +1220,7 @@ def arecommend(report):
     return sorted(correlated+rec,key=lambda x:{'alta':0,'media':1,'bassa':2}.get(x['confidence'],3))[:24]
 
 
-# 7.0.32: bounded, read-only collection and a privilege-separated policy analyzer.
+# 7.0.33: bounded, read-only collection and a privilege-separated policy analyzer.
 # Only single IPv4 address hash:ip/net sets are probed, without dumping members.
 def sample_ipsets(raw,scenarios,draft=''):
     from command_transport import capture
@@ -1402,6 +1402,31 @@ def resume_observation(r,automatic=False):
         asave('report.json',r);raise
     return {'ok':True,'resumed':True}
 
+def native_resource_guard(report, metrics):
+    """Explicit, session-scoped protection of the observer only."""
+    if report.get('protect_resources') is not True:
+        return False
+    mb = metrics.get('available_mb')
+    streak = report.get('critical_memory_streak', 0)
+    if type(streak) is not int or not 0 <= streak <= 3:
+        streak = 0
+    streak = min(3, streak + 1) if type(mb) is int and 0 <= mb < 128 else 0
+    report['critical_memory_streak'] = streak
+    return streak >= 3
+
+
+def native_auto_memory(report):
+    """Save only the existing aggregate-only memory format, with explicit opt-in."""
+    if report.get('auto_memory') is not True or report.get('status') != 'complete':
+        return False
+    token = native_memory_token(report)
+    if not token or not native_memory_outcomes(report):
+        return False
+    asave('native-memory.json', native_memory_record(
+        aload('native-memory.json'), report, {'action': 'save', 'token': token}))
+    return True
+
+
 def observe():
     r=aload('report.json')
     remaining=resume_remaining(r)
@@ -1409,6 +1434,7 @@ def observe():
     r['status']='running';asave('report.json',r)
     # A reboot or manual resume cannot establish continuity of resource trends.
     r.pop('native_trend',None)
+    r['critical_memory_streak']=0
     for row in r.get('native_devices',{}).values():row['streak']=0
     for row in r.get('native_intelligence',{}).get('signals',{}).values():row['streak']=0
     base=r['observed_seconds'];segment_start=time.monotonic()
@@ -1420,7 +1446,12 @@ def observe():
 
     try:
         while time.monotonic()<deadline:
-            m=metrics();r['samples']+=1;flows=None;mapping={};native_flow=None;native_backlog=None
+            m=metrics()
+            if native_resource_guard(r,m):
+                r.update(status='stopped',resume_after_boot=False,
+                         diagnostic='Protezione risorse: osservazione arrestata dopo tre campioni consecutivi sotto 128 MiB disponibili. Riavvio automatico disabilitato.')
+                break
+            r['samples']+=1;flows=None;mapping={};native_flow=None;native_backlog=None
             if 'available_mb' in m:
                 r['memory_samples']=r.get('memory_samples',0)+1
                 if m['available_mb']<256:r['lowmem_samples']+=1
@@ -1497,9 +1528,13 @@ def observe():
             r['blacklist_events']=sum(n for k,n in r['blocks'].items() if k.startswith('blacklist|'))
             checkpoint();r['updated']=int(time.time());r['recommendations']=arecommend(r);asave('report.json',r)
             time.sleep(max(0,min(60,deadline-time.monotonic())))
-        r['status']='complete' if report_has_evidence(r) else 'error'
+        if r['status']!='stopped':r['status']='complete' if report_has_evidence(r) else 'error'
     except Exception:r['status']='error';r['diagnostic']='Raccolta interrotta da errore; verificare disponibilità delle sorgenti e risorse.'
     checkpoint();r['updated']=int(time.time());r['recommendations']=arecommend(r);asave('report.json',r)
+    try:native_auto_memory(r)
+    except (OSError,ValueError):
+        r['memory_auto_error']=True
+        asave('report.json',r)
 
 
 def external_summary(r):
@@ -2329,11 +2364,11 @@ def _advisor_main(op):
         if op=='start':
             release_shared_runtime()
             if aactive(LOCAL_UNIT):raise ValueError('Arrestare prima il motore locale gestito per preservare le risorse del gateway')
-            if set(d) not in ({'hours','areas'},{'hours','areas','resume_after_boot'}) or type(d.get('resume_after_boot',False)) is not bool or type(d['hours'])!=int or d['hours'] not in DURATIONS or not isinstance(d['areas'],list) or not d['areas'] or len(d['areas'])>len(AREAS) or any(x not in AREAS for x in d['areas']):raise ValueError('Durata o ambiti non validi')
+            if not {'hours','areas'}<=set(d) or not set(d)<={'hours','areas','resume_after_boot','auto_memory','protect_resources'} or any(type(d.get(k,False)) is not bool for k in ('resume_after_boot','auto_memory','protect_resources')) or type(d['hours'])!=int or d['hours'] not in DURATIONS or not isinstance(d['areas'],list) or not d['areas'] or len(d['areas'])>len(AREAS) or any(x not in AREAS for x in d['areas']):raise ValueError('Durata o ambiti non validi')
             r={k:0 for k in ('samples','flow_samples','journal_samples','partial_samples','flow_mean','flow_peak','flow_anomalies','dns_bad_samples','ct_peak_pct','lowmem_samples','qos_samples','qos_backlog_samples','blacklist_events','firewall_samples','ids_alerts','memory_samples','memory_unavailable','conntrack_samples','conntrack_unavailable')}
             auto=d.get('resume_after_boot',False)
             if auto:ensure_resume_timer()
-            r.update(status='queued',started=int(time.time()),hours=d['hours'],areas=list(dict.fromkeys(d['areas'])),blocks={},vpn_destinations={},recommendations=[],resume_schema=RESUME_SCHEMA,resume_after_boot=auto,boot_id=advisor_boot_id(),observed_seconds=0,resumes=0,flow_statistics=[0,0.0,0.0])
+            r.update(status='queued',started=int(time.time()),hours=d['hours'],areas=list(dict.fromkeys(d['areas'])),blocks={},vpn_destinations={},recommendations=[],resume_schema=RESUME_SCHEMA,resume_after_boot=auto,auto_memory=d.get('auto_memory',False),protect_resources=d.get('protect_resources',False),boot_id=advisor_boot_id(),observed_seconds=0,resumes=0,flow_statistics=[0,0.0,0.0])
             if set(r['areas'])&{'firewall','docker','iot','vpn'}:
                 st,raw=bounded_output(['/usr/sbin/iptables-save','-c'],524288,5)
                 if st=='ok':
