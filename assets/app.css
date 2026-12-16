@@ -253,7 +253,7 @@ td code{color:var(--mut);word-break:break-all;display:block;}
 .ops{display:flex;gap:3px;white-space:nowrap;}
 .ops button,.ops a{padding:3px 8px;font-size:13px;background:var(--code);color:var(--fg);border:1px solid var(--bd);border-radius:6px;}
 .b{display:inline-block;padding:1px 9px;border-radius:12px;font-size:12px;font-weight:700;color:#fff;background:#64748b;margin-right:6px;}
-.b-ACCEPT{background:#16a34a;}
+.b-ACCEPT{background:#166534;}
 .b-DROP,.b-REJECT{background:#dc2626;}
 .b-LOG{background:#7c3aed;}
 .b-jump{background:#0369a1;}
@@ -2553,3 +2553,9 @@ body.iptm-auth-shell #iptm-notices{min-width:0;max-width:100%;overflow-wrap:anyw
 /* RC50.9 wizard */
 .iptm-wg-wizard{display:grid;gap:.65rem;margin:.5rem 0}.iptm-wg-step{border:1px solid var(--border,#ccd2d9);border-radius:.5rem;padding:.65rem;min-width:0}.iptm-wg-step h5{margin:0 0 .4rem}.iptm-wg-step label{display:block;margin:.25rem 0}.iptm-wg-step select{max-width:100%;width:100%}.iptm-wg-step .iptm-wg-net-choices{display:flex;flex-wrap:wrap;gap:.5rem}.iptm-wg-manual{margin:.5rem 0}.iptm-wg-exclusive{display:block;margin:.5rem 0}.iptm-wg-wizard [hidden],.iptm-wg-editor [hidden],#iptm-vpn-firewall [hidden]{display:none!important}.iptm-wg-summary{margin:0;font-size:.9em}
 @media(min-width:850px){.iptm-wg-wizard{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* WCAG 2.2 candidate fixes: rule status, advisor links and confirmation target size. */
+body.iptm-console .iptm-page-body a[href^="#advisor-"]:not(.btn){text-decoration:underline!important;text-underline-offset:.15em}
+@media(max-width:767px){
+ body.iptm-console .iptm-page-body label>input[type=checkbox][name=confirm][required]{box-sizing:border-box;width:24px;min-width:24px;height:24px;min-height:24px;flex-shrink:0;vertical-align:middle}
+}

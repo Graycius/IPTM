@@ -22,88 +22,21 @@
   {
     "page": "rules",
     "viewport": 1440,
-    "violations": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": [
-          [
-            ".iptm-rule-row:nth-child(1) > td:nth-child(2) > .iptm-rule-description > .b.b-ACCEPT"
-          ],
-          [
-            ".iptm-rule-row:nth-child(2) > td:nth-child(2) > .iptm-rule-description > .b.b-ACCEPT"
-          ]
-        ]
-      }
-    ]
+    "violations": []
   },
   {
     "page": "rules",
     "viewport": 390,
-    "violations": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "nodes": [
-          [
-            ".iptm-rule-row:nth-child(1) > td:nth-child(2) > .iptm-rule-description > .b.b-ACCEPT"
-          ],
-          [
-            ".iptm-rule-row:nth-child(2) > td:nth-child(2) > .iptm-rule-description > .b.b-ACCEPT"
-          ]
-        ]
-      }
-    ]
+    "violations": []
   },
   {
     "page": "advisor",
     "viewport": 1440,
-    "violations": [
-      {
-        "id": "link-in-text-block",
-        "impact": "serious",
-        "nodes": [
-          [
-            "p:nth-child(5) > a[href$=\"#advisor-config\"]"
-          ],
-          [
-            ".mut > a[href$=\"#advisor-config\"]"
-          ]
-        ]
-      }
-    ]
+    "violations": []
   },
   {
     "page": "advisor",
     "viewport": 390,
-    "violations": [
-      {
-        "id": "link-in-text-block",
-        "impact": "serious",
-        "nodes": [
-          [
-            "p:nth-child(5) > a[href$=\"#advisor-config\"]"
-          ],
-          [
-            ".mut > a[href$=\"#advisor-config\"]"
-          ]
-        ]
-      },
-      {
-        "id": "target-size",
-        "impact": "serious",
-        "nodes": [
-          [
-            "#advisor-runtime-upload > label:nth-child(6) > input[name=\"confirm\"][value=\"1\"][required=\"\"]"
-          ],
-          [
-            "label:nth-child(4) > input[name=\"confirm\"][value=\"1\"][required=\"\"]"
-          ],
-          [
-            "fieldset > label:nth-child(8) > input[name=\"confirm\"][value=\"1\"][required=\"\"]"
-          ]
-        ]
-      }
-    ]
+    "violations": []
   }
 ]
