@@ -130,6 +130,7 @@ fi
                     page.goto(url+'?p=rulesaudit#genietto-semantic')
                     page.locator('input[name=semantic_sha]').evaluate("(el)=>el.value='0'.repeat(64)")
                     page.locator('#genietto-semantic').get_by_role('button',name='Prepara bozza verificata').click()
+                    assert page.get_by_text('Bozza cambiata: ripeti analisi Genietto.',exact=False).count()>=1
                     assert page.locator('input[name=action][value=health_policy_trial]').count()==0
                     assert rules.read_bytes()==before
                     page.goto(url+'?p=rulesaudit&genietto_audit=1#genietto-full-audit',wait_until='domcontentloaded',timeout=60000)
@@ -151,6 +152,7 @@ fi
                     review.locator('input[name="review_groups[]"]').first.check()
                     review.locator('input[name=settings_sha]').evaluate("(el)=>el.value='0'.repeat(64)")
                     review.get_by_role('button',name='Verifica le modifiche selezionate').click()
+                    assert page.get_by_text('Bozza o impostazioni cambiate: ripeti audit Genietto.',exact=False).count()>=1
                     assert page.locator('input[name=action][value=health_policy_trial]').count()==0
                     assert rules.read_bytes()==before
                     (OUT/'IPTM_SEMANTIC_UI_7035.json').write_text(json.dumps({'screens':audit,'new_panel_violations':v,'preselected':True,'keyboard_toggle':True,'blocked_fixture_trial':True,'stale_hash_rejected':True,'full_audit_coverage':True,'review_not_preselected':True,'review_stale_settings_rejected':True,'rules_unchanged':True},indent=2)+'\n')
