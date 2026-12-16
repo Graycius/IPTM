@@ -906,7 +906,7 @@ import math as _genietto_math
 import re as _genietto_re
 
 GENIETTO_CORE_ABI=1
-GENIETTO_CORE_VERSION='1.0.0'
+GENIETTO_CORE_VERSION='1.0.1'
 
 
 def genietto_sufficient(valid, hits, minimum, required, veto=False):
@@ -917,7 +917,7 @@ def genietto_sufficient(valid, hits, minimum, required, veto=False):
 
 def genietto_track(row,value):
     """A missing observation breaks continuity without becoming negative evidence."""
-    if value is None:
+    if type(value) is not bool:
         row['streak']=0
         return
     row['valid']+=1
@@ -930,8 +930,14 @@ def genietto_track(row,value):
 
 def genietto_baseline(row,value,floor,*,upper_only=False,variance_key='variance',held_key='held'):
     """Incremental bounded moments; hold outliers rather than learn them."""
-    if value is None:return None
-    n=row['n'];mean=row['mean'];delta=value-mean
+    def numeric(x,lo,hi):
+        return type(x) in (int,float) and lo<=x<=hi and _genietto_math.isfinite(x)
+    if not numeric(value,0,10**9) or not numeric(floor,0,10**9):return None
+    if not isinstance(row,dict):return None
+    n=row.get('n');mean=row.get('mean');variance=row.get(variance_key)
+    if type(n) is not int or not 0<=n<=10**9 or not numeric(mean,0,10**9) or not numeric(variance,0,10**18):return None
+    if held_key is not None and (type(row.get(held_key)) is not int or row[held_key]<0):return None
+    delta=value-mean
     spike=n>=10 and (delta if upper_only else abs(delta))>max(floor,4*_genietto_math.sqrt(max(0,row[variance_key])))
     if spike:
         if held_key is not None:row[held_key]+=1
@@ -952,11 +958,16 @@ def genietto_neighbors(rows,counts,sketch,digest,ttl):
     """Conservative supervised strategy on supplied keyed sketches.
     No storage, self-training, probability claim or action. A nearby ham vetoes.
     """
-    if counts.get('ham',0)<10 or counts.get('spam',0)<10:return None
+    if not isinstance(counts,dict) or any(type(counts.get(k)) is not int or not 10<=counts[k]<=1000 for k in ('ham','spam')):return None
+    if type(sketch) is not int or not 0<=sketch<2**64 or not isinstance(digest,str) or not digest or type(ttl) is not int or not 0<ttl<=366*86400:return None
+    if not isinstance(rows,(list,tuple)) or not 0<len(rows)<=1000:return None
     nearby=set()
     for row in rows:
-        if not _genietto_re.fullmatch('[a-f0-9]{16}',row['sketch']):return None
-        distance=(int(row['sketch'],16)^sketch).bit_count()
+        try:
+            value,label,identity,created=(row[k] for k in ('sketch','classification','digest','created'))
+        except (KeyError,IndexError,TypeError):return None
+        if not isinstance(value,str) or not _genietto_re.fullmatch('[a-f0-9]{16}',value) or label not in ('ham','spam') or not isinstance(identity,str) or type(created) is not int or created<0:return None
+        distance=(int(value,16)^sketch).bit_count()
         if row['classification']=='ham' and distance<=8:return None
         if row['classification']=='spam' and distance<=3 and row['digest']!=digest:
             nearby.add(row['sketch'])
@@ -1209,7 +1220,7 @@ def arecommend(report):
     return sorted(correlated+rec,key=lambda x:{'alta':0,'media':1,'bassa':2}.get(x['confidence'],3))[:24]
 
 
-# 7.0.31: bounded, read-only collection and a privilege-separated policy analyzer.
+# 7.0.32: bounded, read-only collection and a privilege-separated policy analyzer.
 # Only single IPv4 address hash:ip/net sets are probed, without dumping members.
 def sample_ipsets(raw,scenarios,draft=''):
     from command_transport import capture
@@ -1954,6 +1965,9 @@ def local_start(model_id,select_provider=True):
     with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as probe:
         try:probe.bind(('127.0.0.1',8080))
         except OSError:raise ValueError('Porta locale 8080 già occupata; nessun avvio') from None
+    # Persist temporary ownership before systemd can accept the start job.
+    if not select_provider:
+        asave('local-state.json',{'model':model_id,'started':int(time.time()),'owner':'mailguard','phase':'starting'})
     # Auth token is delivered via systemd credential file, never argv or UI.
     durable_replace(ADIR/'local-api.key',(secrets.token_hex(32)+'\n').encode())
     # No remote API, no filesystem writes or root, no automatic model download.
@@ -1995,6 +2009,13 @@ def release_shared_runtime():
     if state.get('owner')!='mailguard':return
     if aactive(LOCAL_UNIT):
         subprocess.run(['/usr/bin/systemctl','stop',LOCAL_UNIT+'.service'],check=True,timeout=12,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        if aactive(LOCAL_UNIT):raise ValueError('Arresto modello temporaneo non verificato')
+    elif state.get('phase')=='starting':
+        # A timed-out systemd-run may have submitted a job. Keep ownership
+        # and fail closed until the bounded temporary lifetime has elapsed.
+        started=state.get('started')
+        if type(started)!=int or not 0<=int(time.time())-started or int(time.time())-started<90:
+            raise ValueError('Avvio modello temporaneo incerto; riprovare dopo il limite di sicurezza')
     asave('local-state.json',{})
     (ADIR/'local-api.key').unlink(missing_ok=True)
 
@@ -2005,6 +2026,7 @@ def mailguard_diagnose(req):
     import signal
     d=mailguard_request(req)
     def result(state,answer=''):return {'ok':True,'state':state,'answer':answer}
+    if os.path.lexists('/var/lib/iptm-update-recovery/pending.json'):return result('busy')
     if d['pending'] or d['running'] or d['maintenance'] or not d['worker_healthy'] or any(aactive(u) for u in ('iptm-advisor','iptm-advisor-ai',DOWNLOAD_UNIT)) or metrics().get('available_mb',0)<256:return result('busy')
     require_no_browser_upload()
     previous=aload('local-state.json')
@@ -2294,6 +2316,7 @@ def _advisor_main(op):
             return {'ok':True}
         if op=='local-start':
             if set(d)!={'model','confirm'} or d['confirm'] is not True:raise ValueError('Conferma richiesta')
+            release_shared_runtime()
             local_start(d['model']);return {'ok':True}
         if op=='native-memory':
             require_no_browser_upload()

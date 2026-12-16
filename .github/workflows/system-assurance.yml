@@ -1,0 +1,75 @@
+name: System assurance audit (non-distributable)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: IPTM native and broker regression
+        run: |
+          set -euo pipefail
+          python3 -B security/test_native_genietto.py
+          python3 -B security/test_advisor_resume_7029.py
+          python3 -B security/test_genietto_broker.py
+          python3 -B security/test_genietto_common.py
+          python3 -B security/test_genietto_assurance.py
+          python3 -B security/audit_current_inventory.py
+          python3 -B security/build_native_7031.py /tmp/iptm7031
+          python3 -B installer/build_setup_7031.py --out /tmp/iptm7031 --ci-root-tests
+      - name: Verify identical aggregate-only contracts
+        run: |
+          python3 - <<'PY'
+          import ast,pathlib
+          a=ast.parse(pathlib.Path('extensions/operator_insights.py').read_text())
+          b=ast.parse(pathlib.Path('mailguard/4.4.4/backup_admin.py').read_text())
+          # Both sides enumerate the same keys; never share email text.
+          for k in ('NUMBERS','FLAGS'):
+              left=next(n.value for n in a.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='MAILGUARD_'+k for t in n.targets))
+              right=next(n.value for n in b.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='ADVISOR_'+k for t in n.targets))
+              assert set(eval(compile(ast.Expression(left),'left','eval')))==set(eval(compile(ast.Expression(right),'right','eval')))
+          PY
+      - name: Build exact runtime
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.4.4/build_444.py --out /tmp/mg444
+      - name: Pagination regression
+        run: python3 mailguard/4.4.4/test_pagination_444.py --package /tmp/mg444/MailGuard_Rspamd_4.4.4_UPDATE_SSH.zip
+      - name: Native runtime regression
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.4.4/test_runtime_444.py --package /tmp/mg444/MailGuard_Rspamd_4.4.4_UPDATE_SSH.zip
+      - name: Provider spam integration and real HTTP browser flow
+        run: python3 mailguard/4.4.4/test_spam_444.py --package /tmp/mg444/MailGuard_Rspamd_4.4.4_UPDATE_SSH.zip
+      - name: IMAP metadata and policy regression
+        run: python3 mailguard/4.4.4/test_hardening_444.py --package /tmp/mg444/MailGuard_Rspamd_4.4.4_UPDATE_SSH.zip
+      - name: Real TLS and IMAP wire protocol
+        run: python3 mailguard/4.4.4/test_wire_444.py --package /tmp/mg444/MailGuard_Rspamd_4.4.4_UPDATE_SSH.zip
+      - name: Verify installer and root worker
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.4.4/install_444.py --verify-only --package /tmp/mg444/MailGuard_Rspamd_4.4.4_UPDATE_SSH.zip
+          sudo -n python3 mailguard/4.4.4/test_deployment_444.py mailguard/4.0.1/MailGuard_Rspamd_4.0.1_UPDATE_SSH.zip mailguard/4.0.2/MailGuard_Rspamd_4.0.2_UPDATE_SSH.zip mailguard/4.0.3/MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip mailguard/4.1.0/MailGuard_Rspamd_4.1.0_UPDATE_SSH.zip mailguard/4.1.1/MailGuard_Rspamd_4.1.1_UPDATE_SSH.zip mailguard/4.2.0/MailGuard_Rspamd_4.2.0_UPDATE_SSH.zip mailguard/4.3.0/MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip mailguard/4.3.1/MailGuard_Rspamd_4.3.1_UPDATE_SSH.zip mailguard/4.3.2/MailGuard_Rspamd_4.3.2_UPDATE_SSH.zip mailguard/4.3.3/MailGuard_Rspamd_4.3.3_UPDATE_SSH.zip mailguard/4.3.4/MailGuard_Rspamd_4.3.4_UPDATE_SSH.zip mailguard/4.3.5/MailGuard_Rspamd_4.3.5_UPDATE_SSH.zip mailguard/4.3.6/MailGuard_Rspamd_4.3.6_UPDATE_SSH.zip mailguard/4.3.7/MailGuard_Rspamd_4.3.7_UPDATE_SSH.zip mailguard/4.3.8/MailGuard_Rspamd_4.3.8_UPDATE_SSH.zip mailguard/4.4.0/MailGuard_Rspamd_4.4.0_UPDATE_SSH.zip mailguard/4.4.1/MailGuard_Rspamd_4.4.1_UPDATE_SSH.zip mailguard/4.4.2/MailGuard_Rspamd_4.4.2_UPDATE_SSH.zip mailguard/4.4.3/MailGuard_Rspamd_4.4.3_UPDATE_SSH.zip /tmp/mg444/MailGuard_Rspamd_4.4.4_UPDATE_SSH.zip
+      - name: Official full update trust and orchestration
+        run: sudo -n python3 mailguard/4.4.4/test_full_update_444.py
+      - name: Real browser and accessibility checks
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/mg444-qa
+          /tmp/mg444-qa/bin/pip install --disable-pip-version-check 'cryptography==44.0.2' 'playwright==1.51.0'
+          /tmp/mg444-qa/bin/python -m playwright install chromium
+          mkdir /tmp/mg444-axe
+          cd /tmp/mg444-axe
+          npm pack axe-core@4.10.3 --silent
+          tar -xzf axe-core-4.10.3.tgz
+          cd "$GITHUB_WORKSPACE"
+          /tmp/mg444-qa/bin/python mailguard/4.4.4/test_browser_444.py --package /tmp/mg444/MailGuard_Rspamd_4.4.4_UPDATE_SSH.zip --axe /tmp/mg444-axe/package/axe.min.js
+          cp /tmp/mg444/ACCESSIBILITY_444.json mailguard/4.4.4/
+      - name: Assurance boundary
+        run: echo "Audit source changes only. No package publication or production deployment."

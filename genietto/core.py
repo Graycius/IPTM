@@ -7,7 +7,7 @@ import math as _genietto_math
 import re as _genietto_re
 
 GENIETTO_CORE_ABI=1
-GENIETTO_CORE_VERSION='1.0.0'
+GENIETTO_CORE_VERSION='1.0.1'
 
 
 def genietto_sufficient(valid, hits, minimum, required, veto=False):
@@ -18,7 +18,7 @@ def genietto_sufficient(valid, hits, minimum, required, veto=False):
 
 def genietto_track(row,value):
     """A missing observation breaks continuity without becoming negative evidence."""
-    if value is None:
+    if type(value) is not bool:
         row['streak']=0
         return
     row['valid']+=1
@@ -31,8 +31,14 @@ def genietto_track(row,value):
 
 def genietto_baseline(row,value,floor,*,upper_only=False,variance_key='variance',held_key='held'):
     """Incremental bounded moments; hold outliers rather than learn them."""
-    if value is None:return None
-    n=row['n'];mean=row['mean'];delta=value-mean
+    def numeric(x,lo,hi):
+        return type(x) in (int,float) and lo<=x<=hi and _genietto_math.isfinite(x)
+    if not numeric(value,0,10**9) or not numeric(floor,0,10**9):return None
+    if not isinstance(row,dict):return None
+    n=row.get('n');mean=row.get('mean');variance=row.get(variance_key)
+    if type(n) is not int or not 0<=n<=10**9 or not numeric(mean,0,10**9) or not numeric(variance,0,10**18):return None
+    if held_key is not None and (type(row.get(held_key)) is not int or row[held_key]<0):return None
+    delta=value-mean
     spike=n>=10 and (delta if upper_only else abs(delta))>max(floor,4*_genietto_math.sqrt(max(0,row[variance_key])))
     if spike:
         if held_key is not None:row[held_key]+=1
@@ -53,11 +59,16 @@ def genietto_neighbors(rows,counts,sketch,digest,ttl):
     """Conservative supervised strategy on supplied keyed sketches.
     No storage, self-training, probability claim or action. A nearby ham vetoes.
     """
-    if counts.get('ham',0)<10 or counts.get('spam',0)<10:return None
+    if not isinstance(counts,dict) or any(type(counts.get(k)) is not int or not 10<=counts[k]<=1000 for k in ('ham','spam')):return None
+    if type(sketch) is not int or not 0<=sketch<2**64 or not isinstance(digest,str) or not digest or type(ttl) is not int or not 0<ttl<=366*86400:return None
+    if not isinstance(rows,(list,tuple)) or not 0<len(rows)<=1000:return None
     nearby=set()
     for row in rows:
-        if not _genietto_re.fullmatch('[a-f0-9]{16}',row['sketch']):return None
-        distance=(int(row['sketch'],16)^sketch).bit_count()
+        try:
+            value,label,identity,created=(row[k] for k in ('sketch','classification','digest','created'))
+        except (KeyError,IndexError,TypeError):return None
+        if not isinstance(value,str) or not _genietto_re.fullmatch('[a-f0-9]{16}',value) or label not in ('ham','spam') or not isinstance(identity,str) or type(created) is not int or created<0:return None
+        distance=(int(value,16)^sketch).bit_count()
         if row['classification']=='ham' and distance<=8:return None
         if row['classification']=='spam' and distance<=3 and row['digest']!=digest:
             nearby.add(row['sketch'])
