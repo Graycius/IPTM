@@ -19,11 +19,14 @@ function historical_check(string $draft):array{
     if(!$plans)return $report;
     $remove=[];
     foreach($plans as $flag=>$p)foreach($p['proofs'] as $x)$remove[$flag][$x['removed']]=($remove[$flag][$x['removed']]??0)+1;
+    $sectionFlags=[];
+    foreach(iptm_genietto_compaction_catalog() as $flag=>$spec)
+        foreach($spec['sections'] as $section)$sectionFlags[$section]=$flag;
     $out=[];$block=null;
     foreach(explode("\n",$draft) as $line){
         $trim=trim($line);
         if(preg_match('/^# >>> IPTM:([^\s]+)(?:\s.*)?$/D',$trim,$m))
-            $block=match($m[1]){'wg-peer-grant-forward'=>'semantic_wg_forward4','wg-peer-grant-input'=>'semantic_wg_input4',default=>null};
+            $block=$sectionFlags[$m[1]]??null;
         if(str_starts_with($trim,'# <<< IPTM:'))$block=null;
         if($block!==null&&($remove[$block][$trim]??0)>0){
             $remove[$block][$trim]--;
