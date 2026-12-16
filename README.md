@@ -335,6 +335,8 @@ Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runn
 
 ## Verifiche e limiti
 
+- [Correzione delle segnalazioni CodeQL #8–#11 e #17–#28](docs/audit/codeql-remediation-2026-12-16.md): fixture senza token su disco, contesti TLS espliciti e protezione header HTTP nei sorgenti storici. Le release operative non sono state modificate.
+
 - [Audit sistemico](docs/audit/system-assurance-2026-12-16.md), [stato consegna](docs/releases/delivery-status-2026-12-16.md), [changelog](CHANGELOG.md).
 - [CI IPTM 7.0.32](https://github.com/Graycius/IPTM/actions/runs/49743750861): integrità, parser 7.0.29, setup e regressioni.
 - [CI MailGuard 4.4.9](https://github.com/Graycius/IPTM/actions/runs/49767901472): runtime, IMAP/TLS locale e simulato, installer, recupero, browser e accessibilità.

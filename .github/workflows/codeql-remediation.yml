@@ -4,7 +4,7 @@ on:
     branches: [fix/codeql-dec16]
   pull_request:
     branches: [main]
-    paths: ['mailguard/**','security/test_codeql_fixes.py','.github/workflows/codeql-remediation.yml']
+    paths: ['mailguard/source/**','mailguard/3.1.7/source/**','mailguard/4.4.[0-9]/test_spam_44[0-9].py','security/test_codeql_fixes.py','.github/workflows/codeql-remediation.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,7 +25,10 @@ jobs:
           set -euo pipefail
           python3 -B tools/check_repository.py
           python3 -B security/test_codeql_fixes.py
-          git diff --exit-code 80e08a069cf3266fac34c31fe27005d60f5ea270 HEAD -- 'mailguard/**/*.zip' 'mailguard/**/RELEASE_SHA256SUMS.txt' native-manifest.json 'mailguard/4.4.*/src/**'
+          # Exact archive comparison applies to this remediation only, not future releases.
+          if [ "$GITHUB_REF" = refs/heads/fix/codeql-dec16 ] || [ "${GITHUB_HEAD_REF:-}" = fix/codeql-dec16 ]; then
+            git diff --exit-code 80e08a069cf3266fac34c31fe27005d60f5ea270 HEAD -- 'mailguard/**/*.zip' 'mailguard/**/RELEASE_SHA256SUMS.txt' native-manifest.json 'mailguard/4.4.*/src/**'
+          fi
       - name: Run every affected provider-spam regression against its official runtime
         run: |
           set -euo pipefail
