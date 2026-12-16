@@ -1,0 +1,48 @@
+name: IPTM 7.0.33 browser and accessibility
+on:
+  push:
+    branches: [release/iptm-7.0.33-genietto]
+    paths:
+      - 'tools/test_iptm_7033_browser.py'
+      - '.github/workflows/iptm-7033-browser.yml'
+      - 'modules/**'
+      - 'actions/**'
+      - 'assets/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      IPTM_AUDIT_OUT: /tmp/iptm7033-browser
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Confirm exact manifest and syntax
+        run: |
+          set -euo pipefail
+          python3 -B tools/check_repository.py --lint
+          python3 -B -c 'import json;assert json.load(open("native-manifest.json"))["version"]=="7.0.33"'
+      - name: Browser prerequisites
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/iptm-qa
+          /tmp/iptm-qa/bin/pip install --disable-pip-version-check 'playwright==1.51.0'
+          /tmp/iptm-qa/bin/python -m playwright install chromium
+          mkdir /tmp/axe
+          cd /tmp/axe
+          npm pack axe-core@4.10.3 --silent
+          tar -xzf axe-core-4.10.3.tgz
+          php -v
+      - name: Authenticated real PHP page, keyboard, mobile and WCAG automated checks
+        run: /tmp/iptm-qa/bin/python -B tools/test_iptm_7033_browser.py /tmp/axe/package/axe.min.js
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: IPTM-7.0.33-accessibility-evidence
+          path: /tmp/iptm7033-browser/
+          if-no-files-found: warn
