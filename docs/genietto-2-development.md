@@ -19,3 +19,10 @@ Nessun I/O, processo residente, accesso ai database, testo dei messaggi, segreti
 5. Confezionare release distinte dallo stesso sorgente canonico, regressioni dei due prodotti e verifiche su hardware reale/provider. Verificare che gli aggiornamenti indipendenti e il rollback rimangano compatibili.
 
 CI `genietto-2-paired.yml`: test sintetici del nuovo codice e regressioni dei runtime precedenti; non certifica l'integrazione dei nuovi algoritmi nella produzione.
+
+## Secondo incremento: adattatori di runtime
+- `genietto/runtime_adapters.py` riutilizza direttamente `simulation_packet` e `simulate_path` dell'IPTM 7.0.35 per confrontare al massimo 12 scenari IPv4 NEW, prima e dopo, con un limite di 512 KiB per ruleset. Distingue regressione, percorso inatteso, traduzione modificata, possibile miglioramento e risultato ignoto. Un campione invariato non costituisce prova di equivalenza o collaudo di tutti i servizi.
+- MailGuard: usa `learning_rows_v447` e revisione della singola casella nella stessa transazione SQLite in sola lettura. Rileva addestramento insufficiente, conflitti, casella in pausa/simulazione, incompatibilità, budget esaurito e riconciliazione in corso. Non produce autorizzazioni per il MOVE né prova UIDVALIDITY, whitelist o veto ham del singolo messaggio.
+- Identificatori opachi di scope e revisione con HMAC locale, non inclusione di indirizzi, messaggi, nomi caselle o credenziali nell'output. Chiave e raccolta delle evidenze sono responsabilità del futuro adattatore installato.
+- `security/test_genietto_runtime_adapters.py` esercita le API reali di entrambe le versioni con dump sintetici e database MailGuard temporaneo. Nessun accesso a gateway o provider. Il workflow congiunto esegue questi test oltre alle regressioni già previste.
+- I nuovi adattatori sono importabili in ambiente di sviluppo e collaudo. Non sono ancora inclusi negli archivi installabili né esposti nelle interfacce operative. Restano da realizzare l'integrazione nel processo applicativo, le acquisizioni autorizzate, la persistenza e l'interfaccia, senza cambiare i sorgenti storici.
