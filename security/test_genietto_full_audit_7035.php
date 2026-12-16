@@ -32,7 +32,10 @@ for($mask=0;$mask<256;$mask++){
     verify(iptm_genietto_semantic_verify($before,$candidate,$selected)===($mask!==0),'combination '.$mask);
     if($mask!==0)verify(!iptm_genietto_semantic_verify($before,str_replace($guard,'',$candidate),$selected),'guard tampering '.$mask);
     $compiled=iptm_genietto_compile_compaction($sections,$S);
-    foreach($compiled as $i=>$section){$flag=$keys[$i];$expected=$catalog[$flag]['general']&&$S[$flag]?[$sections[$i]['rules'][1]]:$sections[$i]['rules'];verify($section['rules']===$expected,'compiler selection '.$mask.'/'.$flag);}
+    $expected=$sections;
+    foreach($expected as $i=>&$section){$flag=$keys[$i];if($catalog[$flag]['general']&&$S[$flag])$section['rules']=[$sections[$i]['rules'][1]];}
+    unset($section);
+    verify($compiled===$expected,'complete compiler section identity and rules for selection '.$mask);
 }
 $local=$blocks['semantic_apps4']['rules'];
 foreach(['-A INPUT -j DROP','-A INPUT -m recent --name test --set -j ACCEPT','-A INPUT -m set --match-set x src -j ACCEPT'] as $barrier)
