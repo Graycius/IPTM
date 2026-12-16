@@ -1,0 +1,51 @@
+name: Genietto 2.0 paired planning prototype
+on:
+  push:
+    branches: [development/genietto-2.0]
+    paths:
+      - 'genietto/**'
+      - 'security/test_genietto_planner_v2.py'
+      - '.github/workflows/genietto-2-paired.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: genietto-2-paired
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: New shared planner and trace contracts
+        run: python3 -B security/test_genietto_planner_v2.py
+      - name: Preserve exact deployed Genietto core and runtime files
+        run: |
+          set -euo pipefail
+          git diff --exit-code 8a905a039d2099415be92ac8641335ae09dac8e9 HEAD -- genietto/core.py native-manifest.json modules actions extensions runtime installer mailguard/4.4.11 mailguard/setup-4.4.11
+          python3 -B security/test_genietto_common.py
+      - name: IPTM observer and semantic policy regression
+        run: |
+          set -euo pipefail
+          python3 -B security/test_genietto_7033.py
+          python3 -B security/test_native_genietto.py
+          python3 -B security/test_advisor_resume_7029.py
+          php security/test_semantic_grants_7035.php
+          php security/test_semantic_compiler_7035.php
+          php security/test_genietto_full_audit_7035.php
+      - name: MailGuard baseline build and actual runtime regression
+        run: |
+          set -euo pipefail
+          python3 -B mailguard/4.4.11/build_4411.py --out /tmp/mg4411
+          package=/tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+          for name in pagination runtime spam hardening wire; do
+            python3 -B "mailguard/4.4.11/test_${name}_4411.py" --package "$package"
+          done
+      - name: No changes to tracked source during tests
+        run: git diff --exit-code
