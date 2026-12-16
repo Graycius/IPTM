@@ -1231,7 +1231,7 @@ def arecommend(report):
     return sorted(correlated+rec,key=lambda x:{'alta':0,'media':1,'bassa':2}.get(x['confidence'],3))[:24]
 
 
-# 7.0.34: bounded, read-only collection and a privilege-separated policy analyzer.
+# 7.0.35: bounded, read-only collection and a privilege-separated policy analyzer.
 # Only single IPv4 address hash:ip/net sets are probed, without dumping members.
 def sample_ipsets(raw,scenarios,draft=''):
     from command_transport import capture

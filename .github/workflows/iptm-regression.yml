@@ -1,10 +1,11 @@
 name: Recovered IPTM regression suite
 on:
   push:
-    branches: [test/rc37-regression-port]
+    branches: [main]
+    paths: ['tests/**','extensions/**','modules/**','actions/**','runtime/**','native-manifest.json','.github/workflows/iptm-regression.yml']
   pull_request:
     branches: [main]
-    paths: ['tests/**','extensions/**','modules/**','.github/workflows/iptm-regression.yml']
+    paths: ['tests/**','extensions/**','modules/**','actions/**','runtime/**','native-manifest.json','.github/workflows/iptm-regression.yml']
   workflow_dispatch:
 permissions:
   contents: read

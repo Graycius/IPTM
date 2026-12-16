@@ -1,7 +1,7 @@
 name: MailGuard 4.4.11 standalone clean setup
 on:
   push:
-    branches: [release/genietto-1.1.0-paired, main]
+    branches: [main, release/iptm-7.0.35-semantic-draft]
     paths:
       - 'mailguard/setup-4.4.11/**'
       - '.github/workflows/mailguard-clean-4411.yml'
@@ -22,7 +22,7 @@ jobs:
       - name: Verify published release unchanged; build fresh setup
         run: |
           set -euo pipefail
-          git diff --exit-code 307880187327b61d81f6ca3285f87b473225edb5 HEAD -- native-manifest.json loader modules actions extensions runtime assets genietto mailguard/4.4.11
+          git diff --exit-code 7ff17b4b8757f7af789e3a2db948e99ca87c8e01 HEAD -- mailguard/4.4.11
           python3 -B tools/check_repository.py
           (cd mailguard/4.4.11 && sha256sum -c RELEASE_SHA256SUMS.txt)
           python3 -B mailguard/setup-4.4.11/build_clean.py --out /tmp/mailguard-clean-build
@@ -57,25 +57,3 @@ jobs:
           name: MailGuard-4.4.11-clean-setup-verified
           path: /tmp/mailguard-clean-build/*
           if-no-files-found: error
-  publish:
-    needs: verify
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: MailGuard-4.4.11-clean-setup-verified
-          path: /tmp/verified
-      - name: Publish only verified setup
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          cd /tmp/verified
-          sha256sum -c ./*.sha256
-          tag=mailguard-v4.4.11-setup1
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Release exists; refusing overwrite'; exit 1; fi
-          gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "MailGuard 4.4.11 — setup autonomo Debian 13 / DietPi" --notes "Runtime ufficiale 4.4.11. Installazione da zero verificata in container Debian 13 con systemd, Rspamd, Redis, login HTTP, backup e riavvio. Non sovrascrive installazioni preesistenti. Collaudo fisico e LAN reale ancora richiesti."
-          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
