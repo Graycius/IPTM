@@ -88,6 +88,13 @@ jobs:
           assert hashlib.sha1(b'blob '+str(len(src)).encode()+b'\0'+src).hexdigest()=='105403f80a99ecd4d0f10ca7efe0000dbb6b134e'
           reviewed=reviewed+[dict(original[0],path='mailguard/4.4.12/install_401.py')]
           assert len({key(r) for r in reviewed})==38
+          # The paired QA tree adds another exact copy of the historical
+          # installer. Extend only the already reviewed, hash-bound finding.
+          candidate=pathlib.Path('mailguard/4.4.13/install_401.py')
+          if candidate.exists():
+              assert candidate.read_bytes()==src
+              reviewed=reviewed+[dict(original[0],path=str(candidate))]
+              assert len({key(r) for r in reviewed})==39
           before=collections.Counter(map(key,reviewed))
           after=collections.Counter(map(key,current))
           def rows(c):return [dict(rule=k[0],path=k[1],line=k[2],count=n) for k,n in sorted(c.items(),key=lambda x:repr(x[0]))]

@@ -8,6 +8,9 @@ on:
       - 'genietto/**'
       - 'security/**'
       - 'tools/build_iptm_711_qa.py'
+      - 'tools/build_mailguard_4413_qa.py'
+      - 'tools/verify_iptm_mailguard_pair.py'
+      - 'mailguard/4.4.13/**'
       - '.github/workflows/iptm-711-qa.yml'
   workflow_dispatch:
 permissions:
@@ -27,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends php-cli iproute2 iptables python3-venv util-linux
+          sudo apt-get install -y --no-install-recommends php-cli iproute2 iptables python3-venv python3-cryptography util-linux
           python3 -m venv "$RUNNER_TEMP/iptm-venv"
           "$RUNNER_TEMP/iptm-venv/bin/python" -m pip install playwright==1.57.0 requests==2.32.5 beautifulsoup4==4.14.3
           PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/iptm-chromium" "$RUNNER_TEMP/iptm-venv/bin/python" -m playwright install --with-deps chromium
@@ -61,6 +64,19 @@ jobs:
           set -euo pipefail
           python3 -B tools/build_iptm_711_qa.py --out "$RUNNER_TEMP/iptm-711"
           git diff --exit-code
+      - name: Verify the two candidates and actual shared runtime APIs together
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -B tools/build_mailguard_4413_qa.py --out "$RUNNER_TEMP/paired-mailguard-4413"
+          /usr/bin/python3 -B tools/verify_iptm_mailguard_pair.py --iptm-dir "$RUNNER_TEMP/iptm-711" --mailguard-dir "$RUNNER_TEMP/paired-mailguard-4413" | tee "$RUNNER_TEMP/paired-integrity.json"
+          python3 -B security/test_genietto_runtime_adapters.py --package "$RUNNER_TEMP/paired-mailguard-4413/MailGuard_Rspamd_4.4.13_UPDATE_SSH.zip"
+          git diff --exit-code
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: IPTM-711-MailGuard-4413-paired-integrity
+          path: ${{ runner.temp }}/paired-integrity.json
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: IPTM-7.1.1-QA-candidate-not-release
