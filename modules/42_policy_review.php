@@ -933,17 +933,17 @@ function iptm_genietto_full_audit_ui(string $draft,array $S):string{
     $out='<section class="card" id="genietto-full-audit"><h2>Genietto · Migliora il firewall</h2><p><b>1. Analisi → 2. Scelta → 3. Verifica e prova.</b> Nessuna modifica automatica.</p><p><a class="btn g" href="?p=rulesaudit&amp;genietto_audit=1#genietto-full-audit">Analizza / aggiorna risultati</a></p>';
     if(($_GET['genietto_audit']??'')!=='1'||($_SESSION['role']??'viewer')!=='admin')return $out.'</section>';
     $out.='<p><a class="btn s" href="?p=rulesaudit&amp;genietto_audit=1&amp;genietto_live=1#genietto-live-dependencies">Verifica anche i servizi locali</a> · Interroga lo stato dei servizi e i resolver locali (può aggiornare le cache DNS). Solo su richiesta.</p>';
-    $kernel=null;$v6=null;$draft6=null;$perf=[];$obs=[];$hardware=[];$simulation=[];$boot='';
+    $kernel=null;$v6=null;$draft6=null;$perf=[];$obs=[];$hardware=[];$simulation=[];$advisorCoverage=[];$boot='';
     try{[$rc,$raw]=priv('save');if($rc===0&&is_string($raw)&&strlen($raw)<=2097152)$kernel=$raw;}catch(Throwable $e){}
     try{$perf=$kernel!==null?iptm_view_probe('rules-performance',[],$kernel):iptm_performance_snapshot('draft');}catch(Throwable $e){}
-    try{$j=iptm_view_probe('advisor',['status']);if(!empty($j['ok'])){$obs=(array)($j['report']??[]);$hardware=(array)($j['hardware']??[]);$simulation=(array)($j['simulation']??[]);}}catch(Throwable $e){}
+    try{$j=iptm_view_probe('advisor',['status']);if(!empty($j['ok'])){$obs=(array)($j['report']??[]);$hardware=(array)($j['hardware']??[]);$simulation=(array)($j['simulation']??[]);$advisorCoverage=is_array($j['coverage']??null)?$j['coverage']:[];}}catch(Throwable $e){}
     // IPv6 is passed only through the dedicated, existing read-only source
     // when available; absence is reported rather than inferred from IPv4.
     try{[$rc,$raw]=priv('save6');if($rc===0&&is_string($raw)&&strlen($raw)<=2097152)$v6=$raw;}catch(Throwable $e){}
     try{$draft6=iptm_read_local_state(DATA_DIR.'/draft6.rules',1048576,true);}catch(Throwable $e){}
     $boot=trim((string)@file_get_contents('/proc/sys/kernel/random/boot_id',false,null,0,64));
     $r=iptm_genietto_full_audit($draft,$S,$kernel,$v6,$perf,$obs,$simulation,$draft6,$boot);
-    $model=iptm_genietto_system_model($S,$r,$obs,$hardware,$boot,time());
+    $model=iptm_genietto_system_model($S,$r,$obs,$hardware,$boot,time(),$advisorCoverage);
     $services=[];
     if($kernel!==null)$services[4]=iptm_genietto_service_compare($kernel,$draft);
     if($v6!==null&&$draft6!==null&&trim($draft6)!=='')$services[6]=iptm_genietto_service_compare($v6,$draft6,50000,750,6,is_array($S['v6']??null)?$S['v6']:[]);
@@ -1612,7 +1612,21 @@ function iptm_genietto_qos_profile_declaration($raw):string{
     }
     return 'present';
 }
-function iptm_genietto_system_model(array $S,array $audit,array $observer,array $hardware,string $boot,int $now):array{
+/** Consume the existing Advisor's coverage summary, never reconstruct health from counters. */
+function iptm_genietto_advisor_coverage(array $summary,array $observer,bool $fresh):array{
+    $areas=['firewall','vpn','iot','docker','dns','qos','ids','resources'];
+    if(!$fresh||!is_array($observer['areas']??null)||!is_array($summary['areas']??null)||!array_is_list($summary['areas'])||count($summary['areas'])>count($areas))return [];
+    $out=[];$seen=[];
+    foreach($summary['areas'] as $row){
+        if(!is_array($row)||!is_string($row['area']??null)||!in_array($row['area'],$areas,true)||isset($seen[$row['area']]))return [];
+        $area=$row['area'];$seen[$area]=true;$state=$row['state']??null;
+        if(!in_array($state,['sampled','partial','missing','not_selected'],true))return [];
+        if(in_array($area,$observer['areas'],true)===($state==='not_selected'))return [];
+        $out[$area]=$state;
+    }
+    return $out;
+}
+function iptm_genietto_system_model(array $S,array $audit,array $observer,array $hardware,string $boot,int $now,array $advisorCoverage=[]):array{
     $configured=static fn(string $k):string=>iptm_genietto_declared_flag($S[$k]??null);
     $nestedFlag=static fn(string $k):string=>iptm_genietto_declared_flag(is_array($S[$k]??null)?($S[$k]['on']??null):null);
     $declarations=['ipv6'=>$nestedFlag('v6'),'legacy_sqm'=>$nestedFlag('sqm'),'saved_qos_profile'=>iptm_genietto_qos_profile_declaration($S['qos_engine']??null)];
@@ -1620,6 +1634,7 @@ function iptm_genietto_system_model(array $S,array $audit,array $observer,array 
     $fresh=$boot!==''&&($observer['boot_id']??null)===$boot&&is_int($stamp)&&$stamp>=0&&$stamp<=$now&&$now-$stamp<=300;
     $observed=static function(string $k,string $area)use($observer,$fresh):string{
         $n=$observer[$k.'_samples']??null;if(!$fresh||!is_array($observer['areas']??null)||!in_array($area,$observer['areas'],true)||!is_int($n)||$n<=0)return 'unknown';
+        if($k==='firewall'&&($observer['firewall_baseline']??false)===true&&$n<=1)return 'unknown';
         // Sample availability, not a proof of availability or good health.
         return 'sampled';
     };
@@ -1644,7 +1659,7 @@ function iptm_genietto_system_model(array $S,array $audit,array $observer,array 
     foreach(['available_mb'=>'Memoria disponibile (MiB)','conntrack_count'=>'Conntrack attuali','conntrack_max'=>'Capacità Conntrack'] as $k=>$label){$v=$hardware[$k]??null;if((is_int($v)||($k==='available_mb'&&is_float($v)))&&is_finite((float)$v)&&$v>=0&&$v<=1e12)$metrics[$k]=['label'=>$label,'value'=>$v];}
     if(isset($metrics['conntrack_count'],$metrics['conntrack_max'])&&$metrics['conntrack_max']['value']>0)$metrics['ct_usage']=['label'=>'Uso Conntrack (%)','value'=>round(100*$metrics['conntrack_count']['value']/$metrics['conntrack_max']['value'],1)];
     if($fresh)foreach(['dns_bad_samples'=>'Campioni DNS senza risposta','qos_backlog_samples'=>'Campioni con backlog QoS','lowmem_samples'=>'Campioni con memoria ridotta'] as $k=>$label){$v=$observer[$k]??null;if(is_int($v)&&$v>=0&&$v<=1000000)$metrics[$k]=['label'=>$label,'value'=>$v];}
-    return ['nodes'=>$nodes,'dependencies'=>$edges,'metrics'=>$metrics,'observer_current'=>$fresh,'filter_families'=>$filterFamilies,'declarations'=>$declarations,
+    return ['nodes'=>$nodes,'dependencies'=>$edges,'metrics'=>$metrics,'observer_current'=>$fresh,'filter_families'=>$filterFamilies,'declarations'=>$declarations,'advisor_coverage'=>iptm_genietto_advisor_coverage($advisorCoverage,$observer,$fresh),
         'single_nic'=>($configured('single_nic')==='enabled')||(is_string($S['wan_if']??null)&&$S['wan_if']!==''&&$S['wan_if']===($S['lan_if']??null))];
 }
 /** Project the already validated, explicitly requested local unit snapshot
@@ -1691,6 +1706,14 @@ function iptm_genietto_system_ui(array $model):string{
         $out.='</p>';
     }
     if(isset($model['local_service_coverage']))$out.='<p>Stato delle unità nel campione locale, non disponibilità dei servizi; una unità non attiva può essere intenzionale.</p>';
+    $coverage=$model['advisor_coverage']??[];
+    if($coverage){
+        $coverageLabels=['sampled'=>'campioni minimi presenti','partial'=>'parziale','missing'=>'campioni mancanti','not_selected'=>'non selezionata'];
+        $areaLabels=['firewall'=>'Firewall','vpn'=>'VPN','iot'=>'IoT','docker'=>'Docker','dns'=>'DNS','qos'=>'QoS','ids'=>'IDS','resources'=>'Risorse'];
+        $out.='<details><summary>Copertura delle fonti Advisor</summary><p>Copertura dell’osservazione, non stato dei servizi; i campioni possono includere sessioni riprese.</p>';
+        foreach($coverage as $area=>$state)$out.='<p>'.h($areaLabels[$area]).' · '.h($coverageLabels[$state]).'</p>';
+        $out.='</details>';
+    }
     $decl=$model['declarations']??[];
     if($decl){
         $out.='<p>Configurazione dichiarata: IPv6 · '.h($labels[$decl['ipv6']]??'non verificata').' · SQM legacy · '.h($labels[$decl['legacy_sqm']]??'non verificata').' · profilo QoS salvato · '.h(['present'=>'campi essenziali presenti','absent'=>'assente','unknown'=>'non verificato'][$decl['saved_qos_profile']]??'non verificato').'.</p>';
