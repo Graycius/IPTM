@@ -955,6 +955,7 @@ function iptm_genietto_full_audit_ui(string $draft,array $S):string{
         try{$ready=iptm_view_probe('compat6-readiness',['report']);}catch(Throwable $e){}
         $liveDependencies=iptm_genietto_live_dependencies($ready,$services,$boot,time());
         if($liveDependencies['findings'])$r['groups']['Dipendenze operative']=$liveDependencies['findings'];
+        $model['local_service_coverage']=iptm_genietto_local_service_coverage($liveDependencies);
     }
     $n=0;foreach($r['groups'] as $items)$n+=count($items);
     $proofs=iptm_genietto_semantic_options($draft);$removed=0;foreach($proofs as $p)$removed+=count($p['proofs']);
@@ -1616,11 +1617,35 @@ function iptm_genietto_system_model(array $S,array $audit,array $observer,array 
     return ['nodes'=>$nodes,'dependencies'=>$edges,'metrics'=>$metrics,'observer_current'=>$fresh,'filter_families'=>$filterFamilies,
         'single_nic'=>($configured('single_nic')==='enabled')||(is_string($S['wan_if']??null)&&$S['wan_if']!==''&&$S['wan_if']===($S['lan_if']??null))];
 }
+/** Project the already validated, explicitly requested local unit snapshot
+ * into domain coverage. Unit state is never a service-health or path test. */
+function iptm_genietto_local_service_coverage(array $live):array{
+    $units=['dns'=>['pihole-FTL','unbound'],'ids'=>['crowdsec','suricata'],'iot'=>['iptm-iot-discovery'],'mail'=>['iptm-mailguard','iptm-mailguard-web','iptm-rspamd','iptm-rspamd-redis']];
+    $valid=($live['valid']??null)===true&&is_array($live['services']??null);
+    $out=[];
+    foreach($units as $domain=>$names){
+        $counts=['active'=>0,'inactive'=>0,'unknown'=>0];
+        foreach($names as $name){
+            $row=$valid?($live['services'][$name]??null):null;
+            $state=is_array($row)?($row['state']??null):null;
+            if(!in_array($state,['active','inactive'],true))$state='unknown';
+            $counts[$state]++;
+        }
+        $out[$domain]=$counts;
+    }
+    return $out;
+}
 function iptm_genietto_system_ui(array $model):string{
     $out='<details class="card" id="genietto-system-model"><summary><b>Modello delle dipendenze del gateway</b></summary><p>Configurazione dichiarata, fotografie e campioni sono distinti. Non costituiscono un test di disponibilità dei servizi. '.($model['observer_current']?'Rapporto aggiornato nello stesso avvio; i totali possono includere sessioni riprese.':'Rapporto assente, storico o di altro avvio: non utilizzato come evidenza attuale.').'</p>';
     if($model['single_nic'])$out.='<p class="msg warn">LAN e WAN condivise: non inferire separazione fisica o sicurezza dalla sola interfaccia.</p>';
     $labels=['enabled'=>'abilitata','disabled'=>'disabilitata','unknown'=>'non verificata','snapshot'=>'fotografia disponibile','sampled'=>'campioni disponibili'];
-    foreach($model['nodes'] as $node)$out.='<p><b>'.h($node['label']).'</b> · configurazione: '.h($labels[$node['configured']]).' · evidenza: '.h($labels[$node['evidence']]).'</p>';
+    foreach($model['nodes'] as $domain=>$node){
+        $out.='<p><b>'.h($node['label']).'</b> · configurazione: '.h($labels[$node['configured']]).' · evidenza: '.h($labels[$node['evidence']]);
+        $c=$model['local_service_coverage'][$domain]??null;
+        if(is_array($c))$out.=' · unità locali: '.(int)$c['active'].' attive, '.(int)$c['inactive'].' non attive, '.(int)$c['unknown'].' non verificate';
+        $out.='</p>';
+    }
+    if(isset($model['local_service_coverage']))$out.='<p>Stato delle unità nel campione locale, non disponibilità dei servizi; una unità non attiva può essere intenzionale.</p>';
     $families=$model['filter_families']??[];
     $out.='<p>Copertura fotografie FILTER: IPv4 · '.h(($families['ipv4']??null)==='snapshot'?'disponibile':'non verificata').' · IPv6 · '.h(($families['ipv6']??null)==='snapshot'?'disponibile':'non verificata').'. Non prova completezza del modello o raggiungibilità.</p>';
     $out.='<details><summary>Dipendenze da verificare prima del trial</summary>';
