@@ -327,28 +327,39 @@ function apps_rules(array $S): array {
     return $out;
 }
 
+/** Partition presentation data once; no changes to detection or settings. */
+function iptm_apps_page_summary(array $det,bool $includeCatalog):array {
+    $found=[];$other=[];$labels=[];$nInst=0;$nEn=0;$nIdle=0;
+    foreach($det as $id=>$x){
+        if($x['installed'])++$nInst;
+        if($x['enabled']){
+            ++$nEn;
+            if(!$x['listening']&&$x['listener_known']){
+                ++$nIdle;
+                if(count($labels)<8)$labels[]=$x['name'];
+            }
+        }
+        if($includeCatalog){
+            if($x['installed']||$x['enabled'])$found[$id]=$x;
+            else $other[$id]=$x;
+        }
+    }
+    if($includeCatalog){
+        $sort=static fn(array $a,array $b)=>[$a['cat'],$a['name']] <=> [$b['cat'],$b['name']];
+        uasort($found,$sort);uasort($other,$sort);
+    }
+    return compact('found','other','labels','nInst','nEn','nIdle');
+}
 function pg_apps() {
     $S = S_get(); $ro = ($_SESSION['role'] ?? 'viewer') === 'viewer';
     $det = apps_detect($S);
-    $found = array_filter($det, fn($x) => $x['installed'] || $x['enabled']);
-    $other = array_filter($det, fn($x) => !$x['installed'] && !$x['enabled']);
-    // ordina per categoria + nome
-    $sort = function (array $a, array $b) {
-        return [$a['cat'], $a['name']] <=> [$b['cat'], $b['name']];
-    };
-    uasort($found, $sort);
-    uasort($other, $sort);
+    ['found'=>$found,'other'=>$other,'labels'=>$labels,'nInst'=>$nInst,'nEn'=>$nEn,'nIdle'=>$nIdle]=iptm_apps_page_summary($det,!$ro);
 
     echo '<div class=card><h2>Porte software</h2>';
     echo '<p class=mut>Rileva programmi installati o in ascolto (UrBackup, ipp-usb, CUPS, MQTT, Plex, Samba…) e ti fa scegliere <b>quali porte aprire</b> sul firewall. '
         . 'Di solito dalla <b>LAN</b>: le porte comuni (DNS 53, web 80/443) vengono compattate senza riaprirle più volte. Il provider DNS in esecuzione si sceglie nel resolver, non tramite queste aperture. Dopo «Salva» usa <b>Applica</b>.</p>';
-    $nInst = count(array_filter($det, fn($x) => $x['installed']));
-    $nEn = count(array_filter($det, fn($x) => $x['enabled']));
-    $nIdle = count(array_filter($det, fn($x) => $x['enabled'] && !$x['listening'] && $x['listener_known']));
     echo '<p>Rilevati: <b>' . $nInst . '</b> · Abilitati: <b>' . $nEn . '</b> · Senza listener verificato: <b>'.$nIdle.'</b> · LAN: <code>' . h(trim((string)($S['lan_nets'] ?? '')) ?: 'non impostata — nessuna apertura LAN generata') . '</code></p>';
     if($nIdle){
-        $candidates=array_values(array_filter($det,fn($x)=>$x['enabled']&&!$x['listening']&&$x['listener_known']));
-        $labels=array_map(fn($x)=>$x['name'],array_slice($candidates,0,8));
         echo '<p class="msg warn">Profili abilitati senza listener rilevato: <b>'.h(implode(', ',$labels)).'</b>'.($nIdle>8?' e altri '.($nIdle-8):'').'. Il rilevamento non copre tutte le installazioni/container: verifica prima di disabilitare.</p>';
     }
     if (trim((string)($S['lan_nets'] ?? '')) === '') {

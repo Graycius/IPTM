@@ -34,10 +34,13 @@ function iptm_view_table(array $headers,array $rows,string $caption): void {
     echo '<div class="iptm-table-scroll" role="region" aria-label="'.h($caption).'" tabindex="0"><table><caption class="iptm-table-caption">'.iptm_view_text($caption).'</caption><thead><tr>';
     foreach($headers as $head) echo '<th scope="col">'.iptm_view_text($head).'</th>';
     echo '</tr></thead><tbody>';
-    $rows=iptm_view_rows($rows);
-    $columns=array_values($headers);
-    foreach($rows as $row) { echo '<tr>'; foreach($columns as $i=>$_) echo '<td>'.iptm_view_text($row[$i]??null).'</td>'; echo '</tr>'; }
-    if(!$rows) echo '<tr><td colspan="'.count($headers).'">Nessun elemento restituito.</td></tr>';
+    $columns=array_values($headers); $hasRows=false;
+    foreach($rows as $row) {
+        if(!is_array($row))continue;
+        $hasRows=true;
+        echo '<tr>'; foreach($columns as $i=>$_) echo '<td>'.iptm_view_text($row[$i]??null).'</td>'; echo '</tr>';
+    }
+    if(!$hasRows) echo '<tr><td colspan="'.count($headers).'">Nessun elemento restituito.</td></tr>';
     echo '</tbody></table></div>';
 }
 function iptm_view_probe(string $command, array $args=[], ?string $input=null): array {
