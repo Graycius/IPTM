@@ -1620,7 +1620,7 @@ function iptm_genietto_system_model(array $S,array $audit,array $observer,array 
 /** Project the already validated, explicitly requested local unit snapshot
  * into domain coverage. Unit state is never a service-health or path test. */
 function iptm_genietto_local_service_coverage(array $live):array{
-    $units=['dns'=>['pihole-FTL','unbound'],'ids'=>['crowdsec','suricata'],'iot'=>['iptm-iot-discovery'],'mail'=>['iptm-mailguard','iptm-mailguard-web','iptm-rspamd','iptm-rspamd-redis']];
+    $units=['dns'=>['pihole-FTL','unbound','dnscrypt-proxy','dnscrypt-proxy.socket'],'ids'=>['crowdsec','suricata'],'iot'=>['iptm-iot-discovery'],'mail'=>['iptm-mailguard','iptm-mailguard-web','iptm-rspamd','iptm-rspamd-redis']];
     $valid=($live['valid']??null)===true&&is_array($live['services']??null);
     $out=[];
     foreach($units as $domain=>$names){
@@ -2046,7 +2046,7 @@ function iptm_genietto_live_dependencies(array $report,array $policies,string $b
     if(($report['ok']??null)!==true||($report['mode']??null)!=='READ_ONLY'||!is_array($e)||($e['schema']??null)!==1||
        $boot===''||($e['boot_id']??null)!==$boot||!is_int($e['started']??null)||!is_int($e['completed']??null)||
        $e['started']<0||$e['completed']<$e['started']||$e['completed']>$now||$now-$e['completed']>60||$e['completed']-$e['started']>30||!is_array($e['services']??null)||!is_array($e['dns_loopback']??null))return $out;
-    $units=['pihole-FTL'=>['Pi-hole FTL','dns'],'unbound'=>['Unbound','dns'],'crowdsec'=>['CrowdSec','security'],'suricata'=>['Suricata','security'],
+    $units=['pihole-FTL'=>['Pi-hole FTL','dns'],'unbound'=>['Unbound','dns'],'dnscrypt-proxy'=>['DNSCrypt-Proxy (servizio)','dns'],'dnscrypt-proxy.socket'=>['DNSCrypt-Proxy (socket)','dns'],'crowdsec'=>['CrowdSec','security'],'suricata'=>['Suricata','security'],
         'iptm-mailguard'=>['MailGuard','services'],'iptm-mailguard-web'=>['MailGuard web','services'],'iptm-rspamd'=>['Rspamd dedicato','services'],
         'iptm-rspamd-redis'=>['Redis MailGuard','services'],'iptm-iot-discovery'=>['Discovery IoT','iot'],'iptm-guard'=>['IPTM guard','management']];
     $states=[];
@@ -2102,7 +2102,7 @@ function iptm_genietto_live_dependencies_ui(array $r):string{
     $out='<section class="card" id="genietto-live-dependencies" aria-labelledby="genietto-live-dependencies-title"><h3 id="genietto-live-dependencies-title">Dipendenze operative · campione locale</h3><p role="status">'.h($r['reason']).'</p>';
     if(!$r['valid'])return $out.'</section>';
     $labels=['active'=>'attivo','inactive'=>'non attivo (può essere intenzionale)','unknown'=>'non verificato','reply'=>'risposta ricevuta','no_reply'=>'nessuna risposta valida ricevuta','present'=>'rilevato','not_seen'=>'non rilevato'];
-    $out.='<p>Stato dei processi, risposta locale e autorizzazioni FILTER sono evidenze diverse. Non sono stati verificati provider IMAP, client LAN/VPN, routing end-to-end, DNSCrypt o WireGuard handshake.</p><div class="iptm-table-scroll"><table><caption>Osservazioni dei servizi e delle integrazioni</caption><thead><tr><th scope="col">Controllo</th><th scope="col">Esito osservato</th></tr></thead><tbody>';
+    $out.='<p>Stato dei processi, risposta locale e autorizzazioni FILTER sono evidenze diverse. Non sono stati verificati provider IMAP, client LAN/VPN, routing end-to-end, risposta DNSCrypt o WireGuard handshake. Lo stato del socket DNSCrypt non prova una risposta del resolver.</p><div class="iptm-table-scroll"><table><caption>Osservazioni dei servizi e delle integrazioni</caption><thead><tr><th scope="col">Controllo</th><th scope="col">Esito osservato</th></tr></thead><tbody>';
     foreach(array_merge(array_values($r['services']),$r['checks']) as $row)$out.='<tr><th scope="row">'.h($row['label']).'</th><td>'.h($labels[$row['state']]??$row['state']).'</td></tr>';
     return $out.'</tbody></table></div><p>'.count($r['findings']).' riscontri consultivi correlati. Nessuna modifica automatica.</p></section>';
 }

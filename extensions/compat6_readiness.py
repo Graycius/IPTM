@@ -17,7 +17,7 @@ import subprocess
 import sys
 import time
 
-SERVICES=(('pihole-FTL','Pi-hole FTL'),('unbound','Unbound'),('crowdsec','CrowdSec'),('suricata','Suricata'),('iptm-mailguard','MailGuard'),('iptm-mailguard-web','MailGuard web'),('iptm-rspamd','Rspamd dedicato'),('iptm-rspamd-redis','Redis MailGuard'),('iptm-iot-discovery','Discovery IoT'))
+SERVICES=(('pihole-FTL','Pi-hole FTL'),('unbound','Unbound'),('dnscrypt-proxy','DNSCrypt-Proxy (servizio)'),('dnscrypt-proxy.socket','DNSCrypt-Proxy (socket)'),('crowdsec','CrowdSec'),('suricata','Suricata'),('iptm-mailguard','MailGuard'),('iptm-mailguard-web','MailGuard web'),('iptm-rspamd','Rspamd dedicato'),('iptm-rspamd-redis','Redis MailGuard'),('iptm-iot-discovery','Discovery IoT'))
 TX_PATHS=(('/var/lib/iptm-network-runtime/transaction.json','Rete'),
           ('/var/lib/iptm-qos-engine/active.json','QoS'),
           ('/var/lib/iptm-sqm-uplink/state.json','SQM uplink'),
@@ -35,8 +35,11 @@ def cmd(argv,seconds=1.5):
         return p.returncode,p.stdout[:24000]
     except (OSError, subprocess.TimeoutExpired):return None,''
 
+def unit_name(unit):
+    return unit if unit.endswith('.socket') else unit+'.service'
+
 def service(unit):
-    rc,out=cmd(['/usr/bin/systemctl','is-active',unit+'.service'],1.3)
+    rc,out=cmd(['/usr/bin/systemctl','is-active',unit_name(unit)],1.3)
     state=out.strip()
     return True if rc==0 and state=='active' else False if state in ('inactive','failed') else None
 
@@ -46,7 +49,7 @@ def services_status(units):
     Exit code 3 merely means one or more units are inactive: parse *all* lines.
     If an older systemctl returns unexpected output, use the original checks.
     """
-    rc,out=cmd(['/usr/bin/systemctl','is-active',*(u+'.service' for u in units)],2.0)
+    rc,out=cmd(['/usr/bin/systemctl','is-active',*(unit_name(u) for u in units)],2.0)
     lines=out.strip().splitlines()
     known={'active','inactive','failed','activating','deactivating','reloading','unknown'}
     if rc is not None and len(lines)==len(units) and all(x.strip() in known for x in lines):
@@ -152,7 +155,7 @@ def report():
         on=status[unit]
         # Stopped is not necessarily an error: all components are optional.
         add('Servizi',title,'ok' if on else 'info' if on is False else 'warn',
-            'Servizio attivo' if on else 'Non attivo (può essere intenzionale)' if on is False else 'Stato non leggibile')
+            'Unità attiva' if on else 'Non attivo (può essere intenzionale)' if on is False else 'Stato non leggibile')
     resources=host_resource_report()
     def mib(k):return str(resources[k]//1024)+' MiB' if resources[k] is not None else 'non disponibile'
     def psi(k):return format(resources[k],'.2f')+'%' if resources[k] is not None else 'non disponibile'
