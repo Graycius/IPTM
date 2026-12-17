@@ -24,11 +24,11 @@ def require(value, message):
         raise AssertionError(message)
 
 
-def run(package):
+def run(package, expected_version='4.4.13'):
     with tempfile.TemporaryDirectory(prefix='mg4413-regression-') as td:
         root = Path(td)
         with zipfile.ZipFile(package) as z:
-            require(json.loads(z.read('manifest.json'))['version'] == '4.4.13', 'version')
+            require(json.loads(z.read('manifest.json'))['version'] == expected_version, 'version')
             for name in ('mailguard.py', 'mailguard_modules316.zip'):
                 (root / name).write_bytes(z.read(name))
         # Unrelated package updates are disabled in this fixture. No external calls.
@@ -137,4 +137,5 @@ def run(package):
 if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--package',type=Path,required=True)
-    run(parser.parse_args().package)
+    parser.add_argument('--expected-version',choices=('4.4.13','4.4.14'),default='4.4.13')
+    args=parser.parse_args();run(args.package,args.expected_version)
