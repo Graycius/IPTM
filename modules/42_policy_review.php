@@ -1582,11 +1582,40 @@ function iptm_genietto_manual_ui(string $draft,array $S,?array $plan=null):strin
 /** Compact typed view of system evidence from the existing advisor status.
  * No additional probes, daemon, or assumption that a configured service is
  * running. Historical samples never become current health evidence. */
+function iptm_genietto_declared_flag($v):string{
+    if(in_array($v,[true,1,'1'],true))return 'enabled';
+    if(in_array($v,[false,0,'0'],true))return 'disabled';
+    return 'unknown';
+}
+/** Declaration only: do not infer applied L2/L3 policy from settings. */
+function iptm_genietto_iot_declaration($raw):string{
+    if(!is_array($raw))return 'unknown';
+    $active=false;
+    foreach($raw as $mac=>$flags){
+        if(!is_string($mac)||!preg_match('/^(?:[a-f0-9]{2}:){5}[a-f0-9]{2}$/iD',$mac)||!is_array($flags))return 'unknown';
+        foreach($flags as $flag){
+            if(!is_string($flag)||!in_array($flag,['internet','lan','dns','dot','quic','vpn','forward'],true))return 'unknown';
+            $active=true;
+        }
+    }
+    return $active?'enabled':'disabled';
+}
+/** Saved CAKE profile presence, not a validation of all settings or kernel state. */
+function iptm_genietto_qos_profile_declaration($raw):string{
+    if(!is_array($raw))return 'unknown';
+    if(!$raw)return 'absent';
+    $iface=$raw['interface']??null;
+    if(!is_string($iface)||$iface==='lo'||!preg_match('/^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$/D',$iface))return 'unknown';
+    foreach(['up_mbit','down_mbit'] as $key){
+        $v=$raw[$key]??null;
+        if(!is_int($v)||$v<1||$v>10000)return 'unknown';
+    }
+    return 'present';
+}
 function iptm_genietto_system_model(array $S,array $audit,array $observer,array $hardware,string $boot,int $now):array{
-    $configured=static function(string $k)use($S):string{
-        if(!array_key_exists($k,$S)||!in_array($S[$k],[0,1,'0','1',false,true],true))return 'unknown';
-        return empty($S[$k])?'disabled':'enabled';
-    };
+    $configured=static fn(string $k):string=>iptm_genietto_declared_flag($S[$k]??null);
+    $nestedFlag=static fn(string $k):string=>iptm_genietto_declared_flag(is_array($S[$k]??null)?($S[$k]['on']??null):null);
+    $declarations=['ipv6'=>$nestedFlag('v6'),'legacy_sqm'=>$nestedFlag('sqm'),'saved_qos_profile'=>iptm_genietto_qos_profile_declaration($S['qos_engine']??null)];
     $stamp=$observer['updated']??null;
     $fresh=$boot!==''&&($observer['boot_id']??null)===$boot&&is_int($stamp)&&$stamp>=0&&$stamp<=$now&&$now-$stamp<=300;
     $observed=static function(string $k,string $area)use($observer,$fresh):string{
@@ -1604,7 +1633,7 @@ function iptm_genietto_system_model(array $S,array $audit,array $observer,array 
         'routing'=>['label'=>'Routing e NAT','configured'=>$configured('nat_masq'),'evidence'=>in_array($audit['simulation_state']??'',['sampled','stateful_sampled'],true)?'sampled':'unknown'],
         'vpn'=>['label'=>'WireGuard','configured'=>$configured('wg_on'),'evidence'=>$observed('firewall','vpn')],
         'dns'=>['label'=>'DNS e resolver (flag redirect)','configured'=>$configured('dns_redirect'),'evidence'=>$observed('flow','dns')],
-        'iot'=>['label'=>'IoT e discovery','configured'=>is_array($S['iot_policies']??null)?($S['iot_policies']?'enabled':'disabled'):'unknown','evidence'=>$observed('isolated','iot')],
+        'iot'=>['label'=>'IoT e discovery','configured'=>iptm_genietto_iot_declaration($S['iot_policies']??null),'evidence'=>$observed('isolated','iot')],
         'qos'=>['label'=>'QoS e code','configured'=>'unknown','evidence'=>$observed('qos','qos')],
         'ids'=>['label'=>'IDS / CrowdSec (flag CrowdSec)','configured'=>$configured('crowdsec'),'evidence'=>$observed('ids','ids')],
         'mail'=>['label'=>'MailGuard / Rspamd e servizi locali','configured'=>'unknown','evidence'=>'unknown'],
@@ -1615,7 +1644,7 @@ function iptm_genietto_system_model(array $S,array $audit,array $observer,array 
     foreach(['available_mb'=>'Memoria disponibile (MiB)','conntrack_count'=>'Conntrack attuali','conntrack_max'=>'Capacità Conntrack'] as $k=>$label){$v=$hardware[$k]??null;if((is_int($v)||($k==='available_mb'&&is_float($v)))&&is_finite((float)$v)&&$v>=0&&$v<=1e12)$metrics[$k]=['label'=>$label,'value'=>$v];}
     if(isset($metrics['conntrack_count'],$metrics['conntrack_max'])&&$metrics['conntrack_max']['value']>0)$metrics['ct_usage']=['label'=>'Uso Conntrack (%)','value'=>round(100*$metrics['conntrack_count']['value']/$metrics['conntrack_max']['value'],1)];
     if($fresh)foreach(['dns_bad_samples'=>'Campioni DNS senza risposta','qos_backlog_samples'=>'Campioni con backlog QoS','lowmem_samples'=>'Campioni con memoria ridotta'] as $k=>$label){$v=$observer[$k]??null;if(is_int($v)&&$v>=0&&$v<=1000000)$metrics[$k]=['label'=>$label,'value'=>$v];}
-    return ['nodes'=>$nodes,'dependencies'=>$edges,'metrics'=>$metrics,'observer_current'=>$fresh,'filter_families'=>$filterFamilies,
+    return ['nodes'=>$nodes,'dependencies'=>$edges,'metrics'=>$metrics,'observer_current'=>$fresh,'filter_families'=>$filterFamilies,'declarations'=>$declarations,
         'single_nic'=>($configured('single_nic')==='enabled')||(is_string($S['wan_if']??null)&&$S['wan_if']!==''&&$S['wan_if']===($S['lan_if']??null))];
 }
 /** Project the already validated, explicitly requested local unit snapshot
@@ -1662,6 +1691,11 @@ function iptm_genietto_system_ui(array $model):string{
         $out.='</p>';
     }
     if(isset($model['local_service_coverage']))$out.='<p>Stato delle unità nel campione locale, non disponibilità dei servizi; una unità non attiva può essere intenzionale.</p>';
+    $decl=$model['declarations']??[];
+    if($decl){
+        $out.='<p>Configurazione dichiarata: IPv6 · '.h($labels[$decl['ipv6']]??'non verificata').' · SQM legacy · '.h($labels[$decl['legacy_sqm']]??'non verificata').' · profilo QoS salvato · '.h(['present'=>'campi essenziali presenti','absent'=>'assente','unknown'=>'non verificato'][$decl['saved_qos_profile']]??'non verificato').'.</p>';
+        $out.='<p>I flag NAT, WireGuard, redirect DNS e le policy IoT riguardano la configurazione; non provano routing, handshake, isolamento o disponibilità. Il profilo QoS salvato non prova lo shaping attivo nel kernel.</p>';
+    }
     $families=$model['filter_families']??[];
     $out.='<p>Copertura fotografie FILTER: IPv4 · '.h(($families['ipv4']??null)==='snapshot'?'disponibile':'non verificata').' · IPv6 · '.h(($families['ipv6']??null)==='snapshot'?'disponibile':'non verificata').'. Non prova completezza del modello o raggiungibilità.</p>';
     $out.='<details><summary>Dipendenze da verificare prima del trial</summary>';
