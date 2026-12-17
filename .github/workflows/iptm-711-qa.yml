@@ -1,4 +1,4 @@
-name: IPTM 7.1.1 complete candidate QA
+name: IPTM 7.1.2 complete candidate QA
 on:
   pull_request:
     branches: [main]
@@ -7,11 +7,18 @@ on:
       - 'tests/**'
       - 'genietto/**'
       - 'security/**'
-      - 'tools/build_iptm_711_qa.py'
-      - 'tools/build_mailguard_4413_qa.py'
-      - 'tools/verify_iptm_mailguard_pair.py'
-      - 'mailguard/4.4.13/**'
+      - 'tools/build_iptm_712_qa.py'
+      - 'tools/build_mailguard_4414_qa.py'
+      - 'tools/verify_iptm_712_mailguard_4414_pair.py'
+      - 'mailguard/4.4.14/**'
       - '.github/workflows/iptm-711-qa.yml'
+      - 'loader/**'
+      - 'modules/**'
+      - 'runtime/**'
+      - 'extensions/**'
+      - 'installer/**'
+      - 'actions/**'
+      - 'assets/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -82,31 +89,31 @@ jobs:
       - name: Build exact update and setup and run isolated installer tests
         run: |
           set -euo pipefail
-          python3 -B tools/build_iptm_711_qa.py --out "$RUNNER_TEMP/iptm-711"
+          python3 -B tools/build_iptm_712_qa.py --out "$RUNNER_TEMP/iptm-712"
           git diff --exit-code
       - name: Verify the two candidates and actual shared runtime APIs together
         run: |
           set -euo pipefail
-          /usr/bin/python3 -B tools/build_mailguard_4413_qa.py --out "$RUNNER_TEMP/paired-mailguard-4413"
-          /usr/bin/python3 -B tools/verify_iptm_mailguard_pair.py --iptm-dir "$RUNNER_TEMP/iptm-711" --mailguard-dir "$RUNNER_TEMP/paired-mailguard-4413" | tee "$RUNNER_TEMP/paired-integrity.json"
-          python3 -B security/test_genietto_runtime_adapters.py --package "$RUNNER_TEMP/paired-mailguard-4413/MailGuard_Rspamd_4.4.13_UPDATE_SSH.zip"
+          /usr/bin/python3 -B tools/build_mailguard_4414_qa.py --out "$RUNNER_TEMP/paired-mailguard-4414"
+          /usr/bin/python3 -B tools/verify_iptm_712_mailguard_4414_pair.py --iptm-dir "$RUNNER_TEMP/iptm-712" --mailguard-dir "$RUNNER_TEMP/paired-mailguard-4414" | tee "$RUNNER_TEMP/paired-integrity.json"
+          python3 -B security/test_genietto_runtime_adapters.py --package "$RUNNER_TEMP/paired-mailguard-4414/MailGuard_Rspamd_4.4.14_UPDATE_SSH.zip"
           git diff --exit-code
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: IPTM-711-MailGuard-4413-paired-integrity
+          name: IPTM-712-MailGuard-4414-paired-integrity
           path: ${{ runner.temp }}/paired-integrity.json
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: IPTM-7.1.1-QA-candidate-not-release
-          path: ${{ runner.temp }}/iptm-711/
+          name: IPTM-7.1.2-QA-candidate-not-release
+          path: ${{ runner.temp }}/iptm-712/
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: IPTM-7.1.1-browser-evidence
+          name: IPTM-7.1.2-browser-evidence
           path: ${{ runner.temp }}/iptm-browser/
           if-no-files-found: warn
