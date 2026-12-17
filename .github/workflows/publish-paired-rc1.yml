@@ -1,0 +1,142 @@
+name: Publish pinned IPTM and MailGuard RC1 prereleases
+on:
+  push:
+    branches: [release/iptm-7.1.1-mailguard-4.4.13-rc1]
+    paths: ['.github/workflows/publish-paired-rc1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: publish-paired-rc1
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'Graycius/IPTM' && github.ref == 'refs/heads/release/iptm-7.1.1-mailguard-4.4.13-rc1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require pinned reviewed source and successful CI
+        run: |
+          set -euo pipefail
+          base=b8036f94b5f43adc0cd2a9f8a514c458111a61aa
+          rc=c7ff042b90ef007bc7597dd37001f2e079b191b3
+          git merge-base --is-ancestor "$rc" HEAD
+          git diff --exit-code "$rc" HEAD -- . ':!.github/workflows/publish-paired-rc1.yml'
+          git diff --exit-code "$base" HEAD -- native-manifest.json loader modules actions extensions runtime assets installer genietto mailguard/4.4.13 security tools tests
+          for run in 50130071043 50130071071 50130071039 50130071059 50130071083 50130071200 50130071066 50130071112 50130058915; do
+            test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "$base"
+            test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion)" = success
+          done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17152006618" --jq .digest)" = sha256:9f9583dca9ad3bf3ca1fa3fc6775e1d8705622307f72ecaefe8e220a935aa575
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17150989252" --jq .digest)" = sha256:8210c003e6353c1feaaf2f1ff136de0ea30ecf2a1fa352a0bcf39a931dc63124
+          mkdir -p "$RUNNER_TEMP/rc-input/iptm" "$RUNNER_TEMP/rc-input/mailguard" "$RUNNER_TEMP/rc-out/iptm" "$RUNNER_TEMP/rc-out/mailguard"
+          gh run download 50130071043 -n IPTM-7.1.1-QA-candidate-not-release -D "$RUNNER_TEMP/rc-input/iptm"
+          gh run download 50130071071 -n MailGuard-4.4.13-QA-not-release -D "$RUNNER_TEMP/rc-input/mailguard"
+          gh release download mailguard-v4.4.11-setup1 --repo "$GITHUB_REPOSITORY" --pattern MailGuard_Rspamd_4.4.11_SETUP_COMPLETO.zip --dir "$RUNNER_TEMP/rc-input"
+          for d in iptm mailguard; do
+            test "$(cat "$RUNNER_TEMP/rc-input/$d/SOURCE_COMMIT.txt")" = 14e62df8cb943a66474060f289223cd3674866f8
+          done
+      - name: Check archive bytes and rebuild clean setup
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import hashlib,json,os,pathlib,shutil,zipfile
+          root=pathlib.Path('.')
+          temp=pathlib.Path(os.environ['RUNNER_TEMP'])
+          src=temp/'rc-input'
+          dest=temp/'rc-out'
+          def sha(b): return hashlib.sha256(b).hexdigest()
+          ip={
+              'IPTM_7.1.1_UPDATE_ATOM_N450.zip':'000ac10c9b515501a036ca99f9985a4b8beb4536dcf7c261a53d81568534c280',
+              'IPTM_7.1.1_SETUP_COMPLETO_ATOM_N450.zip':'ded31a949bf352ebc9f19ec578aea9dc9406d3097eab93e220c30c33db831a86'}
+          for n,h in ip.items():
+              raw=(src/'iptm'/n).read_bytes()
+              assert sha(raw)==h,n
+              with zipfile.ZipFile(src/'iptm'/n) as z: assert z.testzip() is None
+              shutil.copyfile(src/'iptm'/n,dest/'iptm'/n)
+          manifest=(root/'native-manifest.json').read_bytes()
+          m=json.loads(manifest)
+          assert m['version']=='7.1.1' and len(m['sha256'])==129
+          with zipfile.ZipFile(src/'iptm'/'IPTM_7.1.1_UPDATE_ATOM_N450.zip') as z:
+              assert len(z.infolist())==130 and set(z.namelist())==set(m['sha256'])|{'native-manifest.json'}
+              assert z.read('native-manifest.json')==manifest
+              for n,h in m['sha256'].items(): assert sha(z.read(n))==h and z.read(n)==(root/n).read_bytes(),n
+          with zipfile.ZipFile(src/'iptm'/'IPTM_7.1.1_SETUP_COMPLETO_ATOM_N450.zip') as z:
+              assert z.read('setup/native.zip')==(src/'iptm'/'IPTM_7.1.1_UPDATE_ATOM_N450.zip').read_bytes()
+              sums=json.loads(z.read('SETUP_SHA256.json'))
+              assert set(sums)|{'SETUP_SHA256.json'}==set(z.namelist())
+              for n,h in sums.items(): assert sha(z.read(n))==h,n
+          mg={
+              'MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_QA.sh':'720da284492e0bb86a2e44b9764c1f1a859ca829bd2a8694aa2b50b3911eb14e',
+              'MailGuard_Rspamd_4.4.13_AGGIORNAMENTO_COMPLETO.zip':'ab29ea531e4528ff75a256b0bde6f4dd8d78a23f0e231961c355047e0903cf3d',
+              'MailGuard_Rspamd_4.4.13_UPDATE_SSH.zip':'66343b6540c10a2b02956626dc51ccc42cbbc6c8f198745e95720a947de40ad3',
+              'MailGuard_Rspamd_4.4.13_SOURCE.zip':'b28b4e7c52fc34c85e4f48d234c7e03f880f9368bd45cb07c269307f2a0161a7'}
+          for n,h in mg.items():
+              assert sha((src/'mailguard'/n).read_bytes())==h,n
+              if n.endswith('.zip'):
+                  with zipfile.ZipFile(src/'mailguard'/n) as z: assert z.testzip() is None
+              shutil.copyfile(src/'mailguard'/n,dest/'mailguard'/n.replace('_DIRETTO_QA.sh','_DIRETTO_RC.sh'))
+          PY
+          python3 -B mailguard/setup-4.4.13-rc1/build_clean.py --old-setup "$RUNNER_TEMP/rc-input/MailGuard_Rspamd_4.4.11_SETUP_COMPLETO.zip" --complete "$RUNNER_TEMP/rc-input/mailguard/MailGuard_Rspamd_4.4.13_AGGIORNAMENTO_COMPLETO.zip" --out "$RUNNER_TEMP/rc-out/mailguard/MailGuard_Rspamd_4.4.13_SETUP_COMPLETO_RC.zip"
+          cd "$RUNNER_TEMP/rc-out/mailguard"
+          echo '734a46c08e7e8848fbb2ff98a1e8b4f4d269f8bf46d9d3337abe7851311a2fbc  MailGuard_Rspamd_4.4.13_SETUP_COMPLETO_RC.zip' | sha256sum -c -
+          bash -n MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_RC.sh
+          mkdir "$RUNNER_TEMP/clean-verify"
+          python3 -m zipfile -e MailGuard_Rspamd_4.4.13_SETUP_COMPLETO_RC.zip "$RUNNER_TEMP/clean-verify"
+          (cd "$RUNNER_TEMP/clean-verify"; bash INSTALLA.sh --verify-only)
+          bash MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_RC.sh --verify-only
+      - name: Generate release checksums and provenance
+        run: |
+          set -euo pipefail
+          for d in iptm mailguard; do
+            cd "$RUNNER_TEMP/rc-out/$d"
+            for f in *.zip; do sha256sum "$f" > "$f.sha256"; done
+            if test "$d" = mailguard; then sha256sum *.zip *.sh > SHA256SUMS.txt; else sha256sum *.zip > SHA256SUMS.txt; fi
+            sha256sum -c SHA256SUMS.txt
+            printf '%s\n' "$GITHUB_SHA" > SOURCE_COMMIT.txt
+            printf '%s\n' 14e62df8cb943a66474060f289223cd3674866f8 > VALIDATED_COMMIT.txt
+            printf '%s\n' 'Release candidate for isolated testing only. No physical gateway or production certification. Fresh MailGuard installer verified offline only.' > RC_ONLY.txt
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: paired-rc1-verified-assets
+          path: ${{ runner.temp }}/rc-out/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+  publish:
+    needs: verify
+    if: github.repository == 'Graycius/IPTM' && github.ref == 'refs/heads/release/iptm-7.1.1-mailguard-4.4.13-rc1'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: paired-rc1-verified-assets
+          path: /tmp/rc-out
+      - name: Publish new prereleases without overwriting existing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for d in iptm mailguard; do
+            test "$(cat /tmp/rc-out/$d/SOURCE_COMMIT.txt)" = "$GITHUB_SHA"
+            (cd /tmp/rc-out/$d && sha256sum -c SHA256SUMS.txt)
+          done
+          for tag in v7.1.1-rc1 mailguard-v4.4.13-rc1; do
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "Release already exists: $tag"; exit 1; fi
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then echo "Tag already exists: $tag"; exit 1; fi
+          done
+          gh release create v7.1.1-rc1 /tmp/rc-out/iptm/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "IPTM 7.1.1 RC1" --notes "Candidato con nove controlli CI del runtime superati. Versione interna 7.1.1 invariata. Solo collaudo isolato, nessuna certificazione di produzione. Non installare sul gateway reale prima della validazione fisica e del rollback."
+          gh release create mailguard-v4.4.13-rc1 /tmp/rc-out/mailguard/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "MailGuard 4.4.13 RC1" --notes "Aggiornamento e setup da zero candidati. Setup pulito verificato offline, non installato realmente. Provider, systemd, IMAP/Rspamd/Redis e rollback reale ancora da collaudare. Nessuna certificazione di produzione."
+          gh release edit v7.1.1-rc1 --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
+          gh release edit mailguard-v4.4.13-rc1 --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
