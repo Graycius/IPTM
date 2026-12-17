@@ -66,6 +66,7 @@ jobs:
           php tests/test_dashboard_presentation.php .
           php tests/test_statistics_history.php .
           php tests/test_app_catalog_presentation.php .
+          php tests/test_visual_extreme_values.php modules/38_visual_engine.php
       - name: Authenticated IPv4 and IPv6 HTTP contracts
         run: |
           set -euo pipefail

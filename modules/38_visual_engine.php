@@ -77,6 +77,11 @@ function iptm_visual_chart(string $type, array $source, array $options = []): st
     $h = $type === 'donut' ? 260 : ($type === 'hbar' ? min(1100, max(130, 30 * count($rows) + 40)) : max(160, min(310, (int)($options['h'] ?? 210))));
     $sum = array_sum(array_column($rows, 'value'));
     $maximum = max(1., max(array_column($rows, 'value')));
+    // Keep ordinary chart arithmetic unchanged. At extreme finite values,
+    // divide before multiplying and use scaled weights for donut sectors.
+    $extreme = $maximum > PHP_FLOAT_MAX / 1000;
+    $scaledSum = $type === 'donut' && ($extreme || !is_finite($sum))
+        ? array_sum(array_map(static fn(array $row): float => $row['value'] / $maximum, $rows)) : null;
     $svg = '<svg viewBox="0 0 '. $w .' '. $h .'" role="img" focusable="false" aria-labelledby="'.$id.'-title '.$id.'-desc">'
         . '<title id="'.$id.'-title">'.iptm_visual_escape($title).'</title>'
         . '<desc id="'.$id.'-desc">'.iptm_visual_escape(count($rows).' valori, totale '.iptm_visual_number((float)$sum).'. La tabella dati completa segue il grafico.').'</desc>';
@@ -86,13 +91,13 @@ function iptm_visual_chart(string $type, array $source, array $options = []): st
         for ($i = 0; $i <= 4; ++$i) {
             $y = $t + $ih * (1-$i/4);
             $svg .= '<line class="iptm-chart-grid" x1="'.$l.'" y1="'.iptm_visual_coord($y).'" x2="'.($w-$r).'" y2="'.iptm_visual_coord($y).'"/>';
-            $svg .= '<text class="iptm-chart-axis" x="'.($l-8).'" y="'.iptm_visual_coord($y+4).'" text-anchor="end">'.iptm_visual_escape(iptm_visual_number($maximum*$i/4)).'</text>';
+            $svg .= '<text class="iptm-chart-axis" x="'.($l-8).'" y="'.iptm_visual_coord($y+4).'" text-anchor="end">'.iptm_visual_escape(iptm_visual_number($extreme ? $maximum*($i/4) : $maximum*$i/4)).'</text>';
         }
         $n = count($rows);
         if ($type === 'bar') {
             $slot = $iw/$n; $bw = min(52, max(1.5, $slot*.67));
             foreach ($rows as $i=>$row) {
-                $x = $l+$slot*$i+($slot-$bw)/2; $height = $ih*$row['value']/$maximum; $y = $t+$ih-$height;
+                $x = $l+$slot*$i+($slot-$bw)/2; $height = $extreme ? $ih*($row['value']/$maximum) : $ih*$row['value']/$maximum; $y = $t+$ih-$height;
                 $svg .= '<rect class="iptm-chart-mark" x="'.iptm_visual_coord($x).'" y="'.iptm_visual_coord($y).'" width="'.iptm_visual_coord($bw).'" height="'.iptm_visual_coord($height).'" rx="3" fill="'.iptm_visual_escape($color).'">'.$tip($row).'</rect>';
                 if ($n <= 12 || $i % (int)ceil($n/12) === 0) $svg .= '<text class="iptm-chart-axis" x="'.iptm_visual_coord($x+$bw/2).'" y="'.($h-14).'" text-anchor="middle">'.iptm_visual_escape(iptm_visual_text_short($row['label'], 12)).'</text>';
             }
@@ -117,7 +122,7 @@ function iptm_visual_chart(string $type, array $source, array $options = []): st
             $svg.='<line class="iptm-chart-grid" x1="'.iptm_visual_coord($x).'" y1="'.$top.'" x2="'.iptm_visual_coord($x).'" y2="'.($h-12).'"/>';
         }
         foreach ($rows as $i=>$row) {
-            $width=$iw*$row['value']/$maximum;$y=$top+$i*$rh;
+            $width=$extreme ? $iw*($row['value']/$maximum) : $iw*$row['value']/$maximum;$y=$top+$i*$rh;
             $svg.='<text class="iptm-chart-axis" x="'.($left-8).'" y="'.($y+17).'" text-anchor="end">'.iptm_visual_escape(iptm_visual_text_short($row['label'],min(36,(int)floor($left/7)))).'</text>';
             $svg.='<rect class="iptm-chart-mark" x="'.$left.'" y="'.($y+4).'" width="'.iptm_visual_coord($width).'" height="20" rx="4" fill="'.iptm_visual_escape($color).'">'.$tip($row).'</rect>';
             $svg.='<text class="iptm-chart-axis" x="'.iptm_visual_coord(min($w-37,$left+$width+6)).'" y="'.($y+18).'">'.iptm_visual_escape(iptm_visual_number($row['value'])).'</text>';
@@ -125,7 +130,7 @@ function iptm_visual_chart(string $type, array $source, array $options = []): st
     } else {
         $cx=135.;$cy=126.;$outer=97.;$inner=63.;$angle=-90.;
         foreach ($rows as $i=>$row) {
-            $sweep=360*$row['value']/($sum?:1.);$col=iptm_visual_color($row['color'], $palette[$i%count($palette)]);
+            $sweep=$scaledSum !== null ? 360*($row['value']/$maximum)/$scaledSum : 360*$row['value']/($sum?:1.);$col=iptm_visual_color($row['color'], $palette[$i%count($palette)]);
             $svg.='<path class="iptm-chart-mark" d="'.iptm_visual_arc($cx,$cy,$outer,$inner,$angle,$sweep).'" fill="'.iptm_visual_escape($col).'">'.$tip($row).'</path>';
             $angle+=$sweep;
         }
