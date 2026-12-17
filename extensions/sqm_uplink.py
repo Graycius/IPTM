@@ -18,7 +18,7 @@ import subprocess
 import sys
 import time
 
-VERSION='7.1.1'
+VERSION='7.1.2'
 BASE=Path('/var/lib/iptm-sqm-uplink')
 STATE=BASE/'state.json'
 LOCK=BASE/'lock'

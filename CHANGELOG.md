@@ -1,3 +1,9 @@
+# IPTM 7.1.2 - candidato correttivo
+
+- Identita numerica nuova per aggiornare 7.1.1 senza riparare la release attiva.
+- Manifest e percorsi allineati; controlli del Native Update invariati.
+- Solo collaudo isolato, nessuna certificazione di produzione.
+
 # IPTM 7.1.1 — revisione di affidabilità (QA)
 
 - Autenticazione: contatori IP e account separati; account inesistenti non consumano lo spazio dei contatori account. Una sola verifica costosa per richiesta di autenticazione.
