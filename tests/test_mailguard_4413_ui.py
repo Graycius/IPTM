@@ -25,11 +25,11 @@ def require(value, message):
         raise AssertionError(message)
 
 
-def run(package, browser=False, output=None):
+def run(package, browser=False, output=None, expected_version='4.4.13'):
     with tempfile.TemporaryDirectory(prefix='mg4413-ui-') as td:
         root=Path(td)
         with zipfile.ZipFile(package) as z:
-            require(json.loads(z.read('manifest.json'))['version']=='4.4.13','candidate version')
+            require(json.loads(z.read('manifest.json'))['version']==expected_version,'candidate version')
             for name in ('mailguard.py','mailguard_modules316.zip'):
                 (root/name).write_bytes(z.read(name))
         update=types.ModuleType('update_format')
@@ -130,6 +130,7 @@ def run(package, browser=False, output=None):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--package',type=Path,required=True)
+    parser.add_argument('--expected-version',choices=('4.4.13','4.4.14'),default='4.4.13')
     parser.add_argument('--browser',action='store_true')
     parser.add_argument('--output',type=Path)
-    args=parser.parse_args();run(args.package,args.browser,args.output)
+    args=parser.parse_args();run(args.package,args.browser,args.output,args.expected_version)
