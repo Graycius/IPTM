@@ -5,7 +5,7 @@ on:
     paths:
       - 'mailguard/4.4.13/**'
       - 'tools/build_mailguard_4413_qa.py'
-      - 'tests/test_mailguard_4413.py'
+      - 'tests/test_mailguard_4413*.py'
       - '.github/workflows/mailguard-4413-qa.yml'
   workflow_dispatch:
 permissions:
@@ -13,7 +13,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
@@ -23,11 +23,17 @@ jobs:
       - name: Install test-only Python dependency
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-cryptography
+          sudo apt-get install -y --no-install-recommends python3-cryptography python3-venv
+          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/mg-ui-venv"
+          "$RUNNER_TEMP/mg-ui-venv/bin/python" -m pip install playwright==1.57.0 beautifulsoup4==4.14.3
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/mg-chromium" "$RUNNER_TEMP/mg-ui-venv/bin/python" -m playwright install --with-deps chromium
       - name: Reproduce reviewed runtime and verify previous web updater
         run: /usr/bin/python3 -B tools/build_mailguard_4413_qa.py --out "$RUNNER_TEMP/mailguard-4413"
       - name: SQLite and real loopback HTTP regression
         run: /usr/bin/python3 -B tests/test_mailguard_4413.py --package "$RUNNER_TEMP/mailguard-4413/MailGuard_Rspamd_4.4.13_UPDATE_SSH.zip"
+      - name: Authenticated HTTP, semantic HTML and Chromium desktop/mobile
+        run: |
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/mg-chromium" "$RUNNER_TEMP/mg-ui-venv/bin/python" -B tests/test_mailguard_4413_ui.py --package "$RUNNER_TEMP/mailguard-4413/MailGuard_Rspamd_4.4.13_UPDATE_SSH.zip" --browser --output "$RUNNER_TEMP/mg-browser"
       - name: Verify unchanged checkout and checksum inventory
         run: |
           git diff --exit-code
@@ -41,3 +47,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: MailGuard-4.4.13-browser-evidence
+          path: ${{ runner.temp }}/mg-browser/
+          if-no-files-found: warn

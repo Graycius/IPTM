@@ -1,0 +1,111 @@
+name: MailGuard 4.4.13 complete CodeQL audit
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'mailguard/4.4.13/**'
+      - 'tests/test_mailguard_4413*.py'
+      - 'tools/build_mailguard_4413_qa.py'
+      - '.github/workflows/mailguard-4413-security.yml'
+      - 'docs/audit/codeql-7034-4411-inventory.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  security-events: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Current open alert inventory (read-only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/audit
+          if gh api --paginate "repos/$GITHUB_REPOSITORY/code-scanning/alerts?state=open&per_page=100" --jq '.[] | {number,rule:.rule.id,severity:.rule.security_severity_level,path:.most_recent_instance.location.path,line:.most_recent_instance.location.start_line}' > /tmp/audit/open-alerts.jsonl; then
+            echo "Open alert count: $(wc -l < /tmp/audit/open-alerts.jsonl)"
+            cat /tmp/audit/open-alerts.jsonl
+          else
+            rm -f /tmp/audit/open-alerts.jsonl
+            echo 'Code scanning alert API unavailable to this workflow token' | tee /tmp/audit/alert-api-unavailable.txt
+          fi
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          languages: python
+          build-mode: none
+          config: |
+            name: Complete repository Python verification
+            queries:
+              - uses: security-extended
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          category: /language:python/mailguard-4413-readonly-audit
+          output: /tmp/audit/sarif
+          upload: never
+          upload-database: false
+      - name: Summarize actual findings without suppressing queries
+        run: |
+          python3 - <<'PY'
+          import collections,json,pathlib
+          root=pathlib.Path('/tmp/audit')
+          files=list((root/'sarif').glob('*.sarif'))
+          assert files,'No CodeQL results'
+          findings=[]
+          for p in files:
+              for run in json.loads(p.read_text())['runs']:
+                  for r in run.get('results',[]):
+                      loc=r.get('locations',[{}])[0].get('physicalLocation',{})
+                      findings.append(dict(rule=r['ruleId'],path=loc.get('artifactLocation',{}).get('uri'),line=loc.get('region',{}).get('startLine'),level=r.get('level','unknown')))
+          (root/'findings.json').write_text(json.dumps(findings,indent=2)+'\n')
+          print('Complete scan findings:',len(findings),dict(collections.Counter(x['rule'] for x in findings)))
+          for x in findings:print(x)
+          PY
+      - name: Compare with individually reviewed inventory (no suppression)
+        run: |
+          python3 - <<'PY'
+          import collections,json,pathlib,hashlib
+          baseline=json.loads(pathlib.Path('docs/audit/codeql-7034-4411-inventory.json').read_text())
+          current=json.loads(pathlib.Path('/tmp/audit/findings.json').read_text())
+          def key(r):return (r['rule'],r['path'],r['line'])
+          reviewed=baseline['findings']
+          assert len(reviewed)==baseline['findings_total']==37
+          assert len({key(r) for r in reviewed})==37
+          # Review of the exact archived installer copy; keep every query enabled.
+          original=[r for r in reviewed if key(r)==('py/overly-permissive-file','mailguard/4.0.1/install_401.py',466)]
+          assert len(original)==1
+          src=pathlib.Path('mailguard/4.0.1/install_401.py').read_bytes()
+          copy=pathlib.Path('mailguard/4.4.12/install_401.py').read_bytes()
+          assert src==copy
+          assert hashlib.sha1(b'blob '+str(len(src)).encode()+b'\0'+src).hexdigest()=='105403f80a99ecd4d0f10ca7efe0000dbb6b134e'
+          reviewed=reviewed+[dict(original[0],path='mailguard/4.4.12/install_401.py')]
+          assert len({key(r) for r in reviewed})==38
+          # The 4.4.13 candidate contains the identical historical installer.
+          # The reviewed finding applies only to the same empty maintenance
+          # marker operation at line 466 in this byte-identical file.
+          candidate=pathlib.Path('mailguard/4.4.13/install_401.py').read_bytes()
+          assert candidate==src
+          reviewed=reviewed+[dict(original[0],path='mailguard/4.4.13/install_401.py')]
+          assert len({key(r) for r in reviewed})==39
+          before=collections.Counter(map(key,reviewed))
+          after=collections.Counter(map(key,current))
+          def rows(c):return [dict(rule=k[0],path=k[1],line=k[2],count=n) for k,n in sorted(c.items(),key=lambda x:repr(x[0]))]
+          diff=dict(reviewed_still_present=rows(before&after),new_or_moved=rows(after-before),no_longer_reported=rows(before-after))
+          pathlib.Path('/tmp/audit/review-difference.json').write_text(json.dumps(diff,indent=2)+'\n')
+          print('Reviewed still present:',sum((before&after).values()))
+          print('New or relocated findings:',sum((after-before).values()))
+          print('No longer reported:',sum((before-after).values()))
+          # New/relocated locations need human triage; they are not automatically
+          # vulnerabilities. Removed locations are not automatically fixed.
+          if after-before:raise SystemExit('Unreviewed findings: inspect review-difference.json')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: mailguard-4413-security-evidence
+          path: /tmp/audit/
+          if-no-files-found: warn
