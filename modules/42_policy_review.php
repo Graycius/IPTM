@@ -1589,7 +1589,7 @@ function iptm_genietto_system_model(array $S,array $audit,array $observer,array 
         return 'sampled';
     };
     $nodes=[
-        'filter'=>['label'=>'Firewall IPv4/IPv6','configured'=>'unknown','evidence'=>(!empty($audit['coverage']['IPv4 kernel']['available'])||!empty($audit['coverage']['IPv6']['available']))?'snapshot':'unknown'],
+        'filter'=>['label'=>'Firewall IPv4/IPv6','configured'=>'unknown','evidence'=>(($audit['coverage']['IPv4 kernel']['available']??null)===true||($audit['coverage']['IPv6']['available']??null)===true)?'snapshot':'unknown'],
         'routing'=>['label'=>'Routing e NAT','configured'=>$configured('nat_masq'),'evidence'=>in_array($audit['simulation_state']??'',['sampled','stateful_sampled'],true)?'sampled':'unknown'],
         'vpn'=>['label'=>'WireGuard','configured'=>$configured('wg_on'),'evidence'=>$observed('firewall','vpn')],
         'dns'=>['label'=>'DNS e resolver (flag redirect)','configured'=>$configured('dns_redirect'),'evidence'=>$observed('flow','dns')],
@@ -1601,11 +1601,11 @@ function iptm_genietto_system_model(array $S,array $audit,array $observer,array 
     ];
     $edges=[['routing','filter','Percorso ipotizzato e policy filter'],['vpn','routing','Percorsi peer, tabelle e ritorno'],['vpn','filter','Autorizzazioni esplicite dei peer'],['dns','routing','Traduzioni, redirect e resolver raggiungibile'],['dns','filter','DNS TCP/UDP e protezioni anti-bypass'],['iot','dns','Risoluzione, DHCP e discovery'],['iot','filter','Policy per dispositivo, limiti L2'],['qos','routing','Interfacce, mark, DSCP e percorso'],['qos','resources','CPU e latenza sotto carico'],['ids','filter','Hook dinamici e catene di sicurezza'],['ids','resources','Capacità di ispezione e logging'],['mail','dns','Risoluzione verso servizi e provider'],['mail','filter','Percorsi e autorizzazioni dei servizi'],['mail','resources','Concorrenza, memoria e carico']];
     $metrics=[];
-    foreach(['available_mb'=>'Memoria disponibile (MiB)','conntrack_count'=>'Conntrack attuali','conntrack_max'=>'Capacità Conntrack'] as $k=>$label){$v=$hardware[$k]??null;if((is_int($v)||is_float($v))&&is_finite((float)$v)&&$v>=0&&$v<=1e12)$metrics[$k]=['label'=>$label,'value'=>$v];}
+    foreach(['available_mb'=>'Memoria disponibile (MiB)','conntrack_count'=>'Conntrack attuali','conntrack_max'=>'Capacità Conntrack'] as $k=>$label){$v=$hardware[$k]??null;if((is_int($v)||($k==='available_mb'&&is_float($v)))&&is_finite((float)$v)&&$v>=0&&$v<=1e12)$metrics[$k]=['label'=>$label,'value'=>$v];}
     if(isset($metrics['conntrack_count'],$metrics['conntrack_max'])&&$metrics['conntrack_max']['value']>0)$metrics['ct_usage']=['label'=>'Uso Conntrack (%)','value'=>round(100*$metrics['conntrack_count']['value']/$metrics['conntrack_max']['value'],1)];
     if($fresh)foreach(['dns_bad_samples'=>'Campioni DNS senza risposta','qos_backlog_samples'=>'Campioni con backlog QoS','lowmem_samples'=>'Campioni con memoria ridotta'] as $k=>$label){$v=$observer[$k]??null;if(is_int($v)&&$v>=0&&$v<=1000000)$metrics[$k]=['label'=>$label,'value'=>$v];}
     return ['nodes'=>$nodes,'dependencies'=>$edges,'metrics'=>$metrics,'observer_current'=>$fresh,
-        'single_nic'=>($configured('single_nic')==='enabled')||(!empty($S['wan_if'])&&($S['wan_if']??null)===($S['lan_if']??null))];
+        'single_nic'=>($configured('single_nic')==='enabled')||(is_string($S['wan_if']??null)&&$S['wan_if']!==''&&$S['wan_if']===($S['lan_if']??null))];
 }
 function iptm_genietto_system_ui(array $model):string{
     $out='<details class="card" id="genietto-system-model"><summary><b>Modello delle dipendenze del gateway</b></summary><p>Configurazione dichiarata, fotografie e campioni sono distinti. Non costituiscono un test di disponibilità dei servizi. '.($model['observer_current']?'Rapporto aggiornato nello stesso avvio; i totali possono includere sessioni riprese.':'Rapporto assente, storico o di altro avvio: non utilizzato come evidenza attuale.').'</p>';
