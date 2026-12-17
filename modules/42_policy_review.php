@@ -928,6 +928,7 @@ function iptm_genietto_full_audit_ui(string $draft,array $S):string{
     // Explicit GET only; never run multiple expensive probes at every Advisor refresh.
     $out='<section class="card" id="genietto-full-audit"><h2>Genietto · Migliora il firewall</h2><p><b>1. Analisi → 2. Scelta → 3. Verifica e prova.</b> Nessuna modifica automatica.</p><p><a class="btn g" href="?p=rulesaudit&amp;genietto_audit=1#genietto-full-audit">Analizza / aggiorna risultati</a></p>';
     if(($_GET['genietto_audit']??'')!=='1'||($_SESSION['role']??'viewer')!=='admin')return $out.'</section>';
+    $out.='<p><a class="btn s" href="?p=rulesaudit&amp;genietto_audit=1&amp;genietto_live=1#genietto-live-dependencies">Verifica anche i servizi locali</a> · Interroga lo stato dei servizi e i resolver locali (può aggiornare le cache DNS). Solo su richiesta.</p>';
     $kernel=null;$v6=null;$draft6=null;$perf=[];$obs=[];$hardware=[];$simulation=[];$boot='';
     try{[$rc,$raw]=priv('save');if($rc===0&&is_string($raw)&&strlen($raw)<=2097152)$kernel=$raw;}catch(Throwable $e){}
     try{$perf=$kernel!==null?iptm_view_probe('rules-performance',[],$kernel):iptm_performance_snapshot('draft');}catch(Throwable $e){}
@@ -944,12 +945,20 @@ function iptm_genietto_full_audit_ui(string $draft,array $S):string{
     if($v6!==null&&$draft6!==null&&trim($draft6)!=='')$services[6]=iptm_genietto_service_compare($v6,$draft6,50000,750,6,is_array($S['v6']??null)?$S['v6']:[]);
     $findings=iptm_genietto_service_findings($services,$model);
     if($findings)$r['groups']['Impatto servizi']=$findings;
+    $liveDependencies=null;
+    if(($_GET['genietto_live']??'')==='1'){
+        $ready=[];
+        try{$ready=iptm_view_probe('compat6-readiness',['report']);}catch(Throwable $e){}
+        $liveDependencies=iptm_genietto_live_dependencies($ready,$services,$boot,time());
+        if($liveDependencies['findings'])$r['groups']['Dipendenze operative']=$liveDependencies['findings'];
+    }
     $n=0;foreach($r['groups'] as $items)$n+=count($items);
     $proofs=iptm_genietto_semantic_options($draft);$removed=0;foreach($proofs as $p)$removed+=count($p['proofs']);
     $out.='<p><b>'.(int)$removed.' regole ridondanti dimostrate</b> · '.count(iptm_genietto_review_catalog($S)).' gruppi di modifiche opzionali · '.$n.' riscontri consultivi.</p></section>';
     $manual=iptm_genietto_manual_plans($draft,$S);
     $out.=iptm_genietto_problem_ui(iptm_genietto_problem_plan($r,$proofs,$S,$manual));
     $out.=iptm_genietto_system_ui($model);
+    if($liveDependencies!==null)$out.=iptm_genietto_live_dependencies_ui($liveDependencies);
     foreach($services as $report)$out.=iptm_genietto_service_ui($report);
     if(!isset($services[6]))$out.='<p class="mut">Impatto servizi IPv6 non confrontabile: fotografia kernel o bozza IPv6 assente. Nessun risultato dedotto da IPv4.</p>';
     $out.=iptm_genietto_semantic_ui($draft,$S,$proofs).iptm_genietto_review_ui($draft,$S);
@@ -1363,7 +1372,7 @@ function iptm_genietto_problem_plan(array $audit,array $proofs,array $S,array $m
         foreach(array_slice($rows,0,60) as $f){
             if(!is_array($f)||!is_string($f['id']??null)||!is_string($f['title']??null))continue;
             $id=$groupMap[$category]??($routeMap[$f['route']??'']??'integrity');
-            if($category==='Impatto servizi'&&is_string($f['subject']??null)&&isset($subjects[$f['subject']]))$id=$f['subject'];
+            if(in_array($category,['Impatto servizi','Dipendenze operative'],true)&&is_string($f['subject']??null)&&isset($subjects[$f['subject']]))$id=$f['subject'];
             // The producer uses these fixed titles; associate only known
             // diagnostics. Never infer a causal relationship from free text.
             if($category==='Sicurezza'){
@@ -1940,4 +1949,75 @@ function iptm_genietto_service_findings(array $reports,array $model):array{
         }
     }
     return $rows; // at most 2 families × 7 groups × 3 verdict changes
+}
+
+
+/** Join typed local observations to service FILTER findings. No inferred
+ * outages, external probes, settings changes, cached trial authorization or
+ * free-text parsing. The operational snapshot is separate from the rules. */
+function iptm_genietto_live_dependencies(array $report,array $policies,string $boot,int $now):array{
+    $out=['valid'=>false,'reason'=>'Evidenze operative assenti, non attuali o non verificabili.','services'=>[],'checks'=>[],'findings'=>[]];
+    $e=$report['evidence']??null;
+    if(($report['ok']??null)!==true||($report['mode']??null)!=='READ_ONLY'||!is_array($e)||($e['schema']??null)!==1||
+       $boot===''||($e['boot_id']??null)!==$boot||!is_int($e['started']??null)||!is_int($e['completed']??null)||
+       $e['started']<0||$e['completed']<$e['started']||$e['completed']>$now||$now-$e['completed']>60||$e['completed']-$e['started']>30||!is_array($e['services']??null)||!is_array($e['dns_loopback']??null))return $out;
+    $units=['pihole-FTL'=>['Pi-hole FTL','dns'],'unbound'=>['Unbound','dns'],'crowdsec'=>['CrowdSec','security'],'suricata'=>['Suricata','security'],
+        'iptm-mailguard'=>['MailGuard','services'],'iptm-mailguard-web'=>['MailGuard web','services'],'iptm-rspamd'=>['Rspamd dedicato','services'],
+        'iptm-rspamd-redis'=>['Redis MailGuard','services'],'iptm-iot-discovery'=>['Discovery IoT','iot'],'iptm-guard'=>['IPTM guard','management']];
+    $states=[];
+    foreach($units as $id=>[$label,$subject]){
+        $value=$e['services'][$id]??null;
+        $states[$id]=is_bool($value)?$value:null;
+        $out['services'][$id]=['label'=>$label,'state'=>$value===true?'active':($value===false?'inactive':'unknown')];
+    }
+    $number=static fn($k)=>is_int($e[$k]??null)&&$e[$k]>=0&&$e[$k]<=1000000?$e[$k]:null;
+    $refs=$number('crowdsec_refs');$bouncers=$number('bouncer_count');$pending=$number('pending_count');
+    $out['valid']=true;$out['reason']='Campione locale appena acquisito; le fotografie delle regole sono separate e possono essere cambiate.';
+    // Only explicit, independently valid FILTER evidence; never infer
+    // reachability or the cause of an operational observation from a rule.
+    $losses=[];
+    foreach([4,6] as $family){
+        $p=$policies[$family]??null;
+        if(!is_array($p)||($p['scope']??null)!=='declared-filter-services'||($p['family']??null)!==$family||($p['valid']??null)!==true||
+           !is_string($p['identity']??null)||!preg_match('/^[a-f0-9]{64}$/D',$p['identity']))continue;
+        foreach(['management','dns','vpn','iot','mail','software','transit'] as $g){
+            $row=$p['groups'][$g]??null;$w=$row['examples']['loss']??null;
+            if(!is_array($row)||!is_int($row['loss']??null)||$row['loss']<=0||!is_array($w)||($w['before']??null)!=='ACCEPT'||!in_array($w['after']??null,['DROP','REJECT'],true))continue;
+            $losses[$g][$family]=$p['identity'];
+        }
+    }
+    $add=static function(string $key,string $subject,string $title,string $evidence,string $proposal,string $expected,string $risk,string $route,string $priority='medio',array $related=[])use(&$out,$boot,$e,$losses):void{
+        $links=[];foreach($related as $g)foreach($losses[$g]??[] as $family=>$identity)$links[$family.':'.$g]=$identity;
+        if($links)$evidence.=' Coesiste una perdita FILTER modellata ('.implode(', ',array_keys($links)).'). Nessun nesso causale dimostrato.';
+        $id='GEN-LIVE-'.strtoupper(substr(hash('sha256',json_encode([$boot,$e['started'],$e['completed'],$key,$evidence,$links])),0,20));
+        $out['findings'][]=compact('id','subject','title','priority','evidence','proposal','expected','risk','route');
+    };
+    foreach(['pihole-FTL'=>['Pi-hole',53],'unbound'=>['Unbound',5335]] as $unit=>[$label,$port]){
+        $reply=$e['dns_loopback'][$unit]??null;
+        $state=$states[$unit]===true&&is_bool($reply)?($reply?'reply':'no_reply'):'unknown';
+        $out['checks'][]=['label'=>$label.' · DNS loopback '.$port,'state'=>$state];
+        if($state==='no_reply')$add('dns-'.$unit,'dns',$label.' attivo, risposta loopback non verificata','Il controllo locale non ha ricevuto una risposta DNS valida sulla porta '.$port.'.','Verificare binding, configurazione upstream e richieste dei client LAN/VPN; controllare separatamente i servizi IoT e MailGuard.','Resolver coerente con la configurazione e verifica prima/dopo.','Un resolver può ascoltare su un’altra interfaccia o porta; non prova indisponibilità DNS, forwarding o DNSSEC.','dnsaudit','medio',['dns']);
+    }
+    if($states['crowdsec']===true&&($refs===0||$bouncers===0)){
+        $add('crowdsec-link','security','CrowdSec attivo: collegamento firewall da verificare','Riferimenti FILTER: '.($refs===null?'non verificati':(string)$refs).' · bouncer registrati: '.($bouncers===null?'non verificati':(string)$bouncers).'.','Controllare il bouncer e il backend effettivamente configurato; confrontare gli hook attivi senza modifiche automatiche.','Integrazione coerente con la modalità scelta.','Non dimostra assenza di protezione: nftables o altre integrazioni possono essere intenzionali.','security','alto');
+    }
+    if($states['suricata']===true&&($e['nfqueue']??null)===false)$add('suricata-link','security','Suricata attivo: NFQUEUE non rilevato in FILTER','Nessun riferimento NFQUEUE nella fotografia FILTER del controllo locale.','Verificare se è prevista la modalità IDS passiva oppure IPS inline e controllare il percorso effettivo.','Modalità di ispezione coerente con le impostazioni.','NFQUEUE può essere in altre tabelle; IDS passivo può essere intenzionale.','security','medio');
+    if($states['iptm-mailguard']===true){
+        $off=[];foreach(['iptm-rspamd','iptm-rspamd-redis'] as $unit)if($states[$unit]===false)$off[]=$units[$unit][0];
+        if($off)$add('mailguard-backend','services','MailGuard attivo: backend dedicato da verificare',implode(', ',$off).' non attivo nel campione locale.','Verificare endpoint Rspamd/Redis effettivamente configurati e il test IMAP di una casella di prova; non avviare servizi né spostare messaggi automaticamente.','Elaborazione antispam verificata senza modificare la coda.','Backend remoto o condiviso può essere intenzionale; non prova un guasto di MailGuard.','rulesaudit','medio',['mail','dns']);
+    }
+    $out['checks'][]=['label'=>'Riferimenti CrowdSec in FILTER','state'=>$refs===null?'unknown':(string)$refs];
+    $out['checks'][]=['label'=>'Bouncer registrati','state'=>$bouncers===null?'unknown':(string)$bouncers];
+    $out['checks'][]=['label'=>'NFQUEUE in FILTER','state'=>is_bool($e['nfqueue']??null)?($e['nfqueue']?'present':'not_seen'):'unknown'];
+    $out['checks'][]=['label'=>'Registri transazioni da verificare','state'=>$pending===null?'unknown':(string)$pending];
+    if($pending!==null&&$pending>0)$add('transactions','management','Transazioni locali da riconciliare',$pending.' registri controllati richiedono verifica.','Concludere o ripristinare le transazioni dalla funzione di recupero prevista; ripetere il preflight prima di una nuova prova.','Stato transazionale coerente prima delle modifiche.','Il campione non sostituisce i blocchi e il watchdog del trial.','health','alto');
+    return $out;
+}
+function iptm_genietto_live_dependencies_ui(array $r):string{
+    $out='<section class="card" id="genietto-live-dependencies" aria-labelledby="genietto-live-dependencies-title"><h3 id="genietto-live-dependencies-title">Dipendenze operative · campione locale</h3><p role="status">'.h($r['reason']).'</p>';
+    if(!$r['valid'])return $out.'</section>';
+    $labels=['active'=>'attivo','inactive'=>'non attivo (può essere intenzionale)','unknown'=>'non verificato','reply'=>'risposta ricevuta','no_reply'=>'nessuna risposta valida ricevuta','present'=>'rilevato','not_seen'=>'non rilevato'];
+    $out.='<p>Stato dei processi, risposta locale e autorizzazioni FILTER sono evidenze diverse. Non sono stati verificati provider IMAP, client LAN/VPN, routing end-to-end, DNSCrypt o WireGuard handshake.</p><div class="iptm-table-scroll"><table><caption>Osservazioni dei servizi e delle integrazioni</caption><thead><tr><th scope="col">Controllo</th><th scope="col">Esito osservato</th></tr></thead><tbody>';
+    foreach(array_merge(array_values($r['services']),$r['checks']) as $row)$out.='<tr><th scope="row">'.h($row['label']).'</th><td>'.h($labels[$row['state']]??$row['state']).'</td></tr>';
+    return $out.'</tbody></table></div><p>'.count($r['findings']).' riscontri consultivi correlati. Nessuna modifica automatica.</p></section>';
 }

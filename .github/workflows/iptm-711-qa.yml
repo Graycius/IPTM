@@ -50,6 +50,8 @@ jobs:
           done
           php security/test_iptm_reliability_711.php
           php security/test_genietto_service_scopes.php
+          php security/test_genietto_live_dependencies.php
+          python3 -B tests/test_genietto_readiness_evidence.py
           php security/test_genietto_service6.php
       - name: Authenticated IPv4 and IPv6 HTTP contracts
         run: |

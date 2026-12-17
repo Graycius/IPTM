@@ -15,6 +15,7 @@ import socket
 import struct
 import subprocess
 import sys
+import time
 
 SERVICES=(('pihole-FTL','Pi-hole FTL'),('unbound','Unbound'),('crowdsec','CrowdSec'),('suricata','Suricata'),('iptm-mailguard','MailGuard'),('iptm-mailguard-web','MailGuard web'),('iptm-rspamd','Rspamd dedicato'),('iptm-rspamd-redis','Redis MailGuard'),('iptm-iot-discovery','Discovery IoT'))
 TX_PATHS=(('/var/lib/iptm-network-runtime/transaction.json','Rete'),
@@ -133,8 +134,17 @@ def host_resource_report(proc=pathlib.Path('/proc')):
     if io is not None and io>=5:flags.append('Attesa I/O')
     return {'available_kib':available,'total_kib':total,'swap_used_kib':swap_used,'cpu_psi':cpu,'memory_psi':memory,'io_psi':io,'warnings':flags}
 
+def boot_identity():
+    try:
+        value = pathlib.Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        return value if len(value)==36 else None
+    except (OSError, UnicodeError):
+        return None
+
+
 def report():
-    checks=[]
+    started=int(time.time()); boot=boot_identity()
+    checks=[]; dns_samples={}; nfqueue=None
     def add(group,title,state,detail):
         checks.append({'group':group,'title':title,'status':state,'detail':detail})
     status=services_status([key for key,_ in SERVICES]+['iptm-guard'])
@@ -185,6 +195,7 @@ def report():
         if hooks is None:add('Protezione','Suricata IPS','info','Non è possibile verificare le regole NFQUEUE')
         else:
             inline=any('NFQUEUE' in line for line in filter_rules)
+            nfqueue=inline
             add('Protezione','Suricata IPS','info','NFQUEUE visibile in filter: '+('sì' if inline else 'no')+'. Non certifica l’enforcement inline')
         if su:
             rc,out=cmd([su,'list-enabled-sources'],2.0)
@@ -198,6 +209,7 @@ def report():
     for unit,port in (('pihole-FTL',53),('unbound',5335)):
         if status[unit] is True:
             response=udp_dns(port)
+            dns_samples[unit]=response
             add('DNS',('Pi-hole' if unit=='pihole-FTL' else 'Unbound')+' · DNS locale',
                 'ok' if response else 'info','Risposta DNS su 127.0.0.1:'+str(port) if response else
                 'Nessuna risposta dal loopback:'+str(port)+'; il servizio può ascoltare su un altro IP/porta')
@@ -207,7 +219,16 @@ def report():
     add('Ripristino','Protezione di rete','info',
         'IPTM guard attivo' if status['iptm-guard'] else 'Controllare lo stato del watchdog quando si applicano modifiche al firewall')
     counts={kind:sum(r['status']==kind for r in checks) for kind in ('ok','warn','info')}
+    completed=int(time.time())
+    # Typed observations from this same report, not a second set of probes.
+    # No unit output, configuration, addresses or journal contents exported.
+    evidence={'schema':1,'boot_id':boot if boot==boot_identity() else None,
+              'started':started,'completed':completed,'services':status,
+              'dns_loopback':dns_samples,'crowdsec_refs':hooks,
+              'bouncer_count':bouncers,'nfqueue':nfqueue,
+              'pending_count':len(pending)}
     return {'ok':True,'mode':'READ_ONLY','origin':'IPTM 6.11.3: acceptance, external_checks, suricata_inspect',
+            'evidence':evidence,
             'checks':checks,'counts':counts,
             'limits':'Controlli locali: non dimostrano raggiungibilità LAN/WAN, blocco reale IPS, correttezza dei DNS dei client o possibilità di rollback dopo riavvio. Nessuna modifica applicata.'}
 
