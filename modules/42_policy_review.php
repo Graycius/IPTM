@@ -1582,14 +1582,19 @@ function iptm_genietto_system_model(array $S,array $audit,array $observer,array 
         return empty($S[$k])?'disabled':'enabled';
     };
     $stamp=$observer['updated']??null;
-    $fresh=$boot!==''&&($observer['boot_id']??null)===$boot&&is_int($stamp)&&$stamp<=$now&&$now-$stamp<=300;
+    $fresh=$boot!==''&&($observer['boot_id']??null)===$boot&&is_int($stamp)&&$stamp>=0&&$stamp<=$now&&$now-$stamp<=300;
     $observed=static function(string $k,string $area)use($observer,$fresh):string{
         $n=$observer[$k.'_samples']??null;if(!$fresh||!is_array($observer['areas']??null)||!in_array($area,$observer['areas'],true)||!is_int($n)||$n<=0)return 'unknown';
         // Sample availability, not a proof of availability or good health.
         return 'sampled';
     };
+    // A snapshot in one address family is not evidence for the other.
+    $filterFamilies=[
+        'ipv4'=>($audit['coverage']['IPv4 kernel']['available']??null)===true?'snapshot':'unknown',
+        'ipv6'=>($audit['coverage']['IPv6']['available']??null)===true?'snapshot':'unknown',
+    ];
     $nodes=[
-        'filter'=>['label'=>'Firewall IPv4/IPv6','configured'=>'unknown','evidence'=>(($audit['coverage']['IPv4 kernel']['available']??null)===true||($audit['coverage']['IPv6']['available']??null)===true)?'snapshot':'unknown'],
+        'filter'=>['label'=>'Firewall IPv4/IPv6','configured'=>'unknown','evidence'=>in_array('snapshot',$filterFamilies,true)?'snapshot':'unknown'],
         'routing'=>['label'=>'Routing e NAT','configured'=>$configured('nat_masq'),'evidence'=>in_array($audit['simulation_state']??'',['sampled','stateful_sampled'],true)?'sampled':'unknown'],
         'vpn'=>['label'=>'WireGuard','configured'=>$configured('wg_on'),'evidence'=>$observed('firewall','vpn')],
         'dns'=>['label'=>'DNS e resolver (flag redirect)','configured'=>$configured('dns_redirect'),'evidence'=>$observed('flow','dns')],
@@ -1604,7 +1609,7 @@ function iptm_genietto_system_model(array $S,array $audit,array $observer,array 
     foreach(['available_mb'=>'Memoria disponibile (MiB)','conntrack_count'=>'Conntrack attuali','conntrack_max'=>'Capacità Conntrack'] as $k=>$label){$v=$hardware[$k]??null;if((is_int($v)||($k==='available_mb'&&is_float($v)))&&is_finite((float)$v)&&$v>=0&&$v<=1e12)$metrics[$k]=['label'=>$label,'value'=>$v];}
     if(isset($metrics['conntrack_count'],$metrics['conntrack_max'])&&$metrics['conntrack_max']['value']>0)$metrics['ct_usage']=['label'=>'Uso Conntrack (%)','value'=>round(100*$metrics['conntrack_count']['value']/$metrics['conntrack_max']['value'],1)];
     if($fresh)foreach(['dns_bad_samples'=>'Campioni DNS senza risposta','qos_backlog_samples'=>'Campioni con backlog QoS','lowmem_samples'=>'Campioni con memoria ridotta'] as $k=>$label){$v=$observer[$k]??null;if(is_int($v)&&$v>=0&&$v<=1000000)$metrics[$k]=['label'=>$label,'value'=>$v];}
-    return ['nodes'=>$nodes,'dependencies'=>$edges,'metrics'=>$metrics,'observer_current'=>$fresh,
+    return ['nodes'=>$nodes,'dependencies'=>$edges,'metrics'=>$metrics,'observer_current'=>$fresh,'filter_families'=>$filterFamilies,
         'single_nic'=>($configured('single_nic')==='enabled')||(is_string($S['wan_if']??null)&&$S['wan_if']!==''&&$S['wan_if']===($S['lan_if']??null))];
 }
 function iptm_genietto_system_ui(array $model):string{
@@ -1612,6 +1617,8 @@ function iptm_genietto_system_ui(array $model):string{
     if($model['single_nic'])$out.='<p class="msg warn">LAN e WAN condivise: non inferire separazione fisica o sicurezza dalla sola interfaccia.</p>';
     $labels=['enabled'=>'abilitata','disabled'=>'disabilitata','unknown'=>'non verificata','snapshot'=>'fotografia disponibile','sampled'=>'campioni disponibili'];
     foreach($model['nodes'] as $node)$out.='<p><b>'.h($node['label']).'</b> · configurazione: '.h($labels[$node['configured']]).' · evidenza: '.h($labels[$node['evidence']]).'</p>';
+    $families=$model['filter_families']??[];
+    $out.='<p>Copertura fotografie FILTER: IPv4 · '.h(($families['ipv4']??null)==='snapshot'?'disponibile':'non verificata').' · IPv6 · '.h(($families['ipv6']??null)==='snapshot'?'disponibile':'non verificata').'. Non prova completezza del modello o raggiungibilità.</p>';
     $out.='<details><summary>Dipendenze da verificare prima del trial</summary>';
     foreach($model['dependencies'] as [$a,$b,$why])$out.='<p>'.h($model['nodes'][$a]['label']).' → '.h($model['nodes'][$b]['label']).' · '.h($why).'</p>';
     $out.='</details><details><summary>Misure disponibili, non stime di miglioramento</summary>';
