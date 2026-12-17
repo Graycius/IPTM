@@ -64,6 +64,7 @@ jobs:
           php tests/test_genietto_model_declarations.php modules/42_policy_review.php
           python3 -B tests/test_genietto_advisor_coverage.py .
           php tests/test_dashboard_presentation.php .
+          php tests/test_statistics_history.php .
       - name: Authenticated IPv4 and IPv6 HTTP contracts
         run: |
           set -euo pipefail

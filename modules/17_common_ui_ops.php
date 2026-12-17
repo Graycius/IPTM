@@ -145,6 +145,39 @@ function stats_history_load(int $days = 7): array {
     return $out;
 }
 
+/** Stream the private daily JSONL history for the chart, retaining only the
+ * last valid sample per displayed hour. Legacy full-history API is unchanged. */
+function iptm_stats_history_hourly_from_files(array $files): array {
+    $byH=[];
+    foreach($files as $file){
+        if(!is_file($file))continue;
+        $f=@fopen($file,'rb');if(!$f)continue;
+        try{
+            $discard=false;
+            while(($line=fgets($f,65537))!==false){
+                $ended=str_ends_with($line,"\n")||feof($f);
+                if($discard||(!$ended&&strlen($line)===65536)){
+                    $discard=!$ended;continue;
+                }
+                $r=json_decode($line,true);
+                if(!is_array($r)||!is_int($r['ts']??null)||$r['ts']<=0||
+                   !is_int($r['ct']??null)||$r['ct']<0||!is_int($r['drop_pkts']??null)||$r['drop_pkts']<0)continue;
+                $byH[date('d/m H:00',$r['ts'])]=[$r['ct'],$r['drop_pkts']];
+            }
+        }finally{fclose($f);}
+    }
+    $ct=[];$drop=[];
+    foreach(array_slice($byH,-48,null,true) as $label=>[$c,$d]){
+        $ct[]=['label'=>$label,'value'=>(float)$c];$drop[]=['label'=>$label,'value'=>(float)$d];
+    }
+    return ['ct'=>$ct,'drop'=>$drop];
+}
+function stats_history_hourly_load(): array {
+    $files=[];$now=time();
+    for($i=6;$i>=0;$i--)$files[]=DATA_DIR.'/stats/day-'.date('Y-m-d',$now-$i*86400).'.jsonl';
+    return iptm_stats_history_hourly_from_files($files);
+}
+
 /** Backup rules.v4 con etichetta utente. */
 function backup_named(string $label): array {
     $label = trim(preg_replace('/[^A-Za-z0-9_. -]+/', '', $label) ?? '', ' ._-');
