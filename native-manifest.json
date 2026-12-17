@@ -123,7 +123,7 @@
     "modules/39_retention_pages.php": "f794d3b8c7b4957800534c046cae81e90f347193d7f5bd31fbf39e225bcd5814",
     "modules/40_multinic_pages.php": "3ae792077d5cef0a0b6a0c718fc26e0632d9471cec93a13f938ebeca28454aec",
     "modules/41_performance_pages.php": "348b5340f1807ac5c0cee06e9befb5b755f26cfeb7f7cc2c9b35190f882fbcda",
-    "modules/42_policy_review.php": "7c4dedd3c09b1472d5893da415eb0ffa9383ea3d9fa5668ca9b8ed9c5de70c9d",
+    "modules/42_policy_review.php": "7768795518ac0df848f9a8a34139bc4279425c5fa26bc67dc19bb7ba3eb8509f",
     "runtime/iptm-crowdsec-audit.py": "c2fc1109f6cefa1a5f9ffaf1dfecfdd1fba3b7444fb85c8e536343a99e3b38dd",
     "runtime/iptm-dns-bundle.py": "5b869b4cbdde89b46c53074a07046bbed28b0e533f8d6289fdfc39512e22fb6c",
     "runtime/iptm-helper": "73b6c5b7ed211c3e4f6c9eb8590dd6bc6d3e259ac97a63b9e6745ab5fff77a56",
