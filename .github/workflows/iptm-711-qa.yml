@@ -49,6 +49,7 @@ jobs:
             php "security/test_$test.php"
           done
           php security/test_iptm_reliability_711.php
+          php security/test_genietto_manual_union.php
           php security/test_genietto_service_scopes.php
           php security/test_genietto_live_dependencies.php
           python3 -B tests/test_genietto_readiness_evidence.py

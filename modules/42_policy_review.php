@@ -1433,8 +1433,49 @@ function iptm_genietto_problem_ui(array $plan):string{
     return $out.'</section>';
 }
 
+/** Prove a union of earlier, surviving plain ACCEPT rules along exactly
+ * one axis. Other axes must cover the whole candidate; never combine gaps
+ * from different axes. All input rows have passed the strict manual parser.
+ * This is a FILTER verdict proof, not a proof of counter equivalence. */
+function iptm_genietto_manual_union(array $prior,array $pred,int &$budget):?array{
+    if(count($prior)<2||$budget<=0)return null;
+    $items=[];$by=[];
+    foreach($prior as $row){$items[]=[$row['pos'],$row['predicate'],'ACCEPT'];$by[$row['pos']]=$row;}
+    $proof=iptm_shadow_union($items,$pred,$budget);
+    if($proof!==null&&$proof['verdict']==='ACCEPT'&&count($proof['lines'])<=16)
+        return ['dimension'=>$proof['dimension'],'rows'=>array_map(static fn($pos)=>$by[$pos],$proof['lines'])];
+    // Prefix interval union without enumerating individual addresses. The
+    // plain manual grammar restricts prefixes to IPv4 and positive matches.
+    foreach(['-s','-d'] as $axis){
+        if($budget<=0)return null;
+        if(!isset($pred[$axis]))continue;
+        $bounds=iptm_symbolic_ip_bounds($pred[$axis],4);if($bounds===null)continue;
+        [$lo,$hi]=$bounds;$rest=$pred;unset($rest[$axis]);$parts=[];
+        foreach($prior as $row){
+            if(--$budget<0)return null;
+            $other=$row['predicate'];if(!isset($other[$axis]))continue;
+            $b=iptm_symbolic_ip_bounds($other[$axis],4);unset($other[$axis]);
+            if($b===null||!iptm_shadow_covers($other,$rest)||strcmp($b[1],$lo)<0||strcmp($b[0],$hi)>0)continue;
+            $parts[]=[$b[0],$b[1],$row];
+        }
+        // Bounded by the manual prior-list limit, deterministic tie break.
+        usort($parts,static fn($a,$b)=>strcmp($a[0],$b[0])?:strcmp($b[1],$a[1])?:($a[2]['pos']<=>$b[2]['pos']));
+        $next=$lo;$used=[];
+        foreach($parts as [$a,$b,$row]){
+            if(--$budget<0)return null;
+            if(strcmp($b,$next)<0)continue;
+            if(strcmp($a,$next)>0)break;
+            $used[]=$row;
+            if(count($used)>16)break;
+            if(strcmp($b,$hi)>=0){if(count($used)>=2)return ['dimension'=>$axis,'rows'=>$used];break;}
+            $next=iptm_symbolic_ip_next($b);if($next===null)break;
+        }
+    }
+    return null;
+}
+
 /** Dynamic, individually selectable redundancy findings for MANUAL rules.
- * Only a preceding, surviving plain ACCEPT may cover a later ACCEPT in the
+ * Only preceding, surviving plain ACCEPT rules may cover a later ACCEPT in the
  * same uninterrupted manual run. Generated blocks and opaque rules are
  * barriers. Exact source positions and a whole-draft digest bind every ID.
  * Management, DNS, discovery and DHCP ports are deliberately excluded.
@@ -1479,12 +1520,16 @@ function iptm_genietto_manual_plans(string $draft,array $S):array{
             if(--$budget<0){$result['limited']=true;break;}
             if(iptm_shadow_covers($old['predicate'],$p)){$covered=$old;break;}
         }
-        if($covered!==null){
+        $proof=$covered!==null?['dimension'=>'single','rows'=>[$covered]]:iptm_genietto_manual_union($prior[$chain]??[],$p,$budget);
+        if($budget<=0)$result['limited']=true;
+        if($proof!==null){
             if(count($rows)>=64){$result['limited']=true;continue;}
+            $covered=$proof['rows'][0];
             $id='MAN-'.strtoupper(substr(hash('sha256',$digest."\n".$pos."\n".$line),0,24));
             $metadata=null;
             if($pos>0&&preg_match('/^# IPTM-RULE-ID: [0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D',trim($lines[$pos-1])))$metadata=$pos-1;
-            $rows[$id]=['id'=>$id,'chain'=>$chain,'line'=>$pos+1,'pos'=>$pos,'metadata'=>$metadata,'rule'=>$line,'cover'=>$covered['line'],'cover_line'=>$covered['pos']+1];
+            $rows[$id]=['id'=>$id,'chain'=>$chain,'line'=>$pos+1,'pos'=>$pos,'metadata'=>$metadata,'rule'=>$line,'cover'=>$covered['line'],'cover_line'=>$covered['pos']+1,
+                'proof_dimension'=>$proof['dimension'],'covers'=>array_map(static fn($row)=>['line'=>$row['pos']+1,'rule'=>$row['line']],$proof['rows'])];
             continue; // never use a proposed deletion to prove another one
         }
         if(count($prior[$chain]??[])>=128){$result['limited']=true;continue;}
@@ -1510,14 +1555,18 @@ function iptm_genietto_manual_candidate(string $draft,array $S,mixed $selected,m
     return ['candidate'=>$candidate,'rows'=>array_values($rows),'removed'=>count($rows)];
 }
 function iptm_genietto_manual_ui(string $draft,array $S,?array $plan=null):string{
-    $plan??=iptm_genietto_manual_plans($draft,$S);$out='<section class="card" id="genietto-manual"><h3>Regole manuali · proposte individuali</h3><p>Nessuna selezione automatica: solo autorizzazioni plain ACCEPT coperte da una precedente regola conservata nello stesso blocco manuale. Porte essenziali escluse. I contatori possono cambiare.</p>';
+    $plan??=iptm_genietto_manual_plans($draft,$S);$out='<section class="card" id="genietto-manual"><h3>Regole manuali · proposte individuali</h3><p>Nessuna selezione automatica: solo autorizzazioni plain ACCEPT coperte da una o più regole precedenti conservate nello stesso blocco manuale. Porte essenziali escluse. I contatori possono cambiare.</p>';
     if(!$plan['valid']||!$plan['rows'])return $out.'<p>Nessuna rimozione manuale dimostrata nel perimetro verificato.</p>'.($plan['limited']?'<p>Limite di analisi raggiunto.</p>':'').'</section>';
     if(($_SESSION['role']??'viewer')!=='admin')return $out.'</section>';
     $out.='<form method="post">'.fh('p=rulesaudit').'<input type="hidden" name="action" value="rules_cleanup_apply"><input type="hidden" name="genietto_manual" value="1"><input type="hidden" name="semantic_sha" value="'.h(hash('sha256',$draft)).'"><input type="hidden" name="settings_sha" value="'.h(hash('sha256',serialize($S))).'">';
     $by=[];foreach($plan['rows'] as $id=>$row)$by[$row['chain']][$id]=$row;
     foreach($by as $chain=>$rows){
         $out.='<fieldset><legend>'.h($chain).' · '.count($rows).' regole</legend><p><label><input type="checkbox" name="manual_groups[]" value="'.h($chain).'"> Seleziona tutte le proposte di questo gruppo</label></p>';
-        foreach($rows as $id=>$row)$out.='<p><label><input type="checkbox" name="manual_ids[]" value="'.h($id).'"> Rimuovi regola alla riga '.(int)$row['line'].'</label></p><details><summary>Motivazione, regola e risultato atteso</summary><p><code>'.h($row['rule']).'</code><br>Coperta dalla riga '.(int)$row['cover_line'].': <code>'.h($row['cover']).'</code><br>Una regola in meno; stesso verdetto nel perimetro verificato, possibile riduzione delle valutazioni; contatori non equivalenti.</p></details>';
+        foreach($rows as $id=>$row){
+            $out.='<p><label><input type="checkbox" name="manual_ids[]" value="'.h($id).'"> Rimuovi regola alla riga '.(int)$row['line'].'</label></p><details><summary>Motivazione, regola e risultato atteso</summary><p><code>'.h($row['rule']).'</code></p><p>'.(count($row['covers'])>1?'Copertura congiunta dimostrata ('.h($row['proof_dimension']).'):':'Copertura dimostrata:').'</p><ul>';
+            foreach($row['covers'] as $cover)$out.='<li>Riga '.(int)$cover['line'].': <code>'.h($cover['rule']).'</code></li>';
+            $out.='</ul><p>Una regola in meno; stesso verdetto nel perimetro verificato, possibile riduzione delle valutazioni; contatori non equivalenti.</p></details>';
+        }
         $out.='</fieldset>';
     }
     if($plan['limited'])$out.='<p class="msg warn">Perimetro limitato: altre regole non analizzate.</p>';
