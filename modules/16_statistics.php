@@ -38,6 +38,27 @@ function iptm_stat_ip_label(string $ip): string {
     if ($ip==='127.0.0.1'||$ip==='::1') return $ip.' · Locale';
     return $ip;
 }
+/** Build dashboard rankings from one in-memory snapshot, without another pass or source sort. */
+function iptm_stats_conntrack_aggregate(array $rows): array {
+    $src=[]; $dst=[]; $proto=[]; $byP=[]; $byS=[]; $tb=[];
+    foreach ($rows as $x) {
+        $st=$x['state'] ?: '—';
+        $byS[$st]=($byS[$st]??0)+1;
+        $src[$x['src']]=($src[$x['src']]??0)+1;
+        $dst[$x['dst']]=($dst[$x['dst']]??0)+1;
+        $proto[$x['proto']]=($proto[$x['proto']]??0)+1;
+        $tb[$x['src']]=($tb[$x['src']]??0)+(int)$x['bytes'];
+    }
+    foreach ($proto as $p=>$v) { $label=$p ?: '?'; $byP[$label]=($byP[$label]??0)+$v; }
+    arsort($src); arsort($dst); arsort($proto); arsort($byP); arsort($byS); arsort($tb);
+    $out=['conn_live'=>['total'=>count($rows),'top_src'=>array_slice($src,0,10,true),'top_dst'=>array_slice($dst,0,10,true),'by_proto'=>$proto,'rows'=>array_slice($rows,0,15)],
+        'conn_total'=>count($rows),'conn_by_proto'=>[],'conn_by_state'=>[],'top_src'=>[],'top_bytes'=>[]];
+    foreach ($byP as $k=>$v) $out['conn_by_proto'][]=['label'=>$k,'value'=>$v];
+    foreach ($byS as $k=>$v) $out['conn_by_state'][]=['label'=>$k,'value'=>$v];
+    foreach (array_slice($src,0,12,true) as $k=>$v) $out['top_src'][]=['label'=>iptm_stat_ip_label((string)$k),'value'=>$v];
+    foreach (array_slice($tb,0,12,true) as $k=>$v) $out['top_bytes'][]=['label'=>iptm_stat_ip_label((string)$k),'value'=>$v];
+    return $out;
+}
 /** Raccoglie dati per la pagina statistiche. */
 function stats_gather(): array {
     $out = [
@@ -63,22 +84,7 @@ function stats_gather(): array {
 
     $cn = iptm_conntrack_read();
     if ($cn !== null) {
-        $out['conn_live'] = iptm_conntrack_summary($cn, 15);
-        $out['conn_total'] = count($cn);
-        $byP = []; $byS = []; $src = []; $tb = [];
-        foreach ($cn as $x) {
-            $p = $x['proto'] ?: '?';
-            $byP[$p] = ($byP[$p] ?? 0) + 1;
-            $st = $x['state'] ?: '—';
-            $byS[$st] = ($byS[$st] ?? 0) + 1;
-            $src[$x['src']] = ($src[$x['src']] ?? 0) + 1;
-            $tb[$x['src']] = ($tb[$x['src']] ?? 0) + (int)$x['bytes'];
-        }
-        arsort($byP); arsort($byS); arsort($src); arsort($tb);
-        foreach ($byP as $k => $v) $out['conn_by_proto'][] = ['label' => $k, 'value' => $v];
-        foreach ($byS as $k => $v) $out['conn_by_state'][] = ['label' => $k, 'value' => $v];
-        foreach (array_slice($src, 0, 12, true) as $k => $v) $out['top_src'][] = ['label' => iptm_stat_ip_label((string)$k), 'value' => $v];
-        foreach (array_slice($tb, 0, 12, true) as $k => $v) $out['top_bytes'][] = ['label' => iptm_stat_ip_label((string)$k), 'value' => $v];
+        $out = array_replace($out, iptm_stats_conntrack_aggregate($cn));
         $out['ok'] = true;
     }
 

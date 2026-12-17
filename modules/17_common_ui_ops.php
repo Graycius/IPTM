@@ -35,7 +35,8 @@ function iptm_view_table(array $headers,array $rows,string $caption): void {
     foreach($headers as $head) echo '<th scope="col">'.iptm_view_text($head).'</th>';
     echo '</tr></thead><tbody>';
     $rows=iptm_view_rows($rows);
-    foreach($rows as $row) { echo '<tr>'; foreach(array_values($headers) as $i=>$_) echo '<td>'.iptm_view_text($row[$i]??null).'</td>'; echo '</tr>'; }
+    $columns=array_values($headers);
+    foreach($rows as $row) { echo '<tr>'; foreach($columns as $i=>$_) echo '<td>'.iptm_view_text($row[$i]??null).'</td>'; echo '</tr>'; }
     if(!$rows) echo '<tr><td colspan="'.count($headers).'">Nessun elemento restituito.</td></tr>';
     echo '</tbody></table></div>';
 }

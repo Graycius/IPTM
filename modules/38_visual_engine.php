@@ -25,19 +25,34 @@ function iptm_visual_text_short(string $s, int $limit): string {
     if (strlen($s) <= $limit) return $s;
     return substr($s, 0, max(0, $limit - 3)) . '...';
 }
+/** Normalize one row; invalid data never consumes a visible slot. */
+function iptm_visual_row($r, string $type): ?array {
+    if (!is_array($r) || !isset($r['value']) || !is_numeric($r['value'])) return null;
+    $n = (float)$r['value'];
+    if (!is_finite($n)) return null;
+    if ($type === 'donut' || $type === 'hbar') { if ($n <= 0) return null; }
+    else $n = max(0, $n);
+    return ['label' => substr(is_scalar($r['label']??null)?(string)$r['label']:'—', 0, 512), 'value' => $n, 'color' => $r['color'] ?? null];
+}
 function iptm_visual_rows(array $source, string $type, int $limit): array {
     $limit=max(1,min(1000,$limit));
     $rows = [];
-    foreach ($source as $r) {
-        if (!is_array($r) || !isset($r['value']) || !is_numeric($r['value'])) continue;
-        $n = (float)$r['value'];
-        if (!is_finite($n)) continue;
-        if ($type === 'donut' || $type === 'hbar') { if ($n <= 0) continue; }
-        else $n = max(0, $n);
-        $rows[] = ['label' => substr(is_scalar($r['label']??null)?(string)$r['label']:'—', 0, 512), 'value' => $n, 'color' => $r['color'] ?? null];
+    if ($type === 'line') {
+        // Packed lists need no extra index. Associative keys preserve iteration order.
+        $keys = array_is_list($source) ? null : array_keys($source);
+        for ($i=count($source)-1; $i>=0 && count($rows)<$limit; --$i) {
+            $row=iptm_visual_row($source[$keys===null?$i:$keys[$i]],$type);
+            if ($row!==null) $rows[]=$row;
+        }
+        return array_reverse($rows);
     }
-    if ($type === 'line') return array_slice($rows, -$limit);
-    return array_slice($rows, 0, $limit);
+    foreach ($source as $r) {
+        $row=iptm_visual_row($r,$type);
+        if ($row===null) continue;
+        $rows[] = $row;
+        if (count($rows) === $limit) break;
+    }
+    return $rows;
 }
 function iptm_visual_arc(float $cx, float $cy, float $outer, float $inner, float $start, float $sweep): string {
     // A single SVG arc cannot describe a full circle. Two half-arcs are safe.
