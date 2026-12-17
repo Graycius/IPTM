@@ -944,6 +944,7 @@ function iptm_genietto_full_audit_ui(string $draft,array $S):string{
     $manual=iptm_genietto_manual_plans($draft,$S);
     $out.=iptm_genietto_problem_ui(iptm_genietto_problem_plan($r,$proofs,$S,$manual));
     $out.=iptm_genietto_system_ui(iptm_genietto_system_model($S,$r,$obs,$hardware,$boot,time()));
+    if($kernel!==null)$out.=iptm_genietto_service_ui(iptm_genietto_service_compare($kernel,$draft));
     $out.=iptm_genietto_semantic_ui($draft,$S,$proofs).iptm_genietto_review_ui($draft,$S);
     $out.=iptm_genietto_manual_ui($draft,$S,$manual);
     $out.='<section class="card"><h3>Altri riscontri e verifiche</h3><p>Questi risultati aiutano a decidere, ma non costituiscono modifiche autorizzate.</p><details><summary>Copertura effettiva e limiti</summary>';
@@ -1087,12 +1088,25 @@ function iptm_symbolic_ip_next(string $ip):?string{
     for($i=strlen($ip)-1;$i>=0;$i--){$n=ord($ip[$i]);if($n<255){$ip[$i]=chr($n+1);return $ip;}$ip[$i]="\0";}
     return null;
 }
+/** Remove only the exact, unconditional application metadata emitted by
+ * apps_rules, including the canonical iptables-save ordering. Do not repair
+ * duplicate modules, other quoted strings, target arguments or escapes. */
+function iptm_symbolic_normalize_app_rule(string $line,?string &$tag=null):string{
+    $tag=null;
+    if(preg_match('/^(-A INPUT .+) -j ACCEPT -m comment --comment "IPTM-app:([a-z0-9_]{1,48})"$/D',$line,$m)||
+       preg_match('/^(-A INPUT .+) -m comment --comment "IPTM-app:([a-z0-9_]{1,48})" -j ACCEPT$/D',$line,$m)){
+        if(str_contains($m[1],'"')||str_contains($m[1],chr(92))||preg_match('/(?:^|\s)(?:--comment|-m comment)(?:\s|$)/D',$m[1]))return $line;
+        $tag=$m[2];return $m[1].' -j ACCEPT';
+    }
+    return $line;
+}
 function iptm_symbolic_rules(array $chains,int $family,array &$axes,int &$budget):array{
     $compiled=[];$proto=['tcp'=>6,'udp'=>17,'icmp'=>1,'ipv6-icmp'=>58,'igmp'=>2,'esp'=>50,'ah'=>51,'gre'=>47,'sctp'=>132];
     foreach($chains as $chain=>$data){
         $rules=[];
         foreach($data['rules'] as $line){
             if(--$budget<0)throw new RuntimeException('partition budget');
+            $line=iptm_symbolic_normalize_app_rule($line);
             $row=['target'=>'UNKNOWN','predicate'=>null];
             if(!preg_match('/^-A \S+ (.+)$/D',$line,$m)||
                !preg_match('/^(?:(.*?)\s+)?(?:-j|--jump)\s+([A-Za-z0-9_.:-]+)(?:\s+--reject-with [a-z0-9-]+)?$/D',$m[1],$t)||
@@ -1596,4 +1610,172 @@ function iptm_genietto_cache_save(string $context,?array $cp,int $expires,int $n
 }
 function iptm_genietto_cache_optin_ui():string{
     return '<p><label><input type="checkbox" name="symbolic_persist" value="1"> Conserva il checkpoint FILTER incompleto sul disco (riuso entro 24 ore dopo nuovo preflight identico, anche dopo riavvio).</label> Un solo slot locale protetto; può contenere indirizzi della bozza fino a cancellazione o sostituzione. Nessun ripristino automatico della prova.</p>';
+}
+
+/** Select scopes from the actual managed grants, not guessed service ports.
+ * These are declarations in a policy, not proof of listening services or
+ * route selection. No command, IPSet mutation or network probe is issued. */
+function iptm_genietto_service_scopes(string $text):array{
+    $catalog=[
+        'management'=>['lockout'],
+        'dns'=>['wg-dns-input','wg-dns-forward','docker-dns-local'],
+        'vpn'=>['wg-in','wg-in-lan','wg-peer-grant-input','wg-peer-grant-forward','wg-rin','wg-services','wg-lan-to-vpn','wg-wan','wg-fwd-scoped','wg-fwd'],
+        'iot'=>['dhcp-in','dhcp-reply-in','dhcp-out','coap-mdns','bcast'],
+        'software'=>['apps','svc-in-a','svc-in-b'],
+        'transit'=>['svc-fwd','lan-out','lan-egress-out'],
+    ];
+    $lookup=[];foreach($catalog as $group=>$sections)foreach($sections as $section)$lookup[$section]=$group;
+    iptm46_index($text);$table='';$open=null;$seen=[];$rows=[];$unsupported=[];
+    foreach(explode("\n",$text) as $raw){
+        $line=trim($raw);
+        if(str_starts_with($line,'*')||$line==='COMMIT'){
+            if($open!==null)throw new RuntimeException('Managed section not closed');
+            $table=$line==='COMMIT'?'':substr($line,1);continue;
+        }
+        if($table!=='filter')continue;
+        if(preg_match('/^# >>> IPTM:([A-Za-z0-9_.:-]+)(?:\s.*)?$/D',$line,$m)){
+            if($open!==null||isset($seen[$m[1]]))throw new RuntimeException('Ambiguous managed section');
+            $open=$m[1];$seen[$open]=true;continue;
+        }
+        if(preg_match('/^# <<< IPTM:([A-Za-z0-9_.:-]+)$/D',$line,$m)){
+            if($open!==$m[1])throw new RuntimeException('Invalid managed section end');
+            $open=null;continue;
+        }
+        if($open===null||!isset($lookup[$open])||$line===''||$line[0]==='#')continue;
+        $group=$lookup[$open];
+        $line=preg_replace('/^\[\d+:\d+\]\s+(?=-A )/D','',$line);
+        $tag=null;$line=iptm_symbolic_normalize_app_rule($line,$tag);
+        if($open==='apps'&&$tag!==null){
+            if($tag==='mailguard')$group='mail';
+            elseif(in_array($tag,['pihole','adguard','unbound','dnsmasq'],true))$group='dns';
+        }
+        // A non-ACCEPT action may itself implement a service path through a
+        // user chain. Account for it as not modeled, never discard silently.
+        if(!preg_match('/^-A (INPUT|FORWARD|OUTPUT) (.+) -j ACCEPT$/D',$line,$m)){
+            $unsupported[$group]=($unsupported[$group]??0)+1;continue;
+        }
+        $p=iptm_shadow_predicate($m[2]);
+        if($p===null||iptm_shadow_has_sets($p)||!in_array($p['-p']??null,['tcp','udp'],true)||!isset($p['--dport'])){
+            $unsupported[$group]=($unsupported[$group]??0)+1;continue;
+        }
+        $id=hash('sha256',$open."\n".$line);
+        $rows[$id]=['group'=>$group,'section'=>$open,'hook'=>$m[1],'rule'=>$line];
+    }
+    if($open!==null)throw new RuntimeException('Managed section not closed');
+    return ['rows'=>$rows,'unsupported'=>$unsupported];
+}
+
+/** Compare restricted FILTER regions for declared TCP/UDP grants. The same
+ * partition and jump/RETURN evaluator as the global comparison are used.
+ * Only hypothetical NEW/ORIGINAL packets with transport headers are in
+ * scope. In particular IPSet, rate limiting, NAT, routes and live services
+ * cannot be inferred. Distinct scopes may overlap; region counts are NOT
+ * packet counts or a percentage of availability. */
+function iptm_genietto_service_compare(string $before,string $after,int $maxWork=50000,int $maxMillis=750):array{
+    $out=['scope'=>'declared-filter-services','valid'=>false,'complete'=>false,'groups'=>[],
+        'work'=>0,'pending'=>0,'other_tables_changed'=>null,'management_loss'=>false,'changed'=>false,'reason'=>''];
+    if($maxWork<100||$maxWork>100000||$maxMillis<1||$maxMillis>2000){$out['reason']='parametri non validi';return $out;}
+    $start=hrtime(true);$budget=$maxWork;$timedOut=static fn()=>hrtime(true)-$start>=$maxMillis*1000000;
+    try{
+        $a=iptm46_index($before);$b=iptm46_index($after);
+        $out['other_tables_changed']=array_diff_key($a,['filter'=>true])!==array_diff_key($b,['filter'=>true]);
+        $old=iptm_genietto_service_scopes($before);$new=iptm_genietto_service_scopes($after);
+        $zero=str_repeat("\0",4);
+        $axes=['-s'=>['kind'=>'ip','values'=>[bin2hex($zero)=>$zero]],'-d'=>['kind'=>'ip','values'=>[bin2hex($zero)=>$zero]],
+            '-i'=>['kind'=>'name','values'=>[]],'-o'=>['kind'=>'name','values'=>[]],'--mac-source'=>['kind'=>'name','values'=>[]],
+            '-p'=>['kind'=>'enum','values'=>[0]],'--sport'=>['kind'=>'num','values'=>[0]],'--dport'=>['kind'=>'num','values'=>[0]],
+            '--ctstate'=>['kind'=>'enum','values'=>['NEW']],'--ctdir'=>['kind'=>'enum','values'=>['ORIGINAL']],
+            '--tcp-flags'=>['kind'=>'enum','values'=>range(0,63)],'icmp'=>['kind'=>'num','values'=>[0]]];
+        $left=iptm_symbolic_rules($a['filter'],4,$axes,$budget);$right=iptm_symbolic_rules($b['filter'],4,$axes,$budget);
+        // Compile at most one copy of each scope, using its own exact rule.
+        $all=$old['rows']+$new['rows'];$by=[];
+        foreach($all as $id=>$row)$by[$row['group']][$id]=$row;
+        $groups=['management','dns','vpn','iot','mail','software','transit'];
+        foreach($groups as $g){
+            $unsupported=max($old['unsupported'][$g]??0,$new['unsupported'][$g]??0);
+            $n=count($by[$g]??[]);
+            if(!$n&&!$unsupported)continue;
+            $out['groups'][$g]=['declared'=>$n,'unsupported_before'=>$old['unsupported'][$g]??0,'unsupported_after'=>$new['unsupported'][$g]??0,
+                'checked'=>0,'pending'=>$n,'loss'=>0,'gain'=>0,'other_change'=>0,'unknown'=>0,'unchanged_accept'=>0,'unchanged_denied'=>0,'examples'=>[]];
+        }
+        $out['valid']=true;
+        $cube=[];
+        foreach($axes as $axis=>$spec){
+            $values=array_values($spec['values']);
+            if(count($values)>512)throw new RuntimeException('Axis budget');
+            if($spec['kind']==='name'){sort($values,SORT_STRING);$values[]=null;}
+            elseif($spec['kind']==='ip')usort($values,'strcmp');else sort($values);
+            $cube[$axis]=$values;
+        }
+        // Round-robin across service groups prevents one large service list
+        // from starving all other groups. Management is considered first.
+        $queues=[];foreach($groups as $g)$queues[$g]=array_values($by[$g]??[]);
+        $scopeCount=0;
+        while($budget>0&&!$timedOut()&&$scopeCount<64){
+            $found=false;
+            foreach($groups as $g){
+                if(!$queues[$g])continue;
+                if($budget<=0||$timedOut()||$scopeCount>=64)break;
+                $found=true;$row=array_shift($queues[$g]);$scopeCount++;$r=&$out['groups'][$g];
+                // The exact scope was already included in one full policy,
+                // so its boundaries exist in the common partition.
+                $slice=min(5000,$budget);$remaining=$slice;$scratch=[];
+                try{
+                    $one=iptm_symbolic_rules([$row['hook']=>['policy'=>'DROP','rules'=>[$row['rule']]]],4,$scratch,$remaining);
+                    $p=$one[$row['hook']]['rules'][0]['predicate'];
+                    if($p===null){$r['unknown']++;$r['checked']++;$r['pending']--;continue;}
+                    $c=$cube;
+                    // This is a declared new transport flow, not every
+                    // abstract flag/state combination. SYN for TCP, zero
+                    // for UDP. Do not invent a local or routed address.
+                    $c['--tcp-flags']=[in_array(6,$p['-p'][1],true)?2:0];
+                    foreach($p as $axis=>$spec){
+                        $values=[];
+                        foreach($c[$axis] as $v){if(--$remaining<0)break 2;if(iptm_symbolic_atom_matches($v,$spec))$values[]=$v;}
+                        if(!$values){$c=[];break;}$c[$axis]=$values;
+                    }
+                    if($remaining<0||!$c){$r['unknown']++;$r['checked']++;$r['pending']--;continue;}
+                    $work=[$c];$incomplete=false;
+                    while($work){
+                        if($remaining<=0||$timedOut()||count($work)>64){$incomplete=true;break;}
+                        $cur=array_pop($work);
+                        $x=iptm_symbolic_cube_verdict($left,$row['hook'],$cur,$remaining);
+                        $y=$x['state']==='split'?$x:iptm_symbolic_cube_verdict($right,$row['hook'],$cur,$remaining);
+                        if(in_array('budget',[$x['state'],$y['state']],true)){$incomplete=true;break;}
+                        $split=$x['state']==='split'?$x:($y['state']==='split'?$y:null);
+                        if($split!==null){$other=$cur;$cur[$split['axis']]=$split['yes'];$other[$split['axis']]=$split['no'];$work[]=$other;$work[]=$cur;continue;}
+                        [$v,$w]=[$x['state'],$y['state']];
+                        if(in_array('UNKNOWN',[$v,$w],true)){$r['unknown']++;continue;}
+                        if($v===$w){$r[$v==='ACCEPT'?'unchanged_accept':'unchanged_denied']++;continue;}
+                        $kind=$v==='ACCEPT'?'loss':($w==='ACCEPT'?'gain':'other_change');$r[$kind]++;$out['changed']=true;
+                        if($g==='management'&&$kind==='loss')$out['management_loss']=true;
+                        if(!isset($r['examples'][$kind]))$r['examples'][$kind]=['section'=>$row['section'],'hook'=>$row['hook'],'before'=>$v,'after'=>$w,'tuple'=>iptm_symbolic_witness($cur)];
+                    }
+                    if($incomplete)$r['unknown']++;
+                    $r['checked']++;$r['pending']--;
+                }catch(Throwable $e){$r['unknown']++;$r['checked']++;$r['pending']--;}
+                finally{$budget-=min($slice,max(0,$slice-$remaining));unset($r);}
+            }
+            if(!$found)break;
+        }
+        $out['complete']=!empty($out['groups']);
+        foreach($out['groups'] as $r){$out['pending']+=$r['pending'];if($r['pending']||$r['unknown']||$r['unsupported_before']||$r['unsupported_after'])$out['complete']=false;}
+        $out['reason']=!$out['groups']?'nessuna autorizzazione esplicita nel perimetro':($out['complete']?'perimetro FILTER dichiarato esaminato':'copertura parziale: predicati, percorsi o limiti non risolti');
+    }catch(Throwable $e){$out['valid']=false;$out['complete']=false;$out['reason']='fotografia o partizione non verificabile';}
+    $out['work']=min($maxWork,max(0,$maxWork-$budget));return $out;
+}
+function iptm_genietto_service_ui(array $r):string{
+    if(($r['scope']??null)!=='declared-filter-services')return '';
+    $labels=['management'=>'Gestione','dns'=>'DNS','vpn'=>'WireGuard','iot'=>'DHCP e discovery','mail'=>'MailGuard / Rspamd (permessi dichiarati)','software'=>'Porte software e servizi locali','transit'=>'Servizi inoltrati'];
+    $out='<details class="card" id="genietto-service-impact"><summary><b>Impatto sui permessi dei servizi dichiarati</b></summary><p>Confronto FILTER IPv4 di nuovi flussi TCP SYN/UDP sui blocchi di autorizzazione della bozza. Non è un test di disponibilità: NAT, routing, IPSet, ritorno, ascolto dei servizi e traffico L2 restano separati. Le regioni possono sovrapporsi.</p><p>'.h($r['reason']).' · lavoro '.(int)$r['work'].'</p>';
+    if(!empty($r['other_tables_changed']))$out.='<p class="msg warn">Altre tabelle diverse: verificare separatamente il percorso.</p>';
+    foreach($r['groups'] as $id=>$row){
+        $out.='<details><summary>'.h($labels[$id]).' · '.(int)$row['checked'].'/'.(int)$row['declared'].' autorizzazioni esaminate'.($row['loss']?' · perdita FILTER rilevata':'').'</summary><p>Regioni: permesso invariato '.(int)$row['unchanged_accept'].' · scarto invariato '.(int)$row['unchanged_denied'].' · perdita '.(int)$row['loss'].' · nuovo permesso '.(int)$row['gain'].' · altro cambio '.(int)$row['other_change'].' · indeterminate '.(int)$row['unknown'].'. Autorizzazioni pendenti '.(int)$row['pending'].'; regole non modellate prima/dopo '.(int)$row['unsupported_before'].'/'.(int)$row['unsupported_after'].'.</p>';
+        foreach($row['examples'] as $w)$out.='<p><b>'.h($w['section']).' · '.h($w['hook']).' · '.h($w['before']).' → '.h($w['after']).'</b><br>'.h(json_encode($w['tuple'],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE)).'</p>';
+        if($row['loss'])$out.='<p class="msg warn">Verificare il servizio e la precedenza delle regole; non ampliare automaticamente le autorizzazioni.</p>';
+        if($row['loss']&&$id==='dns')$out.='<p>Dipendenze da verificare: risoluzione dei client VPN/LAN, IoT e accesso dei servizi ai provider. Il solo confronto FILTER non dimostra un guasto di queste dipendenze.</p>';
+        if($row['loss']&&$id==='mail')$out.='<p>Verificare accesso amministrativo al pannello e al controller Rspamd; elaborazione IMAP e DNS in uscita richiedono prove distinte.</p>';
+        $out.='</details>';
+    }
+    return $out.'</details>';
 }

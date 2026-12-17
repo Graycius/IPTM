@@ -32,3 +32,9 @@ DietPi/Atom N450 validation, connectivity and rollback, real IMAP/Rspamd/Redis,
 service correlation and measured resource/latency checks. The complete
 stateful digital twin and exhaustive WCAG assessment are not claimed.
 Existing main and released assets are deliberately unchanged.
+
+## Declared service impact extension
+
+The new IPv4 FILTER comparison derives scoped TCP SYN/UDP NEW/ORIGINAL regions from explicit managed grant sections in either policy. It distinguishes management, DNS, WireGuard, DHCP/discovery, MailGuard/Rspamd, software and transit grants. Exact IPTM app metadata is normalized for verdict-only modeling; no generated rule changes. Both sides are compared under the common partition, with concrete representative counterexamples and separate unknown and pending coverage. A bounded round-robin scheduler considers at most 64 grants, 50,000 work units by default and a cooperative 750 ms time budget. Unknown target/match, broad grants and unmodeled dependencies remain unknown. Scope counts may overlap and are not counts of real packets or service availability.
+
+The report is shown in explicit live-vs-draft audit and guided preview. A modeled loss in a declared management grant blocks guided trial; any modeled scoped difference blocks an equivalence-only proposal. The existing preflight, authorization, revalidation, native test and rollback remain in force. The comparison is rerun at trial preflight; no automatic permit, route change or service probe is made. It does not certify DNS availability, provider IMAP, actual NAT/routing, dynamic IPSet, L2, QoS or IPv6 service continuity. The new tests and five existing PHP suites passed locally; full CI of this revision is required.

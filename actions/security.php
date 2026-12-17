@@ -253,6 +253,7 @@ case 'cs_autodetect': {
                 }
                 $checkpoint=null;$plan['symbolic_compare']=iptm_genietto_symbolic_compare($draft,$pf['txt'],4,60000,$plan['symbolic_checkpoint'],$checkpoint,1000);
                 $plan['symbolic_checkpoint']=$checkpoint;
+                $plan['service_compare']=$pf['service_compare']??[];
                 if(!empty($plan['genietto'])&&!empty($plan['symbolic_compare']['different_regions']))$plan['errors'][]='Controesempio FILTER: ottimizzazione equivalente bloccata.';
                 if(!empty($plan['symbolic_persist'])){
                     $context=iptm_genietto_cache_context($draft,$pf['txt'],$S);
@@ -307,6 +308,7 @@ case 'cs_autodetect': {
                 'semantic_proofs'=>$genietto?array_intersect_key($available,array_flip($flags)):[],
                 'genietto_review'=>$geniettoReview,'review_rows'=>$geniettoReview?$review['rows']:[],
                 'review_diff'=>$geniettoReview?iptm_genietto_review_diff($draft,$pf['txt']):[],
+                'service_compare'=>$pf['service_compare']??[],
                 'symbolic_compare'=>$symbolic,'symbolic_checkpoint'=>$checkpoint,'symbolic_boot'=>$symbolicBoot,'symbolic_persist'=>$persist,'symbolic_expires'=>$expires,'symbolic_restored'=>$restored,
                 'errors'=>$pf['errors'],
                 'warnings'=>array_slice($pf['warnings'],0,25),'changed'=>$pf['changed'],'ts'=>time()];

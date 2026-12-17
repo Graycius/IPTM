@@ -186,7 +186,14 @@ function iptm_health_policy_preview(array $original, array $selected, string $or
         [$rc,$out,$err]=priv('test',$txt);
         if ($rc!==0) $errors[]='iptables-restore --test non superato: '.herr(substr($out.$err,0,600));
     }
+    $serviceCompare=[];
+    if(($genietto||$geniettoReview)&&!$errors){
+        $serviceCompare=iptm_genietto_service_compare($originalDraft,$txt);
+        if(!empty($serviceCompare['management_loss']))$errors[]='Genietto: perdita FILTER nelle autorizzazioni di gestione dichiarate. Trial bloccato.';
+        elseif($genietto&&!empty($serviceCompare['changed']))$errors[]='Genietto: variazione FILTER nei servizi dichiarati incompatibile con ottimizzazione equivalente.';
+    }
     return ['candidate'=>$candidate,'txt'=>$txt,'errors'=>$errors,'warnings'=>array_merge($notes,$warnings),
+        'service_compare'=>$serviceCompare,
         'blocked'=>$blocked,'changed'=>array_keys(array_filter(iptm_health_policy_catalog(),
             fn($k)=>!empty($candidate[$k])!==!empty($original[$k]),ARRAY_FILTER_USE_KEY))];
 }
@@ -292,6 +299,7 @@ function pg_health_policy(): void {
             echo iptm_genietto_review_diff_ui((array)($preview['review_diff']??[]));
         }
         if(($preview['genietto']??false)||($preview['genietto_review']??false))echo iptm_genietto_symbolic_ui((array)($preview['symbolic_compare']??[]));
+        echo iptm_genietto_service_ui((array)($preview['service_compare']??[]));
         if(!empty($preview['symbolic_restored']))echo '<p>Frontiera FILTER consultiva ripresa da disco dopo un nuovo preflight; nessuna autorizzazione ripristinata.</p>';
         if(!empty($preview['symbolic_persist'])&&is_array($preview['symbolic_checkpoint']??null))echo '<p>Checkpoint locale attivo; riutilizzabile per non oltre 24 ore dalla prima passata con la stessa bozza e impostazioni. Nessun riavvio automatico.</p>';
         if(!$ro&&empty($preview['errors'])&&is_array($preview['symbolic_checkpoint']??null))echo '<form method="post">'.fh('p=health').'<input type="hidden" name="action" value="health_policy_preview"><input type="hidden" name="preset" value="genietto-symbolic-resume"><button class="s" type="submit">Continua analisi simbolica (stessa fotografia)</button></form>';

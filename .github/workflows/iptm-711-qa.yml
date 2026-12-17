@@ -49,6 +49,7 @@ jobs:
             php "security/test_$test.php"
           done
           php security/test_iptm_reliability_711.php
+          php security/test_genietto_service_scopes.php
       - name: Authenticated IPv4 and IPv6 HTTP contracts
         run: |
           set -euo pipefail
