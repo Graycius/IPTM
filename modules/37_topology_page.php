@@ -18,28 +18,42 @@ function iptm_topology_kind(string $vendor, string $class): array {
 function iptm_topology_data(array $inventory,array $S): array {
     $nodes=[];$seenMac=[];$ips=[];$kinds=(array)($S['iot_devices']??[]);
     $policies=(array)($S['iot_policies']??[]);
-    $selected=array_fill_keys((array)($S['iot_selected_macs']??[]),true);
+    $selected=array_fill_keys(array_filter((array)($S['iot_selected_macs']??[]),'is_string'),true);
+    $policyKeys=array_keys(iptm_iot_policy_options());
     foreach((array)($inventory['devices']??[]) as $row) {
         if(!is_array($row))continue;
-        $mac=strtolower((string)($row['mac']??''));
+        $mac=is_string($row['mac']??null)?strtolower($row['mac']):'';
         if(!preg_match('/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/D',$mac)||isset($seenMac[$mac]))continue;
-        $kind=(string)($kinds[$mac]??'unknown');
+        $kind=is_string($kinds[$mac]??null)?$kinds[$mac]:'unknown';
         if(!in_array($kind,['trusted','guest','iot','unknown'],true))$kind='unknown';
-        [$icon,$evidence]=iptm_topology_kind((string)($row['vendor']??''),$kind);
-        $addresses=array_values(array_unique(array_filter((array)($row['addresses']??[]),fn($v)=>is_string($v)&&filter_var(explode('/',$v,2)[0],FILTER_VALIDATE_IP)!==false)));
-        $addresses=array_slice($addresses,0,6);
-        $flags=array_values(array_intersect((array)($policies[$mac]??[]),array_keys(iptm_iot_policy_options())));
+        $vendor=is_string($row['vendor']??null)?$row['vendor']:'';
+        [$icon,$evidence]=iptm_topology_kind($vendor,$kind);
+        $addresses=[];$addressKeys=[];
+        foreach((array)($row['addresses']??[]) as $address){
+            if(!is_string($address)||isset($addressKeys[$address]))continue;
+            $parts=explode('/',$address,2);
+            if(filter_var($parts[0],FILTER_VALIDATE_IP)===false)continue;
+            $packed=inet_pton($parts[0]);
+            if($packed===false)continue;
+            if(isset($parts[1])&&(!preg_match('/^[0-9]{1,3}$/D',$parts[1])||(int)$parts[1]>strlen($packed)*8))continue;
+            $addresses[]=$address;$addressKeys[$address]=bin2hex($packed);
+            if(count($addresses)===6)break;
+        }
+        $flags=array_values(array_intersect(array_filter((array)($policies[$mac]??[]),'is_string'),$policyKeys));
         $warnings=[];
         if(!$addresses)$warnings[]='Nessun indirizzo IP rilevato (il dispositivo potrebbe essere offline)';
         if(!empty($row['locally_administered']))$warnings[]='MAC amministrato localmente/randomizzato: produttore non affidabile';
         if(in_array('forward',$flags,true) && count($flags)>1)$warnings[]='Blocco totale incompatibile con altri filtri';
         if($kind==='trusted' && in_array('forward',$flags,true))$warnings[]='Dispositivo fidato con blocco totale';
-        foreach($addresses as $addr) {
-            if(isset($ips[$addr]) && $ips[$addr]!==$mac)$warnings[]='IP duplicato su un altro MAC: '.$addr;
-            else $ips[$addr]=$mac;
+        $reported=[];
+        foreach($addressKeys as $addr=>$key) {
+            if(isset($ips[$key]) && $ips[$key]!==$mac){
+                if(!isset($reported[$key]))$warnings[]='IP duplicato su un altro MAC: '.$addr;
+                $reported[$key]=true;
+            }else $ips[$key]=$mac;
         }
         $seenMac[$mac]=true;
-        $nodes[]=['mac'=>$mac,'ips'=>$addresses,'vendor'=>substr((string)($row['vendor']??''),0,100),
+        $nodes[]=['mac'=>$mac,'ips'=>$addresses,'vendor'=>substr($vendor,0,100),
             'kind'=>$kind,'device_type'=>$icon,'evidence'=>$evidence,'flags'=>$flags,
             'selected'=>isset($selected[$mac]),'warnings'=>$warnings,
             'interfaces'=>array_slice(array_values(array_filter((array)($row['interfaces']??[]),'is_string')),0,4),
@@ -51,11 +65,11 @@ function iptm_topology_data(array $inventory,array $S): array {
         if(!preg_match('/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/D',$mac))continue;
         if(isset($seenMac[$mac]))continue;
         $seenMac[$mac]=true;
-        $kind=(string)($kinds[$mac]??'unknown');
+        $kind=is_string($kinds[$mac]??null)?$kinds[$mac]:'unknown';
         if(!in_array($kind,['trusted','guest','iot','unknown'],true))$kind='unknown';
         $nodes[]=['mac'=>$mac,'ips'=>[],'vendor'=>'','kind'=>$kind,'device_type'=>'generic',
             'evidence'=>'Nodo salvato in IPTM, assente nell’inventario corrente',
-            'flags'=>array_values(array_intersect((array)$flags,array_keys(iptm_iot_policy_options()))),
+            'flags'=>array_values(array_intersect(array_filter((array)$flags,'is_string'),$policyKeys)),
             'selected'=>isset($selected[$mac]),'warnings'=>['Dispositivo non presente nell’inventario corrente'],
             'interfaces'=>[],'observed'=>false];
     }
