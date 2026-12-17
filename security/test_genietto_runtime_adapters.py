@@ -165,11 +165,11 @@ def mail_tests(package):
         with zipfile.ZipFile(package) as z:
             manifest = json.loads(z.read("manifest.json"))
             version = manifest["version"]
-            check(version in ("4.4.11", "4.4.12", "4.4.13"), "expected candidate version")
+            check(version in ("4.4.11", "4.4.12", "4.4.13", "4.4.14"), "expected candidate version")
             for name in ("mailguard.py", "mailguard_modules316.zip"):
                 (root / name).write_bytes(z.read(name))
         # Historical test fixture hard-codes its own runtime version. Keep the
-        # exact version assertion while exercising either candidate package.
+        # exact version assertion while exercising a supported candidate package.
         fixture = types.ModuleType("genietto_candidate_fixture")
         fixture.__file__ = str(ROOT/"mailguard/4.0.1/test_runtime_401.py")
         source = pathlib.Path(fixture.__file__).read_text()
