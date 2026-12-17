@@ -322,6 +322,10 @@ function iptm_proven_shadows(string $text): array {
  * predicates, runtime state and external targets are not proof of a path. */
 function iptm_table_chain_graphs(string $text): array {
     try {$tables=iptm46_index($text);}catch(Throwable $e){return [];}
+    return iptm_table_chain_graphs_from_index($tables);
+}
+/** Reuse the validated, local index in an explicit read-only audit. */
+function iptm_table_chain_graphs_from_index(array $tables): array {
     $result=[];
     foreach($tables as $table=>$index){
         $edges=[];$roots=[];$missing=[];$unknown=[];
@@ -863,7 +867,7 @@ function iptm_genietto_full_audit(string $draft,array $S,?string $kernel=null,?s
                 'Consultiva: precedenza, effetti collaterali, contatori e dipendenze devono essere verificati.','rulesaudit');
         }
         foreach($a['union_proofs'] as $p)$add('Semantica','medio',$source.' · copertura congiunta '.$p['chain'],'Righe '.implode(', ',$p['lines']).' → '.$p['line'],'Verificare accorpamento nella configurazione di origine','Meno regole sovrapposte','Nessuna rimozione automatica per prova congiunta','rulesaudit');
-        foreach(iptm_table_chain_graphs($raw) as $table=>$g){
+        foreach(iptm_table_chain_graphs_from_index($idx) as $table=>$g){
             foreach(['cycles','missing','unknown','unreachable'] as $kind)foreach(array_slice($g[$kind]??[],0,20) as $name)$add('Catene',$kind==='cycles'||$kind==='missing'?'alto':'medio',$source.' · '.$table.' · '.$kind,$name,'Verificare riferimenti e hook dei servizi nel kernel','Grafo coerente, eventuale riduzione delle catene inutili','Hook runtime e target esterni possono essere legittimi','rulesaudit');
         }
         foreach($idx as $table=>$chains)foreach($chains as $chain=>$data){
@@ -895,9 +899,9 @@ function iptm_genietto_full_audit(string $draft,array $S,?string $kernel=null,?s
         }
     }
     if($kernel!==null&&($coverage['IPv4 kernel']['available']??false)&&($coverage['IPv4 bozza']['available']??false)){
-        if(iptm46_index($draft)!==iptm46_index($kernel))$add('Sistema reale','medio','Bozza diversa dal kernel','Tabelle, catene, policy o regole differiscono','Confrontare runtime Docker, CrowdSec, IPSet e modifiche non applicate','Evitare di ottimizzare una policy diversa da quella attiva','Differenza non necessariamente errore: hook dinamici attesi','performance');
+        if($draft!==$kernel&&iptm46_index($draft)!==iptm46_index($kernel))$add('Sistema reale','medio','Bozza diversa dal kernel','Tabelle, catene, policy o regole differiscono','Confrontare runtime Docker, CrowdSec, IPSet e modifiche non applicate','Evitare di ottimizzare una policy diversa da quella attiva','Differenza non necessariamente errore: hook dinamici attesi','performance');
     }
-    if(($coverage['IPv6']['available']??false)&&($coverage['IPv6 bozza']['available']??false)&&iptm46_index($draft6)!==iptm46_index($v6))
+    if(($coverage['IPv6']['available']??false)&&($coverage['IPv6 bozza']['available']??false)&&$draft6!==$v6&&iptm46_index($draft6)!==iptm46_index($v6))
         $add('Sistema reale','medio','Bozza IPv6 diversa dal kernel','Tabelle, catene, policy o regole IPv6 differiscono','Verificare policy IPv6 attiva, routing e servizi prima di applicare la bozza','Evitare di ottimizzare una policy diversa da quella attiva','Differenza non necessariamente errore: hook dinamici attesi','rulesaudit');
     if(!empty($S['single_nic'])||(!empty($S['wan_if'])&&($S['wan_if']??'')===($S['lan_if']??'')))$add('Topologia','alto','LAN e WAN condividono un ingresso','Configurazione single NIC/bond','Verificare mappa ingressi, isolamento AP/VLAN e percorso VPN','Limitare bypass L2 e falsi positivi anti-spoofing','Non imporre blocchi RFC1918 sulla porta condivisa','setup');
     if(!empty($S['dot_block'])||!empty($S['quic_block']))$add('DNS','medio','DoH su HTTPS non dimostrato bloccato','DoT/QUIC non equivalgono a blocco DoH TCP 443','Verificare resolver, client e log DNS; non bloccare HTTPS genericamente','Riduzione dei bypass senza interrompere navigazione e IoT','DoH può condividere endpoint legittimi','dnsaudit');
