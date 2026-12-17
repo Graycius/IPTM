@@ -50,9 +50,11 @@ def services_status(units):
     If an older systemctl returns unexpected output, use the original checks.
     """
     rc,out=cmd(['/usr/bin/systemctl','is-active',*(unit_name(u) for u in units)],2.0)
+    # A timed-out batch must not fan out into N more timed-out commands.
+    if rc is None:return dict.fromkeys(units, None)
     lines=out.strip().splitlines()
     known={'active','inactive','failed','activating','deactivating','reloading','unknown'}
-    if rc is not None and len(lines)==len(units) and all(x.strip() in known for x in lines):
+    if rc in (0,3,4) and len(lines)==len(units) and all(x.strip() in known for x in lines):
         return dict(zip(units,(True if x.strip()=='active' else False if x.strip() in ('inactive','failed') else None for x in lines),strict=True))
     return {u:service(u) for u in units}
 
@@ -107,14 +109,20 @@ def udp_dns(port):
 
 def host_resource_report(proc=pathlib.Path('/proc')):
     values={}
+    seen=set()
     try:
         with (proc/'meminfo').open() as f:
             for line in f.read(16384).splitlines():
                 key,sep,raw=line.partition(':')
                 if key in ('MemTotal','MemAvailable','SwapTotal','SwapFree'):
                     fields=raw.split()
-                    if len(fields)==2 and fields[0].isdigit() and fields[1]=='kB':
-                        values[key]=int(fields[0])
+                    if key in seen:
+                        values.pop(key,None)
+                        continue
+                    seen.add(key)
+                    if len(fields)==2 and fields[0].isascii() and fields[0].isdigit() and len(fields[0])<=13 and fields[1]=='kB':
+                        value=int(fields[0])
+                        if value<=10**12:values[key]=value
     except OSError:pass
     def pressure(kind,mode):
         try:
@@ -127,7 +135,8 @@ def host_resource_report(proc=pathlib.Path('/proc')):
     available=values.get('MemAvailable')
     total=values.get('MemTotal')
     swap_total=values.get('SwapTotal');swap_free=values.get('SwapFree')
-    swap_used=max(0,swap_total-swap_free) if swap_total is not None and swap_free is not None else None
+    if available is not None and total is not None and available>total:available=None
+    swap_used=swap_total-swap_free if swap_total is not None and swap_free is not None and swap_free<=swap_total else None
     cpu=pressure('cpu','some');memory=pressure('memory','full');io=pressure('io','full')
     flags=[]
     if available is not None and available<131072:flags.append('RAM critica')
@@ -229,7 +238,8 @@ def report():
               'started':started,'completed':completed,'services':status,
               'dns_loopback':dns_samples,'crowdsec_refs':hooks,
               'bouncer_count':bouncers,'nfqueue':nfqueue,
-              'pending_count':len(pending)}
+              'pending_count':len(pending),
+              'resources':{k:resources[k] for k in ('available_kib','total_kib','swap_used_kib','cpu_psi','memory_psi','io_psi')}}
     return {'ok':True,'mode':'READ_ONLY','origin':'IPTM 6.11.3: acceptance, external_checks, suricata_inspect',
             'evidence':evidence,
             'checks':checks,'counts':counts,

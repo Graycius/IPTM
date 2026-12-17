@@ -956,6 +956,7 @@ function iptm_genietto_full_audit_ui(string $draft,array $S):string{
         $liveDependencies=iptm_genietto_live_dependencies($ready,$services,$boot,time());
         if($liveDependencies['findings'])$r['groups']['Dipendenze operative']=$liveDependencies['findings'];
         $model['local_service_coverage']=iptm_genietto_local_service_coverage($liveDependencies);
+        $model['local_resource_metrics']=$liveDependencies['resource_metrics'];
     }
     $n=0;foreach($r['groups'] as $items)$n+=count($items);
     $proofs=iptm_genietto_semantic_options($draft);$removed=0;foreach($proofs as $p)$removed+=count($p['proofs']);
@@ -1635,6 +1636,21 @@ function iptm_genietto_local_service_coverage(array $live):array{
     }
     return $out;
 }
+/** Current local resource observations, separate from advisor history. */
+function iptm_genietto_local_resource_metrics($raw):array{
+    if(!is_array($raw))return [];
+    $out=[];
+    foreach(['available_kib'=>'RAM disponibile (KiB)','total_kib'=>'RAM totale (KiB)','swap_used_kib'=>'Swap utilizzato (KiB)'] as $k=>$label){
+        $v=$raw[$k]??null;
+        if(is_int($v)&&$v>=0&&$v<=1000000000000)$out[$k]=['label'=>$label,'value'=>$v];
+    }
+    if(isset($out['available_kib'],$out['total_kib'])&&$out['available_kib']['value']>$out['total_kib']['value'])unset($out['available_kib']);
+    foreach(['cpu_psi'=>'PSI CPU some avg10 (%)','memory_psi'=>'PSI memoria full avg10 (%)','io_psi'=>'PSI I/O full avg10 (%)'] as $k=>$label){
+        $v=$raw[$k]??null;
+        if((is_int($v)||is_float($v))&&is_finite((float)$v)&&$v>=0&&$v<=100)$out[$k]=['label'=>$label,'value'=>$v];
+    }
+    return $out;
+}
 function iptm_genietto_system_ui(array $model):string{
     $out='<details class="card" id="genietto-system-model"><summary><b>Modello delle dipendenze del gateway</b></summary><p>Configurazione dichiarata, fotografie e campioni sono distinti. Non costituiscono un test di disponibilità dei servizi. '.($model['observer_current']?'Rapporto aggiornato nello stesso avvio; i totali possono includere sessioni riprese.':'Rapporto assente, storico o di altro avvio: non utilizzato come evidenza attuale.').'</p>';
     if($model['single_nic'])$out.='<p class="msg warn">LAN e WAN condivise: non inferire separazione fisica o sicurezza dalla sola interfaccia.</p>';
@@ -1652,7 +1668,13 @@ function iptm_genietto_system_ui(array $model):string{
     foreach($model['dependencies'] as [$a,$b,$why])$out.='<p>'.h($model['nodes'][$a]['label']).' → '.h($model['nodes'][$b]['label']).' · '.h($why).'</p>';
     $out.='</details><details><summary>Misure disponibili, non stime di miglioramento</summary>';
     foreach($model['metrics'] as $m)$out.='<p>'.h($m['label']).': '.h((string)$m['value']).'</p>';
-    if(!$model['metrics'])$out.='<p>Nessuna misura disponibile.</p>';
+    if(!$model['metrics'])$out.='<p>Nessuna misura disponibile dal rapporto advisor.</p>';
+    if(isset($model['local_resource_metrics'])){
+        $out.='<h4>Risorse · campione locale</h4>';
+        foreach($model['local_resource_metrics'] as $m)$out.='<p>'.h($m['label']).': '.h((string)$m['value']).'</p>';
+        if(!$model['local_resource_metrics'])$out.='<p>Nessuna misura locale verificata.</p>';
+        $out.='<p>Le misure puntuali non costituiscono un benchmark sotto carico.</p>';
+    }
     return $out.'</details></details>';
 }
 
@@ -2041,7 +2063,7 @@ function iptm_genietto_service_findings(array $reports,array $model):array{
  * outages, external probes, settings changes, cached trial authorization or
  * free-text parsing. The operational snapshot is separate from the rules. */
 function iptm_genietto_live_dependencies(array $report,array $policies,string $boot,int $now):array{
-    $out=['valid'=>false,'reason'=>'Evidenze operative assenti, non attuali o non verificabili.','services'=>[],'checks'=>[],'findings'=>[]];
+    $out=['valid'=>false,'reason'=>'Evidenze operative assenti, non attuali o non verificabili.','services'=>[],'checks'=>[],'findings'=>[],'resource_metrics'=>[]];
     $e=$report['evidence']??null;
     if(($report['ok']??null)!==true||($report['mode']??null)!=='READ_ONLY'||!is_array($e)||($e['schema']??null)!==1||
        $boot===''||($e['boot_id']??null)!==$boot||!is_int($e['started']??null)||!is_int($e['completed']??null)||
@@ -2058,6 +2080,7 @@ function iptm_genietto_live_dependencies(array $report,array $policies,string $b
     $number=static fn($k)=>is_int($e[$k]??null)&&$e[$k]>=0&&$e[$k]<=1000000?$e[$k]:null;
     $refs=$number('crowdsec_refs');$bouncers=$number('bouncer_count');$pending=$number('pending_count');
     $out['valid']=true;$out['reason']='Campione locale appena acquisito; le fotografie delle regole sono separate e possono essere cambiate.';
+    $out['resource_metrics']=iptm_genietto_local_resource_metrics($e['resources']??null);
     // Only explicit, independently valid FILTER evidence; never infer
     // reachability or the cause of an operational observation from a rule.
     $losses=[];
