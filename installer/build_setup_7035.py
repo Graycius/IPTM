@@ -53,7 +53,7 @@ def make_zip(path, entries):
 def run(*args, **kw):
     subprocess.run([str(x) for x in args], check=True, **kw)
 
-def build(out, test_root):
+def build(out, test_root, *, external_test_log=False):
     manifest_bytes = read_source("native-manifest.json")
     manifest = json.loads(manifest_bytes)
     require(manifest["version"] == VERSION and len(manifest["sha256"]) == 129, "Unexpected native version/component count")
@@ -113,7 +113,10 @@ def build(out, test_root):
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
         sys.stdout.buffer.write(result.stdout)
         require(result.returncode == 0, "Isolated installer tests failed")
-        (setup / "TEST_SETUP.log").write_bytes(result.stdout)
+        # Test timings are evidence for the run, not part of a reproducible ZIP.
+        # Keep the original layout for historical callers.
+        log_dir = out if external_test_log else setup
+        (log_dir / "TEST_SETUP.log").write_bytes(result.stdout)
         (stage / "LEGGIMI.txt").write_text(
             f"IPTM {VERSION} - setup candidato per host pulito DietPi/Debian amd64.\n"
             "Non usare come aggiornamento. Nessun add-on viene installato automaticamente.\n"

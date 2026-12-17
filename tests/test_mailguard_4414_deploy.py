@@ -1,0 +1,180 @@
+"""Exercise the actual installer, backup and rollback in an ephemeral QA runner.
+
+Only the service manager and health responses are simulated. No live mail,
+systemd, system configuration, or pre-existing database is used.
+"""
+from contextlib import ExitStack, closing
+import json
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+CANDIDATE = Path(sys.argv.pop(1)).resolve()
+sys.path.insert(0, str(CANDIDATE))
+import install_4414 as installer
+
+admin = installer.admin
+m = installer.m
+OLD = '4.4.12'
+NEW = '4.4.14'
+ARCHIVE = 'MailGuard_Rspamd_{}_UPDATE_SSH.zip'
+PACKAGE = CANDIDATE / ARCHIVE.format(NEW)
+HISTORICAL = ROOT / 'mailguard' / OLD / ARCHIVE.format(OLD)
+
+
+def payload(path):
+    with zipfile.ZipFile(path) as z:
+        return {n: z.read(n) for n in ('mailguard.py', 'mailguard_modules316.zip')}
+
+
+class Deployment(unittest.TestCase):
+    def setUp(self):
+        self.assertEqual(os.geteuid(), 0, 'Use an isolated QA runner for ownership checks')
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='mg4414-txn-')))
+        app = root / 'app'
+        state = root / 'state'
+        for folder in (app, state, root / 'update', root / 'backups', root / 'tools'):
+            folder.mkdir(mode=0o700)
+        stack.enter_context(patch.multiple(
+            m, APP=app / 'mailguard.py', MOD=app / 'mailguard_modules316.zip',
+            STATE=state, UPDATE=root / 'update', DB=state / 'mailguard.sqlite3',
+            WEB=root / 'web.json', BACKUP_GUARD=root / 'guard', BACKUP_ROOT=root / 'backups'))
+        stack.enter_context(patch.multiple(
+            admin, LOCK_PATH=root / 'retention.lock', SHARED_LOCK_PATH=root / 'shared.lock',
+            INSTALL_DIR=root / 'tools', LAUNCHER=root / 'mailguard-backup'))
+        stack.enter_context(patch.dict(admin.KNOWN))
+        self.versions = {OLD: payload(HISTORICAL), NEW: payload(PACKAGE)}
+        self.new = self.versions[NEW]
+        admin.register_4414(self.new)
+        for name, data in self.versions[OLD].items():
+            (app / name).write_bytes(data)
+        self.worker = app / 'update_worker.py'
+        self.worker.write_bytes((HISTORICAL.parent / self.worker.name).read_bytes())
+        m.WEB.write_text('{}')
+        self.registry = admin.INSTALL_DIR / 'known4411.json'
+        self.initial = json.dumps({v: admin.KNOWN[v] for v in ('4.4.11', OLD)}).encode()
+        m.save_private(self.registry, self.initial)
+        for name in ('backup_admin.py', 'full_update.py', 'install_401.py'):
+            m.save_private(admin.INSTALL_DIR / name, (HISTORICAL.parent / name).read_bytes())
+        m.save_private(admin.INSTALL_DIR / 'staged.zip', HISTORICAL.read_bytes())
+        with closing(sqlite3.connect(m.DB)) as db:
+            db.executescript("""
+                CREATE TABLE accounts(id INTEGER PRIMARY KEY, rev INTEGER, enabled INTEGER, active INTEGER);
+                INSERT INTO accounts VALUES(1,10,0,0);
+                CREATE TABLE manual_tasks(id INTEGER, state TEXT);
+                CREATE TABLE move_intent(account INTEGER PRIMARY KEY);
+                CREATE TABLE learn_intent(account INTEGER, fingerprint TEXT);
+                CREATE TABLE professional_learn_uncertain(account INTEGER, fingerprint TEXT, acknowledged INTEGER);
+                CREATE TABLE restore_batch_v318(account INTEGER);
+                CREATE TABLE retained(value TEXT);
+                INSERT INTO retained VALUES('before');
+            """)
+        self.running = {m.CORE, m.PROXY, m.WATCHDOG_TIMER, installer.TIMER}
+        self.failed = set()
+        self.checks = []
+        stack.enter_context(patch.multiple(
+            m, active=self.running.__contains__, cmd=self.command, wait_health=self.health,
+            stop_both=lambda: self.running.difference_update((m.CORE, m.PROXY)),
+            start_both=lambda: self.running.update((m.CORE, m.PROXY))))
+        stack.enter_context(patch.object(m.subprocess, 'run', side_effect=AssertionError('unexpected command')))
+        self.assertEqual(admin.current_payload()[0], OLD)
+
+    def command(self, *args, **kwargs):
+        self.assertEqual(args[0], 'systemctl')
+        if args[1] == 'show':
+            return {'LoadState': 'loaded', 'MainPID': str(os.getpid()),
+                    'ExecStart': 'python3 /opt/iptm-mailguard/update_worker.py'}[args[4]]
+        self.assertIn(args[2], (m.WATCHDOG_TIMER, installer.TIMER))
+        if args[1] == 'start':
+            self.running.add(args[2])
+        elif args[1] == 'stop':
+            self.running.remove(args[2])
+        else:
+            self.fail('unexpected systemd operation')
+        return ''
+
+    def health(self, version):
+        self.checks.append(version)
+        self.assertTrue({m.CORE, m.PROXY} <= self.running)
+        for name, expected in self.versions[version].items():
+            self.assertEqual((m.APP.parent / name).read_bytes(), expected)
+        return version not in self.failed
+
+    def assert_finished(self, source, target, phase, running):
+        journal = json.loads(admin.operation_file().read_bytes())
+        self.assertEqual((journal['source'], journal['target'], journal['phase']),
+                         (source, target, phase))
+        self.assertEqual(admin.current_payload()[0], running)
+        self.assertEqual(self.running, {m.CORE, m.PROXY, m.WATCHDOG_TIMER, installer.TIMER})
+        for path in (m.UPDATE / 'maintenance', m.STATE / 'maintenance-v317',
+                     admin.INSTALL_DIR / 'admin-txn420'):
+            self.assertFalse(os.path.lexists(path))
+        with admin.admin_lock():
+            admin.check_journal()
+
+    def test_failed_health_restores_runtime_and_admin(self):
+        self.failed.add(NEW)
+        before = {p: p.read_bytes() for p in admin.INSTALL_DIR.iterdir()}
+        with self.assertRaisesRegex(RuntimeError, 'Health check'):
+            installer.apply(self.new, PACKAGE)
+        self.assert_finished(OLD, NEW, 'reverted', OLD)
+        self.assertEqual(self.checks, [NEW, OLD])
+        for path, data in before.items():
+            self.assertEqual(path.read_bytes(), data)
+        self.assertEqual(self.worker.read_bytes(), (HISTORICAL.parent / self.worker.name).read_bytes())
+        self.assertFalse(admin.LAUNCHER.exists())
+        self.assertFalse((admin.INSTALL_DIR / 'previous-update-worker.py').exists())
+
+    def test_upgrade_and_application_rollback_preserve_newer_rows(self):
+        installer.apply(self.new, PACKAGE)
+        self.assert_finished(OLD, NEW, 'complete', NEW)
+        self.assertEqual(set(json.loads(self.registry.read_bytes())), {'4.4.11', OLD, '4.4.13', NEW})
+        admin.load_registry()
+        self.assertEqual(admin.staged_payload()[0], NEW)
+        valid, ignored = admin.inventory()
+        self.assertEqual(ignored, [])
+        self.assertEqual([(v, ok) for _, _, v, ok in valid], [(OLD, True)])
+        backup = valid[0][1]
+        admin.verify_db(backup)
+        with closing(sqlite3.connect(m.DB)) as db:
+            db.execute("INSERT INTO retained VALUES('after')")
+            db.commit()
+        with admin.admin_lock():
+            admin.rollback(1, True, copy_id=backup.name)
+        self.assert_finished(NEW, OLD, 'complete', OLD)
+        with closing(sqlite3.connect(m.DB)) as db:
+            self.assertEqual(db.execute('PRAGMA quick_check').fetchall(), [('ok',)])
+            self.assertEqual(db.execute('SELECT value FROM retained ORDER BY rowid').fetchall(),
+                             [('before',), ('after',)])
+
+    def test_pending_action_blocks_update(self):
+        with closing(sqlite3.connect(m.DB)) as db:
+            db.execute('INSERT INTO move_intent VALUES (1)')
+            db.commit()
+        with self.assertRaisesRegex(RuntimeError, 'Intenti ancora presenti'):
+            installer.apply(self.new, PACKAGE)
+        self.assert_finished(OLD, NEW, 'reverted', OLD)
+        self.assertEqual(self.registry.read_bytes(), self.initial)
+        self.assertEqual(m.snapshot(), ([], 1, 0))
+
+    def test_interrupted_journal_blocks_before_replacement(self):
+        admin.operation_status('replacing', OLD, NEW)
+        with self.assertRaisesRegex(RuntimeError, 'precedente interrotto'):
+            installer.apply(self.new, PACKAGE)
+        self.assertEqual(admin.current_payload()[0], OLD)
+        self.assertEqual(self.registry.read_bytes(), self.initial)
+        self.assertTrue(m.active(installer.TIMER))
+        self.assertEqual(self.checks, [])
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    unittest.main(verbosity=2)

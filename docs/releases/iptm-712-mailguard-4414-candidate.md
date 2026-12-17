@@ -1,20 +1,54 @@
-# IPTM 7.1.2 / MailGuard 4.4.14 — candidate correction
+# IPTM 7.1.2 e MailGuard 4.4.14 · candidato in collaudo
 
-Derived from the published RC1 source, without replacing the historical release.
-IPTM: bump runtime identity and paths coherently; retain the old native updater
-and its active-release repair guard. Local package passed the 7.1.1 parser,
-129 manifest checks, 54 PHP/58 Python/1 Bash syntax checks, and 34 isolated
-setup tests.
+La PR #79 prepara un rilascio coordinato. Gli artefatti servono alle prove.
+La pubblicazione stabile, l'aggiornamento automatico e l'installazione sul
+gateway richiedono ancora le verifiche di seguito.
 
-MailGuard: preserve existing locks and ownership checks. Identify flock
-contention by lock path, retry acquisition only before a transaction for up
-to 45 seconds in the manual installer, and defer an identified busy lock in
-the periodic worker. Preserve four historical/current digest entries within
-the bounded registry. 11 synthetic file-lock/registry tests and 48 native
-synthetic tests passed. Complete archive and new setup verified offline.
+## Prove riproducibili
 
-No live apply or physical gateway validation. The actual systemd worker
-failure has not been reproduced; no weakening of the sandbox. Outstanding
-mail intents remain conservatively rejected on upgrade. CI workflows and
-release packaging on this new source branch still require adaptation and
-validation. Not a published release; do not install on production.
+Usare un runner di prova isolato con le dipendenze indicate nei workflow
+`iptm-711-qa.yml` e `mailguard-4414-qa.yml`. I nomi storici dei file
+rimangono compatibili con i collegamenti esistenti. Entrambi i prodotti
+devono provenire dallo stesso checkout pulito, con lo storico di Git.
+
+- `tools/build_iptm_712_qa.py` verifica i 129 componenti, il parser
+  precedente e l'identità tra aggiornamento e archivio incorporato nel setup.
+  Ripete la build e confronta i byte. Il log integrale dei test di installazione
+  resta a fianco del setup, così il tempo di esecuzione non cambia lo ZIP.
+- `tools/build_mailguard_4414_qa.py` produce due volte runtime, sorgenti,
+  aggiornamento completo e setup QA. Il setup riusa cinque componenti
+  del setup 4.4.11 e il modello 4.4.13 RC1 verificati con SHA-256. Usa
+  runtime, registro e strumenti amministrativi 4.4.14. Una sola copia della
+  configurazione del proxy è destinata a root e al gruppo www-data con modo 0640.
+  Le installazioni esistenti conservano la configurazione precedente.
+- `RELEASE_SHA256SUMS.txt` elenca i tre ZIP del formato di aggiornamento
+  ufficiale. Gli updater 4.4.12 e 4.4.13 leggono l'inventario e l'archivio
+  tramite un trasporto simulato. `SHA256SUMS.txt` copre anche il setup QA
+  e, nel workflow MailGuard, lo script diretto. Nessun file viene pubblicato.
+- `tools/verify_iptm_712_mailguard_4414_pair.py` controlla i sei archivi,
+  i manifest, la provenienza comune, i 29 moduli MailGuard e il nucleo condiviso.
+- I test della transazione partono dal runtime effettivo 4.4.12. Usano file,
+  lock e SQLite temporanei con systemd e controlli di salute simulati. Verificano
+  il ripristino dopo un errore, il rollback del solo codice con conservazione
+  dei dati più recenti e il rifiuto di operazioni pendenti o interrotte.
+  Una richiesta al worker resta in coda se uno dei due lock è occupato.
+  L'installer manuale può attendere fino a 45 secondi prima della transazione.
+
+## Prima della promozione
+
+- [ ] Associare i risultati CI e gli hash dei pacchetti al commit effettivo
+  della prova. Ripetere i controlli in caso di modifica.
+- [ ] Verificare su Debian 13 / DietPi amd64 isolato installazione, gruppi,
+  permessi effettivi, backup recuperabile, systemd, timer e riavvio.
+  Riprodurre il problema del worker e verificare il ciclo seguente al rinvio.
+- [ ] Provare con console di ripristino indipendente il rollback della
+  connettività del gateway, DNS, accesso amministrativo, WireGuard e regole
+  effettivamente in uso. Verificare le risorse sull'hardware di destinazione.
+- [ ] Convalidare il servizio con caselle IMAP di prova e provider reali,
+  senza operazioni in sospeso. Il rollback del codice conserva il database
+  corrente e non annulla operazioni già effettuate sul provider.
+- [ ] Completare la verifica dei permessi sul sistema in uso. Per gli
+  add-on opzionali Discovery e Zapret2 restano da valutare la riservatezza
+  della configurazione e dell'elenco di domini con gli account reali dei servizi.
+- [ ] Dopo il collaudo, preparare e verificare la pubblicazione delle versioni
+  stabili e l'aggiornamento tramite i canali ufficiali.

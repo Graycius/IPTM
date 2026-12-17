@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,7 +53,13 @@ def build(out):
         require(before == entries[name], "previous updater dependency changed: " + name)
     setup_builder.VERSION = VERSION
     setup_builder.NAME = SETUP
-    setup_builder.build(out, test_root=True)
+    setup_builder.build(out, test_root=True, external_test_log=True)
+    with tempfile.TemporaryDirectory(prefix="iptm-712-rebuild-") as work:
+        repeat = Path(work)
+        setup_builder.build(repeat, test_root=True, external_test_log=True)
+        require((out / SETUP).read_bytes() == (repeat / SETUP).read_bytes(),
+                "Non-reproducible IPTM setup or embedded update")
+        print("Two independent IPTM builds are byte-identical.")
     with zipfile.ZipFile(out / SETUP) as z:
         require(z.testzip() is None, "setup archive CRC")
         native = z.read("setup/native.zip")

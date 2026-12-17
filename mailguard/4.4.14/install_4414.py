@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verified cumulative MailGuard 4.4.12 installer for exact 4.0.1/2/3/4.1.0/4.1.1/4.2.0/4.3.0/4.3.1/4.3.2/4.3.3/4.3.4/4.3.5/4.3.6/4.3.7/4.3.8/4.4.0/4.4.1/4.4.2/4.4.3/4.4.4/4.4.5/4.4.6/4.4.7/4.4.8/4.4.9/4.4.10/4.4.11/4.4.12/4.4.14."""
+"""Verified cumulative MailGuard 4.4.14 installer for exact 4.0.1/2/3/4.1.0/4.1.1/4.2.0/4.3.0/4.3.1/4.3.2/4.3.3/4.3.4/4.3.5/4.3.6/4.3.7/4.3.8/4.4.0/4.4.1/4.4.2/4.4.3/4.4.4/4.4.5/4.4.6/4.4.7/4.4.8/4.4.9/4.4.10/4.4.11/4.4.12/4.4.13 runtimes."""
 import argparse, io, json, os, signal, sys, tempfile, zipfile, stat
 from pathlib import Path
 import backup_admin as admin

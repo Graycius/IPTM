@@ -3,7 +3,16 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'mailguard/4.4.12/**'
+      - 'mailguard/4.4.13/**'
       - 'mailguard/4.4.14/**'
+      - 'mailguard/setup-4.4.11/**'
+      - 'mailguard/setup-4.4.13-rc1/**'
+      - 'mailguard/4.4.11/**'
+      - 'mailguard/4.0.1/install_401.py'
+      - 'mailguard/source/config_base.py'
+      - 'mailguard/source/scheduled_backup.py'
+      - 'mailguard/source/update_format.py'
       - 'tools/build_mailguard_4414_qa.py'
       - 'tools/build_mailguard_4414_direct.py'
       - 'tests/test_mailguard_441*.py'
@@ -28,20 +37,22 @@ jobs:
           /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/mg-ui-venv"
           "$RUNNER_TEMP/mg-ui-venv/bin/python" -m pip install playwright==1.57.0 beautifulsoup4==4.14.3
           PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/mg-chromium" "$RUNNER_TEMP/mg-ui-venv/bin/python" -m playwright install --with-deps chromium
-      - name: Reproduce reviewed runtime and verify previous web updater
+      - name: Reproduce four archives and verify 4.4.12 and 4.4.13 web updaters
         run: /usr/bin/python3 -B tools/build_mailguard_4414_qa.py --out "$RUNNER_TEMP/mailguard-4414"
       - name: SQLite and real loopback HTTP regression
         run: /usr/bin/python3 -B tests/test_mailguard_4413.py --expected-version 4.4.14 --package "$RUNNER_TEMP/mailguard-4414/MailGuard_Rspamd_4.4.14_UPDATE_SSH.zip"
       - name: Authenticated HTTP, semantic HTML and Chromium desktop/mobile
         run: |
           PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/mg-chromium" "$RUNNER_TEMP/mg-ui-venv/bin/python" -B tests/test_mailguard_4413_ui.py --expected-version 4.4.14 --package "$RUNNER_TEMP/mailguard-4414/MailGuard_Rspamd_4.4.14_UPDATE_SSH.zip" --browser --output "$RUNNER_TEMP/mg-browser"
-      - name: Verify temporary lock contention and four-version digest registry
+      - name: Check setup permissions, locks, 4.4.12 upgrade and rollback in temporary files
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/mailguard-4414"
           work="$RUNNER_TEMP/mailguard-4414-lock"
           /usr/bin/python3 -m zipfile -e "$out/MailGuard_Rspamd_4.4.14_AGGIORNAMENTO_COMPLETO.zip" "$work"
+          /usr/bin/python3 -B tests/test_mailguard_4414_setup.py "$out/MailGuard_Rspamd_4.4.14_SETUP_COMPLETO_QA.zip"
           sudo -n /usr/bin/python3 -B tests/test_mailguard_4414_lock.py "$work"
+          sudo -n /usr/bin/python3 -B tests/test_mailguard_4414_deploy.py "$work"
       - name: Build and verify standalone Bash updater without live apply
         run: |
           set -euo pipefail
@@ -68,6 +79,7 @@ jobs:
           test "$(cat "$RUNNER_TEMP/mailguard-4414/SOURCE_COMMIT.txt")" = "$(git rev-parse HEAD)"
           cd "$RUNNER_TEMP/mailguard-4414"
           sha256sum -c SHA256SUMS.txt
+          sha256sum -c RELEASE_SHA256SUMS.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: MailGuard-4.4.14-QA-not-release

@@ -45,6 +45,10 @@ def verify(iptm_dir, mailguard_dir, root=ROOT):
     mg_runtime = mailguard_dir / (MG + 'UPDATE_SSH.zip')
     mg_source = mailguard_dir / (MG + 'SOURCE.zip')
     mg_complete = mailguard_dir / (MG + 'AGGIORNAMENTO_COMPLETO.zip')
+    mg_setup = mailguard_dir / (MG + 'SETUP_COMPLETO_QA.zip')
+    source_commit = (iptm_dir / 'SOURCE_COMMIT.txt').read_text().strip()
+    need(len(source_commit) == 40 and source_commit == (mailguard_dir / 'SOURCE_COMMIT.txt').read_text().strip(),
+         'IPTM and MailGuard were built from different commits')
     manifest_raw = (root / 'native-manifest.json').read_bytes()
     manifest = json.loads(manifest_raw)
     need(manifest['version'] == '7.1.2' and len(manifest['sha256']) == 129,
@@ -102,10 +106,27 @@ def verify(iptm_dir, mailguard_dir, root=ROOT):
         members(z, set(complete_files))
         for name, data in complete_files.items():
             need(z.read(name) == data, 'MailGuard complete updater drift: ' + name)
-    return {'status': 'QA integrity only', 'iptm': '7.1.2', 'mailguard': '4.4.14',
+    with zipfile.ZipFile(mg_setup) as z:
+        setup_files = {'SETUP_SHA256.json', 'setup_clean.py', 'INSTALLA.sh', 'README.md',
+                       'backup_admin.py', 'install_401.py', 'full_update.py', 'update_worker.py',
+                       'scheduled_backup.py', 'update_format.py', 'imap-policy.lua', 'rspamd-probe.py',
+                       mg_runtime.name}
+        members(z, setup_files)
+        sums = json.loads(z.read('SETUP_SHA256.json'))
+        need(set(sums) == setup_files - {'SETUP_SHA256.json'}, 'MailGuard setup inventory')
+        for name, digest in sums.items():
+            raw = z.read(name)
+            need(sha(raw) == digest, 'MailGuard setup digest drift: ' + name)
+            if name in complete_files and name not in ('INSTALLA.sh', 'README.md'):
+                need(raw == complete_files[name], 'MailGuard setup/update drift: ' + name)
+    expected_sums = ''.join(sha(p.read_bytes()) + '  ' + p.name + '\n'
+                            for p in sorted((mg_runtime, mg_source, mg_complete)))
+    need((mailguard_dir / 'RELEASE_SHA256SUMS.txt').read_text() == expected_sums,
+         'MailGuard release inventory mismatch')
+    return {'status': 'QA integrity only', 'source_commit': source_commit, 'iptm': '7.1.2', 'mailguard': '4.4.14',
             'native_members': len(manifest['sha256']), 'mailguard_modules': len(expected),
             'core_identical': True, 'core_sha256': sha(canonical),
-            'archives': {p.name: sha(p.read_bytes()) for p in (update, setup, mg_runtime, mg_source, mg_complete)}}
+            'archives': {p.name: sha(p.read_bytes()) for p in (update, setup, mg_runtime, mg_source, mg_complete, mg_setup)}}
 
 
 if __name__ == '__main__':

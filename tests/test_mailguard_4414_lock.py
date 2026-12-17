@@ -1,5 +1,5 @@
 """Offline regression: temporary file locks only, no service or mail operations."""
-import contextlib, errno, fcntl, json, os, pathlib, sys, tempfile, threading, time, unittest, zipfile
+import contextlib, errno, fcntl, io, json, os, pathlib, sys, tempfile, threading, time, unittest, zipfile
 from unittest.mock import patch
 from pathlib import Path
 sys.path.insert(0,sys.argv.pop(1));import backup_admin as admin
@@ -14,6 +14,30 @@ class LockTests(unittest.TestCase):
   fd=os.open(p,os.O_CREAT|os.O_RDWR,0o600)
   try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB);return fd
   except BaseException:os.close(fd);raise
+ def test_worker_preserves_request_until_retry(self):
+  request=self.p/'update-request.json'
+  original=b'{"action":"fixture"}'
+  request.write_bytes(original)
+  with patch.object(admin.m,'STATE',self.p),patch.object(sys,'argv',['backup_admin.py','web-worker']),patch.object(admin,'take_request') as take,patch.object(admin,'dispatch') as dispatch:
+   for lock in (admin.LOCK_PATH,admin.SHARED_LOCK_PATH):
+    with self.subTest(lock=lock.name):
+     fd=self.hold(lock)
+     try:
+      errors=io.StringIO()
+      with contextlib.redirect_stderr(errors):admin.main()
+      self.assertIn(lock.name,errors.getvalue())
+      self.assertIn('rinviata',errors.getvalue())
+      self.assertEqual(request.read_bytes(),original)
+      self.assertFalse((self.p/'request420.json').exists())
+      take.assert_not_called()
+      dispatch.assert_not_called()
+     finally:os.close(fd)
+   with admin.admin_lock():pass
+ def test_worker_reports_other_lock_errors(self):
+  (self.p/'update-request.json').write_bytes(b'{}')
+  with patch.object(admin.m,'STATE',self.p),patch.object(sys,'argv',['backup_admin.py','web-worker']),patch.object(admin.fcntl,'flock',side_effect=OSError(errno.EIO,'fixture')):
+   with self.assertRaises(OSError) as exc:admin.main()
+   self.assertEqual(exc.exception.errno,errno.EIO)
  def test_immediate_local(self):
   fd=self.hold(admin.LOCK_PATH)
   try:
