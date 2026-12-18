@@ -52,3 +52,24 @@ devono provenire dallo stesso checkout pulito, con lo storico di Git.
   della configurazione e dell'elenco di domini con gli account reali dei servizi.
 - [ ] Dopo il collaudo, preparare e verificare la pubblicazione delle versioni
   stabili e l'aggiornamento tramite i canali ufficiali.
+
+## Collaudo del worker con protezioni systemd esistenti
+
+- Ripetere le prove con la directory degli strumenti in sola lettura,
+  `ProtectSystem=strict`, `ProtectHome=yes` e un lock condiviso locale
+  preesistente in `/run`. Verificare che il lock locale sia disponibile
+  anche dopo il riavvio e che nessuna cartella di sistema sia stata aperta
+  in scrittura per aggirare il problema.
+- Provare la richiesta ufficiale su una macchina isolata. Attendere che
+  il worker termini, poi controllare avvio del servizio separato, stato,
+  salute della nuova versione e ripristino. La prova della prenotazione
+  da sola non convalida il download o l'installazione.
+- Controllare i registri privati in `/var/lib/iptm-mailguard-update/worker-private-v1`
+  e quelli storici tramite `mailguard-backup stato`. Una richiesta incompleta
+  o due lavori attivi devono impedire una seconda installazione. Un vecchio
+  lavoro mantiene il proprio registro e la propria autorizzazione.
+- Con gli strumenti in sola lettura verificare il rifiuto delle tre operazioni
+  locali da web prima della manutenzione. Pulizia, installazione predisposta e
+  rollback richiedono la console amministrativa in questo ambiente.
+- Un worker 4.4.12 già bloccato non può aggiornarsi da solo. Provare il passaggio
+  con l'installer manuale sulla copia del sistema e controllare i dati conservati.

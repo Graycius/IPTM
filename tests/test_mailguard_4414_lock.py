@@ -88,6 +88,37 @@ class LockTests(unittest.TestCase):
   for t in [-1,61,float('nan'),None]:
    with self.assertRaises(ValueError):
     with admin.admin_lock(wait_seconds=t):self.fail('body entered')
+ def test_worker_fallback_preserves_exclusion_and_rejects_other_errors(self):
+  fd=self.hold(admin.SHARED_LOCK_PATH)
+  original=os.open
+  fault=errno.EROFS
+  def restricted(name,flags,*args,**kwargs):
+   if name==admin.SHARED_LOCK_PATH.name and flags & os.O_CREAT:
+    raise OSError(fault,'fixture')
+   return original(name,flags,*args,**kwargs)
+  with patch.object(os,'open',side_effect=restricted),patch.object(os,'fstatvfs') as vf:
+   vf.return_value.f_flag=os.ST_RDONLY
+   try:
+    with self.assertRaises(OSError):
+     with admin.admin_lock():self.fail('CLI fallback')
+    with self.assertRaises(admin.LockBusy):
+     with admin.admin_lock(worker_readonly=True):self.fail('concurrent owner')
+   finally:os.close(fd)
+   with admin.admin_lock(worker_readonly=True):
+    with self.assertRaises(BlockingIOError):
+     self.hold(admin.SHARED_LOCK_PATH)
+   vf.return_value.f_flag=0
+   with self.assertRaisesRegex(RuntimeError,'Mount'):
+    with admin.admin_lock(worker_readonly=True):self.fail('writable mount')
+   vf.return_value.f_flag=os.ST_RDONLY
+   fault=errno.EACCES
+   with self.assertRaises(PermissionError):
+    with admin.admin_lock(worker_readonly=True):self.fail('permission fallback')
+   fault=errno.EROFS
+   admin.SHARED_LOCK_PATH.unlink()
+   with self.assertRaises(FileNotFoundError):
+    with admin.admin_lock(worker_readonly=True):self.fail('missing file')
+   self.assertFalse(admin.SHARED_LOCK_PATH.exists())
  def test_registry_four_versions(self):
   package=Path(admin.__file__).parent/'MailGuard_Rspamd_4.4.14_UPDATE_SSH.zip'
   with zipfile.ZipFile(package) as z:payload={n:z.read(n) for n in ('mailguard.py','mailguard_modules316.zip')}

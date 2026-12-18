@@ -120,6 +120,149 @@ class Deployment(unittest.TestCase):
         with admin.admin_lock():
             admin.check_journal()
 
+    def queue(self, action='official430'):
+        request = m.STATE / 'update-request.json'
+        data = {'action': action}
+        if action == 'official430':
+            data['version'] = NEW
+        m.save_private(request, json.dumps(data).encode())
+        return request
+
+    def worker_once(self):
+        # The disposable directory belongs to this QA process.
+        with patch.object(admin.pwd, 'getpwnam') as user:
+            user.return_value.pw_uid = os.geteuid()
+            admin.worker()
+
+    def legacy_job(self):
+        d = dict(phase='installing', version=NEW, source=OLD, token='b'*64, time=10)
+        m.save_private(admin.INSTALL_DIR / 'full-job430.json', json.dumps(d).encode())
+        return d
+
+    def test_worker_schedule_separates_private_state_and_installs_once(self):
+        full = installer.full_update
+        request = self.queue()
+        before = {p: p.read_bytes() for p in admin.INSTALL_DIR.iterdir()}
+        with patch.object(m, 'cmd') as command:
+            self.worker_once()
+            self.assertFalse(request.exists())
+            command.assert_called_once()
+            args = command.call_args.args
+            self.assertEqual(args[:2], ('systemd-run', '--unit=' + full.JOB_UNIT))
+            self.assertEqual(args[-4:], ('/usr/bin/python3', '-I', str(full.HERE/'full_update.py'), '--apply'))
+            job = full.read_job()
+            self.assertEqual(job['phase'], 'scheduled')
+            self.assertNotIn(job['token'], (m.UPDATE/'full-status430.json').read_text())
+            self.assertNotIn(job['token'], args)
+            self.assertEqual({p: p.read_bytes() for p in admin.INSTALL_DIR.iterdir()}, before)
+            parent = full.job_path().parent
+            self.assertEqual(parent.parent, m.UPDATE)
+            self.assertEqual(parent.stat().st_mode & 0o777, 0o700)
+            for path in (full.job_path(), parent / 'request420.json'):
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            again = self.queue()
+            self.worker_once()
+            command.assert_called_once()
+            self.assertTrue(again.exists())
+            again.unlink()
+        with self.assertRaises(RuntimeError):
+            installer.apply(self.new, PACKAGE)
+        job = full.save(job, 'downloading', 'test')
+        job = full.save(job, 'installing', 'test')
+        with patch.dict(os.environ, MAILGUARD_FULL_JOB_TOKEN=job['token']):
+            installer.apply(self.new, PACKAGE)
+        self.assert_finished(OLD, NEW, 'complete', NEW)
+        full.save(job, 'complete', 'test')
+        self.assertFalse(full.pending())
+        with self.assertRaises(RuntimeError):
+            full.save(job, 'installing', 'test')
+
+    def test_old_job_owns_upgrade_and_token(self):
+        full = installer.full_update
+        d = self.legacy_job()
+        with patch.dict(os.environ, MAILGUARD_FULL_JOB_TOKEN='a'*64):
+            with self.assertRaises(RuntimeError):
+                installer.apply(self.new, PACKAGE)
+        with patch.dict(os.environ, MAILGUARD_FULL_JOB_TOKEN=d['token']):
+            installer.apply(self.new, PACKAGE)
+        self.assert_finished(OLD, NEW, 'complete', NEW)
+        full.save(d, 'complete', 'test')
+        self.assertFalse(full.job_path().exists())
+        self.assertEqual(full.read_job()['phase'], 'complete')
+
+    def test_conflicting_pending_jobs_block_both_paths(self):
+        full = installer.full_update
+        d = self.legacy_job()
+        m.save_private(full.job_path(create=True), json.dumps(dict(d, token='c'*64)).encode())
+        with self.assertRaisesRegex(RuntimeError, 'Due aggiornamenti'):
+            installer.apply(self.new, PACKAGE)
+        self.assertEqual(admin.current_payload()[0], OLD)
+
+    def test_interrupted_request_blocks_installer_and_worker_in_either_location(self):
+        for path in (admin.INSTALL_DIR/'request420.json', admin.worker_journal('request420.json', create=True)):
+            with self.subTest(path=path):
+                m.save_private(path, b'{"phase":"claimed"}')
+                with self.assertRaisesRegex(RuntimeError, 'Richiesta precedente'):
+                    installer.apply(self.new, PACKAGE)
+                request = self.queue()
+                with self.assertRaisesRegex(RuntimeError, 'Richiesta precedente'):
+                    self.worker_once()
+                self.assertTrue(request.exists())
+                self.assertEqual(admin.current_payload()[0], OLD)
+                request.unlink()
+                path.unlink()
+
+    def test_worker_rejects_unsafe_journals_before_claiming(self):
+        request = self.queue()
+        folder = installer.full_update.job_path().parent
+        folder.symlink_to(m.STATE, target_is_directory=True)
+        with self.assertRaises(RuntimeError):
+            self.worker_once()
+        folder.unlink()
+        folder.mkdir(mode=0o700)
+        folder.chmod(0o750)
+        with self.assertRaises(RuntimeError):
+            self.worker_once()
+        folder.chmod(0o700)
+        installer.full_update.job_path().symlink_to(m.WEB)
+        with self.assertRaises(RuntimeError):
+            self.worker_once()
+        self.assertTrue(request.exists())
+        self.assertEqual(m.WEB.read_bytes(), b'{}')
+
+    def test_restricted_worker_does_not_begin_in_process_maintenance(self):
+        for action in ('prune410', 'install410', 'rollback410'):
+            with self.subTest(action=action):
+                self.queue(action)
+                with patch.object(os, 'statvfs') as fs, patch.object(admin, 'dispatch') as dispatch:
+                    fs.return_value.f_flag = os.ST_RDONLY
+                    with self.assertRaisesRegex(RuntimeError, 'SSH'):
+                        self.worker_once()
+                    dispatch.assert_not_called()
+                marker = admin.worker_journal('request420.json')
+                self.assertEqual(json.loads(marker.read_bytes())['phase'], 'failed')
+                self.assertFalse((m.UPDATE/'maintenance').exists())
+                self.assertFalse(admin.operation_file().exists())
+
+    def test_invalid_request_never_leaves_a_claim(self):
+        request = self.queue()
+        request.write_bytes(b'null')
+        with self.assertRaises(RuntimeError):
+            self.worker_once()
+        self.assertFalse(request.exists())
+        admin.check_requests()
+        self.assertFalse(installer.full_update.pending())
+
+    def test_refused_schedule_does_not_repeat(self):
+        request = self.queue()
+        with patch.object(m, 'cmd', side_effect=RuntimeError('test')) as run:
+            with self.assertRaises(RuntimeError):
+                self.worker_once()
+            self.assertFalse(request.exists())
+            self.assertEqual(installer.full_update.read_job()['phase'], 'failed')
+            self.worker_once()
+            run.assert_called_once()
+
     def test_failed_health_restores_runtime_and_admin(self):
         self.failed.add(NEW)
         before = {p: p.read_bytes() for p in admin.INSTALL_DIR.iterdir()}

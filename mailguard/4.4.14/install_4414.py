@@ -101,10 +101,7 @@ def apply(payload,package):
         try:
             admin.need(not m.active(UNIT) and not m.conflict() and not (m.UPDATE/'maintenance').exists() and not (m.STATE/'maintenance-v317').exists(),'Manutenzione concorrente')
             admin.check_journal()
-            prior_request=admin.INSTALL_DIR/'request420.json'
-            if prior_request.exists() or prior_request.is_symlink():
-                admin.private(prior_request)
-                admin.need(prior_request.stat().st_size<=4096 and json.loads(prior_request.read_text()).get('phase')!='claimed','Richiesta precedente interrotta: verifica da SSH')
+            admin.check_requests()
             txn,entries=snapshot_admin(path)
             admin.install_tools()
             admin.persist_registry()

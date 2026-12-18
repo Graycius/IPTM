@@ -72,7 +72,7 @@ def acquire_exclusive(fd, label):
         raise LockBusy('Operazione concorrente: lock occupato '+label) from exc
 
 @contextlib.contextmanager
-def shared_update_lock():
+def shared_update_lock(*, worker_readonly=False):
     # Same root-owned flock inode and nonblocking convention as IPTM.
     parent=SHARED_LOCK_PATH.parent
     dfd=os.open(parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)
@@ -80,7 +80,15 @@ def shared_update_lock():
     try:
         p=os.fstat(dfd)
         need(p.st_uid==0 and not p.st_mode&0o022,'Directory lock condiviso non sicura')
-        fd=os.open(SHARED_LOCK_PATH.name,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,0o600,dir_fd=dfd)
+        flags=os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC
+        try:
+            fd=os.open(SHARED_LOCK_PATH.name,os.O_CREAT|os.O_RDWR|flags,0o600,dir_fd=dfd)
+        except OSError as exc:
+            # Only the timer may reuse the same local /run inode on a
+            # read-only mount. No substitute lock and no fallback on EACCES.
+            if not worker_readonly or exc.errno!=errno.EROFS:raise
+            fd=os.open(SHARED_LOCK_PATH.name,os.O_RDONLY|flags,dir_fd=dfd)
+            need(os.fstatvfs(fd).f_flag & os.ST_RDONLY,'Mount del lock inatteso')
         def checked():
             st=os.fstat(fd);entry=os.stat(SHARED_LOCK_PATH.name,dir_fd=dfd,follow_symlinks=False)
             need(stat.S_ISREG(st.st_mode) and st.st_uid==0 and st.st_nlink==1 and not st.st_mode&0o077 and (st.st_dev,st.st_ino)==(entry.st_dev,entry.st_ino),'Lock condiviso non sicuro')
@@ -91,17 +99,17 @@ def shared_update_lock():
         os.close(dfd)
 
 @contextlib.contextmanager
-def _admin_lock_once(shared=True):
+def _admin_lock_once(shared=True, *, worker_readonly=False):
     need(os.geteuid()==0,'Eseguire da root')
     fd=os.open(LOCK_PATH,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_CLOEXEC,0o600)
     try:
         st=os.fstat(fd)
         need(stat.S_ISREG(st.st_mode) and st.st_uid==0 and st.st_nlink==1 and not st.st_mode&0o077,'Lock non sicuro')
         acquire_exclusive(fd,str(LOCK_PATH))
-        with shared_update_lock() if shared else contextlib.nullcontext():yield
+        with shared_update_lock(worker_readonly=worker_readonly) if shared else contextlib.nullcontext():yield
     finally:os.close(fd)
 @contextlib.contextmanager
-def admin_lock(shared=True, wait_seconds=0):
+def admin_lock(shared=True, wait_seconds=0, *, worker_readonly=False):
     # Acquire both locks as one attempt. On contention release all descriptors
     # before retrying. No retry of the transaction, even if its body raises.
     if not isinstance(wait_seconds,(int,float)) or not 0<=wait_seconds<=60:
@@ -110,7 +118,7 @@ def admin_lock(shared=True, wait_seconds=0):
     with contextlib.ExitStack() as stack:
         while True:
             try:
-                stack.enter_context(_admin_lock_once(shared))
+                stack.enter_context(_admin_lock_once(shared,worker_readonly=worker_readonly))
                 break
             except LockBusy as exc:
                 remaining=deadline-time.monotonic()
@@ -496,6 +504,38 @@ def publish_index(status='Inventario aggiornato.'):
         atomic_private(m.UPDATE/'backup-index-v410.json',json.dumps({'version':version_now,'copies':copies,'bytes':sum(x['bytes'] for x in copies),'ignored':len(ignored)+corrupt+sum(1 for row in valid if not row[3]),'staged':staged,'status':status},ensure_ascii=False).encode(),0o644)
     except Exception as exc:
         print('AVVISO: inventario web non aggiornato:',type(exc).__name__,flush=True)
+def worker_journal(name, *, create=False):
+    """Fixed root-only state, separate from the executable directory and the application queue."""
+    need(name in ('request420.json','full-job430.json'),'Journal non previsto')
+    st=m.UPDATE.lstat()
+    need(stat.S_ISDIR(st.st_mode) and st.st_uid==0 and not st.st_mode&0o022,'Directory update non protetta')
+    directory=m.UPDATE/'worker-private-v1'
+    if create:
+        try:directory.mkdir(mode=0o700)
+        except FileExistsError:pass
+        else:
+            fd=os.open(m.UPDATE,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)
+            try:os.fsync(fd)
+            finally:os.close(fd)
+    try:private(directory,True)
+    except FileNotFoundError:
+        if create:raise
+    return directory/name
+
+def request_journals():
+    return INSTALL_DIR/'request420.json',worker_journal('request420.json')
+
+def check_requests():
+    # A previous installer or a killed worker may have claimed a request.
+    # An empty new directory must never hide an interrupted legacy job.
+    for journal in request_journals():
+        try:st=private(journal)
+        except FileNotFoundError:continue
+        need(st.st_size<=4096,'Journal richiesta non valido')
+        data=json.loads(journal.read_text())
+        need(isinstance(data,dict) and data.get('phase') in ('complete','failed'),
+             'Richiesta precedente interrotta: verifica da SSH; nessuna ripetizione automatica')
+
 def take_request(name='update-request.json',record=True):
     need((name,record) in (('update-request.json',True),('advisor-request-v441.json',False)),'Richiesta non autorizzata')
     # The unprivileged application can submit only fixed operation IDs. Pin directory
@@ -530,7 +570,10 @@ def take_request(name='update-request.json',record=True):
             except (ValueError,UnicodeError):
                 discard(st)
                 raise RuntimeError('Richiesta non valida') from None
-            if record:atomic_private(INSTALL_DIR/'request420.json',json.dumps({'phase':'claimed','sha256':hash_bytes(raw),'time':int(time.time())}).encode())
+            if record and not isinstance(data,dict):
+                discard(st)
+                raise RuntimeError('Richiesta non valida')
+            if record:atomic_private(worker_journal('request420.json'),json.dumps({'phase':'claimed','sha256':hash_bytes(raw),'time':int(time.time())}).encode())
             discard(st)
         finally:os.close(rf)
         return data
@@ -640,27 +683,32 @@ def worker():
         if (m.STATE/'advisor-request-v441.json').exists():advisor_worker()
         return
     import full_update
-    with admin_lock():
+    with admin_lock(worker_readonly=True):
         load_registry()
         if full_update.pending():return
         if (m.UPDATE/'maintenance').exists() or (m.STATE/'maintenance-v317').exists() or m.BACKUP_GUARD.exists() or (m.UPDATE/'pending.json').exists():
             return
-        journal=INSTALL_DIR/'request420.json'
-        if journal.exists() or journal.is_symlink():
-            private(journal);need(journal.stat().st_size<=4096,'Journal richiesta non valido')
-            need(json.loads(journal.read_text()).get('phase')!='claimed','Richiesta precedente interrotta: verifica da SSH; nessuna ripetizione automatica')
+        check_requests()
         check_journal()
+        journal=worker_journal('request420.json',create=True)
+        restricted=bool(os.statvfs(INSTALL_DIR).f_flag & os.ST_RDONLY)
+        manual='Per questa operazione usare mailguard-backup da SSH'
         try:
             req=take_request()
             if req is None:return
+            # The existing official updater runs in its own verified job.
+            # In-process deployments must not start maintenance on an
+            # immutable admin tree or attempt to change the backup store.
+            if restricted and isinstance(req,dict) and req.get('action') in ('prune410','rollback410','install410'):
+                raise RuntimeError(manual)
             dispatch(req)
-            atomic_private(INSTALL_DIR/'request420.json',json.dumps({'phase':'complete','time':int(time.time())}).encode())
+            atomic_private(journal,json.dumps({'phase':'complete','time':int(time.time())}).encode())
         except Exception as exc:
             # Do not leak untrusted request fields into the index/log.
-            safe={'Copia cambiata: ricarica la pagina','Mettere in pausa tutte le caselle prima del rollback','Terminare o annullare la coda manuale prima del rollback','Lotto ripristino da verificare','Intenti non risolti: rollback rifiutato','MailGuard non sano: pulizia sospesa','Azione non autorizzata'}
+            safe={manual,'Copia cambiata: ricarica la pagina','Mettere in pausa tutte le caselle prima del rollback','Terminare o annullare la coda manuale prima del rollback','Lotto ripristino da verificare','Intenti non risolti: rollback rifiutato','MailGuard non sano: pulizia sospesa','Azione non autorizzata'}
             msg=str(exc) if isinstance(exc,RuntimeError) and str(exc) in safe else type(exc).__name__
-            atomic_private(INSTALL_DIR/'request420.json',json.dumps({'phase':'failed','time':int(time.time()),'error':msg}).encode())
-            publish_index('Operazione rifiutata o ripristinata: '+msg)
+            atomic_private(journal,json.dumps({'phase':'failed','time':int(time.time()),'error':msg}).encode())
+            if not restricted:publish_index('Operazione rifiutata o ripristinata: '+msg)
             raise RuntimeError(msg) from None
 
 def main():
@@ -679,9 +727,10 @@ def main():
         load_registry()
         import full_update
         if a.action not in ('stato','annulla-update'):need(not full_update.pending(),'Aggiornamento web completo già in corso')
+        if a.action in ('pulisci','installa','rollback'):check_requests()
         if a.action=='stato':
-            for p in (operation_file(),INSTALL_DIR/'request420.json'):
-                if p.exists():private(p);print(p.name,p.read_text())
+            for p in (operation_file(),*request_journals()):
+                if p.exists():private(p);print(p.name if p.parent==INSTALL_DIR else 'worker/'+p.name,p.read_text())
             job=full_update.read_job()
             if job:print('full-job430',json.dumps({k:v for k,v in job.items() if k!='token'}))
         elif a.action=='annulla-update':

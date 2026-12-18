@@ -17,30 +17,53 @@ def need(v,msg):admin.need(v,msg)
 def parse_version(v):
     need(type(v) is str and re.fullmatch(r'(?:[1-9][0-9]{0,2}|0)\.(?:[1-9][0-9]{0,2}|0)\.(?:[1-9][0-9]{0,2}|0)',v),'Versione ufficiale non valida')
     return tuple(map(int,v.split('.')))
-def job_path():return admin.INSTALL_DIR/'full-job430.json'
-def read_job():
-    p=job_path()
-    if not p.exists() and not p.is_symlink():return None
-    admin.private(p);need(p.stat().st_size<=4096,'Journal aggiornamento completo non valido')
+ACTIVE=('scheduled','downloading','installing')
+def job_path(*, create=False):return admin.worker_journal('full-job430.json',create=create)
+def _load_job(p):
+    try:st=admin.private(p)
+    except FileNotFoundError:return None
+    need(st.st_size<=4096,'Journal aggiornamento completo non valido')
     d=json.loads(p.read_text())
     need(isinstance(d,dict) and set(d)=={'phase','version','source','token','time'} and d['phase'] in ('scheduled','downloading','installing','complete','failed') and re.fullmatch(r'[0-9a-f]{64}',d['token']),'Journal aggiornamento completo non valido')
+    need(type(d['time']) is int and d['time']>=0,'Data journal non valida')
     parse_version(d['source']);parse_version(d['version'])
     return d
+def _current_job():
+    # A 4.4.12/13 updater can still own the transaction installing this
+    # package. Keep its token and journal in place until it finishes.
+    try:admin.private(admin.INSTALL_DIR,True)
+    except FileNotFoundError:pass
+    rows=[]
+    for path in (admin.INSTALL_DIR/'full-job430.json',job_path()):
+        data=_load_job(path)
+        if data:rows.append((path,data))
+    active=[row for row in rows if row[1]['phase'] in ACTIVE]
+    need(len(active)<=1,'Due aggiornamenti pendenti: verifica da SSH')
+    if active:return active[0]
+    return max(rows,key=lambda row:row[1]['time'],default=(None,None))
+def read_job():return _current_job()[1]
 def pending():
     d=read_job()
-    return bool(d and d['phase'] in ('scheduled','downloading','installing'))
+    return bool(d and d['phase'] in ACTIVE)
 def status(d,message):
     root=m.UPDATE.lstat()
     need(stat.S_ISDIR(root.st_mode) and root.st_uid==0 and not root.st_mode&0o022,'Directory update non protetta')
     admin.atomic_private(m.UPDATE/'full-status430.json',json.dumps({'phase':d['phase'],'version':d['version'],'message':message},ensure_ascii=False).encode(),0o644)
 def save(d,phase,message):
+    path,previous=_current_job()
+    if phase=='scheduled':
+        need(not previous or previous['phase'] not in ACTIVE,'Aggiornamento web completo già in corso')
+        path=job_path(create=True)
+    else:
+        need(previous and previous['phase'] in ACTIVE and hmac.compare_digest(previous['token'],d['token']),
+             'Proprietario aggiornamento cambiato')
     d=dict(d,phase=phase,time=int(time.time()))
-    admin.atomic_private(job_path(),json.dumps(d).encode())
+    admin.atomic_private(path,json.dumps(d).encode())
     status(d,message)
     return d
 def allow_install(version):
     d=read_job()
-    if not d or d['phase'] not in ('scheduled','downloading','installing'):return
+    if not d or d['phase'] not in ACTIVE:return
     token=os.environ.get('MAILGUARD_FULL_JOB_TOKEN','')
     need(d['phase']=='installing' and d['version']==version and hmac.compare_digest(token,d['token']),'Aggiornamento web completo già in corso')
 def allowed_url(url):
@@ -140,6 +163,7 @@ def apply():
             admin.load_registry()
             need(admin.current_payload()[0]==d['source'],'Runtime cambiato')
             admin.check_journal()
+            admin.check_requests()
             need(not m.conflict() and not (m.UPDATE/'maintenance').exists() and not (m.STATE/'maintenance-v317').exists(),'Manutenzione concorrente')
             d=save(d,'downloading','Scarico e verifico il pacchetto dal repository ufficiale.')
             raw=official_archive(d['version'])
