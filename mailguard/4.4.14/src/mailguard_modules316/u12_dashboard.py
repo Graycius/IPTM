@@ -53,6 +53,13 @@ def bind(_mg_context316):
     .mg-table-frame:focus-visible,main :focus-visible{outline:3px solid #8a4c00;outline-offset:3px}
     .nav :focus-visible{outline:3px solid #ffcc77;outline-offset:1px}
     main :is(button,.btn){white-space:normal;min-height:42px}
+    main .toolbar>.btn{flex:1 1 9rem;min-width:min(100%,8.5rem);margin:0;display:inline-flex;align-items:center;justify-content:center;text-align:center;line-height:1.35}
+    main .toolbar.mg-quarantine-views{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));align-items:stretch}
+    main .mg-quarantine-views>.btn{min-width:0;min-height:46px;padding:10px 6px;overflow-wrap:normal;word-break:normal;text-wrap:balance}
+    @media(min-width:360px) and (max-width:740px){
+      main .toolbar.mg-quarantine-views{grid-template-columns:repeat(2,minmax(0,1fr))}
+      main .mg-quarantine-views>.btn:last-child:nth-child(odd){grid-column:1/-1}
+    }
     .console-heading h1{font-size:clamp(1.55rem,3vw,2.1rem)}
     @media(max-width:720px){
       .nav nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}

@@ -137,6 +137,12 @@ def run(package, browser=False, output=None, expected_version='4.4.13'):
                                 for path in sorted(routes):
                                     page.goto(base+path,wait_until='domcontentloaded')
                                     require(page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'page overflow '+path+' '+str(width))
+                                    if path=='/quarantine':
+                                        tabs=page.locator('.mg-quarantine-views a')
+                                        require(tabs.count()==5,'quarantine shortcuts')
+                                        require(tabs.evaluate_all('(links)=>links.every(a=>a.offsetWidth>=120&&a.scrollWidth<=a.clientWidth+1&&a.offsetHeight<=90)'),'readable quarantine labels '+str(width))
+                                    if path=='/professional':
+                                        require(page.locator('h1').inner_text()=='Centro protezione','same heading as navigation')
                                     if output and path in ('/','/training','/updates','/quarantine','/professional'):
                                         page.screenshot(path=str(output/((path[1:] or 'home')+'-'+str(width)+'.png')))
                                 page.goto(base+'/updates',wait_until='domcontentloaded')
