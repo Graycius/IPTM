@@ -57,7 +57,7 @@
     "extensions/notification_worker.py": "15641c89e021cc7d56adf86874c1a6b05feb96fd3cc0418cfe031aa131bed8c1",
     "extensions/observation_units.py": "b25778a70831add017610ae2dc411d4a72bd5516ec81f9c532e19cf9c5bed6cb",
     "extensions/observer_recovery.py": "a6e3cbe1d2260a1fd6180b2d69ce6b39ad92c02507c3f2c31366b82296feafa2",
-    "extensions/operator_insights.py": "69900b7608c7c89ef33e9ab6c85725dfdcbd47814c095486887911f658c2cf5d",
+    "extensions/operator_insights.py": "8f6f33e414d62eaf818d98151e1d71f2545036d5fae9c14b6c21e3793233d9f4",
     "extensions/pihole_credentials.py": "5b473e979cf398ffea6b37f22cb15d45217d79d0c48c4774fe47cf7b17dddb4d",
     "extensions/portable_backup.py": "7a5af9d2867635cb8f101a9738c7b5d12cdd344a060ed54cdb3fbd729df80f82",
     "extensions/postinstall.py": "500ef22f861ce72a8b08ebf6c1fdc8eebfb86a467ec3ff6abc128b4194538790",

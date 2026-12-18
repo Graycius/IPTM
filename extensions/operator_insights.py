@@ -7,6 +7,9 @@ Never emits IP addresses or secrets. Explicitly bounded work for Atom N450.
 """
 from __future__ import annotations
 import collections
+import contextlib
+import errno
+import fcntl
 import ipaddress
 import time
 import json
@@ -2667,7 +2670,7 @@ def release_shared_runtime():
     (ADIR/'local-api.key').unlink(missing_ok=True)
 
 
-def mailguard_diagnose(req):
+def mailguard_diagnose(req, *, existing_only=False):
     # Caller holds the software-update lock and Advisor control lock. The
     # native observer and asynchronous IPTM inference are excluded by unit.
     import signal
@@ -2685,10 +2688,11 @@ def mailguard_diagnose(req):
         # A previous interrupted shared launch must not become a permanent
         # model or silently change the user's selected provider.
         if previous.get('owner')=='mailguard':
+            if existing_only:return result('busy')
             release_shared_runtime()
             previous={}
         if not aactive(LOCAL_UNIT):
-            if not req['start'] or metrics().get('available_mb',0)<768:return result('native')
+            if existing_only or not req['start'] or metrics().get('available_mb',0)<768:return result('native')
             choices=[x['id'] for x in local_inventory()['models'] if x.get('header_valid') is True]
             model=previous.get('model','')
             if model not in choices:model=choices[0] if len(choices)==1 else ''
@@ -2819,10 +2823,53 @@ def upload_model(op,d):
     raise ValueError('Operazione upload non valida')
 
 
+def _mailguard_lock(stack, path):
+    """Keep the original exclusive flock even inside a read-only systemd mount."""
+    try:
+        stack.enter_context(domain_lock(path, nonblocking=True))
+        return False
+    except OSError as exc:
+        if exc.errno != errno.EROFS:
+            raise
+
+    # Linux flock on local files accepts an O_RDONLY descriptor. Never create,
+    # replace or skip a lock in this path. Preserve owner and pathname checks.
+    directory = open_directory(path.parent)
+    stack.callback(os.close, directory)
+    parent = os.fstat(directory)
+    if parent.st_uid != 0 or parent.st_mode & 0o022:
+        raise ValueError('Directory lock Advisor non protetta')
+    fd = os.open(path.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC,
+                 dir_fd=directory)
+    stack.callback(os.close, fd)
+
+    def checked():
+        st = os.fstat(fd)
+        entry = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_nlink != 1
+                or st.st_mode & 0o077 or not os.path.samestat(st, entry)
+                or not os.fstatvfs(fd).f_flag & os.ST_RDONLY):
+            raise ValueError('Lock Advisor non protetto o cambiato')
+
+    checked()
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    checked()
+    return True
+
+
 def advisor_main(op):
     advisor_dir()
     if op in ('worker-observe','worker-infer'):
         return _advisor_main(op)
+    if op == 'mailguard-diagnose':
+        # The MailGuard worker may reuse an active model without write access.
+        # Do not let a protected invocation mutate the model lifecycle. The two
+        # acquisitions are unconditional and the request body runs only once.
+        with contextlib.ExitStack() as stack:
+            software_ro = _mailguard_lock(stack, Path('/run/iptm-software-update.lock'))
+            control_ro = _mailguard_lock(stack, ADIR / 'control.lock')
+            existing_only = software_ro or control_ro or bool(os.statvfs(ADIR).f_flag & os.ST_RDONLY)
+            return mailguard_diagnose(arequest(), existing_only=existing_only)
     # Shared lock with Native Update; existing worker units are checked by updater.
     with domain_lock(Path('/run/iptm-software-update.lock'),nonblocking=True):
         return _advisor_main(op)
@@ -2844,7 +2891,6 @@ def _advisor_main(op):
         memory_current=next((x for x in memory_rows if x['token']==token),{})
         summary=preview_summary(c,r);return {'ok':True,'native_memory':{'sessions':len(memory_rows),'history':native_memory_summary([x for x in memory_rows if x['token']!=token]),'priority':{k:genietto_history_priority(v['sessions'],v['observed'],v['useful'],v['not_useful']) for k,v in native_memory_summary([x for x in memory_rows if x['token']!=token]).items()},'comparison':native_compare_sessions(memory_rows,r),'token':token if native_memory_outcomes(r) else '', 'saved':bool(memory_current),'feedback':memory_current.get('feedback',{})},'config':c,'report':r,'coverage':advisor_coverage(r),'ai':a,'simulation':aload('simulation.json'),'download':download,'download_active':download_active,'upload':browser_upload_status(),'preview':summary,'preview_digest':preview_digest(c,summary),'test_digest':preview_digest(c,preview_summary(c,r,True)),'keys':sorted(k for k in aload('keys.json') if k in PROVIDERS),'custom_key_present':bool(custom_key(c)),'config_backup_at':aload('config-backup.json').get('created',0),'hardware':metrics(),'ollama_installed':bool(shutil.which('ollama')),'llama_installed':bool(shutil.which('llama-server')),'local':dict(local_inventory(),active=aactive(LOCAL_UNIT),state=aload('local-state.json'),bundled=bundled_runtime_info())}
     with domain_lock(ADIR/'control.lock',nonblocking=True):
-        if op=='mailguard-diagnose':return mailguard_diagnose(arequest())
         if op=='boot-resume':
             if arequest()!={}:raise ValueError('Richiesta boot non valida')
             return resume_observation(aload('report.json'),automatic=True)
