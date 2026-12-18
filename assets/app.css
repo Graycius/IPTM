@@ -1928,15 +1928,6 @@ body.iptm-console main pre{max-width:100%;overflow:auto;overflow-wrap:normal}
 .iptm-panel-anchor{scroll-margin-top:80px}
 }
 .iptm-view-description{font-size:.9rem;line-height:1.5;margin:6px 0 0;color:inherit;opacity:.78}
-.iptm-app-toolbar{display:grid;grid-template-columns:minmax(140px,1fr) repeat(2,minmax(0,auto));gap:8px 12px;align-items:center;padding:14px;border:1px solid var(--bd);border-radius:10px;background:var(--card);margin-bottom:12px}
-.iptm-app-toolbar label,.iptm-app-toolbar output{grid-column:1/-1}
-.iptm-app-toolbar output{font-size:.88rem;color:var(--mut)}
-.iptm-app-toolbar input,.iptm-app-toolbar button{min-height:40px;min-width:0}
-#iptm-app-selection tr[hidden]{display:none!important}
-@media(max-width:700px){
-.iptm-app-toolbar{grid-template-columns:1fr}
-.iptm-app-toolbar>*{grid-column:1/-1}
-}
 .iptm-area-index{margin:0 0 12px;padding:10px 12px;border:1px solid var(--border,#b4bdc7);border-radius:8px}
 .iptm-area-index summary{cursor:pointer;font-weight:600}
 .iptm-area-index summary span{font-weight:400;opacity:.75}
@@ -2572,6 +2563,7 @@ body.iptm-console #iptm-app-selection [hidden]{display:none!important}
 body.iptm-console .iptm-app-filter:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center}
 body.iptm-console .iptm-app-filter label{grid-column:1/-1;font-weight:650}
 body.iptm-console .iptm-app-filter input{width:100%;min-height:44px}
+body.iptm-console .iptm-app-filter button{min-height:44px;min-width:0}
 body.iptm-console .iptm-app-filter output{font-size:.92rem;font-variant-numeric:tabular-nums}
 body.iptm-console #iptm-app-selection td label{display:flex;min-height:44px;align-items:center;gap:8px;cursor:pointer}
 body.iptm-console #iptm-app-selection input.acb{min-width:20px;min-height:20px;flex-shrink:0}
@@ -2584,7 +2576,7 @@ body.iptm-console #iptm-app-selection td:nth-child(5){max-width:52ch}
  body.iptm-console .iptm-app-filter input{font-size:16px}
  body.iptm-console #iptm-app-selection :is(table,tbody){display:block;width:100%;min-width:0}
  body.iptm-console #iptm-app-selection tr:has(th){position:absolute;clip-path:inset(100%);height:1px;width:1px}
- body.iptm-console #iptm-app-selection tr[data-app-key]{display:flex;flex-wrap:wrap;gap:2px 12px;padding:12px 0;border-bottom:1px solid color-mix(in srgb,currentColor 20%,transparent)}
+ body.iptm-console #iptm-app-selection tr[data-app-key]:not([hidden]){display:flex;flex-wrap:wrap;gap:2px 12px;padding:12px 0;border-bottom:1px solid color-mix(in srgb,currentColor 20%,transparent)}
  body.iptm-console #iptm-app-selection tr[data-app-key] td{display:block;min-width:0;max-width:100%;white-space:normal;padding:3px 4px;border:0}
  body.iptm-console #iptm-app-selection tr[data-app-key] td:is(:first-child,:last-child){flex:1 1 100%;width:100%}
  body.iptm-console #iptm-app-selection .sticky{position:static}

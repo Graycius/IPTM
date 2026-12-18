@@ -29,12 +29,14 @@ Conservare il nome originale. Controllare il backup e mettere in pausa la
 coda prima della conferma. La conferma mette in coda i dati. Per conoscere
 l’esito usare Aggiorna stato e verificare la versione installata.
 
-L’installatore confronta i byte con il digest di RELEASE_SHA256SUMS.txt
-della release ufficiale prima di aprire lo ZIP. Per un server isolato un
-amministratore può predisporre preventivamente una copia verificata di
-quell’inventario, ottenuta da una fonte indipendente e attendibile, in
-`/usr/local/lib/iptm-mailguard-backup/release-X.Y.Z.sha256`. Il file deve
-appartenere a root e avere modo 0600. Un inventario locale presente e
-invalido blocca l’operazione. Le impronte inviate dal browser non autorizzano
-installazioni. Lo ZIP aggregato di collaudo, il setup e il pacchetto
-UPDATE_SSH non sono accettati nel selettore.
+Serve solo lo ZIP. L’installatore usa direttamente il pacchetto ufficiale
+via HTTPS, senza scaricare o chiedere altri file. Se scegli uno ZIP dal
+computer, prima di eseguirlo controlla che corrisponda alla stessa release.
+Per lavorare senza Internet, root può predisporre lo ZIP ufficiale
+proveniente da una fonte attendibile in
+`/usr/local/lib/iptm-mailguard-backup/` con il nome originale e permessi
+0600. In quel caso il confronto avviene solo sul server.
+
+Se i due pacchetti sono diversi l’installazione si ferma prima di aprire
+l’archivio. Il kit di collaudo, il setup e il pacchetto UPDATE_SSH non sono
+accettati nel selettore.

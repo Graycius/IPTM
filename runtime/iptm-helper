@@ -3486,12 +3486,17 @@ EOF
     # Enabled guard and anti-DPI services are not a reason to reject an update.
     # Native updater checks live network transactions and pins their old releases.
     web="${2:-}"; force="${3:--}"; pkg="${4:-}"; expected="${5:-}"
+    valid_web_php "$web" || { echo 'Percorso PHP non autorizzato' >&2; exit 2; }
+    if [[ "$pkg" == --stdin ]]; then
+      [[ $# == 5 && "$expected" =~ ^[1-9][0-9]{2,6}$ && ( "$force" == - || "$force" == force ) ]] || exit 2
+      iptm_run_driver /usr/local/lib/iptables-manager/web/releases/7.1.2/extensions/native_update.py web-upload "$web" "$expected" "$force"
+      exit $?
+    fi
+    # Previous dashboard versions keep their original, pinned file protocol.
     [[ "$pkg" =~ ^package-[a-f0-9]{32}\.zip$ ]] && [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || {
-      echo 'Nome pacchetto o SHA-256 non valido' >&2; exit 2;
+      echo 'Parametri del pacchetto precedente non validi' >&2; exit 2;
     }
     DATA=$(data_dir); ZIP="$DATA/update/$pkg"
-    # Il worker native usa il lock root-only comune all’installatore.
-    valid_web_php "$web" || { echo 'Percorso PHP non autorizzato' >&2; exit 2; }
     w=$(mktemp -d) || exit 1
     trap 'rm -rf -- "$w"' EXIT
     # Pin a bounded, authorised descriptor snapshot; leave removal of the

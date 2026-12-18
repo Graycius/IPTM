@@ -93,7 +93,7 @@ def bind(_mg_context316):
                        '<h2>Aggiorna da file</h2><p id="mg-file-hint">Scegli lo ZIP <strong>AGGIORNAMENTO_COMPLETO</strong> di una versione più recente. Mantieni il nome originale e lascialo compresso. Dimensione massima 8 MiB.</p>'
                        '<input type="hidden" name="action" value="file4414"><label for="mg-zip">Pacchetto MailGuard (.zip)</label>'
                        '<input id="mg-zip" name="package" type="file" accept=".zip,application/zip" required aria-describedby="mg-file-hint mg-file-note" data-installed="'+_mg_context316.e(_mg_context316.VERSION)+'">'
-                       '<p id="mg-file-note" role="status">MailGuard controllerà il file con l’impronta ufficiale prima di installarlo. Serve una connessione a GitHub oppure un elenco affidabile già predisposto sul server.</p>'
+                       '<p id="mg-file-note" role="status">Basta lo ZIP. MailGuard usa il pacchetto ufficiale su GitHub o la copia locale preparata dall’amministratore per controllarne la provenienza.</p>'
                        '<label class="mg-confirm"><input type="checkbox" name="confirm" value="1" required> Ho verificato il backup e messo in pausa la coda. Confermo l’installazione.</label>'
                        '<button type="submit">Verifica e installa il file</button> <a href="https://github.com/Graycius/IPTM/releases">Trova il pacchetto ufficiale</a></form>')
                 body+=('<details class="mg-online"><summary>Scarica una versione da GitHub</summary><form method="post" action="/updates">'+_mg_context316.csrf()+
@@ -110,8 +110,8 @@ def bind(_mg_context316):
     version_rx=r'(?:[1-9][0-9]{0,2}|0)\.(?:[1-9][0-9]{0,2}|0)\.(?:[1-9][0-9]{0,2}|0)'
 
     def multipart(headers, raw):
-        # Parse bounded headers only. Keep the ZIP opaque until a trusted
-        # publisher digest has been checked by the separate installer.
+        # Parse bounded headers only. The separate installer authenticates
+        # the release before opening the ZIP.
         boundary=headers.get_boundary()
         if (len(headers.get_all('Content-Type',[]))!=1 or not boundary
                 or not _mg_context316.re.fullmatch(r"[a-zA-Z0-9_.+/'=()-]{1,70}",boundary)):

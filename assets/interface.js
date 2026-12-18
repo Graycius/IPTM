@@ -172,24 +172,45 @@ function qosCountdown(){
 }
 function applicationSelection(){
  const form=document.getElementById('iptm-app-selection');if(!form||!one(form,'iptmAppSelection'))return;
- const rows=[...form.querySelectorAll('tr')].filter(r=>r.querySelector('.acb'));
- const toolbar=document.createElement('div');toolbar.className='iptm-app-toolbar';
- const label=document.createElement('label');label.textContent='Cerca software';label.htmlFor='iptm-app-filter';
- const input=document.createElement('input');input.type='search';input.id=label.htmlFor;input.placeholder='Nome, categoria o porta';
- const count=document.createElement('output');count.setAttribute('aria-live','polite');
- const select=document.createElement('button');select.type='button';select.className='s';select.textContent='Seleziona risultati visibili';
- const clear=document.createElement('button');clear.type='button';clear.className='s';clear.textContent='Deseleziona risultati visibili';
- const normalize=v=>String(v).toLocaleLowerCase('it').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
- const indexed=rows.map(row=>({row,text:normalize(row.textContent)}));
- function update(){const q=normalize(input.value.trim());let shown=0,checked=0;
-  for(const {row,text} of indexed){row.hidden=!!q&&!text.includes(q);if(!row.hidden)shown++;if(row.querySelector('.acb').checked)checked++;}
-  if(q)for(const detail of form.querySelectorAll('details'))if([...detail.querySelectorAll('tr')].some(r=>!r.hidden&&r.querySelector('.acb')))detail.open=true;
-  count.textContent=shown+' risultati · '+checked+' profili selezionati (anche nascosti)';
+ const input=form.querySelector('#iptm-app-find'), status=form.querySelector('#iptm-app-results');
+ if(!input||!status)return;
+ const fold=s=>s.toLocaleLowerCase('it').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+ const rows=[...form.querySelectorAll('tr[data-app-key]')].map(tr=>({
+   tr,box:tr.querySelector('.acb'),text:fold(tr.dataset.appKey+' '+[...tr.cells].slice(0,3).map(c=>c.textContent).join(' '))
+ }));
+ const catalog=form.querySelector('details.card');
+ let wasOpen=null;
+ function filter(){
+   const terms=fold(input.value).split(/\s+/).filter(Boolean);
+   let count=0,selected=0,outside=0,catalogHits=0;
+   for(const {tr,text,box} of rows){
+     tr.hidden=!terms.every(term=>text.includes(term));
+     if(!tr.hidden){count++;if(catalog?.contains(tr))catalogHits++;}
+     if(box.checked){selected++;if(tr.hidden)outside++;}
+   }
+   if(catalog){
+     if(terms.length){if(wasOpen===null)wasOpen=catalog.open;catalog.open=!!catalogHits;}
+     else if(wasOpen!==null){catalog.open=wasOpen;wasOpen=null;}
+   }
+   status.textContent=(count?count+' risultati':'Nessun risultato. Prova il nome o il numero di porta.')+' · '+selected+' selezionati'+(outside?' ('+outside+' fuori dal filtro)':'');
+   for(const btn of form.querySelectorAll('[data-iptm-bulk]'))btn.disabled=!!terms.length;
  }
- function changeVisible(value){for(const row of rows){const box=row.querySelector('.acb');if(!row.hidden&&row.getClientRects().length&&!box.disabled)box.checked=value;}update();}
- select.addEventListener('click',()=>changeVisible(true));clear.addEventListener('click',()=>changeVisible(false));input.addEventListener('input',update);
- form.addEventListener('change',update);form.addEventListener('iptm:selection-change',update);form.addEventListener('click',e=>{if(e.target.closest('button[type=button]'))queueMicrotask(update);});
- toolbar.append(label,input,select,clear,count);form.prepend(toolbar);update();
+ const bar=form.querySelector('.iptm-app-filter');
+ bar.hidden=false;
+ for(const [text,value] of [['Seleziona risultati visibili',true],['Deseleziona risultati visibili',false]]){
+   const button=document.createElement('button');
+   button.type='button';button.className='s';button.textContent=text;
+   button.addEventListener('click',()=>{
+     for(const {tr,box} of rows)if(!tr.hidden&&tr.getClientRects().length&&!box.disabled)box.checked=value;
+     filter();
+   });
+   bar.append(button);
+ }
+ input.addEventListener('keydown',e=>{if(e.key==='Enter')e.preventDefault();});
+ input.addEventListener('input',filter);
+ form.addEventListener('change',event=>{if(event.target.matches('.acb'))filter();});
+ form.addEventListener('iptm:selection-change',filter);
+ filter();
 }
 // Reveal only proven dependent parameters. Never disable, clear or submit them.
 function dependentSettings(){

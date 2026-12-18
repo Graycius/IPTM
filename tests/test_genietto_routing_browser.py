@@ -3,7 +3,7 @@
 Only two fixture-specific path constants are changed in a temporary copy.
 No system files, live firewall, IPSet, APT or systemd operations.
 """
-import json,os,pathlib,pwd,shutil,socket,subprocess,tempfile,time,urllib.request
+import io, json,os,pathlib,pwd,shutil,socket,subprocess,tempfile,time,urllib.request
 from unittest.mock import patch
 from playwright.sync_api import sync_playwright
 import test_genietto_routing as t
@@ -40,6 +40,11 @@ elif args==['-n','/usr/bin/false','advisor','simulate']:
     p=json.load(sys.stdin)
     if p.get('chain')!='AUTO' or p.get('in')!='bond0' or p.get('out')!='' or p.get('sport')!=40000 or p.get('confirm') is not True:sys.exit(1)
     (root/'submitted-fixture.json').write_text(json.dumps(p)); print('{"ok":true}')
+elif args[:3]==['-n','/usr/bin/false','self-update'] and len(args)==7 and args[4:6]==['-','--stdin']:
+    data=sys.stdin.buffer.read(8388609)
+    if len(data)!=int(args[6]) or len(data)>8388608:sys.exit(1)
+    (root/'received-update.zip').write_bytes(data)
+    sys.exit(1) # The fixture never installs or executes the package.
 elif args==['-n','/usr/bin/false','version']:
     print('7.1.2')
 else:sys.exit(1)
@@ -80,23 +85,46 @@ else:sys.exit(1)
                         page.set_viewport_size(dict(width=width,height=height))
                         page.goto(url+'?p=apps',wait_until='domcontentloaded')
                         find=page.locator('#iptm-app-find')
+                        assert page.locator('#iptm-app-selection input[type=search]').count()==1
                         find.fill('Bitwarden')
                         row=page.locator('tr[data-app-key="vaultwarden"]')
                         assert row.is_visible() and '8001' in row.inner_text()
                         selected=row.locator('input.acb')
                         assert not selected.is_checked()
+                        selected.scroll_into_view_if_needed()
+                        page.screenshot(path=str(output/f'apps-first-{width}.png'))
                         selected.check()
                         find.fill('navidrome')
                         assert not row.is_visible() and selected.is_checked()
                         find.fill('8001')
                         assert row.is_visible() and selected.is_checked()
                         selected.uncheck()
+                        assert not selected.is_checked()
+                        page.get_by_role('button',name='Seleziona risultati visibili',exact=True).click()
+                        assert selected.is_checked()
+                        page.get_by_role('button',name='Deseleziona risultati visibili',exact=True).click()
+                        assert not selected.is_checked()
                         page.locator('.iptm-task-help summary').focus()
                         page.keyboard.press('Enter')
                         assert page.locator('.iptm-task-help[open] p').is_visible()
                         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
                         row.scroll_into_view_if_needed()
                         page.screenshot(path=str(output/f'apps-{width}.png'))
+                    page.goto(url+'?p=update',wait_until='domcontentloaded')
+                    assert page.locator('input[name=pkg]').count()==1
+                    assert not page.locator('input[name=sha]').count()
+                    import zipfile
+                    payload=io.BytesIO()
+                    with zipfile.ZipFile(payload,'w') as archive:
+                        archive.writestr('native-manifest.json',b'{}')
+                        archive.writestr('sample',bytes(range(256))*1900)
+                    page.locator('input[name=pkg]').set_input_files(dict(name='fixture.zip',mimeType='application/zip',buffer=payload.getvalue()))
+                    with page.expect_navigation():
+                        page.locator('form:has(input[name=pkg]) button[type=submit]').click()
+                    assert (data/'received-update.zip').read_bytes()==payload.getvalue()
+                    assert not list((data/'update').glob('package-*.zip'))
+                    assert rules.read_bytes()==before
+                    print('PASS: Bitwarden selection, phone and desktop, and byte-exact IPTM upload without checksum input')
                     browser.close()
             except Exception:
                 print(log.read_text(errors='replace')[-7000:]);raise

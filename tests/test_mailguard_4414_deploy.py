@@ -253,20 +253,25 @@ class Deployment(unittest.TestCase):
         admin.check_requests()
         self.assertFalse(installer.full_update.pending())
 
-    def test_file_update_checks_independent_release_inventory(self):
+    def test_zip_is_the_only_release_asset_needed(self):
         full = installer.full_update
         data = b'PK\x03\x04' + b'fixture' * 64000
-        expected = (admin.hash_bytes(data) + '  MailGuard_Rspamd_' + NEW + '_AGGIORNAMENTO_COMPLETO.zip\n').encode()
-        with patch.object(full, 'download', return_value=expected) as get:
-            self.assertEqual(full.official_archive(NEW, data), data)
-            get.assert_called_once_with(full.ORIGIN+'mailguard-v'+NEW+'/RELEASE_SHA256SUMS.txt', 16384)
+        name = 'MailGuard_Rspamd_' + NEW + '_AGGIORNAMENTO_COMPLETO.zip'
+        url = full.ORIGIN+'mailguard-v'+NEW+'/'+name
+        for upload in (None, data):
+            with patch.object(full, 'download', return_value=data) as get:
+                self.assertEqual(full.official_archive(NEW, upload), data)
+                get.assert_called_once_with(url, full.MAX_ARCHIVE)
+        with patch.object(full, 'download', return_value=data):
             with self.assertRaises(RuntimeError):
-                full.official_archive(NEW, data+b'extra')
-        pin = admin.INSTALL_DIR/('release-'+NEW+'.sha256')
-        m.save_private(pin, expected)
+                full.official_archive(NEW, data[:-1]+b'x')
+        offline = admin.INSTALL_DIR/name
+        m.save_private(offline, data)
         with patch.object(full, 'download', side_effect=AssertionError('unexpected network')):
             self.assertEqual(full.official_archive(NEW, data), data)
-            pin.chmod(0o644)
+            with self.assertRaises(RuntimeError):
+                full.official_archive(NEW, data+b'extra')
+            offline.chmod(0o644)
             with self.assertRaises(RuntimeError):
                 full.official_archive(NEW, data)
 
@@ -279,10 +284,10 @@ class Deployment(unittest.TestCase):
             self.worker_once()
             command.assert_called_once()
         job = full.read_job()
-        self.assertEqual(job['upload_sha256'],admin.hash_bytes(archive))
+        self.assertEqual(job['upload_bytes'],len(archive))
         self.assertEqual(full.upload_path().read_bytes(),archive)
         self.assertEqual(full.upload_path().stat().st_mode & 0o777, 0o600)
-        self.assertNotIn(job['upload_sha256'], (m.UPDATE/'full-status430.json').read_text())
+        self.assertNotIn('upload_bytes', (m.UPDATE/'full-status430.json').read_text())
         self.assertFalse(request.exists())
         full.upload_path().write_bytes(archive+b'changed')
         with patch.object(full,'download',side_effect=AssertionError('unexpected network')), patch.object(full,'extract_verified') as extract:

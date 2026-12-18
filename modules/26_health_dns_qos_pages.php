@@ -516,7 +516,7 @@ function iptm_page_update(): void {   // distribuzione nativa modulare
     $ro = ($_SESSION['role'] ?? 'viewer') === 'viewer'; [, $hv] = priv('version'); $hv = trim($hv) ?: '?';
     $bk = glob(DATA_DIR . '/iptables-manager.php.bak-*') ?: []; rsort($bk);
     echo '<div class=card><h2>Aggiornamento completo da web</h2><p>Versione installata: applicazione <code>' . h(APP_VERSION) . '</code> · build <code>' . h(APP_BUILD) . '</code> · helper <code>' . h($hv) . '</code>.</p>';
-    echo '<p class=mut>Carica lo ZIP di aggiornamento. Integrità e backup vengono verificati automaticamente. <b>Sicurezza:</b> usa solo pacchetti affidabili: il download HTTP non ne autentica la provenienza.</p>';
+    echo '<p class=mut>Scegli lo ZIP <strong>Native Update</strong> del progetto, senza estrarlo. IPTM prepara una copia di sicurezza prima di installarlo. Usa solo file provenienti da una fonte fidata.</p>';
     if ($ro) echo '<div class="msg err">Account in sola lettura.</div>';
     else echo '<form method=post action="?p=update" enctype="multipart/form-data" class="iptm-classic-form">' . fh('p=update') . '<input type=hidden name=action value=update_apply>'
         . '<label class=fl><span>ZIP installabile: Native Update (max 8 MiB; PHP: ' . h(ini_get('upload_max_filesize')) . ')</span><input type=file name=pkg accept=".zip" required></label>'
@@ -524,12 +524,11 @@ function iptm_page_update(): void {   // distribuzione nativa modulare
         . '<label><input type=checkbox name=force value=1> Forza reinstallazione della stessa versione <b>o downgrade</b> a una release precedente (verifica backup e regole attive)</label>'
         . '<p><button class=g type=submit >Installa pacchetto completo</button></p></form>';
     if (!$ro) echo '<details class=card><summary><b>Scarica aggiornamento via HTTP / HTTPS</b></summary>'
-        . '<p class=mut>SHA-256 esterno facoltativo. HTTP non autentica la provenienza: usare solo un server LAN fidato. HTTPS consigliato. Nessun downgrade da HTTPS a HTTP.</p>'
+        . '<p class=mut>Incolla il collegamento diretto allo ZIP. Preferisci HTTPS. Usa HTTP solo da un server fidato sulla tua rete locale.</p>'
         . '<form method=post action="?p=update" class="iptm-classic-form">' . fh('p=update')
         . '<input type=hidden name=action value=update_url_apply>'
         . '<label class=fl><span>URL HTTP o HTTPS dello ZIP (max 8 MiB)</span><input name=package_url type=url maxlength=1500 placeholder="http://server.lan/releases/IPTM.zip" required></label>'
-        . '<label class=fl><span>SHA-256 atteso (facoltativo)</span><input name=sha maxlength=64 pattern="[a-fA-F0-9]{64}" placeholder="64 caratteri esadecimali"></label>'
-        . '<label><input type=checkbox name=confirm_http_unverified value=1> Solo per HTTP senza SHA-256: confermo la provenienza fidata e accetto il rischio di alterazione durante il trasferimento.</label>'
+        . '<label><input type=checkbox name=confirm_http_unverified value=1> Se uso HTTP, confermo di conoscere la provenienza e accetto il rischio di modifiche durante il trasferimento.</label>'
         . '<label><input type=checkbox name=force value=1> Forza stessa versione o <b>downgrade</b> (richiede conferma esplicita)</label>'
         . '<p><button class=g type=submit >Scarica e installa</button></p></form></details>';
         // Local release rollback (keep last three on disk after prune).

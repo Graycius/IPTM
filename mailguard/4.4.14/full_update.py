@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Official full update. The web client can transport ZIP bytes but cannot
-authorize them. Check the exact release digest before opening an archive.
+authorize them. Use official HTTPS or a protected offline release before opening a ZIP.
 """
-import argparse, contextlib, hashlib, hmac, io, json, os, re, secrets, ssl, stat, subprocess, sys, tempfile, time, urllib.parse, urllib.request, zipfile
+import argparse, contextlib, hmac, io, json, os, re, secrets, ssl, stat, subprocess, sys, tempfile, time, urllib.parse, urllib.request, zipfile
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
@@ -23,9 +23,9 @@ def _load_job(p):
     except FileNotFoundError:return None
     need(st.st_size<=4096,'Journal aggiornamento completo non valido')
     d=json.loads(p.read_text())
-    need(isinstance(d,dict) and set(d)-{'upload_sha256'}=={'phase','version','source','token','time'} and d['phase'] in ('scheduled','downloading','installing','complete','failed') and re.fullmatch(r'[0-9a-f]{64}',d['token']),'Journal aggiornamento completo non valido')
-    if 'upload_sha256' in d:
-        need(p==job_path() and type(d['upload_sha256']) is str and re.fullmatch('[a-f0-9]{64}',d['upload_sha256']),'Impronta del file non valida')
+    need(isinstance(d,dict) and set(d)-{'upload_bytes'}=={'phase','version','source','token','time'} and d['phase'] in ('scheduled','downloading','installing','complete','failed') and re.fullmatch(r'[0-9a-f]{64}',d['token']),'Journal aggiornamento completo non valido')
+    if 'upload_bytes' in d:
+        need(p==job_path() and type(d['upload_bytes']) is int and 0<d['upload_bytes']<=MAX_ARCHIVE,'Dimensione del file non valida')
     need(type(d['time']) is int and d['time']>=0,'Data journal non valida')
     parse_version(d['source']);parse_version(d['version'])
     return d
@@ -106,7 +106,7 @@ def consume_upload(job):
     try:
         need(0<st.st_size<=MAX_ARCHIVE,'Dimensione archivio non valida')
         data=path.read_bytes()
-        need(len(data)==st.st_size and hmac.compare_digest(hashlib.sha256(data).hexdigest(),job['upload_sha256']),
+        need(len(data)==st.st_size==job['upload_bytes'],
              'Il file in coda è cambiato')
         return data
     finally:
@@ -116,29 +116,22 @@ def official_archive(version,upload=None):
     parse_version(version)
     base=ORIGIN+'mailguard-v'+version+'/'
     name='MailGuard_Rspamd_'+version+'_AGGIORNAMENTO_COMPLETO.zip'
-    # Optional offline inventory, provisioned by root independently of the
-    # upload. A malformed local inventory must never trigger a fallback.
-    inventory=admin.INSTALL_DIR/('release-'+version+'.sha256')
-    if upload is not None:
-        need(type(upload) is bytes and 0<len(upload)<=MAX_ARCHIVE,'Dimensione archivio non valida')
-        admin.private(admin.INSTALL_DIR,True)
-        try:st=admin.private(inventory)
-        except FileNotFoundError:st=None
-    else:st=None
-    if st is not None:
-        need(0<st.st_size<=16384,'Inventario locale non valido')
-        sums=inventory.read_bytes().decode('ascii')
+    if upload is None:
+        return download(base+name,MAX_ARCHIVE)
+    need(type(upload) is bytes and 0<len(upload)<=MAX_ARCHIVE,'Dimensione archivio non valida')
+    # A web process can queue bytes but cannot authorize Python execution as
+    # root. The release itself is the reference. No separate checksum service.
+    admin.private(admin.INSTALL_DIR,True)
+    local=admin.INSTALL_DIR/name
+    try:st=admin.private(local)
+    except FileNotFoundError:
+        release=download(base+name,MAX_ARCHIVE)
     else:
-        sums=download(base+'RELEASE_SHA256SUMS.txt',16384).decode('ascii')
-    wanted=[]
-    for line in sums.splitlines():
-        match=re.fullmatch(r'([a-f0-9]{64})  ([A-Za-z0-9_.-]{1,128})',line)
-        need(match is not None,'Inventario digest ufficiale non valido')
-        if match[2]==name:wanted.append(match[1])
-    need(len(wanted)==1,'Digest ufficiale mancante o duplicato')
-    raw=upload if upload is not None else download(base+name,MAX_ARCHIVE)
-    need(hmac.compare_digest(hashlib.sha256(raw).hexdigest(),wanted[0]),'Digest pacchetto ufficiale non corrispondente')
-    return raw
+        need(0<st.st_size<=MAX_ARCHIVE,'Dimensione copia offline non valida')
+        release=local.read_bytes()
+    need(upload==release,'Il file selezionato non è il pacchetto ufficiale di questa versione')
+    return upload
+
 def extract_verified(raw,version,work):
     # Only the native complete archive contract. Reject unknown future formats.
     suffix=version.replace('.','')
@@ -173,7 +166,7 @@ def schedule(version,*,upload=None):
         need(type(upload) is bytes and 0<len(upload)<=MAX_ARCHIVE and upload.startswith(b'PK\x03\x04'),'Archivio non valido')
         clear_upload()
         admin.atomic_private(upload_path(),upload)
-        d['upload_sha256']=hashlib.sha256(upload).hexdigest()
+        d['upload_bytes']=len(upload)
     d=save(d,'scheduled','File in coda per la verifica.' if upload is not None else 'Aggiornamento ufficiale in coda.')
     try:
         # A separate unit is needed: the installer refuses to replace an active root
@@ -191,7 +184,7 @@ def cancel():
     admin.check_journal()
     version=admin.current_payload()[0]
     need(m.wait_health(version),'Runtime non sano: recupero manuale necessario')
-    if 'upload_sha256' in d:clear_upload()
+    if 'upload_bytes' in d:clear_upload()
     save(d,'failed','Richiesta interrotta annullata da root. Nessuna ripetizione automatica.')
 
 def apply():
@@ -207,8 +200,8 @@ def apply():
             admin.check_journal()
             admin.check_requests()
             need(not m.conflict() and not (m.UPDATE/'maintenance').exists() and not (m.STATE/'maintenance-v317').exists(),'Manutenzione concorrente')
-            local='upload_sha256' in d
-            d=save(d,'downloading','Verifico il file con l’impronta ufficiale.' if local else 'Scarico e verifico il pacchetto ufficiale.')
+            local='upload_bytes' in d
+            d=save(d,'downloading','Controllo il pacchetto scelto.' if local else 'Scarico e verifico il pacchetto ufficiale.')
             raw=official_archive(d['version'],consume_upload(d)) if local else official_archive(d['version'])
             hold=tempfile.TemporaryDirectory(prefix='apply430-',dir=admin.INSTALL_DIR)
             target=Path(hold.name)
@@ -228,9 +221,9 @@ def apply():
             # No exception details or credentials in web status; transaction
             # recovery is handled by the installer and its persistent journal.
             msg='Aggiornamento interrotto. Verifica lo stato da console prima di riprovare.'
-            if 'upload_sha256' in d:
+            if 'upload_bytes' in d:
                 if d['phase']=='downloading':
-                    msg='File non verificato. Controlla la versione, lo ZIP completo e la disponibilità delle impronte ufficiali.'
+                    msg='Controlla lo ZIP completo e la versione. Serve accesso a GitHub o una copia locale predisposta da root.'
                 with contextlib.suppress(OSError,RuntimeError):clear_upload()
             save(d,'failed',msg)
         raise
