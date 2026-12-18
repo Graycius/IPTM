@@ -1,16 +1,16 @@
 # MailGuard — protezione IMAP centralizzata
 
-**Versione corrente: 4.4.11**, con Genietto Core 1.1.0. [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.11) · [Guida integrata IPTM/MailGuard](../README.md#mailguard) · [Changelog della versione](4.4.11/README.md).
+**MailGuard 4.4.14** · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.14) · [Guida integrata IPTM e MailGuard](../docs/INSTALLATION.md)
 
 ![Dashboard MailGuard reale in CI](../docs/images/screenshots/mailguard-dashboard-desktop.png)
 
 ## Installazione e aggiornamento
 
-Sono disponibili due pacchetti distinti: [setup autonomo per host pulito Debian 13 / DietPi amd64](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.11-setup1), verificato in container systemd reale ([guida passo passo](setup-4.4.11/README.md) · [installazione da zero nel manuale principale](../README.md#installazione-e-prerequisiti)), e aggiornamento cumulativo per base ufficiale 4.0.1–4.4.10 già funzionante. Il setup installa direttamente la 4.4.11, senza versioni intermedie. Il setup rifiuta installazioni MailGuard/Rspamd esistenti. Non usare il pacchetto di aggiornamento su host vuoto. 
+Usa il [setup](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.14/MailGuard_Rspamd_4.4.14_SETUP_COMPLETO.zip) per un host pulito Debian 13 o DietPi amd64. Per aggiornare una versione esistente scegli lo [ZIP completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.14/MailGuard_Rspamd_4.4.14_AGGIORNAMENTO_COMPLETO.zip).
 
 ### Prima installazione
 
-[Scarica il setup autonomo 4.4.11](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.11-setup1/MailGuard_Rspamd_4.4.11_SETUP_COMPLETO.zip) · [Guida congiunta](../docs/INSTALLATION.md). Su Debian 13/DietPi Trixie amd64, scaricare ed estrarre in una directory nuova, verificare e installare con IP e ACL reali:
+[Scarica il setup autonomo 4.4.14](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.14/MailGuard_Rspamd_4.4.14_SETUP_COMPLETO.zip) ed estrailo in una nuova cartella. Adatta indirizzo e rete di accesso nella riga di installazione.
 
 ~~~bash
 bash INSTALLA.sh --verify-only
@@ -23,18 +23,9 @@ Aprire `http://192.168.1.1:8443`. Aggiungere le caselle con il wizard; iniziare 
 
 ### Aggiornamento di una installazione esistente
 
-1. Mettere in pausa la coda manuale e attendere la fine delle operazioni in corso.
-2. Salvare un backup verificabile, incluse configurazioni e database.
-3. In WebUI aprire **Impostazioni e strumenti → Aggiornamenti → Scarica e installa versione ufficiale**, digitare 4.4.11 e confermare. In alternativa, da root:
+In **Operazioni** sospendi la coda e attendi la fine delle attività. Conserva un backup di configurazioni e database. Per passare da 4.4.12 scarica lo [ZIP di aggiornamento completo 4.4.14](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.14/MailGuard_Rspamd_4.4.14_AGGIORNAMENTO_COMPLETO.zip), estrailo in una nuova directory privata ed esegui `sudo bash INSTALLA.sh --apply` dalla directory estratta. Verifica la versione e riprendi la coda se era attiva.
 
-~~~bash
-curl -fLsS --retry 3 --proto '=https' --proto-redir '=https' https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.11/AGGIORNA_4.4.11.sh -o /root/AGGIORNA_4.4.11.sh && bash /root/AGGIORNA_4.4.11.sh
-~~~
-
-4. Verificare versione e servizio; riprendere la coda se era attiva. Non aggirare i controlli se il setup rileva intenti incompatibili.
-5. Se la base non è compatibile consultare la documentazione della specifica release; non sovrascrivere l'installazione.
-
-[ZIP completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.11/MailGuard_Rspamd_4.4.11_AGGIORNAMENTO_COMPLETO.zip) · [Runtime](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.11/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip) · [Sorgenti](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.11/MailGuard_Rspamd_4.4.11_SOURCE.zip) · [Checksum](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.11/RELEASE_SHA256SUMS.txt).
+Da 4.4.14, per le versioni successive, apri **Aggiornamenti → Aggiorna da file**. Seleziona lo ZIP ufficiale `AGGIORNAMENTO_COMPLETO` con il nome originale, fino a 8 MiB. Conferma e usa **Aggiorna stato**. Il server confronta il pacchetto con la copia ufficiale. [Uso senza Internet](https://github.com/Graycius/IPTM/blob/main/mailguard/4.4.14/README.md#aggiornamento-da-file).
 
 ## Uso quotidiano
 
@@ -78,6 +69,6 @@ In **Operazioni → Esiti delle operazioni**, scegliere uno stato (Completato, A
 
 ## Sviluppo e limiti
 
-[Sorgenti](4.4.11/src/mailguard_modules316/) · [Test](https://github.com/Graycius/IPTM/actions/runs/49789197910) · [Report accessibilità](4.4.11/ACCESSIBILITY_4411.json). I test di integrazione locale, SQLite, IMAP/TLS, rollback e browser sono superati; il collaudo con provider e DietPi reali resta necessario. Le schermate sono reali con dati di prova. Non pubblicare il pannello HTTP su WAN.
+[Sorgenti](4.4.14/src/mailguard_modules316/) · [Test](https://github.com/Graycius/IPTM/actions/runs/50282053870) · [Report accessibilità 4.4.11](4.4.11/ACCESSIBILITY_4411.json). I test di integrazione locale, SQLite, IMAP/TLS, rollback e browser sono superati; il collaudo con provider e DietPi reali resta necessario. Le schermate sono reali con dati di prova. Non pubblicare il pannello HTTP su WAN.
 
 [Documentazione storica completa](https://github.com/Graycius/IPTM/blob/a3087f0a9b31cd1e1873d0540b422e497e2d0c43/mailguard/README.md).

@@ -1,6 +1,6 @@
-# MailGuard 4.4.14 · candidato per il collaudo
+# MailGuard 4.4.14
 
-Usare su una macchina di prova isolata. La versione stabile è ancora in attesa di collaudo.
+Per aggiornare una versione compatibile estrai lo ZIP completo in una directory privata vuota. Conserva un backup, sospendi la coda e attendi la fine delle operazioni. Esegui `sudo bash INSTALLA.sh --apply` dalla directory estratta. Controlla la versione e riprendi la coda se era attiva.
 
 Il worker può prendere il lock esclusivo su un file condiviso preesistente
 in sola lettura. Il file deve essere regolare, privato e di root. Se è
