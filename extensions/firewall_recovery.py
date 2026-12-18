@@ -456,8 +456,9 @@ def persist_boot_sets(cache=None, registry=None, paths=None, *, candidate=None, 
             raw,family=candidate
             for name in required_sets(raw,family):
                 if MANAGED_SET.fullmatch(name): refs.setdefault(name,set()).add(family)
-            # Stale registry entries unrelated to either policy are not a
-            # reason to block a trial. All referenced sets remain mandatory.
+        # Ignore absent registry-only entries during both trial and boot persistence.
+        # All policy references and transitive dependencies remain mandatory.
+        if names:
             names &= inventory()
         wanted=names | refs.keys()
         if not wanted: return 0
