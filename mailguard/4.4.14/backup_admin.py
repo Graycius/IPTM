@@ -506,7 +506,7 @@ def publish_index(status='Inventario aggiornato.'):
         print('AVVISO: inventario web non aggiornato:',type(exc).__name__,flush=True)
 def worker_journal(name, *, create=False):
     """Fixed root-only state, separate from the executable directory and the application queue."""
-    need(name in ('request420.json','full-job430.json'),'Journal non previsto')
+    need(name in ('request420.json','full-job430.json','upload-v1.zip'),'Journal non previsto')
     st=m.UPDATE.lstat()
     need(stat.S_ISDIR(st.st_mode) and st.st_uid==0 and not st.st_mode&0o022,'Directory update non protetta')
     directory=m.UPDATE/'worker-private-v1'
@@ -536,8 +536,21 @@ def check_requests():
         need(isinstance(data,dict) and data.get('phase') in ('complete','failed'),
              'Richiesta precedente interrotta: verifica da SSH; nessuna ripetizione automatica')
 
+def decode_request(raw,record):
+    # The binary envelope shares the queue's one atomic rename. JSON cannot
+    # supply a local file, file name, command, digest or trust policy.
+    if record and raw.startswith(b'MG-ZIP-1 '):
+        header,sep,payload=raw.partition(b'\n')
+        if not (sep and re.fullmatch(rb'MG-ZIP-1 [0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}',header)
+                and payload.startswith(b'PK\x03\x04') and len(payload)<=8*1024**2):
+            raise ValueError('Pacchetto non valido')
+        return {'action':'file4414','version':header[9:].decode('ascii'),'archive':payload}
+    if len(raw)>1024:raise ValueError('Richiesta troppo grande')
+    return json.loads(raw)
+
 def take_request(name='update-request.json',record=True):
     need((name,record) in (('update-request.json',True),('advisor-request-v441.json',False)),'Richiesta non autorizzata')
+    limit=8*1024**2+32 if record else 1024
     # The unprivileged application can submit only fixed operation IDs. Pin directory
     # and descriptor, reject symlinks/hardlinks, bound before reading; consume once.
     uid=pwd.getpwnam('iptm-mailguard').pw_uid
@@ -554,20 +567,20 @@ def take_request(name='update-request.json',record=True):
             except FileNotFoundError:return
             if (current.st_dev,current.st_ino)==(expected.st_dev,expected.st_ino) and not stat.S_ISDIR(current.st_mode):
                 os.unlink(name,dir_fd=fd);os.fsync(fd)
-        if not (stat.S_ISREG(initial.st_mode) and initial.st_uid==uid and initial.st_nlink==1 and not initial.st_mode&0o077 and 1<=initial.st_size<=1024):
+        if not (stat.S_ISREG(initial.st_mode) and initial.st_uid==uid and initial.st_nlink==1 and not initial.st_mode&0o077 and 1<=initial.st_size<=limit):
             discard(initial)
             raise RuntimeError('Richiesta non valida')
         try:rf=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=fd)
         except FileNotFoundError:return None
         try:
             st=os.fstat(rf)
-            need((st.st_dev,st.st_ino)==(initial.st_dev,initial.st_ino) and stat.S_ISREG(st.st_mode) and st.st_uid==uid and st.st_nlink==1 and not st.st_mode&0o077 and 1<=st.st_size<=1024,'Richiesta modificata')
-            with os.fdopen(rf,'rb',closefd=False) as f:raw=f.read(1025)
+            need((st.st_dev,st.st_ino)==(initial.st_dev,initial.st_ino) and stat.S_ISREG(st.st_mode) and st.st_uid==uid and st.st_nlink==1 and not st.st_mode&0o077 and 1<=st.st_size<=limit,'Richiesta modificata')
+            with os.fdopen(rf,'rb',closefd=False) as f:raw=f.read(st.st_size+1)
             after=os.fstat(rf)
             pathst=os.stat(name,dir_fd=fd,follow_symlinks=False)
             need(len(raw)==st.st_size and (after.st_mtime_ns,after.st_ctime_ns)==(st.st_mtime_ns,st.st_ctime_ns) and (pathst.st_dev,pathst.st_ino)==(st.st_dev,st.st_ino),'Richiesta modificata')
-            try:data=json.loads(raw)
-            except (ValueError,UnicodeError):
+            try:data=decode_request(raw,record)
+            except (ValueError,UnicodeError,RecursionError):
                 discard(st)
                 raise RuntimeError('Richiesta non valida') from None
             if record and not isinstance(data,dict):
@@ -581,7 +594,10 @@ def take_request(name='update-request.json',record=True):
 def dispatch(req):
     need(isinstance(req,dict),'Richiesta non valida')
     action=req.get('action')
-    if action=='official430' and set(req)=={'action','version'}:
+    if action=='file4414' and set(req)=={'action','version','archive'} and type(req['archive']) is bytes:
+        import full_update
+        full_update.schedule(req['version'],upload=req['archive'])
+    elif action=='official430' and set(req)=={'action','version'}:
         import full_update
         full_update.schedule(req['version'])
     elif action=='rollback410' and set(req)=={'action','copy'}:

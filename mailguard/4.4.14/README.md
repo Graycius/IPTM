@@ -19,3 +19,22 @@ locale e rollback vengono rifiutate e registrate. Usare la console
 amministrativa per quelle operazioni. Il pacchetto conserva le protezioni
 systemd esistenti. Il codice in uso deve già poter avviare l'aggiornamento
 per installare questa versione via web.
+
+## Aggiornamento da file
+
+Dopo aver installato questa versione su un sistema di prova, aprire
+Aggiornamenti e scegliere il pacchetto ufficiale di una versione successiva
+denominato `MailGuard_Rspamd_X.Y.Z_AGGIORNAMENTO_COMPLETO.zip` (massimo 8 MiB).
+Conservare il nome originale. Controllare il backup e mettere in pausa la
+coda prima della conferma. La conferma mette in coda i dati. Per conoscere
+l’esito usare Aggiorna stato e verificare la versione installata.
+
+L’installatore confronta i byte con il digest di RELEASE_SHA256SUMS.txt
+della release ufficiale prima di aprire lo ZIP. Per un server isolato un
+amministratore può predisporre preventivamente una copia verificata di
+quell’inventario, ottenuta da una fonte indipendente e attendibile, in
+`/usr/local/lib/iptm-mailguard-backup/release-X.Y.Z.sha256`. Il file deve
+appartenere a root e avere modo 0600. Un inventario locale presente e
+invalido blocca l’operazione. Le impronte inviate dal browser non autorizzano
+installazioni. Lo ZIP aggregato di collaudo, il setup e il pacchetto
+UPDATE_SSH non sono accettati nel selettore.

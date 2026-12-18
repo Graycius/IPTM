@@ -14,7 +14,7 @@
     const [selector,value,scope]=bulkActions[button.dataset.iptmBulk];
     const root=scope==='page'?document.getElementById('iptm-page-body'):button.closest(scope==='card'?'.card':'form');
     if(!root)return;
-    for(const box of root.querySelectorAll(selector))if(!box.disabled)box.checked=value;
+    for(const box of root.querySelectorAll(selector))if(!box.disabled && !(box.classList.contains('acb') && box.closest('tr[hidden]')))box.checked=value;
     button.dispatchEvent(new Event('iptm:selection-change',{bubbles:true}));
   });
   document.addEventListener('submit',event=>{
@@ -470,4 +470,39 @@ document.addEventListener('submit', function (event) {
       value.value=result;
     });
   }
+})();
+
+// Keep nonmatching selections in the form. Bulk buttons act only on visible rows.
+(function(){
+ const form=document.getElementById('iptm-app-selection');
+ if(!form)return;
+ const input=form.querySelector('#iptm-app-find'), status=form.querySelector('#iptm-app-results');
+ if(!input||!status)return;
+ const fold=s=>s.toLocaleLowerCase('it').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+ const rows=[...form.querySelectorAll('tr[data-app-key]')].map(tr=>({
+   tr,box:tr.querySelector('.acb'),text:fold(tr.dataset.appKey+' '+[...tr.cells].slice(0,3).map(c=>c.textContent).join(' '))
+ }));
+ const catalog=form.querySelector('details.card');
+ let wasOpen=null;
+ function filter(){
+   const terms=fold(input.value).split(/\s+/).filter(Boolean);
+   let count=0,selected=0,outside=0,catalogHits=0;
+   for(const {tr,text,box} of rows){
+     tr.hidden=!terms.every(term=>text.includes(term));
+     if(!tr.hidden){count++;if(catalog?.contains(tr))catalogHits++;}
+     if(box.checked){selected++;if(tr.hidden)outside++;}
+   }
+   if(catalog){
+     if(terms.length){if(wasOpen===null)wasOpen=catalog.open;catalog.open=!!catalogHits;}
+     else if(wasOpen!==null){catalog.open=wasOpen;wasOpen=null;}
+   }
+   status.textContent=(count?count+' risultati':'Nessun risultato. Prova il nome o il numero di porta.')+' · '+selected+' selezionati'+(outside?' ('+outside+' fuori dal filtro)':'');
+   for(const btn of form.querySelectorAll('[data-iptm-bulk]'))btn.disabled=!!terms.length;
+ }
+ form.querySelector('.iptm-app-filter').hidden=false;
+ input.addEventListener('keydown',e=>{if(e.key==='Enter')e.preventDefault();});
+ input.addEventListener('input',filter);
+ form.addEventListener('change',filter);
+ form.addEventListener('iptm:selection-change',filter);
+ filter();
 })();

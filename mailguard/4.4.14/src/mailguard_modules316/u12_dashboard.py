@@ -21,13 +21,62 @@ def bind(_mg_context316):
 
     _mg_context316.CSS += "[hidden]{display:none!important}.toolbar>a:not(.btn){display:inline-flex;align-items:center;min-height:32px;padding:4px 6px}.bulk-toolbar{position:sticky;top:0;z-index:5;background:#fff;border:1px solid #c5d6e0;border-radius:10px;padding:8px 10px;margin:6px 0 12px;box-shadow:0 3px 8px #14263d12}.bulk-toolbar label{display:inline-flex;align-items:center;gap:6px;margin:4px 10px 4px 0;font-size:13px}.bulk-selection,.bulk-buttons{display:flex;align-items:center;flex-wrap:wrap;gap:6px}.bulk-selection span{font-size:13px;font-weight:650}.bulk-buttons button,.bulk-toolbar button{font-size:13px;margin:2px 0;padding:7px 10px;min-height:32px}.bulk-toolbar p{margin:4px 0}.bulk-toolbar summary{cursor:pointer;color:#075d75;font-weight:650;font-size:13px}.bulk-toolbar button:disabled{background:#e5ebf0;color:#46596b;cursor:not-allowed;opacity:1}.bulk-toolbar .bulk-danger:not(:disabled){background:#9e2838}.bulk-selected td{background:#e4f2f5!important}.bulk-fixed{position:sticky;top:0;z-index:5}.bulk-fixed .bulk-toolbar{position:static}.bulk-toolbar input[type=checkbox]{width:22px;height:22px}.bulk-toolbar [data-count]{color:#28445d}@media(max-width:600px){.bulk-toolbar,.bulk-fixed{position:sticky;top:0;max-height:45vh;overflow:auto}.bulk-fixed .bulk-toolbar{position:static;max-height:none;overflow:visible}.bulk-buttons button{flex:1 1 auto;min-width:0}.bulk-toolbar{padding:7px}.bulk-toolbar label{margin:3px 0}}"
 
+    _mg_context316.CSS += """
+    .nav nav{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+    .nav nav a,.nav-more summary{display:flex;align-items:center;min-height:44px}
+    .nav-more[open]{flex:1 0 100%}
+    .nav-more .nav-extra{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:16px;padding:12px 0}
+    .nav-extra .nav-group{display:flex;flex-direction:column;align-items:stretch;min-width:0}
+    .nav-extra strong{padding:6px 12px;color:#b9e5e3;font-size:.95rem}
+    .nav .nav-extra a{color:#f4fafc;padding:6px 12px;line-height:1.35}
+    .nav a[aria-current=page]{background:#e2f5f2;color:#123445}
+    .nav a:hover,.nav summary:hover{background:#234e69;color:white}
+    .nav .nav-more{padding:0;border:0;background:transparent}
+    .nav summary:after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 3px 4px 11px}
+    .nav details[open] summary:after{transform:rotate(225deg);margin-bottom:-2px}
+    .mg-help,.mg-history,.mg-online{color:#163b50;background:#fff;border:1px solid #ccdce5;border-radius:10px;margin:12px 0 18px;padding:0 18px}
+    :is(.mg-help,.mg-history,.mg-online)>summary{font-weight:650;cursor:pointer;padding:13px 0;color:#125e60}
+    .mg-help{background:#f6fafb}.mg-help p,.mg-update p,.console-heading p{max-width:74ch}
+    .mg-help p{margin:0 0 16px}.mg-help a,.mg-update a{text-decoration:underline;text-underline-offset:3px;color:#075d60}
+    .mg-update form{display:grid;justify-items:start;gap:12px;padding:14px 0;min-width:0}
+    .mg-update form>*{margin:0;max-width:100%;min-width:0}
+    #mg-file-update{border-top:1px solid #d5e0e6;margin-top:18px;padding-top:20px}
+    #mg-zip{width:100%;min-height:54px;padding:10px;border:1px dashed #598093;background:#f3f8fa;color:#163748}
+    #mg-zip::file-selector-button{border:1px solid #9ab4c3;border-radius:6px;background:white;color:#0f455d;font:inherit;padding:8px 14px;cursor:pointer;margin-right:12px}
+    .mg-update .mg-confirm{display:flex;gap:9px;align-items:baseline;font-weight:500;max-width:72ch}
+    .mg-confirm input[type=checkbox]{flex:0 0 auto;width:18px;height:18px;accent-color:#096d68}
+    #mg-file-note{color:#355669}#mg-file-note[data-error]{color:#972d20}
+    main :is(input,textarea,select,form,section,article,.toolbar,.section-head){min-width:0;max-width:100%}
+    main :is(h1,h2,h3){text-wrap:balance;line-height:1.25}main :is(h2,h3,section,article){scroll-margin-top:14px}
+    main :is(td,th,code,button,label){overflow-wrap:anywhere}
+    main .mg-table-frame,.mg-history table{overflow-x:auto;max-width:100%;display:block}
+    .mg-table-frame:focus-visible,main :focus-visible{outline:3px solid #8a4c00;outline-offset:3px}
+    .nav :focus-visible{outline:3px solid #ffcc77;outline-offset:1px}
+    main :is(button,.btn){white-space:normal;min-height:42px}
+    .console-heading h1{font-size:clamp(1.55rem,3vw,2.1rem)}
+    @media(max-width:720px){
+      .nav nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}
+      .nav nav a,.nav .nav-more summary{white-space:normal;overflow-wrap:anywhere;font-size:14px;line-height:1.28;padding:8px}
+      .nav-more{grid-column:1/-1}.nav-more .nav-extra{grid-template-columns:1fr 1fr;gap:6px}
+      .nav-extra strong{padding:5px 8px;overflow-wrap:anywhere}
+      .mg-update form button{width:100%}.mg-update input[type=file]{font-size:14px}
+      main .mg-history{padding:0 12px}.mg-help{padding:0 14px}
+      main :is(input:not([type=checkbox],[type=radio],[type=file]),textarea,select){font-size:16px}
+    }
+    """
     def console_nav(current='/'):
-        primary = (('/', 'Panoramica'), ('/#accounts', 'Caselle'), ('/training', 'Spam e addestramento'), ('/quarantine', 'Quarantena'), ('/operations', 'Operazioni'))
-        advanced = (('/professional', 'Centro protezione'), ('/activity', 'Attività'), ('/diagnostics', 'Diagnostica'), ('/advisor', 'Analisi intelligente'), ('/policies', 'Politiche'), ('/antivirus', 'Antivirus'), ('/threats', 'Minacce'), ('/reports', 'Report'), ('/maintenance', 'Manutenzione'), ('/notifications', 'Notifiche'), ('/analyzer', 'Analizzatore EML'), ('/optimization', 'Filtri'), ('/updates', 'Aggiornamenti'), ('/wizard', 'Nuova casella'), ('/oauth', 'OAuth2'), ('/security', 'Sicurezza'))
-
+        primary = (('/', 'Panoramica'), ('/#accounts', 'Caselle'), ('/training', 'Spam e addestramento'), ('/quarantine', 'Quarantena'), ('/operations', 'Operazioni'), ('/updates','Aggiornamenti'))
+        groups = (
+            ('Caselle e accesso', (('/wizard', 'Nuova casella'),('/oauth', 'Accesso OAuth2'),('/security', 'Sicurezza accesso'),('/notifications','Notifiche'))),
+            ('Filtri e protezione', (('/professional','Centro protezione'),('/policies','Regole per casella'),('/optimization','Filtri antispam'),('/antivirus','Antivirus'),('/threats','Minacce'))),
+            ('Controlli e assistenza', (('/advisor','Analisi intelligente'),('/diagnostics','Diagnostica'),('/maintenance','Manutenzione'),('/analyzer','Analizza email (.eml)'))),
+            ('Riepiloghi', (('/activity','Attività'),('/reports','Report'))))
         def links(items):
-            return ''.join(('<a href="' + url + '"' + (' aria-current="page"' if url == current else '') + '>' + label + '</a>' for url, label in items))
-        nav = links(primary) + '<details class="nav-more"' + (' open' if any((current == url for url, _ in advanced)) else '') + '><summary>Impostazioni e strumenti</summary><div class="nav-extra">' + links(advanced) + '</div></details>'
+            return ''.join('<a href="'+url+'"'+(' aria-current="page"' if url==current else '')+'>'+label+'</a>' for url,label in items)
+        active=next((label for group,items in groups for url,label in items if current==url),'')
+        toggle='Impostazioni e strumenti'+(' · '+active if active else '')
+        more=''.join('<div class="nav-group"><strong>'+group+'</strong>'+links(items)+'</div>' for group,items in groups)
+        nav=links(primary)+'<details class="nav-more"><summary>'+toggle+'</summary><div class="nav-extra">'+more+'</div></details>'
         return '<a class="skip" href="#main">Salta al contenuto</a><header><div class="nav"><div class="nav-top"><div class="brand"><span class="mark" aria-hidden="true">✓</span><div><a href="/">MailGuard</a><small>Protezione posta · ' + _mg_context316.e(_mg_context316.VERSION) + '</small></div></div><form method="post" action="/logout">' + _mg_context316.csrf() + '<button>Esci</button></form></div><nav aria-label="Navigazione principale">' + nav + '</nav></div></header>'
     _mg_context316.console_nav = console_nav
 
@@ -118,7 +167,9 @@ def bind(_mg_context316):
             moves = {r['account']: r for r in c.execute('SELECT * FROM move_statistics')}
             attention = _mg_context316.dashboard_attention(c)
             events = c.execute("SELECT events.*,COALESCE(accounts.label,'Account rimosso') AS label FROM events LEFT JOIN accounts ON accounts.id=events.account ORDER BY events.id DESC LIMIT 15").fetchall()
-        out = ['<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Panoramica · MailGuard</title><style>' + _mg_context316.CSS + '</style></head><body>' + _mg_context316.console_nav('/') + '<main id="main" tabindex="-1"><div class="hero"><div><span class="eyebrow">PROTEZIONE DELLA POSTA</span><h1>Panoramica sicurezza</h1><p>Controlla lo stato delle caselle, le email sospette e gli spostamenti effettivamente confermati dal provider.</p></div><div class="toolbar"><a class="btn" href="/wizard">Aggiungi casella</a><a class="btn secondary" href="/">Aggiorna</a></div></div>']
+        out = ['<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Panoramica · MailGuard</title><style>' + _mg_context316.CSS + '</style></head><body>' + _mg_context316.console_nav('/') + '<main id="main" tabindex="-1"><div class="hero"><div><h1>Panoramica sicurezza</h1><p>Controlla le caselle. In simulazione puoi esaminare le decisioni del filtro prima di attivare gli spostamenti.</p></div><div class="toolbar"><a class="btn" href="/wizard">Aggiungi casella</a><a class="btn secondary" href="/">Aggiorna</a></div></div>']
+        if not accounts:
+            out.append('<section><h2>Inizia con una casella</h2><p>Collega una casella di prova, scegli le cartelle e controlla i risultati in simulazione prima di attivare il filtro.</p><a href="/wizard">Configura la prima casella</a></section>')
         out.append('<div class="metrics">' + ''.join((f'<div class="metric"><span>{label}</span><strong>{value}</strong></div>' for label, value in [('Caselle', len(accounts)), ('Filtro attivo', sum((a['active'] and a['enabled'] for a in accounts))), ('In simulazione', sum((a['enabled'] and (not a['active']) for a in accounts))), ('Analisi complete*', sum(((progress[a['id']].get('INBOX') or {'checked': 0})['checked'] + sum((f['checked'] for f in folder_counts[a['id']])) for a in accounts))), ('Sospetti*', sum(((progress[a['id']].get('INBOX') or {'suspect': 0})['suspect'] + sum((f['suspect'] for f in folder_counts[a['id']])) for a in accounts)))])) + '</div><p class="muted tiny">* Conteggi delle scansioni correnti per cartella; la stessa email Gmail può appartenere a più etichette. INBOX: contatori persistenti a partire dalla 2.3.1 o dall’ultima nuova scansione.</p>')
         if message:
             out.append('<p role="alert" class="warning">' + _mg_context316.e(message) + '</p>')

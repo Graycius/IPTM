@@ -50,7 +50,7 @@ def bind(_mg_context316):
     _mg_context316.full_status430=full_status430
 
     def update_page(message=''):
-        body='<section><h2>Versione installata · '+_mg_context316.e(_mg_context316.VERSION)+'</h2><p>Un solo inventario: ultime tre copie riconosciute. I backup ordinari dei dati sono separati. Il rollback non modifica il database corrente o la posta remota.</p>'
+        body='<details class="mg-history"><summary>Copie precedenti e ripristino</summary><p>Puoi tornare a una delle ultime tre versioni disponibili. Il ripristino del programma conserva i dati attuali e non annulla le operazioni sulle caselle. Il backup dei dati è separato.</p>'
         try:
             index=_mg_context316.UPDATE_ROOT/'backup-index-v410.json'
             st=index.lstat()
@@ -75,57 +75,91 @@ def bind(_mg_context316):
                 body+='<form method="post" action="/updates">'+_mg_context316.csrf()+'<label><input type="checkbox" name="confirm" value="1" required> Confermo il pacchetto ufficiale predisposto da root</label><button name="action" value="install410">Installa aggiornamento predisposto</button></form>'
         except (OSError,ValueError,TypeError,KeyError,OverflowError):
             body+='<p class="warning">Inventario non disponibile. Da SSH esegui mailguard-backup lista per verificare il servizio.</p>'
-        if (_mg_context316.STATE/'update-request.json').exists() or _mg_context316.maintenance():
-            body+='<p role="status">Operazione in attesa o in corso. Ricarica la pagina dopo il completamento.</p>'
-        body+='</section><section><h2>Aggiornamento completo ufficiale</h2><p>Indica la versione pubblicata nella <a href="https://github.com/Graycius/IPTM/releases">pagina delle release GitHub</a>. Il server scarica soltanto dal repository ufficiale tramite HTTPS, verifica il digest e applica il pacchetto completo. Nessun URL, ZIP arbitrario o SHA da inserire.</p>'
+        history=body+'</details>'
+        body='<section class="mg-update"><div class="section-head"><h2>Versione installata · '+_mg_context316.e(_mg_context316.VERSION)+'</h2><a href="/updates">Aggiorna stato</a></div>'
         try:
             full=full_status430()
-            if full:body+='<p role="status">'+_mg_context316.e(str(full.get('version',''))[:20])+' · '+_mg_context316.e(str(full.get('message',''))[:300])+'</p>'
-            busy=full.get('phase') in ('scheduled','downloading','installing') or _mg_context316.maintenance() or (_mg_context316.STATE/'update-request.json').exists()
-            if not busy:
-                body+='<form method="post" action="/updates">'+_mg_context316.csrf()+'<label>Versione da installare<input name="version" placeholder="4.4.12" maxlength="11" pattern="[0-9]+[.][0-9]+[.][0-9]+" required></label><label><input type="checkbox" name="confirm" value="1" required> Confermo download e installazione dal repository ufficiale; la coda manuale è in pausa.</label><button name="action" value="official430">Verifica e installa</button></form>'
-            else:body+='<p role="status">Aggiornamento in corso; ricarica questa pagina.</p>'
+            waiting=(_mg_context316.STATE/'update-request.json').exists()
+            busy=waiting or full.get('phase') in ('scheduled','downloading','installing') or _mg_context316.maintenance()
+            if waiting:
+                body+='<p role="status">Richiesta in coda. Attendi il prossimo controllo automatico.</p>'
+            elif full:
+                body+='<p role="status"><strong>'+_mg_context316.e(str(full.get('version',''))[:20])+'</strong> · '+_mg_context316.e(str(full.get('message',''))[:300])+'</p>'
+            if busy:
+                body+='<p>Operazione in corso. Controlla lo stato prima di inviare altre richieste.</p>'
+            else:
+                body+='<p>Prima di iniziare verifica il backup e metti in pausa la coda in <a href="/operations">Operazioni</a>. Durante il riavvio MailGuard sarà brevemente irraggiungibile.</p>'
+                body+=('<form id="mg-file-update" method="post" enctype="multipart/form-data" action="/updates">'+_mg_context316.csrf()+
+                       '<h2>Aggiorna da file</h2><p id="mg-file-hint">Scegli lo ZIP <strong>AGGIORNAMENTO_COMPLETO</strong> di una versione più recente. Mantieni il nome originale e lascialo compresso. Dimensione massima 8 MiB.</p>'
+                       '<input type="hidden" name="action" value="file4414"><label for="mg-zip">Pacchetto MailGuard (.zip)</label>'
+                       '<input id="mg-zip" name="package" type="file" accept=".zip,application/zip" required aria-describedby="mg-file-hint mg-file-note" data-installed="'+_mg_context316.e(_mg_context316.VERSION)+'">'
+                       '<p id="mg-file-note" role="status">MailGuard controllerà il file con l’impronta ufficiale prima di installarlo. Serve una connessione a GitHub oppure un elenco affidabile già predisposto sul server.</p>'
+                       '<label class="mg-confirm"><input type="checkbox" name="confirm" value="1" required> Ho verificato il backup e messo in pausa la coda. Confermo l’installazione.</label>'
+                       '<button type="submit">Verifica e installa il file</button> <a href="https://github.com/Graycius/IPTM/releases">Trova il pacchetto ufficiale</a></form>')
+                body+=('<details class="mg-online"><summary>Scarica una versione da GitHub</summary><form method="post" action="/updates">'+_mg_context316.csrf()+
+                       '<label>Versione da installare<input name="version" placeholder="X.Y.Z" maxlength="11" pattern="[0-9]+[.][0-9]+[.][0-9]+" required></label>'
+                       '<label class="mg-confirm"><input type="checkbox" name="confirm" value="1" required> Confermo il download e l’installazione. Ho verificato il backup e messo in pausa la coda.</label>'
+                       '<button name="action" value="official430">Scarica, verifica e installa</button></form></details>')
         except (OSError,ValueError,TypeError):
-            body+='<p class="warning">Stato aggiornamento non disponibile: verifica da SSH.</p>'
-        body+='<p>Per installazione completamente offline resta disponibile INSTALLA.sh da SSH. <a href="/">Torna alla panoramica</a></p></section>'
-        return _mg_context316.console_page('Aggiornamenti software','Aggiornamenti e copie di ripristino',body,message)
+            body+='<p class="warning">Stato non disponibile. Ricarica la pagina o verifica il servizio dalla console.</p>'
+        body+='</section>'+history
+        return _mg_context316.console_page('Aggiornamenti software','Installa una nuova versione o torna a una copia precedente.',body,message)
     _mg_context316.update_page = update_page
 
+    _mg_context316.MAX_FULL_UPLOAD=8*1024**2
+    version_rx=r'(?:[1-9][0-9]{0,2}|0)\.(?:[1-9][0-9]{0,2}|0)\.(?:[1-9][0-9]{0,2}|0)'
+
     def multipart(headers, raw):
-        content_type = headers.get('Content-Type', '')
-        if '\r' in content_type or '\n' in content_type or len(content_type) > 300:
-            raise ValueError('Content-Type non valido')
-        msg = _mg_context316.email.message_from_bytes(('Content-Type: ' + content_type + '\r\nMIME-Version: 1.0\r\n\r\n').encode() + raw, policy=_mg_context316.email.policy.default)
-        if not msg.is_multipart() or msg.defects:
-            raise ValueError('Modulo non valido')
-        fields = {}
-        package = None
-        for part in msg.iter_parts():
-            name = part.get_param('name', header='content-disposition')
-            if name not in ('csrf', 'sha256', 'trust', 'code', 'action', 'package') or name in fields or (name == 'package' and package is not None) or part.is_multipart() or part.defects:
-                raise ValueError('Campo non valido')
-            value = part.get_payload(decode=True)
-            if name == 'package':
-                if not isinstance(value, bytes) or not 1 <= len(value) <= _mg_context316.MAX_ZIP:
-                    raise ValueError('Dimensione ZIP non valida')
-                package = value
+        # Parse bounded headers only. Keep the ZIP opaque until a trusted
+        # publisher digest has been checked by the separate installer.
+        boundary=headers.get_boundary()
+        if (len(headers.get_all('Content-Type',[]))!=1 or not boundary
+                or not _mg_context316.re.fullmatch(r"[a-zA-Z0-9_.+/'=()-]{1,70}",boundary)):
+            raise ValueError('Modulo di caricamento non valido')
+        delimiter=b'--'+boundary.encode('ascii')
+        parts=raw.split(b'\r\n'+delimiter,5)
+        if len(parts)!=5 or parts[-1] not in (b'--',b'--\r\n') or not parts[0].startswith(delimiter+b'\r\n'):
+            raise ValueError('Seleziona un solo archivio completo e conferma')
+        parts[0]=parts[0][len(delimiter):]
+        fields={}
+        package=None
+        for data in parts[:-1]:
+            head,sep,value=data[2:].partition(b'\r\n\r\n')
+            if not data.startswith(b'\r\n') or not sep or len(head)>2048:
+                raise ValueError('Intestazione del modulo non valida')
+            part=_mg_context316.email.parser.BytesHeaderParser(policy=_mg_context316.email.policy.default).parsebytes(head+b'\r\n\r\n')
+            name=part.get_param('name',header='content-disposition')
+            if (part.defects or part.get_content_disposition()!='form-data' or len(part.get_all('Content-Disposition',[]))!=1
+                    or name not in ('csrf','action','confirm','package') or name in fields or part.get('Content-Transfer-Encoding')):
+                raise ValueError('Campo del modulo non valido')
+            if name=='package':
+                match=_mg_context316.re.fullmatch(r'MailGuard_Rspamd_('+version_rx+r')_AGGIORNAMENTO_COMPLETO\.zip',part.get_filename() or '')
+                if not match or package is not None or not value.startswith(b'PK\x03\x04') or len(value)>_mg_context316.MAX_FULL_UPLOAD:
+                    raise ValueError('Scegli lo ZIP AGGIORNAMENTO_COMPLETO originale, fino a 8 MiB')
+                fields['version']=[match[1]]
+                package=value
             else:
-                if len(value) > 256:
-                    raise ValueError('Campo troppo lungo')
-                fields[name] = [value.decode('utf-8')]
-        return (fields, package)
+                if len(value)>256 or part.get_filename() is not None:raise ValueError('Campo inatteso')
+                fields[name]=[value.decode('utf-8')]
+        if package is None or fields.get('action')!=['file4414']:
+            raise ValueError('Seleziona il file di aggiornamento')
+        return fields,package
     _mg_context316.multipart = multipart
 
     def enqueue_update(d, package=None):
-        if package is not None or set(d)-{'csrf','action','copy','confirm','version'} or d.get('confirm')!=['1']:
-            raise ValueError('Usa un pacchetto ufficiale predisposto da root; conferma richiesta')
+        if set(d)-{'csrf','action','copy','confirm','version'} or d.get('confirm')!=['1']:
+            raise ValueError('Conferma l’operazione prima di continuare')
         action=_mg_context316.field(d,'action',20)
-        if action not in ('rollback410','prune410','install410','official430'):
+        if (action=='file4414') != (package is not None):
+            raise ValueError('Il file è richiesto solo per l’aggiornamento da ZIP')
+        if package is not None and (type(package) is not bytes or not package.startswith(b'PK\x03\x04') or len(package)>_mg_context316.MAX_FULL_UPLOAD):
+            raise ValueError('File non valido o troppo grande')
+        if action not in ('rollback410','prune410','install410','official430','file4414'):
             raise ValueError('Azione non disponibile: usa INSTALLA.sh da SSH')
         request={'action':action}
-        if action=='official430':
+        if action in ('official430','file4414'):
             version=_mg_context316.field(d,'version',11)
-            if 'copy' in d or not _mg_context316.re.fullmatch(r'(?:[1-9][0-9]{0,2}|0)\.(?:[1-9][0-9]{0,2}|0)\.(?:[1-9][0-9]{0,2}|0)',version) or tuple(map(int,version.split('.')))<=tuple(map(int,_mg_context316.VERSION.split('.'))):
+            if 'copy' in d or not _mg_context316.re.fullmatch(version_rx,version) or tuple(map(int,version.split('.')))<=tuple(map(int,_mg_context316.VERSION.split('.'))):
                 raise ValueError('Versione ufficiale non valida o non successiva')
             request['version']=version
         elif 'version' in d:raise ValueError('Campo inatteso')
@@ -141,8 +175,12 @@ def bind(_mg_context316):
                 raise ValueError('Operazione già in corso')
             fd,name=_mg_context316.tempfile.mkstemp(prefix='.backup410-',dir=_mg_context316.STATE)
             try:
-                with _mg_context316.os.fdopen(fd,'w') as f:
-                    _mg_context316.json.dump(request,f);f.flush();_mg_context316.os.fsync(f.fileno())
+                with _mg_context316.os.fdopen(fd,'wb') as f:
+                    if package is None:f.write(_mg_context316.json.dumps(request).encode())
+                    else:
+                        f.write(b'MG-ZIP-1 '+version.encode('ascii')+b'\n')
+                        f.write(package)
+                    f.flush();_mg_context316.os.fsync(f.fileno())
                 # Atomic rename under AUTH_LOCK; the root worker checks the request identity.
                 _mg_context316.os.replace(name,target)
                 dfd=_mg_context316.os.open(_mg_context316.STATE,_mg_context316.os.O_RDONLY|_mg_context316.os.O_DIRECTORY)

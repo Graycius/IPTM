@@ -562,6 +562,37 @@ def bind(_mg_context316):
     _mg_context316.consume_training_view=consume_training_view
 
     _mg_context316.TRAINING_SCRIPT430 = "(()=>{for(const f of document.querySelectorAll('form[data-bulk]')){const rows=Array.from(f.elements).filter(x=>x.type==='checkbox'&&x.name.startsWith(f.dataset.bulk)),master=f.querySelector('[data-master]'),count=f.querySelector('[data-count]'),buttons=Array.from(f.querySelectorAll('button[data-bulk-action]')),confirm=f.elements.confirm;const sync=()=>{const checked=rows.filter(x=>x.checked);if(master){const target=Math.min(rows.length,Number(f.dataset.max)||rows.length);master.checked=target>0&&checked.length===target;master.indeterminate=checked.length>0&&checked.length!==target;master.disabled=!rows.length;}let incompatible=false;for(const btn of buttons){const bad=checked.filter(x=>x.dataset.actions!==undefined&&!x.dataset.actions.split(' ').includes(btn.value)).length;if(bad)incompatible=true;btn.disabled=!checked.length||bad>0;btn.title=bad?bad+' messaggi incompatibili: modifica la selezione':'';}if(count)count.textContent=checked.length+' / '+rows.length+' selezionati'+(f.dataset.max&&checked.length>Number(f.dataset.max)?' · massimo '+f.dataset.max:incompatible?' · alcune azioni non compatibili con la selezione':'');if(f.dataset.max){for(const btn of buttons)if(checked.length>Number(f.dataset.max))btn.disabled=true;}for(const x of rows){const tr=x.closest('tr');if(tr)tr.classList.toggle('bulk-selected',x.checked);}};if(master){master.closest('label').hidden=false;master.addEventListener('change',()=>{const max=Number(f.dataset.max)||rows.length;let n=0;for(const x of rows)x.checked=master.checked&&n++<max;sync();});}for(const x of rows)x.addEventListener('change',sync);f.addEventListener('change',sync);sync();}})();"
+    _mg_context316.TRAINING_SCRIPT430 += r"""
+;(()=>{
+ const file=document.getElementById('mg-zip');
+ if(file){
+  const note=document.getElementById('mg-file-note'), initial=note.textContent;
+  file.addEventListener('change',()=>{
+   const f=file.files[0], found=f&&/^MailGuard_Rspamd_((?:0|[1-9][0-9]{0,2})\.(?:0|[1-9][0-9]{0,2})\.(?:0|[1-9][0-9]{0,2}))_AGGIORNAMENTO_COMPLETO\.zip$/.exec(f.name);
+   const number=s=>s.split('.').reduce((n,x)=>n*1000+Number(x),0);
+   let error='';
+   if(f&&!found)error='Usa lo ZIP AGGIORNAMENTO_COMPLETO con il nome originale.';
+   else if(f&&(!f.size||f.size>8388608))error='Scegli un file non vuoto di massimo 8 MiB.';
+   else if(f&&number(found[1])<=number(file.dataset.installed))error='Scegli una versione successiva alla '+file.dataset.installed+'.';
+   file.setCustomValidity(error);
+   file.setAttribute('aria-invalid',String(!!error));
+   note.toggleAttribute('data-error',!!error);
+   note.textContent=error||(f?'Da '+file.dataset.installed+' a '+found[1]+' · '+Math.ceil(f.size/1024)+' KiB. '+initial:initial);
+   file.form.querySelector('[name=confirm]').checked=false;
+  });
+ }
+ for(const table of document.querySelectorAll('main table')){
+  if(table.closest('.scroll,.mg-table-frame,.mg-history,[role=region]'))continue;
+  const wrap=document.createElement('div');
+  wrap.className='mg-table-frame';table.before(wrap);wrap.append(table);
+  if(wrap.scrollWidth>wrap.clientWidth){
+   wrap.tabIndex=0;wrap.setAttribute('role','region');
+   wrap.setAttribute('aria-label',table.caption?.textContent||'Tabella con scorrimento orizzontale');
+  }
+ }
+})();
+"""
+
 
     def handled_sql_v449():
         # q is the quarantine alias. Never hide an unresolved mutation.

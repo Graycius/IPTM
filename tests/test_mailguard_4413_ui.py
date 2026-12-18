@@ -94,6 +94,18 @@ def run(package, browser=False, output=None, expected_version='4.4.13'):
                 if path=='/':require(label in soup.get_text() and 'Simulazione' in soup.get_text(),'literal label and simulation')
                 if path=='/advisor':require('Genietto condiviso' in soup.get_text() and 'Nessuna azione autorizzata' in soup.get_text(),'advisory only')
                 print('PASS HTTP/HTML',path,flush=True)
+            if expected_version=='4.4.14':
+                status,home,_=request('/')
+                routes={a['href'] for a in home.select('header nav a[href^="/"]') if '#' not in a['href']}
+                require(len(routes)>=20,'all navigation groups present')
+                for path in sorted(routes):
+                    status,screen,_=request(path)
+                    require(status==200,'navigation failed '+path)
+                    structure(screen,True)
+                    if path not in ('/','/updates'):
+                        require(screen.select_one('details.mg-help summary'),'context help '+path)
+                    require(screen.select_one('nav a[aria-current="page"]'),'active route '+path)
+                print('PASS authenticated routes',len(routes),flush=True)
             with m.db() as c:
                 require(c.execute('SELECT active FROM accounts WHERE id=1').fetchone()[0]==0,'read-only views preserve simulation')
             if browser:
@@ -121,6 +133,27 @@ def run(package, browser=False, output=None, expected_version='4.4.13'):
                             if output:
                                 output.mkdir(parents=True,exist_ok=True)
                                 page.screenshot(path=str(output/f'advisor-{width}.png'),full_page=False)
+                            if expected_version=='4.4.14':
+                                for path in sorted(routes):
+                                    page.goto(base+path,wait_until='domcontentloaded')
+                                    require(page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'page overflow '+path+' '+str(width))
+                                    if output and path in ('/','/training','/updates','/quarantine','/professional'):
+                                        page.screenshot(path=str(output/((path[1:] or 'home')+'-'+str(width)+'.png')))
+                                page.goto(base+'/updates',wait_until='domcontentloaded')
+                                field=page.locator('#mg-zip')
+                                original=dict(name='MailGuard_Rspamd_4.4.15_AGGIORNAMENTO_COMPLETO.zip',mimeType='application/zip',buffer=b'PK\x03\x04'+b'a'*410000)
+                                field.set_input_files(dict(original,name='wrong.zip'))
+                                require(not field.evaluate('(input)=>input.checkValidity()'),'invalid update file blocked')
+                                field.set_input_files(original)
+                                require(field.evaluate('(input)=>input.checkValidity()'),'candidate ZIP selectable')
+                                page.locator('#mg-file-update input[name=confirm]').check()
+                                with page.expect_navigation() as reply:
+                                    page.locator('#mg-file-update button').click()
+                                require(reply.value.status==200,'file request accepted')
+                                queued=m.STATE/'update-request.json'
+                                require(queued.read_bytes()==b'MG-ZIP-1 4.4.15\n'+original['buffer'],'byte-exact upload')
+                                require(not page.locator('#mg-zip').count(),'repeat while busy')
+                                queued.unlink()
                             context.close();print('PASS Chromium',width,flush=True)
                     finally:chromium.close()
         finally:

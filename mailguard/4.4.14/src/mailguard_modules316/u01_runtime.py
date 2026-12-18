@@ -305,7 +305,15 @@ def bind(_mg_context316):
         if not target.startswith('/') or target.startswith('//') or any((ord(x) < 33 or ord(x) == 127 for x in target)):
             return 403
         if headers.defects:
-            return 400
+            # BaseHTTPRequestHandler parses only the headers. The email parser
+            # then reports a missing multipart body before it can be read.
+            # Accept only this exact pair, and validate the body separately.
+            expected=(_mg_context316.email.errors.StartBoundaryNotFoundDefect,
+                      _mg_context316.email.errors.MultipartInvariantViolationDefect)
+            if not (command=='POST' and target in ('/updates','/analyzer')
+                    and headers.get_content_type()=='multipart/form-data' and headers.get_boundary()
+                    and tuple(map(type,headers.defects))==expected):
+                return 400
         for name in ('Content-Length', 'Content-Type', 'Transfer-Encoding', 'Expect'):
             if len(headers.get_all(name, [])) > 1:
                 return 400

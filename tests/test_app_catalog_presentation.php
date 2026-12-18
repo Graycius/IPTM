@@ -26,6 +26,27 @@ $n=0;function eq($a,$b){global $n;if($a!==$b)throw new RuntimeException('contrac
 foreach([0,1,8,9,47,1000] as $len)foreach(range(1,8) as $seed)foreach([true,false] as $inc){$d=apps_fixture($len,$seed);eq(iptm_apps_page_summary($d,$inc),old_apps($d,$inc));}
 $fixtures=[[],[null,false,1,'bad'],[[],[1,2],null,['<script>',false],['x'=>'unused',1=>'B']],array_fill(0,1000,['name',3]),[5=>['a',1],2=>null,'z'=>['b',2]]];
 foreach($fixtures as $rows)foreach([[],['A'],['x'=>'A','z'=>'B'],['x'=>'<b>',3=>'B','c'=>false]] as $headers)foreach(['','Title <&>'] as $caption)eq(capture(fn()=>iptm_view_table($headers,$rows,$caption)),capture(fn()=>old_table($headers,$rows,$caption)));
+// No external packages, filesystem state, privileged calls or real rules.
+$sample=iptm_apps_parse_dietpi("aSOFTWARE_INSTALL_STATE[vaultwarden]=2\naSOFTWARE_INSTALL_STATE[jellyfin]=1\naSOFTWARE_INSTALL_STATE[gitea]=2;exit\n");
+eq($sample,['vaultwarden'=>true]);
+eq(iptm_apps_parse_dietpi("aSOFTWARE_INSTALL_STATE[183]=2\n"),$sample);
+$stream=fopen('php://temp','w+');
+fwrite($stream,"Package: gitea\nStatus: deinstall ok config-files\n\nPackage: vaultwarden\nStatus: install ok installed\n\nPackage: navidrome\nStatus: hold ok installed\n");
+rewind($stream);$packages=iptm_apps_parse_dpkg($stream);fclose($stream);
+eq($packages,['vaultwarden'=>true,'navidrome'=>true]);
+$vw=app_catalog()['vaultwarden'];
+eq($vw['scope'],'lan');
+eq(apps_parse_ports($vw['ports']),[['tcp',[8001]]]);
+eq(apps_ports_listening($vw['ports'],['tcp'=>[8001=>1]]),true);
+eq(apps_ports_listening($vw['ports'],['udp'=>[8001=>1]]),false);
+eq(iptm_apps_evidence('vaultwarden',$vw,[],false,false),[]);
+eq(iptm_apps_evidence('vaultwarden',$vw,['dietpi'=>$sample,'packages'=>$packages],false,false),['DietPi','pacchetto Debian']);
+function iptm_trusted_lan_nets(string $raw):string{return $raw==='192.0.2.0/24'?$raw:'';}
+eq(apps_rules(['apps'=>['vaultwarden'],'lan_nets'=>'']),[]);
+eq(apps_rules(['apps'=>[],'lan_nets'=>'192.0.2.0/24']),[]);
+$lanRules=apps_rules(['apps'=>['vaultwarden','vaultwarden'],'lan_nets'=>'192.0.2.0/24']);
+eq(count($lanRules),1);
+eq(str_contains($lanRules[0],'-s 192.0.2.0/24 -p tcp --dport 8001 '),true);
 $bench=[];
 if(in_array('--bench',$argv,true)){
 foreach([47,1000,10000] as $len){$d=apps_fixture($len,42);foreach([true,false] as $inc){$loops=$len<100?200:3;$bench[]=['scenario'=>"catalog/$len/".($inc?'admin':'viewer'),'before'=>measure(fn()=>old_apps($d,$inc),$loops),'after'=>measure(fn()=>iptm_apps_page_summary($d,$inc),$loops)];}}

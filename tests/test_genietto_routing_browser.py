@@ -76,6 +76,27 @@ else:sys.exit(1)
                     # Check actual rendered layout on desktop and a phone-size viewport.
                     result_panel=page.locator('summary').filter(has_text='Ultima simulazione manuale (solo locale)').locator('..');result_panel.scroll_into_view_if_needed();result_panel.screenshot(path=str(output/'routing_desktop.png'));page.set_viewport_size({'width':390,'height':844});result_panel.scroll_into_view_if_needed();result_panel.screenshot(path=str(output/'routing_mobile.png'));assert page.locator('body').inner_text().find('Fatal error')<0
                     print('PASS: real PHP authentication, AUTO form submission, typed controller payload, routing result table and warnings in Chromium desktop/mobile; rules unchanged; all privileged commands denied')
+                    for width,height in ((390,844),(1280,920)):
+                        page.set_viewport_size(dict(width=width,height=height))
+                        page.goto(url+'?p=apps',wait_until='domcontentloaded')
+                        find=page.locator('#iptm-app-find')
+                        find.fill('Bitwarden')
+                        row=page.locator('tr[data-app-key="vaultwarden"]')
+                        assert row.is_visible() and '8001' in row.inner_text()
+                        selected=row.locator('input.acb')
+                        assert not selected.is_checked()
+                        selected.check()
+                        find.fill('navidrome')
+                        assert not row.is_visible() and selected.is_checked()
+                        find.fill('8001')
+                        assert row.is_visible() and selected.is_checked()
+                        selected.uncheck()
+                        page.locator('.iptm-task-help summary').focus()
+                        page.keyboard.press('Enter')
+                        assert page.locator('.iptm-task-help[open] p').is_visible()
+                        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
+                        row.scroll_into_view_if_needed()
+                        page.screenshot(path=str(output/f'apps-{width}.png'))
                     browser.close()
             except Exception:
                 print(log.read_text(errors='replace')[-7000:]);raise

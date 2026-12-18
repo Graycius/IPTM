@@ -253,6 +253,56 @@ class Deployment(unittest.TestCase):
         admin.check_requests()
         self.assertFalse(installer.full_update.pending())
 
+    def test_file_update_checks_independent_release_inventory(self):
+        full = installer.full_update
+        data = b'PK\x03\x04' + b'fixture' * 64000
+        expected = (admin.hash_bytes(data) + '  MailGuard_Rspamd_' + NEW + '_AGGIORNAMENTO_COMPLETO.zip\n').encode()
+        with patch.object(full, 'download', return_value=expected) as get:
+            self.assertEqual(full.official_archive(NEW, data), data)
+            get.assert_called_once_with(full.ORIGIN+'mailguard-v'+NEW+'/RELEASE_SHA256SUMS.txt', 16384)
+            with self.assertRaises(RuntimeError):
+                full.official_archive(NEW, data+b'extra')
+        pin = admin.INSTALL_DIR/('release-'+NEW+'.sha256')
+        m.save_private(pin, expected)
+        with patch.object(full, 'download', side_effect=AssertionError('unexpected network')):
+            self.assertEqual(full.official_archive(NEW, data), data)
+            pin.chmod(0o644)
+            with self.assertRaises(RuntimeError):
+                full.official_archive(NEW, data)
+
+    def test_binary_request_is_single_use_and_rechecked_by_installer(self):
+        full = installer.full_update
+        request = self.queue()
+        archive = b'PK\x03\x04' + b'x'*430000
+        request.write_bytes(b'MG-ZIP-1 4.4.14\n'+archive)
+        with patch.object(m,'cmd') as command:
+            self.worker_once()
+            command.assert_called_once()
+        job = full.read_job()
+        self.assertEqual(job['upload_sha256'],admin.hash_bytes(archive))
+        self.assertEqual(full.upload_path().read_bytes(),archive)
+        self.assertEqual(full.upload_path().stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(job['upload_sha256'], (m.UPDATE/'full-status430.json').read_text())
+        self.assertFalse(request.exists())
+        full.upload_path().write_bytes(archive+b'changed')
+        with patch.object(full,'download',side_effect=AssertionError('unexpected network')), patch.object(full,'extract_verified') as extract:
+            with self.assertRaisesRegex(RuntimeError,'cambiato'):
+                full.apply()
+            extract.assert_not_called()
+        self.assertEqual(full.read_job()['phase'],'failed')
+        self.assertFalse(full.upload_path().exists())
+        self.assertEqual(admin.current_payload()[0], OLD)
+
+    def test_disallow_untrusted_zip_metadata_and_json_upload(self):
+        for raw in (b'MG-ZIP-1 ../../path\nPK\x03\x04test', b'MG-ZIP-1 4.4.14\ntext',
+                    b'x'*1025, b'{"action":"file4414","version":"4.4.14","archive":"fake"}'):
+            self.queue().write_bytes(raw)
+            with self.assertRaises(RuntimeError):
+                self.worker_once()
+            self.assertFalse(installer.full_update.pending())
+            self.assertFalse(installer.full_update.upload_path().exists())
+            self.assertEqual(admin.current_payload()[0], OLD)
+
     def test_refused_schedule_does_not_repeat(self):
         request = self.queue()
         with patch.object(m, 'cmd', side_effect=RuntimeError('test')) as run:

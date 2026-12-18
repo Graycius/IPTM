@@ -42,6 +42,8 @@ with tempfile.TemporaryDirectory(prefix='iptm-pages-',dir='/tmp') as td:
     t=time.perf_counter();pos=log.stat().st_size
     try:
      r=s.get(base,params={'p':route},timeout=8);html=BeautifulSoup(r.text,'html.parser');body=html.select_one('#iptm-page-body');classes=body.get('class',[]) if body else [];route_match='iptm-view-'+route in classes
+     guide=html.select_one('details.iptm-task-help')
+     assert guide and guide.select_one('summary') and guide.select_one('p') and guide.select_one('a[href^="?p="]'), 'missing help on '+route
      logtext=log.read_text(errors='replace')[pos:];fatal=bool(re.search(r'PHP Fatal error|Uncaught (?:Error|Exception|TypeError)|PHP Parse error',logtext))
      result['routes'].append({'page':route,'status':r.status_code,'page_match':route_match,'fatal':fatal,'ms':round((time.perf_counter()-t)*1000,2),'outcome':'rendered' if r.status_code==200 and route_match and not fatal else 'not verified'})
     except requests.RequestException as e:result['routes'].append({'page':route,'outcome':'not verified','reason':type(e).__name__})

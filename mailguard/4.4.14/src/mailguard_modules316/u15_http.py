@@ -320,7 +320,7 @@ def bind(_mg_context316):
                         raise ValueError('Richiesta incompleta')
                     d, package = _mg_context316.eml_form(self.headers, body)
                 elif self.path == '/updates' and s['stage'] == 'ok' and (self.headers.get_content_type() == 'multipart/form-data'):
-                    if not 0 < n <= _mg_context316.MAX_ZIP + 16384:
+                    if not 0 < n <= _mg_context316.MAX_FULL_UPLOAD + 16384:
                         raise ValueError('Richiesta troppo grande')
                     body = self.read_request_body(n)
                     if len(body) != n:
