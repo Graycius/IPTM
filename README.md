@@ -6,7 +6,7 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 
 | Componente | Versione | Download |
 | --- | --- | --- |
-| IPTM | **7.1.3** | [Setup da zero](https://github.com/Graycius/IPTM/releases/download/v7.1.3/IPTM_7.1.3_SETUP_COMPLETO_ATOM_N450.zip) · [Aggiornamento](https://github.com/Graycius/IPTM/releases/download/v7.1.3/IPTM_7.1.3_UPDATE_ATOM_N450.zip) · [Release](https://github.com/Graycius/IPTM/releases/tag/v7.1.3) |
+| IPTM | **7.1.4** | [Setup da zero](https://github.com/Graycius/IPTM/releases/download/v7.1.4/IPTM_7.1.4_SETUP_COMPLETO_ATOM_N450.zip) · [Aggiornamento](https://github.com/Graycius/IPTM/releases/download/v7.1.4/IPTM_7.1.4_UPDATE_ATOM_N450.zip) · [Release](https://github.com/Graycius/IPTM/releases/tag/v7.1.4) |
 | MailGuard | **4.4.14** | [Setup da zero](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.14/MailGuard_Rspamd_4.4.14_SETUP_COMPLETO.zip) · [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.14/MailGuard_Rspamd_4.4.14_AGGIORNAMENTO_COMPLETO.zip) · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.14) |
 | Genietto | **2.0** | Pianificatore e adattatori condivisi; nucleo di apprendimento 1.1.0 preservato |
 | Suricata Atom3 | 8.0.8 | [Setup Debian 13](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
@@ -16,13 +16,15 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 
 [Installazione congiunta da zero](docs/INSTALLATION.md) · [Installazione IPTM](#installazione-iptm-da-zero) · [Primo avvio](#prima-configurazione-e-collaudo) · [Guida IPTM](#guida-operativa-iptm) · [MailGuard](#mailguard) · [Genietto AI](#genietto-ai-core) · [Add-on](#componenti-opzionali) · [Aggiornamenti](#aggiornamenti-e-ripristino) · [Sviluppo](#sorgenti-build-e-controlli)
 
-## Novità di IPTM 7.1.3 e MailGuard 4.4.14
+## Novità di IPTM 7.1.4 e MailGuard 4.4.14
+
+Il salvataggio IPSet ora ignora le vecchie voci del registro assenti dal kernel e inutilizzate. Se EDROP è attiva, verifica che Spamhaus DROP copra le direzioni desiderate, togli **Attiva** a EDROP, salva la bozza e conferma le regole. Le direzioni delle liste disattivate restano vuote. Se una regola o un gruppo richiede una lista mancante, risolvi il riferimento prima di riavviare.
 
 IPTM offre indicazioni nelle 59 viste. In **Porte dei programmi** cerca un nome o una porta. Su DietPi, **Vaultwarden (Bitwarden)** propone TCP 8001 sulla LAN. La selezione resta in bozza fino a quando confermi le regole. MailGuard aggiorna la navigazione delle 20 viste, aggiunge il caricamento da file e migliora la gestione delle richieste di Genietto.
 
 Il motore riutilizza le fotografie NAT/filter e le evidenze consultive ancora valide; l'osservatore riprende dopo il boot soltanto con consenso esplicito, con checkpoint a scadenza. MailGuard riusa le evidenze aggregate della casella senza duplicare i servizi. Le proposte non autorizzano modifiche al firewall o spostamenti IMAP; i controlli, il trial e il rollback rimangono obbligatori.
 
-[IPTM 7.1.3](https://github.com/Graycius/IPTM/actions/runs/50282054054) · [MailGuard 4.4.14](https://github.com/Graycius/IPTM/actions/runs/50282053870) · [Modifiche della versione](https://github.com/Graycius/IPTM/pull/79)
+[IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.14](https://github.com/Graycius/IPTM/actions/runs/50282053870) · [Modifiche della versione](https://github.com/Graycius/IPTM/pull/80)
 
 Le verifiche automatiche coprono i pacchetti e le interfacce. La compatibilità con ciascun gateway fisico, i provider IMAP e i dispositivi N450 dipende dalla configurazione locale. Conserva un backup e un accesso da console.
 
@@ -101,8 +103,8 @@ Verificare che l'architettura sia x86_64 e scegliere un indirizzo IP privato rea
 ~~~bash
 mkdir -p "$HOME/iptm-installazione"
 cd "$HOME/iptm-installazione"
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.1.3/IPTM_7.1.3_SETUP_COMPLETO_ATOM_N450.zip' -o IPTM_7.1.3_SETUP_COMPLETO_ATOM_N450.zip
-unzip IPTM_7.1.3_SETUP_COMPLETO_ATOM_N450.zip -d iptm-setup
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.1.4/IPTM_7.1.4_SETUP_COMPLETO_ATOM_N450.zip' -o IPTM_7.1.4_SETUP_COMPLETO_ATOM_N450.zip
+unzip IPTM_7.1.4_SETUP_COMPLETO_ATOM_N450.zip -d iptm-setup
 cd iptm-setup
 bash install.sh --verify-only
 ~~~
@@ -135,7 +137,7 @@ curl -fsS 'http://127.0.0.1:8081/iptables-manager.php?iptm_health=1'
 sudo /usr/local/sbin/iptm-helper version
 ~~~
 
-Il controllo di salute deve restituire la versione 7.1.3. Se la porta è stata personalizzata, adattare anche il comando curl. Il pannello locale non sostituisce una verifica di raggiungibilità dal PC autorizzato.
+Il controllo di salute deve restituire la versione 7.1.4. Se la porta è stata personalizzata, adattare anche il comando curl. Il pannello locale non sostituisce una verifica di raggiungibilità dal PC autorizzato.
 
 ## Prima configurazione e collaudo
 
@@ -197,7 +199,7 @@ sudo mailguardctl password
 sudo mailguardctl status
 ~~~
 
-Aprire `http://192.168.1.1:8443`, accedere come admin con la password iniziale e aggiungere le caselle. Il default senza bind è loopback; aggiungere `--rspamd-ui` solo se si desidera il pannello Rspamd su porta 11334 nella rete autorizzata. HTTP non cifra le credenziali: non esporre a WAN. [Guida setup](mailguard/setup-4.4.11/README.md) · [Test di installazione reale in container](https://github.com/Graycius/IPTM/actions/runs/49790728199). Il gateway fisico e l'accesso LAN effettivo restano da collaudare.
+Aprire `http://192.168.1.1:8443`, accedere come admin con la password iniziale e aggiungere le caselle. Il default senza bind è loopback; aggiungere `--rspamd-ui` solo se si desidera il pannello Rspamd su porta 11334 nella rete autorizzata. HTTP non cifra le credenziali: non esporre a WAN. [Guida setup 4.4.14](docs/INSTALLATION.md) · [Test storico della 4.4.11 in container](https://github.com/Graycius/IPTM/actions/runs/49790728199). Il gateway fisico e l'accesso LAN effettivo restano da collaudare.
 
 ### Aggiornamento di una base compatibile
 
@@ -287,15 +289,17 @@ Eseguire l'installazione solo dopo esito positivo di tutti i controlli; usare le
 
 ## Aggiornamenti e ripristino
 
-### Aggiornare IPTM alla 7.1.3
+### Aggiornare IPTM alla 7.1.4
 
 1. Salvare una copia della configurazione e predisporre la console di emergenza.
 2. Concludere trial, operazioni Advisor e transazioni pendenti.
-3. Scaricare lo [ZIP nativo 7.1.3](https://github.com/Graycius/IPTM/releases/download/v7.1.3/IPTM_7.1.3_UPDATE_ATOM_N450.zip).
+3. Scaricare lo [ZIP nativo 7.1.4](https://github.com/Graycius/IPTM/releases/download/v7.1.4/IPTM_7.1.4_UPDATE_ATOM_N450.zip).
 4. Aprire **Sistema → Aggiornamenti**, selezionare lo ZIP nativo e confermare. Se la vecchia interfaccia mostra un campo facoltativo per l’impronta, lasciarlo vuoto.
 5. Verificare versione, accesso SSH, LAN, DNS, VPN, IoT, QoS e integrazioni. Usare **Versioni e backup** se è necessario il rollback, senza forzare transazioni pendenti.
 
-Gli aggiornatori 7.1.0 e 7.1.2 leggono direttamente il pacchetto 7.1.3. Per basi più vecchie consultare le [release storiche](https://github.com/Graycius/IPTM/releases).
+Su DietPi con pannello in `/var/www/iptables-manager.php` e versioni 7.1.2 o 7.1.3 puoi usare lo [script da console](tools/aggiorna_iptm_714.py) come root dopo i primi due passaggi. Scarica lo ZIP, avvia l’aggiornatore installato e ripete il salvataggio IPSet. Può ricaricare il servizio PHP o Lighttpd se la pagina locale mostra ancora una vecchia versione. Non conferma nuove regole. Con IPTM già aggiornato ripete i controlli e il salvataggio.
+
+Gli aggiornatori 7.1.0, 7.1.2 e 7.1.3 leggono direttamente il pacchetto 7.1.4. Per basi più vecchie consultare le [release storiche](https://github.com/Graycius/IPTM/releases).
 
 ### Backup e sicurezza operativa
 
@@ -311,7 +315,7 @@ Conservare copie di configurazione e dati su supporto separato e protetto, contr
 | `installer/`, `security/` | Builder, setup, strumenti di verifica e test |
 | `genietto/` | Core di apprendimento, pianificatore e adattatori canonici |
 | `mailguard/4.4.14/src/mailguard_modules316/` | Runtime MailGuard corrente, modulare |
-| `mailguard/4.4.14/` | Builder, installer e pacchetti della versione; regressioni riproducibili in `tools/` |
+| `mailguard/4.4.14/` | Sorgenti, builder e installer della versione. Gli ZIP sono pubblicati nelle release. |
 | `tools/build_mailguard_4414_qa.py` | Generazione del setup autonomo e dello ZIP di aggiornamento |
 | `tests/` | Regressioni recuperate dalla PR #3, incluso kernel in namespace |
 | `discovery/`, `suricata-atom/` | Add-on e test dedicati |
@@ -330,6 +334,7 @@ python3 -B security/test_genietto_broker.py
 python3 -B security/test_native_genietto.py
 python3 -B tools/build_iptm_712_qa.py --out /tmp/iptm-build
 python3 -B tools/build_mailguard_4414_qa.py --out /tmp/mailguard-build
+python3 -B tools/check_repository.py --mailguard-4414-dir /tmp/mailguard-build
 ~~~
 
 Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runner effimero, non una macchina di produzione. I builder storici sono vincolati alle versioni corrispondenti.
@@ -339,7 +344,7 @@ Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runn
 - [Correzione delle segnalazioni CodeQL #8–#11 e #17–#28](docs/audit/codeql-remediation-2026-12-16.md): fixture senza token su disco, contesti TLS espliciti e protezione header HTTP nei sorgenti storici. Le release operative non sono state modificate.
 
 - [Audit sistemico](docs/audit/system-assurance-2026-12-16.md), [stato consegna](docs/releases/delivery-status-2026-12-16.md), [changelog](CHANGELOG.md).
-- [IPTM 7.1.3](https://github.com/Graycius/IPTM/actions/runs/50282054054) · [MailGuard 4.4.14](https://github.com/Graycius/IPTM/actions/runs/50282053870) · [Modifiche della versione](https://github.com/Graycius/IPTM/pull/79)
+- [IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.14](https://github.com/Graycius/IPTM/actions/runs/50282053870) · [Modifiche della versione](https://github.com/Graycius/IPTM/pull/80)
 - [CI IPTM 7.0.34](https://github.com/Graycius/IPTM/actions/runs/49789866453): integrità, parser 7.0.29, setup e regressioni.
 - [CI MailGuard 4.4.11](https://github.com/Graycius/IPTM/actions/runs/49789197910): runtime, IMAP/TLS locale e simulato, installer, recupero, browser e accessibilità.
 - [Setup MailGuard 4.4.11 su Debian 13](https://github.com/Graycius/IPTM/actions/runs/49790728199): installazione effettiva, login, pagine operative, Rspamd/Redis, backup e riavvio.
