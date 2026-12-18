@@ -130,17 +130,23 @@ def stable(fd, files):
              'copia cambiata durante la prova')
 
 
-def verify_config(digests):
-    same = {}
+def config_mismatches(digests):
+    # Keep only fixed file names. Neither file data nor digests enter the report.
+    changed = set()
     with directory(CONFIG, private=False) as fd, contextlib.ExitStack() as stack:
         for name in CONFIG_FILES:
             f, before = checked_file(stack, fd, name, MIB, private=False)
             need(before[2] > 0, 'configurazione vuota')
-            same[name] = hmac.compare_digest(hashlib.file_digest(f, 'sha256').hexdigest(),
-                                             digests[name])
+            if not hmac.compare_digest(hashlib.file_digest(f, 'sha256').hexdigest(), digests[name]):
+                changed.add(name)
             need(mark(at(fd, name)) == before, 'configurazione cambiata')
-    return {'chiave_credenziali': same['credentials.key'], 'password_rspamd': same['rspamd-password'],
-            'admin_e_web': same['admin.json'] and same['web.json']}
+    return frozenset(changed)
+
+
+def config_summary(changed):
+    return {'chiave_credenziali': 'credentials.key' not in changed,
+            'password_rspamd': 'rspamd-password' not in changed,
+            'admin_e_web': changed.isdisjoint(('admin.json', 'web.json'))}
 
 
 # The subprocess sees only one verified read-only snapshot descriptor on stdin.
@@ -357,8 +363,8 @@ def backup(out):
                  'impronta SHA-256 non corrispondente')
         stable(folder, files)
         out['file_backup_verificati'] = len(hashes)
-        matched = verify_config(hashes)
-        out['corrispondenza_configurazione_corrente'] = matched
+        changed = config_mismatches(hashes)
+        out['corrispondenza_configurazione_corrente'] = config_summary(changed)
         idle()
         profile = probe(out)
         idle()
@@ -371,11 +377,11 @@ def backup(out):
         out['redis_check_rdb'] = redis
         stable(folder, files)
         need(mark(at(root, name)) == identity and latest(root) == name, 'ultima copia cambiata')
-        need(verify_config(hashes) == matched, 'confronto configurazione cambiato')
+        need(config_mismatches(hashes) == changed, 'confronto configurazione cambiato')
         idle()
         if not isinstance(sqlite, dict) or redis != 'ok':
             raise Stop('prove di recupero parziali o fallite')
-        need(all(matched.values()), 'configurazione attuale diversa dal backup')
+        need(not changed, 'configurazione attuale diversa dal backup')
         return 'copia verificata, ripristino SQLite isolato riuscito'
 
 
