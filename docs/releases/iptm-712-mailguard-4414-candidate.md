@@ -4,6 +4,22 @@ La PR #79 prepara un rilascio coordinato. Gli artefatti servono alle prove.
 La pubblicazione stabile, l'aggiornamento automatico e l'installazione sul
 gateway richiedono ancora le verifiche di seguito.
 
+## Come usare i due pannelli
+
+- In IPTM apri **Porte dei programmi** e cerca **Bitwarden** o **8001**.
+  Se usi Vaultwarden con la porta standard, controlla la LAN indicata e
+  seleziona il profilo. Salva la bozza, poi verifica le regole e applicale.
+  Il riconoscimento del programma da solo non apre porte.
+- In **Aggiornamenti** carica lo ZIP del singolo prodotto. IPTM usa il file
+  Native Update, MailGuard usa AGGIORNAMENTO_COMPLETO. Non occorrono
+  codici da incollare o file di controllo esterni. I controlli interni del
+  formato e le copie di sicurezza restano attivi.
+- MailGuard 4.4.14 introduce il selettore per le versioni successive.
+  Per la prima transizione dalla 4.4.12 su un clone isolato usare il
+  programma di installazione completo. In seguito il pannello usa la
+  release ufficiale su GitHub o lo ZIP predisposto da root sul server
+  come descritto in `mailguard/4.4.14/README.md`.
+
 ## Prove riproducibili
 
 Usare un runner di prova isolato con le dipendenze indicate nei workflow

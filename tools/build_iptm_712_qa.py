@@ -6,6 +6,8 @@ publishing, version mutation, or writes to the checkout.
 """
 import argparse
 import hashlib
+import importlib.util
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -16,7 +18,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "installer"), str(ROOT / "extensions")]
 import build_setup_7035 as setup_builder
-from native_update import parse_package, WEB_ARCHIVE_LIMIT
+from native_update import parse_package, parse_archive, receive_web_archive, UpdateError, WEB_ARCHIVE_LIMIT
 
 VERSION = "7.1.2"
 BASELINE = "6f674f0c83a1820a8848ee7cf5fac8ee54cbabb9"
@@ -33,6 +35,41 @@ def require(value, message):
         raise ValueError(message)
 
 
+def verify_prior_updater(update, entries):
+    # Test the actual 7.1.0 parser, independently of the new stdin transport.
+    def baseline(name):
+        return subprocess.check_output(["git", "show", BASELINE + ":" + name],
+                                       cwd=ROOT, timeout=30)
+    previous = json.loads(baseline("native-manifest.json"))
+    require(previous["version"] == "7.1.0", "incorrect updater baseline")
+    with tempfile.TemporaryDirectory(prefix="iptm-prior-") as work:
+        for name in ("extensions/native_update.py", "extensions/command_transport.py"):
+            data = baseline(name)
+            require(sha(data) == previous["sha256"][name], "prior source drift: " + name)
+            if name == "extensions/command_transport.py":
+                require(data == entries[name], "previous transport dependency changed")
+            (Path(work) / Path(name).name).write_bytes(data)
+        spec = importlib.util.spec_from_file_location("prior_updater", Path(work)/"native_update.py")
+        prior = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(prior)
+        require(update.stat().st_size <= prior.WEB_ARCHIVE_LIMIT, "prior upload limit")
+        version, decoded = prior.parse_package(update, sha(update.read_bytes()))
+        require(version == VERSION and decoded == entries,
+                "previous updater did not accept exact checkout")
+
+
+def verify_dashboard_upload(native, entries):
+    data = receive_web_archive(io.BytesIO(native), str(len(native)))
+    require(parse_archive(data) == (VERSION, entries), "incomplete stdin update")
+    for payload, size in ((native[:-1], len(native)), (native+b'x', len(native)),
+                          (b'', WEB_ARCHIVE_LIMIT+1), (b'?', -1), (b'x'*100, 100)):
+        try:
+            receive_web_archive(io.BytesIO(payload), str(size))
+        except UpdateError:
+            continue
+        raise ValueError("invalid upload accepted")
+
+
 def build(out):
     require(not out.exists() and out != ROOT and ROOT not in out.parents,
             "new output directory outside checkout required")
@@ -45,12 +82,6 @@ def build(out):
         data = setup_builder.read_source(name)
         require(sha(data) == digest, "source drift: " + name)
         entries[name] = data
-    # The canonical prior updater and transport must be unchanged. Verify
-    # against the pinned 7.1.0 commit rather than assuming compatibility.
-    for name in ("extensions/native_update.py", "extensions/command_transport.py"):
-        before = subprocess.check_output(["git", "show", BASELINE + ":" + name],
-                                         cwd=ROOT, timeout=30)
-        require(before == entries[name], "previous updater dependency changed: " + name)
     setup_builder.VERSION = VERSION
     setup_builder.NAME = SETUP
     setup_builder.build(out, test_root=True, external_test_log=True)
@@ -72,9 +103,11 @@ def build(out):
     update = out / UPDATE
     with update.open("xb") as f:
         f.write(native)
-    version, decoded = parse_package(update, sha(native))
+    verify_prior_updater(update, entries)
+    verify_dashboard_upload(native, entries)
+    version, decoded = parse_package(update, None)
     require(version == VERSION and decoded == entries,
-            "previous updater did not accept exact checkout")
+            "current updater did not accept exact checkout")
     with zipfile.ZipFile(update) as z:
         require(z.read("native-manifest.json") == raw_manifest and z.testzip() is None,
                 "native manifest or CRC mismatch")
