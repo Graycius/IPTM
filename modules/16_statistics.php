@@ -38,6 +38,41 @@ function iptm_stat_ip_label(string $ip): string {
     if ($ip==='127.0.0.1'||$ip==='::1') return $ip.' · Locale';
     return $ip;
 }
+/** Build dashboard rankings from one in-memory snapshot, without another pass or source sort. */
+function iptm_stats_conntrack_aggregate(array $rows): array {
+    $src=[]; $dst=[]; $proto=[]; $byP=[]; $byS=[]; $tb=[];
+    foreach ($rows as $x) {
+        $st=$x['state'] ?: '—';
+        $byS[$st]=($byS[$st]??0)+1;
+        $src[$x['src']]=($src[$x['src']]??0)+1;
+        $dst[$x['dst']]=($dst[$x['dst']]??0)+1;
+        $proto[$x['proto']]=($proto[$x['proto']]??0)+1;
+        $tb[$x['src']]=($tb[$x['src']]??0)+(int)$x['bytes'];
+    }
+    foreach ($proto as $p=>$v) { $label=$p ?: '?'; $byP[$label]=($byP[$label]??0)+$v; }
+    arsort($src); arsort($dst); arsort($proto); arsort($byP); arsort($byS); arsort($tb);
+    $out=['conn_live'=>['total'=>count($rows),'top_src'=>array_slice($src,0,10,true),'top_dst'=>array_slice($dst,0,10,true),'by_proto'=>$proto,'rows'=>array_slice($rows,0,15)],
+        'conn_total'=>count($rows),'conn_by_proto'=>[],'conn_by_state'=>[],'top_src'=>[],'top_bytes'=>[]];
+    foreach ($byP as $k=>$v) $out['conn_by_proto'][]=['label'=>$k,'value'=>$v];
+    foreach ($byS as $k=>$v) $out['conn_by_state'][]=['label'=>$k,'value'=>$v];
+    foreach (array_slice($src,0,12,true) as $k=>$v) $out['top_src'][]=['label'=>iptm_stat_ip_label((string)$k),'value'=>$v];
+    foreach (array_slice($tb,0,12,true) as $k=>$v) $out['top_bytes'][]=['label'=>iptm_stat_ip_label((string)$k),'value'=>$v];
+    return $out;
+}
+/** The page shows the last fourteen days in source order. */
+function iptm_stats_vnstat_days($raw): array {
+    if(!is_array($raw))return [];
+    $days=[];
+    foreach(array_slice($raw,-14) as $d){
+        $days[] = [
+            'label' => sprintf('%02d/%02d', $d['date']['day'] ?? 0, $d['date']['month'] ?? 0),
+            'date' => sprintf('%04d-%02d-%02d',$d['date']['year']??0,$d['date']['month']??0,$d['date']['day']??0),
+            'rx' => (float)($d['rx'] ?? 0),
+            'tx' => (float)($d['tx'] ?? 0),
+        ];
+    }
+    return $days;
+}
 /** Raccoglie dati per la pagina statistiche. */
 function stats_gather(): array {
     $out = [
@@ -63,22 +98,7 @@ function stats_gather(): array {
 
     $cn = iptm_conntrack_read();
     if ($cn !== null) {
-        $out['conn_live'] = iptm_conntrack_summary($cn, 15);
-        $out['conn_total'] = count($cn);
-        $byP = []; $byS = []; $src = []; $tb = [];
-        foreach ($cn as $x) {
-            $p = $x['proto'] ?: '?';
-            $byP[$p] = ($byP[$p] ?? 0) + 1;
-            $st = $x['state'] ?: '—';
-            $byS[$st] = ($byS[$st] ?? 0) + 1;
-            $src[$x['src']] = ($src[$x['src']] ?? 0) + 1;
-            $tb[$x['src']] = ($tb[$x['src']] ?? 0) + (int)$x['bytes'];
-        }
-        arsort($byP); arsort($byS); arsort($src); arsort($tb);
-        foreach ($byP as $k => $v) $out['conn_by_proto'][] = ['label' => $k, 'value' => $v];
-        foreach ($byS as $k => $v) $out['conn_by_state'][] = ['label' => $k, 'value' => $v];
-        foreach (array_slice($src, 0, 12, true) as $k => $v) $out['top_src'][] = ['label' => iptm_stat_ip_label((string)$k), 'value' => $v];
-        foreach (array_slice($tb, 0, 12, true) as $k => $v) $out['top_bytes'][] = ['label' => iptm_stat_ip_label((string)$k), 'value' => $v];
+        $out = array_replace($out, iptm_stats_conntrack_aggregate($cn));
         $out['ok'] = true;
     }
 
@@ -90,16 +110,7 @@ function stats_gather(): array {
             $ifaces = [];
             foreach (($j['interfaces'] ?? []) as $iface) {
                 $name = $iface['name'] ?? ($iface['id'] ?? '?');
-                $days = [];
-                foreach (($iface['traffic']['day'] ?? []) as $d) {
-                    $days[] = [
-                        'label' => sprintf('%02d/%02d', $d['date']['day'] ?? 0, $d['date']['month'] ?? 0),
-                        'date' => sprintf('%04d-%02d-%02d',$d['date']['year']??0,$d['date']['month']??0,$d['date']['day']??0),
-                        'rx' => (float)($d['rx'] ?? 0),
-                        'tx' => (float)($d['tx'] ?? 0),
-                    ];
-                }
-                $days = array_slice($days, -14);
+                $days = iptm_stats_vnstat_days($iface['traffic']['day'] ?? []);
                 $ifaces[] = ['name' => $name, 'days' => $days];
             }
             $out['vnstat'] = $ifaces;
@@ -194,23 +205,14 @@ function pg_stats() {
         echo '</div>';
     }
 
-    if (function_exists('stats_history_load')) {
-        $hist = stats_history_load(7);
-        if ($hist) {
-            $byH = [];
-            foreach ($hist as $r) {
-                $k = date('d/m H:00', (int)$r['ts']);
-                $byH[$k] = $r;
-            }
-            $rowsCt = []; $rowsDr = [];
-            foreach ($byH as $lab => $r) {
-                $rowsCt[] = ['label' => $lab, 'value' => (float)$r['ct']];
-                $rowsDr[] = ['label' => $lab, 'value' => (float)$r['drop_pkts']];
-            }
+    if (function_exists('stats_history_hourly_load')) {
+        $hist = stats_history_hourly_load();
+        if ($hist['ct']) {
+            $rowsCt = $hist['ct']; $rowsDr = $hist['drop'];
             echo '<div class=card><h3>Storico (campioni locali, 7 giorni)</h3>';
             echo '<p class=mut>Aggiornato aprendo Dashboard/Statistiche (max ogni 15 min).</p>';
-            echo '<p class=mut>Conntrack in uso</p>' . chart_trend_svg(array_slice($rowsCt, -48), ['color' => '#3b82f6', 'h' => 175, 'title' => 'Conntrack in uso nel tempo']);
-            echo '<p class=mut>Pacchetti DROP (contatore al campionamento)</p>' . chart_trend_svg(array_slice($rowsDr, -48), ['color' => '#ef4444', 'h' => 175, 'title' => 'Contatore cumulativo DROP nel tempo']);
+            echo '<p class=mut>Conntrack in uso</p>' . chart_trend_svg($rowsCt, ['color' => '#3b82f6', 'h' => 175, 'title' => 'Conntrack in uso nel tempo']);
+            echo '<p class=mut>Pacchetti DROP (contatore al campionamento)</p>' . chart_trend_svg($rowsDr, ['color' => '#ef4444', 'h' => 175, 'title' => 'Contatore cumulativo DROP nel tempo']);
             echo '</div>';
         }
     }

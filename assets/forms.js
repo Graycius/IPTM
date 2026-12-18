@@ -14,7 +14,7 @@
     const [selector,value,scope]=bulkActions[button.dataset.iptmBulk];
     const root=scope==='page'?document.getElementById('iptm-page-body'):button.closest(scope==='card'?'.card':'form');
     if(!root)return;
-    for(const box of root.querySelectorAll(selector))if(!box.disabled)box.checked=value;
+    for(const box of root.querySelectorAll(selector))if(!box.disabled && !(box.classList.contains('acb') && box.closest('tr[hidden]')))box.checked=value;
     button.dispatchEvent(new Event('iptm:selection-change',{bubbles:true}));
   });
   document.addEventListener('submit',event=>{

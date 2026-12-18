@@ -147,6 +147,14 @@ class RC5010(unittest.TestCase):
                 self.assertEqual((web/'iptables-manager.php').read_bytes(),data['loader/iptables-manager.php'])
                 self.assertEqual((root/'packages'/f'{I.VERSION}.zip').read_bytes(),raw)
                 token=values['DATA']/'setup-token.txt';self.assertEqual(token.stat().st_uid,pwd.getpwnam('www-data').pw_uid);self.assertEqual(stat.S_IMODE(token.stat().st_mode),0o600)
+                for d in (values['INSTALL'], values['STATE'], values['VAR'], values['QSTATE'], root/'packages'):
+                    self.assertEqual((d.stat().st_uid, stat.S_IMODE(d.stat().st_mode)), (0, 0o700))
+                for path,mode in ((root/'packages'/f'{I.VERSION}.zip',0o600),
+                                  (values['INSTALL']/'installed.json',0o600),
+                                  (values['SUDO'],0o440)):
+                    meta=path.stat()
+                    self.assertEqual((meta.st_uid,meta.st_gid,stat.S_IMODE(meta.st_mode)), (0,0,mode))
+                self.assertEqual(stat.S_IMODE(values['DATA'].stat().st_mode),0o700)
                 self.assertEqual(json.loads((values['INSTALL']/'installed.json').read_text())['version'],I.VERSION)
                 self.assertTrue(any(c[-1]=='driver-check' for c in calls));self.assertTrue(any(c[-1]=='iptm-notification.timer' and '--now' in c for c in calls))
                 self.assertFalse(any(c[-1]=='ensure-units' or c[0] in ('apt-get','iptables','iptables-restore','tc') for c in calls))

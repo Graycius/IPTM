@@ -1,0 +1,94 @@
+name: MailGuard 4.4.14 reproducible QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'mailguard/4.4.12/**'
+      - 'mailguard/4.4.13/**'
+      - 'mailguard/4.4.14/**'
+      - 'mailguard/setup-4.4.11/**'
+      - 'mailguard/setup-4.4.13-rc1/**'
+      - 'mailguard/4.4.11/**'
+      - 'mailguard/4.0.1/install_401.py'
+      - 'mailguard/source/config_base.py'
+      - 'mailguard/source/scheduled_backup.py'
+      - 'mailguard/source/update_format.py'
+      - 'tools/build_mailguard_4414_qa.py'
+      - 'tools/build_mailguard_4414_direct.py'
+      - 'tests/test_mailguard_441*.py'
+      - '.github/workflows/mailguard-4414-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install test-only Python dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-cryptography python3-venv
+          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/mg-ui-venv"
+          "$RUNNER_TEMP/mg-ui-venv/bin/python" -m pip install playwright==1.57.0 beautifulsoup4==4.14.3
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/mg-chromium" "$RUNNER_TEMP/mg-ui-venv/bin/python" -m playwright install --with-deps chromium
+      - name: Reproduce four archives and verify 4.4.12 and 4.4.13 web updaters
+        run: /usr/bin/python3 -B tools/build_mailguard_4414_qa.py --out "$RUNNER_TEMP/mailguard-4414"
+      - name: SQLite and real loopback HTTP regression
+        run: /usr/bin/python3 -B tests/test_mailguard_4413.py --expected-version 4.4.14 --package "$RUNNER_TEMP/mailguard-4414/MailGuard_Rspamd_4.4.14_UPDATE_SSH.zip"
+      - name: Authenticated HTTP, semantic HTML and Chromium desktop/mobile
+        run: |
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/mg-chromium" "$RUNNER_TEMP/mg-ui-venv/bin/python" -B tests/test_mailguard_4413_ui.py --expected-version 4.4.14 --package "$RUNNER_TEMP/mailguard-4414/MailGuard_Rspamd_4.4.14_UPDATE_SSH.zip" --browser --output "$RUNNER_TEMP/mg-browser"
+      - name: Check setup permissions, locks, 4.4.12 upgrade and rollback in temporary files
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/mailguard-4414"
+          work="$RUNNER_TEMP/mailguard-4414-lock"
+          /usr/bin/python3 -m zipfile -e "$out/MailGuard_Rspamd_4.4.14_AGGIORNAMENTO_COMPLETO.zip" "$work"
+          /usr/bin/python3 -B tests/test_mailguard_4414_setup.py "$out/MailGuard_Rspamd_4.4.14_SETUP_COMPLETO_QA.zip"
+          sudo -n /usr/bin/python3 -B tests/test_mailguard_4414_lock.py "$work"
+          sudo -n /usr/bin/python3 -B tests/test_mailguard_4414_deploy.py "$work"
+      - name: Build and verify standalone Bash updater without live apply
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/mailguard-4414"
+          archive=MailGuard_Rspamd_4.4.14_AGGIORNAMENTO_COMPLETO.zip
+          digest="$(awk -v n="$archive" '$2==n {print $1}' "$out/SHA256SUMS.txt")"
+          direct=MailGuard_4.4.14_AGGIORNAMENTO_DIRETTO_QA.sh
+          /usr/bin/python3 -B tools/build_mailguard_4414_direct.py --package "$out/$archive" --expected-sha256 "$digest" --out "$out/$direct" --source-commit "$(git rev-parse HEAD)"
+          bash -n "$out/$direct"
+          bash "$out/$direct" --verify-only
+          python3 - "$out/$direct" "$RUNNER_TEMP/tampered-mailguard-4414.sh" <<'PY'
+          import sys,pathlib
+          s=pathlib.Path(sys.argv[1]).read_text()
+          anchor="<<'MAILGUARD_ARCHIVE_4414'\n"
+          i=s.index(anchor)+len(anchor)
+          pathlib.Path(sys.argv[2]).write_text(s[:i]+('A' if s[i]!='A' else 'B')+s[i+1:])
+          PY
+          if bash "$RUNNER_TEMP/tampered-mailguard-4414.sh" --verify-only; then echo 'Corrupt payload accepted' >&2; exit 1; fi
+          (cd "$out"; sha256sum "$direct" >> SHA256SUMS.txt)
+      - name: Verify checksum inventory and unchanged checkout
+        run: |
+          set -euo pipefail
+          git diff --exit-code
+          test "$(cat "$RUNNER_TEMP/mailguard-4414/SOURCE_COMMIT.txt")" = "$(git rev-parse HEAD)"
+          cd "$RUNNER_TEMP/mailguard-4414"
+          sha256sum -c SHA256SUMS.txt
+          sha256sum -c RELEASE_SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MailGuard-4.4.14-QA-not-release
+          path: ${{ runner.temp }}/mailguard-4414/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: MailGuard-4.4.14-browser-evidence
+          path: ${{ runner.temp }}/mg-browser/
+          if-no-files-found: warn

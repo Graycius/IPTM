@@ -1,3 +1,47 @@
+# IPTM 7.1.3 · candidato per il collaudo DietPi
+
+- Nuova versione per aggiornare la 7.1.2 senza sostituire i file della release attiva.
+- Guida in ogni vista, ricerca per programma e porta, profilo Vaultwarden (Bitwarden) sulla porta TCP 8001 limitato alla LAN.
+- Il pannello invia lo ZIP direttamente al programma di installazione. Non occorre inserire codici o scaricare altri file.
+- Genietto continua a rispettare i limiti di memoria e le operazioni in corso.
+
+# IPTM 7.1.2 - candidato correttivo
+
+- Identita numerica nuova per aggiornare 7.1.1 senza riparare la release attiva.
+- Manifest e percorsi allineati; controlli del Native Update invariati.
+- Solo collaudo isolato, nessuna certificazione di produzione.
+
+# IPTM 7.1.1 — revisione di affidabilità (QA)
+
+- Autenticazione: contatori IP e account separati; account inesistenti non consumano lo spazio dei contatori account. Una sola verifica costosa per richiesta di autenticazione.
+- Simulatore: OUTPUT locale non produce verdetti downstream quando raw/mangle OUTPUT non sono modellabili; mangle POSTROUTING esplicitamente indeterminato se non banale.
+- Audit: bozza IPv6 analizzata indipendentemente da una simulazione precedente, confronto con il kernel e riscontro di divergenza.
+- Pulizia manuale Genietto: registro di intento obbligatorio prima della modifica della bozza, backup e rollback invariati.
+- HTTP e aggiornamento HTTP invariati; nessuna modifica LDAP, dipendenza o pacchetto storico. Collaudo fisico ancora richiesto.
+
+# IPTM 7.1.1 — persistenza consultiva Genietto (QA)
+
+- Checkpoint FILTER facoltativo su disco, autenticato e legato al codice, account, impostazioni e policy; riuso dopo nuovo preflight identico anche dopo riavvio, scadenza fissa 24 ore. Slot unico cancellabile. Non conserva autorizzazioni al trial.
+- Budget temporale cooperativo tra regioni e misurazione del tempo per passata; il budget di operazioni resta attivo. Un controesempio FILTER blocca le ottimizzazioni dichiarate equivalenti.
+- Confronto consultivo di una connessione esistente TCP ESTABLISHED / UDP ASSURED in zona zero, IPv4/IPv6, entrambi i versi FORWARD: riuso binding DNAT/SNAT e lookup corrente con mark/TOS ipotetici, non inferisce nuove traduzioni.
+- Nessun nuovo demone; non è una simulazione stateful completa né un benchmark del gateway.
+
+# IPTM 7.1.1 — estensione Genietto, candidato QA
+
+- Piano ragionato per problema: riscontri, proposte native, singole opzioni e gruppi, dipendenza anti-lockout e verifica dei servizi.
+- Ridondanze manuali individuali o per catena: solo copertura plain ACCEPT dimostrata; revisione esatta, test nativo, backup e bozza; nessuna modifica automatica.
+- Confronto simbolico FILTER IPv4/IPv6 per classi di equivalenza, con controesempi, UNKNOWN e budget; ripresa manuale della stessa anteprima web, legata al boot. L'anteprima delle opzioni native resta IPv4.
+- Modello consultivo di dipendenze del gateway con distinzione impostazioni, fotografie, campioni e misure. Non dimostra lo stato completo dei servizi o il percorso reale stateful.
+- Core MailGuard pubblicato invariato. Candidato non collaudato sul gateway fisico.
+
+# IPTM 7.1.1 — candidato QA locale
+
+- Simulazione AUTO ingresso IPv4/IPv6: lookup delle tabelle attuali dopo DNAT per attivo e bozza separatamente.
+- Replay limitato raw/mangle: MARK, TOS e DSCP numerici, con mark e TOS iniziali ipotizzati a zero; target non modellati e fotografie incomplete restano UNKNOWN.
+- Audit consultivo: correlazione del campione AUTO recente solo con digest di entrambe le policy e stesso boot; identificativi delle evidenze.
+- Nessun cambiamento autonomo di regole, route o servizi; nessun processo residente aggiuntivo.
+- Non pubblicato: collaudo fisico e suite CI integrale ancora necessari.
+
 # IPTM 7.1.0 — candidato QA Genietto 2.0
 
 - Riutilizzo delle fotografie NAT/filter e dei risultati consultivi.

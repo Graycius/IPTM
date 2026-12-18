@@ -34,9 +34,13 @@ function iptm_view_table(array $headers,array $rows,string $caption): void {
     echo '<div class="iptm-table-scroll" role="region" aria-label="'.h($caption).'" tabindex="0"><table><caption class="iptm-table-caption">'.iptm_view_text($caption).'</caption><thead><tr>';
     foreach($headers as $head) echo '<th scope="col">'.iptm_view_text($head).'</th>';
     echo '</tr></thead><tbody>';
-    $rows=iptm_view_rows($rows);
-    foreach($rows as $row) { echo '<tr>'; foreach(array_values($headers) as $i=>$_) echo '<td>'.iptm_view_text($row[$i]??null).'</td>'; echo '</tr>'; }
-    if(!$rows) echo '<tr><td colspan="'.count($headers).'">Nessun elemento restituito.</td></tr>';
+    $columns=array_values($headers); $hasRows=false;
+    foreach($rows as $row) {
+        if(!is_array($row))continue;
+        $hasRows=true;
+        echo '<tr>'; foreach($columns as $i=>$_) echo '<td>'.iptm_view_text($row[$i]??null).'</td>'; echo '</tr>';
+    }
+    if(!$hasRows) echo '<tr><td colspan="'.count($headers).'">Nessun elemento restituito.</td></tr>';
     echo '</tbody></table></div>';
 }
 function iptm_view_probe(string $command, array $args=[], ?string $input=null): array {
@@ -142,6 +146,39 @@ function stats_history_load(int $days = 7): array {
         }
     }
     return $out;
+}
+
+/** Stream the private daily JSONL history for the chart, retaining only the
+ * last valid sample per displayed hour. Legacy full-history API is unchanged. */
+function iptm_stats_history_hourly_from_files(array $files): array {
+    $byH=[];
+    foreach($files as $file){
+        if(!is_file($file))continue;
+        $f=@fopen($file,'rb');if(!$f)continue;
+        try{
+            $discard=false;
+            while(($line=fgets($f,65537))!==false){
+                $ended=str_ends_with($line,"\n")||feof($f);
+                if($discard||(!$ended&&strlen($line)===65536)){
+                    $discard=!$ended;continue;
+                }
+                $r=json_decode($line,true);
+                if(!is_array($r)||!is_int($r['ts']??null)||$r['ts']<=0||
+                   !is_int($r['ct']??null)||$r['ct']<0||!is_int($r['drop_pkts']??null)||$r['drop_pkts']<0)continue;
+                $byH[date('d/m H:00',$r['ts'])]=[$r['ct'],$r['drop_pkts']];
+            }
+        }finally{fclose($f);}
+    }
+    $ct=[];$drop=[];
+    foreach(array_slice($byH,-48,null,true) as $label=>[$c,$d]){
+        $ct[]=['label'=>$label,'value'=>(float)$c];$drop[]=['label'=>$label,'value'=>(float)$d];
+    }
+    return ['ct'=>$ct,'drop'=>$drop];
+}
+function stats_history_hourly_load(): array {
+    $files=[];$now=time();
+    for($i=6;$i>=0;$i--)$files[]=DATA_DIR.'/stats/day-'.date('Y-m-d',$now-$i*86400).'.jsonl';
+    return iptm_stats_history_hourly_from_files($files);
 }
 
 /** Backup rules.v4 con etichetta utente. */

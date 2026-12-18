@@ -1,0 +1,128 @@
+name: IPTM 7.1.3 complete candidate QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'native-manifest.json'
+      - 'tests/**'
+      - 'genietto/**'
+      - 'security/**'
+      - 'tools/build_iptm_712_qa.py'
+      - 'tools/build_mailguard_4414_qa.py'
+      - 'tools/verify_iptm_712_mailguard_4414_pair.py'
+      - 'mailguard/4.4.12/**'
+      - 'mailguard/4.4.13/**'
+      - 'mailguard/4.4.14/**'
+      - 'mailguard/setup-4.4.11/**'
+      - 'mailguard/setup-4.4.13-rc1/**'
+      - 'mailguard/4.4.11/**'
+      - 'mailguard/4.0.1/install_401.py'
+      - 'mailguard/source/config_base.py'
+      - 'mailguard/source/scheduled_backup.py'
+      - 'mailguard/source/update_format.py'
+      - '.github/workflows/iptm-711-qa.yml'
+      - 'loader/**'
+      - 'modules/**'
+      - 'runtime/**'
+      - 'extensions/**'
+      - 'installer/**'
+      - 'actions/**'
+      - 'assets/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install isolated test dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends php-cli iproute2 iptables python3-venv python3-cryptography util-linux
+          python3 -m venv "$RUNNER_TEMP/iptm-venv"
+          "$RUNNER_TEMP/iptm-venv/bin/python" -m pip install playwright==1.57.0 requests==2.32.5 beautifulsoup4==4.14.3
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/iptm-chromium" "$RUNNER_TEMP/iptm-venv/bin/python" -m playwright install --with-deps chromium
+      - name: Verify native and paired source integrity
+        run: python3 -B tools/check_repository.py --lint
+      - name: Routing metadata IPv6 and audit regressions
+        run: |
+          set -euo pipefail
+          for test in routing metadata ipv6 audit_evidence stateful; do
+            python3 -B "tests/test_genietto_$test.py"
+          done
+          python3 -B security/test_genietto_revision.py
+          python3 -B security/test_genietto_planner_v2.py
+          python3 -B security/test_genietto_runtime_adapters.py --package mailguard/4.4.12/MailGuard_Rspamd_4.4.12_UPDATE_SSH.zip
+          for test in semantic_grants_7035 semantic_compiler_7035 genietto_full_audit_7035 genietto_simple_7035 genietto_symbolic_global genietto_problem_plan genietto_persistent genietto_stateful_audit; do
+            php "security/test_$test.php"
+          done
+          php security/test_iptm_reliability_711.php
+          php security/test_genietto_manual_union.php
+          php security/test_genietto_service_scopes.php
+          php security/test_genietto_live_dependencies.php
+          python3 -B tests/test_genietto_readiness_evidence.py
+          php security/test_genietto_service6.php
+          php tests/test_genietto_model_types.php modules/42_policy_review.php
+          php tests/test_genietto_model_coverage.php modules/42_policy_review.php
+          php tests/test_genietto_audit_offline.php modules/42_policy_review.php modules/03_rule_generation.php
+          php tests/test_genietto_local_service_coverage.php modules/42_policy_review.php
+          python3 -B tests/test_genietto_dnscrypt_units.py
+          python3 -B tests/test_genietto_resource_timeout.py .
+          python3 -B tests/test_genietto_dns_integration.py .
+          php tests/test_genietto_model_declarations.php modules/42_policy_review.php
+          python3 -B tests/test_genietto_advisor_coverage.py .
+          php tests/test_dashboard_presentation.php .
+          php tests/test_statistics_history.php .
+          php tests/test_app_catalog_presentation.php .
+          php tests/test_visual_extreme_values.php modules/38_visual_engine.php
+          php tests/test_topology_presentation.php .
+      - name: Authenticated IPv4 and IPv6 HTTP contracts
+        run: |
+          set -euo pipefail
+          sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_routing_http.py
+          sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_ipv6_http.py
+          sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_manual_http.py
+          sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_stateful_http.py
+          sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_all_pages.py . "$RUNNER_TEMP/iptm-pages.json"
+      - name: Real Chromium desktop and mobile
+        run: |
+          sudo -n env PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/iptm-chromium" IPTM_TEST_BROWSER_OUT="$RUNNER_TEMP/iptm-browser" "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_routing_browser.py
+      - name: Build exact update and setup and run isolated installer tests
+        run: |
+          set -euo pipefail
+          python3 -B tools/build_iptm_712_qa.py --out "$RUNNER_TEMP/iptm-712"
+          git diff --exit-code
+      - name: Verify the two candidates and actual shared runtime APIs together
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -B tools/build_mailguard_4414_qa.py --out "$RUNNER_TEMP/paired-mailguard-4414"
+          /usr/bin/python3 -B tools/verify_iptm_712_mailguard_4414_pair.py --iptm-dir "$RUNNER_TEMP/iptm-712" --mailguard-dir "$RUNNER_TEMP/paired-mailguard-4414" | tee "$RUNNER_TEMP/paired-integrity.json"
+          python3 -B security/test_genietto_runtime_adapters.py --package "$RUNNER_TEMP/paired-mailguard-4414/MailGuard_Rspamd_4.4.14_UPDATE_SSH.zip"
+          git diff --exit-code
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: IPTM-713-MailGuard-4414-paired-integrity
+          path: ${{ runner.temp }}/paired-integrity.json
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: IPTM-7.1.3-QA-candidate-not-release
+          path: ${{ runner.temp }}/iptm-712/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: IPTM-7.1.3-browser-evidence
+          path: ${{ runner.temp }}/iptm-browser/
+          if-no-files-found: warn

@@ -1,0 +1,72 @@
+name: MailGuard 4.4.13 reproducible QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'mailguard/4.4.13/**'
+      - 'tools/build_mailguard_4413_qa.py'
+      - 'tools/build_mailguard_4413_direct.py'
+      - 'tests/test_mailguard_4413*.py'
+      - '.github/workflows/mailguard-4413-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install test-only Python dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-cryptography python3-venv
+          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/mg-ui-venv"
+          "$RUNNER_TEMP/mg-ui-venv/bin/python" -m pip install playwright==1.57.0 beautifulsoup4==4.14.3
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/mg-chromium" "$RUNNER_TEMP/mg-ui-venv/bin/python" -m playwright install --with-deps chromium
+      - name: Reproduce reviewed runtime and verify previous web updater
+        run: /usr/bin/python3 -B tools/build_mailguard_4413_qa.py --out "$RUNNER_TEMP/mailguard-4413"
+      - name: SQLite and real loopback HTTP regression
+        run: /usr/bin/python3 -B tests/test_mailguard_4413.py --package "$RUNNER_TEMP/mailguard-4413/MailGuard_Rspamd_4.4.13_UPDATE_SSH.zip"
+      - name: Authenticated HTTP, semantic HTML and Chromium desktop/mobile
+        run: |
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/mg-chromium" "$RUNNER_TEMP/mg-ui-venv/bin/python" -B tests/test_mailguard_4413_ui.py --package "$RUNNER_TEMP/mailguard-4413/MailGuard_Rspamd_4.4.13_UPDATE_SSH.zip" --browser --output "$RUNNER_TEMP/mg-browser"
+      - name: Build and verify standalone Bash updater (no live apply)
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/mailguard-4413"
+          /usr/bin/python3 -B tools/build_mailguard_4413_direct.py --package "$out/MailGuard_Rspamd_4.4.13_AGGIORNAMENTO_COMPLETO.zip" --out "$out/MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_QA.sh" --source-commit "$(git rev-parse HEAD)"
+          bash -n "$out/MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_QA.sh"
+          bash "$out/MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_QA.sh" --verify-only
+          python3 - "$out/MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_QA.sh" "$RUNNER_TEMP/tampered-mailguard.sh" <<'PY'
+          import sys,pathlib
+          s=pathlib.Path(sys.argv[1]).read_text()
+          anchor="<<'MAILGUARD_ARCHIVE_4413'\n"
+          i=s.index(anchor)+len(anchor)
+          pathlib.Path(sys.argv[2]).write_text(s[:i]+('A' if s[i]!='A' else 'B')+s[i+1:])
+          PY
+          if bash "$RUNNER_TEMP/tampered-mailguard.sh" --verify-only; then echo 'Corrupt payload accepted' >&2; exit 1; fi
+          (cd "$out"; sha256sum MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_QA.sh >> SHA256SUMS.txt)
+      - name: Verify unchanged checkout and checksum inventory
+        run: |
+          git diff --exit-code
+          git rev-parse HEAD > "$RUNNER_TEMP/mailguard-4413/SOURCE_COMMIT.txt"
+          cd "$RUNNER_TEMP/mailguard-4413"
+          sha256sum -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MailGuard-4.4.13-QA-not-release
+          path: ${{ runner.temp }}/mailguard-4413/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: MailGuard-4.4.13-browser-evidence
+          path: ${{ runner.temp }}/mg-browser/
+          if-no-files-found: warn

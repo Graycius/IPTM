@@ -3,8 +3,8 @@
 
 The web entrypoint dispatches only to this verified root worker for native
 archives. No shell installer, tar extraction or arbitrary paths. Manifest SHA256
-checks integrity, not publisher identity; URL-based downloads support HTTP/HTTPS; HTTP without an external digest requires explicit acknowledgement in the web UI.
-Authenticated local ZIP uploads remain possible. Ed25519 signatures are optional even with a root-pinned public key; internal snapshot and manifest integrity checks remain mandatory.
+checks integrity, not publisher identity; URL-based downloads support HTTP/HTTPS; HTTP requires explicit acknowledgement in the web UI.
+Authenticated local ZIP uploads remain possible. Ed25519 signatures are optional even with a root-pinned public key; the dashboard transfers a bounded ZIP over stdin.
 """
 from __future__ import annotations
 import hashlib,json,os,pathlib,re,shutil,stat,subprocess,sys,tempfile,zipfile,tokenize,time,contextlib,io
@@ -177,9 +177,18 @@ def verify_publisher_signature(archive, key=None):
         if r.returncode: raise UpdateError('Firma Ed25519 non valida o chiave non riconosciuta')
     return True
 
+def receive_web_archive(stream, length):
+    if not isinstance(length,str) or not re.fullmatch(r'[1-9][0-9]{2,6}',length) or int(length)>WEB_ARCHIVE_LIMIT:
+        raise UpdateError('Dimensione ZIP non valida')
+    raw=stream.read(int(length)+1)
+    if len(raw)!=int(length) or not raw.startswith(b'PK\x03\x04'):
+        raise UpdateError('Trasferimento ZIP incompleto o non valido')
+    return raw
+
 def parse_package(path,sha,require_publisher=False):
-    if not isinstance(sha,str):raise UpdateError('SHA-256 interno non valido')
-    archive=read_verified_archive(path,sha)
+    return parse_archive(read_verified_archive(path,sha),require_publisher)
+
+def parse_archive(archive,require_publisher=False):
     with zipfile.ZipFile(io.BytesIO(archive),'r') as z:
         infos=z.infolist()
         names=[x.filename for x in infos]
@@ -630,7 +639,9 @@ def _migrate(web,archive,sha,force):
     check_dir(HELPER.parent)
     check_dir(web.parent)  # must succeed before staging or modifying root workers
     if not web.is_file() or web.stat().st_uid!=0:raise UpdateError('Entrypoint PHP non protetto')
-    version,data=parse_package(archive,sha,require_publisher=True)
+    # Parse, install and cache the same immutable bytes, including for CLI updates.
+    snapshot=archive if type(archive) is bytes and sha is None else read_verified_archive(archive,sha)
+    version,data=parse_archive(snapshot,require_publisher=True)
     old_match=re.search(rb"APP_VERSION\s*=\s*'([0-9.]+)'",web.read_bytes())
     if not old_match:raise UpdateError('Versione installata sconosciuta')
     current=old_match.group(1).decode()
@@ -654,7 +665,7 @@ def _migrate(web,archive,sha,force):
     preflight_advisor()
     if not pathlib.Path('/etc/systemd/system/iptm-update-recover.service').is_file():
         raise UpdateError('Unità recovery update non presente')
-    preflight_storage(web, data, pathlib.Path(archive).stat().st_size)
+    preflight_storage(web, data, len(snapshot))
     with tempfile.TemporaryDirectory(prefix='.native-stage-',dir=RELEASE_BASE) as stage_str:
         stage=pathlib.Path(stage_str)
         for name,content in data.items():
@@ -741,7 +752,7 @@ def _migrate(web,archive,sha,force):
                 check_dir(cache,create=True); cache.chmod(0o700)
                 # Pin the exact bytes before committing, but do not advertise
                 # an uncommitted candidate as a known local rollback archive.
-                cache_bytes=read_verified_archive(archive,sha)
+                cache_bytes=snapshot
                 commit_started=True
                 checked_recovery(['commit','--state',str(STATE)])
                 try:
@@ -1504,6 +1515,14 @@ def manual_release_cleanup(mode, expected=None, versions=()):
 
 
 def main():
+    if len(sys.argv)==5 and sys.argv[1]=='web-upload':
+        web,length,force=sys.argv[2:]
+        if os.geteuid()!=0 or force not in ('-','force'):raise UpdateError('Operazione web non valida')
+        raw=receive_web_archive(sys.stdin.buffer,length)
+        result=migrate(pathlib.Path(web),raw,None,force)
+        print('versione '+result['previous']+' -> '+result['version']+' [NATIVE]')
+        print(json.dumps(result))
+        return
     if len(sys.argv)==5 and sys.argv[1]=='pin-upload':
         pin_web_upload(*sys.argv[2:]);return
     if len(sys.argv)>=3 and sys.argv[1]=='release-cleanup':
@@ -1535,17 +1554,7 @@ def main():
         else:digest=extra[0]
     if force not in ('force','-'):raise UpdateError('Flag aggiornamento non valido')
     if digest in ('','-'):digest=None
-    if digest is None:
-        if os.geteuid()!=0:raise UpdateError('Root richiesto')
-        import tempfile
-        raw=read_verified_archive(archive,None)
-        digest=hashlib.sha256(raw).hexdigest()
-        with tempfile.TemporaryDirectory(prefix='iptm-native-',dir='/var/tmp') as directory:
-            snapshot=pathlib.Path(directory)/'package.zip'
-            with snapshot.open('xb') as f:f.write(raw)
-            snapshot.chmod(0o600)
-            result=migrate(web,snapshot,digest,force)
-    else:result=migrate(web,archive,digest,force)
+    result=migrate(web,archive,digest,force)
     print('versione '+result['previous']+' -> '+result['version']+' [NATIVE]')
     print(json.dumps(result))
 

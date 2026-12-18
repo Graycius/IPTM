@@ -23,6 +23,7 @@ jobs:
       - run: python3 -B security/test_advisor_resume_7029.py
       - run: python3 -B security/test_genietto_110.py /tmp/genietto-benchmark.json
       - run: python3 -B security/test_genietto_common.py
+      - run: python3 -B security/test_genietto_revision.py
       - run: python3 -B security/test_genietto_broker.py
       - run: python3 -B security/test_genietto_assurance.py
       - run: python3 -B security/test_genietto_7033.py

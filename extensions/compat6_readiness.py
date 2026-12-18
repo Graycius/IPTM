@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""IPTM 7.1.0: non-invasive diagnostics adapted from IPTM 6.11.3.
+"""IPTM 7.1.3: non-invasive diagnostics adapted from IPTM 6.11.3.
 
 Concepts adopted from IPTM6 acceptance, external_checks, suricata_inspect
 and legacy_audit. This is NOT the IPTM6 root worker and deliberately has no
@@ -15,8 +15,9 @@ import socket
 import struct
 import subprocess
 import sys
+import time
 
-SERVICES=(('pihole-FTL','Pi-hole FTL'),('unbound','Unbound'),('crowdsec','CrowdSec'),('suricata','Suricata'),('iptm-mailguard','MailGuard'),('iptm-mailguard-web','MailGuard web'),('iptm-rspamd','Rspamd dedicato'),('iptm-rspamd-redis','Redis MailGuard'),('iptm-iot-discovery','Discovery IoT'))
+SERVICES=(('pihole-FTL','Pi-hole FTL'),('unbound','Unbound'),('dnscrypt-proxy','DNSCrypt-Proxy (servizio)'),('dnscrypt-proxy.socket','DNSCrypt-Proxy (socket)'),('crowdsec','CrowdSec'),('suricata','Suricata'),('iptm-mailguard','MailGuard'),('iptm-mailguard-web','MailGuard web'),('iptm-rspamd','Rspamd dedicato'),('iptm-rspamd-redis','Redis MailGuard'),('iptm-iot-discovery','Discovery IoT'))
 TX_PATHS=(('/var/lib/iptm-network-runtime/transaction.json','Rete'),
           ('/var/lib/iptm-qos-engine/active.json','QoS'),
           ('/var/lib/iptm-sqm-uplink/state.json','SQM uplink'),
@@ -34,8 +35,11 @@ def cmd(argv,seconds=1.5):
         return p.returncode,p.stdout[:24000]
     except (OSError, subprocess.TimeoutExpired):return None,''
 
+def unit_name(unit):
+    return unit if unit.endswith('.socket') else unit+'.service'
+
 def service(unit):
-    rc,out=cmd(['/usr/bin/systemctl','is-active',unit+'.service'],1.3)
+    rc,out=cmd(['/usr/bin/systemctl','is-active',unit_name(unit)],1.3)
     state=out.strip()
     return True if rc==0 and state=='active' else False if state in ('inactive','failed') else None
 
@@ -45,10 +49,12 @@ def services_status(units):
     Exit code 3 merely means one or more units are inactive: parse *all* lines.
     If an older systemctl returns unexpected output, use the original checks.
     """
-    rc,out=cmd(['/usr/bin/systemctl','is-active',*(u+'.service' for u in units)],2.0)
+    rc,out=cmd(['/usr/bin/systemctl','is-active',*(unit_name(u) for u in units)],2.0)
+    # A timed-out batch must not fan out into N more timed-out commands.
+    if rc is None:return dict.fromkeys(units, None)
     lines=out.strip().splitlines()
     known={'active','inactive','failed','activating','deactivating','reloading','unknown'}
-    if rc is not None and len(lines)==len(units) and all(x.strip() in known for x in lines):
+    if rc in (0,3,4) and len(lines)==len(units) and all(x.strip() in known for x in lines):
         return dict(zip(units,(True if x.strip()=='active' else False if x.strip() in ('inactive','failed') else None for x in lines),strict=True))
     return {u:service(u) for u in units}
 
@@ -103,14 +109,20 @@ def udp_dns(port):
 
 def host_resource_report(proc=pathlib.Path('/proc')):
     values={}
+    seen=set()
     try:
         with (proc/'meminfo').open() as f:
             for line in f.read(16384).splitlines():
                 key,sep,raw=line.partition(':')
                 if key in ('MemTotal','MemAvailable','SwapTotal','SwapFree'):
                     fields=raw.split()
-                    if len(fields)==2 and fields[0].isdigit() and fields[1]=='kB':
-                        values[key]=int(fields[0])
+                    if key in seen:
+                        values.pop(key,None)
+                        continue
+                    seen.add(key)
+                    if len(fields)==2 and fields[0].isascii() and fields[0].isdigit() and len(fields[0])<=13 and fields[1]=='kB':
+                        value=int(fields[0])
+                        if value<=10**12:values[key]=value
     except OSError:pass
     def pressure(kind,mode):
         try:
@@ -123,7 +135,8 @@ def host_resource_report(proc=pathlib.Path('/proc')):
     available=values.get('MemAvailable')
     total=values.get('MemTotal')
     swap_total=values.get('SwapTotal');swap_free=values.get('SwapFree')
-    swap_used=max(0,swap_total-swap_free) if swap_total is not None and swap_free is not None else None
+    if available is not None and total is not None and available>total:available=None
+    swap_used=swap_total-swap_free if swap_total is not None and swap_free is not None and swap_free<=swap_total else None
     cpu=pressure('cpu','some');memory=pressure('memory','full');io=pressure('io','full')
     flags=[]
     if available is not None and available<131072:flags.append('RAM critica')
@@ -133,8 +146,17 @@ def host_resource_report(proc=pathlib.Path('/proc')):
     if io is not None and io>=5:flags.append('Attesa I/O')
     return {'available_kib':available,'total_kib':total,'swap_used_kib':swap_used,'cpu_psi':cpu,'memory_psi':memory,'io_psi':io,'warnings':flags}
 
+def boot_identity():
+    try:
+        value = pathlib.Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        return value if len(value)==36 else None
+    except (OSError, UnicodeError):
+        return None
+
+
 def report():
-    checks=[]
+    started=int(time.time()); boot=boot_identity()
+    checks=[]; dns_samples={}; nfqueue=None
     def add(group,title,state,detail):
         checks.append({'group':group,'title':title,'status':state,'detail':detail})
     status=services_status([key for key,_ in SERVICES]+['iptm-guard'])
@@ -142,7 +164,7 @@ def report():
         on=status[unit]
         # Stopped is not necessarily an error: all components are optional.
         add('Servizi',title,'ok' if on else 'info' if on is False else 'warn',
-            'Servizio attivo' if on else 'Non attivo (può essere intenzionale)' if on is False else 'Stato non leggibile')
+            'Unità attiva' if on else 'Non attivo (può essere intenzionale)' if on is False else 'Stato non leggibile')
     resources=host_resource_report()
     def mib(k):return str(resources[k]//1024)+' MiB' if resources[k] is not None else 'non disponibile'
     def psi(k):return format(resources[k],'.2f')+'%' if resources[k] is not None else 'non disponibile'
@@ -185,6 +207,7 @@ def report():
         if hooks is None:add('Protezione','Suricata IPS','info','Non è possibile verificare le regole NFQUEUE')
         else:
             inline=any('NFQUEUE' in line for line in filter_rules)
+            nfqueue=inline
             add('Protezione','Suricata IPS','info','NFQUEUE visibile in filter: '+('sì' if inline else 'no')+'. Non certifica l’enforcement inline')
         if su:
             rc,out=cmd([su,'list-enabled-sources'],2.0)
@@ -198,6 +221,7 @@ def report():
     for unit,port in (('pihole-FTL',53),('unbound',5335)):
         if status[unit] is True:
             response=udp_dns(port)
+            dns_samples[unit]=response
             add('DNS',('Pi-hole' if unit=='pihole-FTL' else 'Unbound')+' · DNS locale',
                 'ok' if response else 'info','Risposta DNS su 127.0.0.1:'+str(port) if response else
                 'Nessuna risposta dal loopback:'+str(port)+'; il servizio può ascoltare su un altro IP/porta')
@@ -207,7 +231,17 @@ def report():
     add('Ripristino','Protezione di rete','info',
         'IPTM guard attivo' if status['iptm-guard'] else 'Controllare lo stato del watchdog quando si applicano modifiche al firewall')
     counts={kind:sum(r['status']==kind for r in checks) for kind in ('ok','warn','info')}
+    completed=int(time.time())
+    # Typed observations from this same report, not a second set of probes.
+    # No unit output, configuration, addresses or journal contents exported.
+    evidence={'schema':1,'boot_id':boot if boot==boot_identity() else None,
+              'started':started,'completed':completed,'services':status,
+              'dns_loopback':dns_samples,'crowdsec_refs':hooks,
+              'bouncer_count':bouncers,'nfqueue':nfqueue,
+              'pending_count':len(pending),
+              'resources':{k:resources[k] for k in ('available_kib','total_kib','swap_used_kib','cpu_psi','memory_psi','io_psi')}}
     return {'ok':True,'mode':'READ_ONLY','origin':'IPTM 6.11.3: acceptance, external_checks, suricata_inspect',
+            'evidence':evidence,
             'checks':checks,'counts':counts,
             'limits':'Controlli locali: non dimostrano raggiungibilità LAN/WAN, blocco reale IPS, correttezza dei DNS dei client o possibilità di rollback dopo riavvio. Nessuna modifica applicata.'}
 

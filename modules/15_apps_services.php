@@ -9,6 +9,16 @@ function app_catalog(): array {
     $e = fn(string $name, string $cat, string $ports, array $bins = [], array $units = [], array $pkgs = [], string $scope = 'lan', string $note = '') =>
         compact('name', 'cat', 'ports', 'bins', 'units', 'pkgs', 'scope', 'note');
     return [
+        'vaultwarden' => $e('Vaultwarden (Bitwarden)', 'Sicurezza', 'tcp:8001',
+            ['vaultwarden', 'bitwarden_rs', '/opt/vaultwarden/vaultwarden', '/opt/bitwarden_rs/bitwarden_rs'],
+            ['vaultwarden.service','bitwarden_rs.service','bitwarden-rs.service'],
+            ['vaultwarden','bitwarden-rs'], 'lan',
+            'Server compatibile con Bitwarden su DietPi. Verifica che il servizio usi HTTPS sulla 8001. Se usi un proxy o una porta diversa, controlla prima la configurazione.'),
+        'navidrome' => $e('Navidrome', 'Media', 'tcp:4533',
+            ['navidrome','/opt/navidrome/navidrome'], ['navidrome.service'], ['navidrome'], 'lan'),
+        'gitea' => $e('Gitea', 'Sviluppo', 'tcp:3000',
+            ['gitea','/opt/gitea/gitea'], ['gitea.service'], ['gitea'], 'lan',
+            'Interfaccia web. La porta 3000 può essere usata anche da Grafana.'),
         // --- Backup ---
         'urbackup' => $e('UrBackup', 'Backup', 'tcp:35621,35622,35623,55413,55414,55415,35622 udp:35622,35623',
             ['/usr/bin/urbackupsrv', '/usr/bin/urbackupclientbackend'], ['urbackup-server.service', 'urbackupclientbackend.service'], ['urbackup-server', 'urbackup-client'], 'lan',
@@ -156,6 +166,61 @@ function apps_listen_inventory(): array {
 }
 function apps_listen_map(): array {return apps_listen_inventory()['ports'];}
 
+/** Keep a set of installed names, never evaluate DietPi shell variables. */
+function iptm_apps_parse_dietpi(string $text): array {
+    $found=[];
+    if(strlen($text)>524288)return [];
+    foreach(explode("\n",$text) as $line){
+        if(!preg_match('/^aSOFTWARE_INSTALL_STATE\[([a-z0-9_+-]{1,60})\]=([012])$/D',trim($line),$m))continue;
+        $key=$m[1]==='183'?'vaultwarden':$m[1];
+        if($m[2]==='2')$found[$key]=true;else unset($found[$key]);
+    }
+    return $found;
+}
+function iptm_apps_parse_dpkg($stream): array {
+    $found=[];$name='';$installed=false;
+    while(($line=fgets($stream,8192))!==false){
+        if($line==="\n"||$line==="\r\n"){
+            if($name!=='' && $installed)$found[$name]=true;
+            $name='';$installed=false;
+        }elseif(str_starts_with($line,'Package: ')){
+            $name=trim(substr($line,9));
+        }elseif(str_starts_with($line,'Status: ')){
+            $installed=in_array(trim(substr($line,8)),['install ok installed','hold ok installed'],true);
+        }
+    }
+    if($installed && $name!=='')$found[$name]=true;
+    return $found;
+}
+function iptm_apps_inventory(): array {
+    static $cache=null;
+    if($cache!==null)return $cache;
+    $diet=[];$deb=[];
+    $path='/boot/dietpi/.installed';
+    if(@is_file($path) && !@is_link($path)){
+        $text=@file_get_contents($path,false,null,0,524289);
+        if(is_string($text))$diet=iptm_apps_parse_dietpi($text);
+    }
+    $path='/var/lib/dpkg/status';
+    if(@is_file($path) && !@is_link($path) && @filesize($path)<=33554432 && ($f=@fopen($path,'rb'))!==false){
+        try{$deb=iptm_apps_parse_dpkg($f);}finally{fclose($f);}
+    }
+    return $cache=['dietpi'=>$diet,'packages'=>$deb];
+}
+function iptm_apps_evidence(string $id,array $app,array $inventory,bool $binary,bool $unit):array {
+    $names=['node_red'=>'node-red','homeassistant'=>'homeassistant','adguard'=>'adguardhome',
+        'plex'=>'plexmediaserver','minidlna'=>'minidlna','transmission'=>'transmission',
+        'qbittorrent'=>'qbittorrent','vaultwarden'=>'vaultwarden'];
+    $why=[];
+    if(isset($inventory['dietpi'][$names[$id]??$id]))$why[]='DietPi';
+    foreach($app['pkgs'] as $name){
+        if(isset($inventory['packages'][$name])){$why[]='pacchetto Debian';break;}
+    }
+    if($unit)$why[]='servizio systemd';
+    if($binary)$why[]='programma presente';
+    return $why;
+}
+
 function apps_unit_exists(string $u): bool {
     $u = basename($u);
     foreach (['/etc/systemd/system/', '/lib/systemd/system/', '/usr/lib/systemd/system/'] as $d) {
@@ -212,7 +277,7 @@ function apps_detect(?array $S = null): array {
     $S ??= S_get();
     $en = array_fill_keys(array_map('strval', (array)($S['apps'] ?? [])), 1);
     $inventory = apps_listen_inventory(); $listen = $inventory['ports'];
-    $out = [];
+    $out = []; $software=iptm_apps_inventory();
     foreach (app_catalog() as $id => $a) {
         $byBin = apps_bin_exists($a['bins']);
         $byUnit = false;
@@ -222,12 +287,10 @@ function apps_detect(?array $S = null): array {
         if ($id === 'shelly' && !$byBin && !$byUnit) {
             $byListen = !empty($listen['udp']['5683']);
         }
-        $installed = $byBin || $byUnit; // A shared port cannot prove which application owns it.
-        $why = [];
-        if ($byBin) $why[] = 'binario';
-        if ($byUnit) $why[] = 'servizio systemd';
-        if ($byListen) $why[] = 'porta compatibile in ascolto (identità non verificata)';
-        elseif (!$inventory['complete']) $why[] = 'inventario listener incompleto';
+        $why=iptm_apps_evidence($id,$a,$software,$byBin,$byUnit);
+        $installed=(bool)$why; // A shared port cannot establish identity.
+        if ($byListen) $why[] = 'porta in ascolto, proprietario non verificato';
+        elseif (!$inventory['complete']) $why[] = 'controllo porte incompleto';
         if (!$why && !empty($en[$id])) $why[] = 'abilitato manualmente';
         $out[$id] = [
             'id' => $id, 'name' => $a['name'], 'cat' => $a['cat'], 'ports' => $a['ports'],
@@ -327,29 +390,41 @@ function apps_rules(array $S): array {
     return $out;
 }
 
+/** Partition presentation data once; no changes to detection or settings. */
+function iptm_apps_page_summary(array $det,bool $includeCatalog):array {
+    $found=[];$other=[];$labels=[];$nInst=0;$nEn=0;$nIdle=0;
+    foreach($det as $id=>$x){
+        if($x['installed'])++$nInst;
+        if($x['enabled']){
+            ++$nEn;
+            if(!$x['listening']&&$x['listener_known']){
+                ++$nIdle;
+                if(count($labels)<8)$labels[]=$x['name'];
+            }
+        }
+        if($includeCatalog){
+            if($x['installed']||$x['enabled'])$found[$id]=$x;
+            else $other[$id]=$x;
+        }
+    }
+    if($includeCatalog){
+        $sort=static fn(array $a,array $b)=>[$a['cat'],$a['name']] <=> [$b['cat'],$b['name']];
+        uasort($found,$sort);uasort($other,$sort);
+    }
+    return compact('found','other','labels','nInst','nEn','nIdle');
+}
 function pg_apps() {
     $S = S_get(); $ro = ($_SESSION['role'] ?? 'viewer') === 'viewer';
     $det = apps_detect($S);
-    $found = array_filter($det, fn($x) => $x['installed'] || $x['enabled']);
-    $other = array_filter($det, fn($x) => !$x['installed'] && !$x['enabled']);
-    // ordina per categoria + nome
-    $sort = function (array $a, array $b) {
-        return [$a['cat'], $a['name']] <=> [$b['cat'], $b['name']];
-    };
-    uasort($found, $sort);
-    uasort($other, $sort);
+    ['found'=>$found,'other'=>$other,'labels'=>$labels,'nInst'=>$nInst,'nEn'=>$nEn,'nIdle'=>$nIdle]=iptm_apps_page_summary($det,!$ro);
 
     echo '<div class=card><h2>Porte software</h2>';
-    echo '<p class=mut>Rileva programmi installati o in ascolto (UrBackup, ipp-usb, CUPS, MQTT, Plex, Samba…) e ti fa scegliere <b>quali porte aprire</b> sul firewall. '
-        . 'Di solito dalla <b>LAN</b>: le porte comuni (DNS 53, web 80/443) vengono compattate senza riaprirle più volte. Il provider DNS in esecuzione si sceglie nel resolver, non tramite queste aperture. Dopo «Salva» usa <b>Applica</b>.</p>';
-    $nInst = count(array_filter($det, fn($x) => $x['installed']));
-    $nEn = count(array_filter($det, fn($x) => $x['enabled']));
-    $nIdle = count(array_filter($det, fn($x) => $x['enabled'] && !$x['listening'] && $x['listener_known']));
-    echo '<p>Rilevati: <b>' . $nInst . '</b> · Abilitati: <b>' . $nEn . '</b> · Senza listener verificato: <b>'.$nIdle.'</b> · LAN: <code>' . h(trim((string)($S['lan_nets'] ?? '')) ?: 'non impostata — nessuna apertura LAN generata') . '</code></p>';
+    echo '<p>Scegli solo i programmi che vuoi raggiungere dalla rete locale. Salva la bozza, poi verifica le regole prima di applicarle. Il rilevamento da solo non apre porte.</p>';
+    echo '<p><b>'.$nInst.'</b> rilevati · <b>'.$nEn.'</b> in configurazione · <b>'.$nIdle.'</b> senza porte in ascolto</p>';
+    echo '<p>Reti locali autorizzate (LAN) <code>'.h(trim((string)($S['lan_nets']??''))?:'da configurare').'</code></p>';
+    echo '<details><summary>Uso Bitwarden su DietPi. Quale voce scelgo?</summary><p>Cerca <b>Vaultwarden</b> o <b>8001</b>. Se il servizio usa HTTPS sulla porta 8001, selezionalo e salva. Verifica che sia il tuo server, soprattutto se usi Docker. Per raggiungerlo da fuori casa puoi usare una <a href="?p=vpn">VPN</a>.</p></details>';
     if($nIdle){
-        $candidates=array_values(array_filter($det,fn($x)=>$x['enabled']&&!$x['listening']&&$x['listener_known']));
-        $labels=array_map(fn($x)=>$x['name'],array_slice($candidates,0,8));
-        echo '<p class="msg warn">Profili abilitati senza listener rilevato: <b>'.h(implode(', ',$labels)).'</b>'.($nIdle>8?' e altri '.($nIdle-8):'').'. Il rilevamento non copre tutte le installazioni/container: verifica prima di disabilitare.</p>';
+        echo '<p class="msg warn">Profili selezionati senza porte in ascolto: <b>'.h(implode(', ',$labels)).'</b>'.($nIdle>8?' e altri '.($nIdle-8):'').'. Il rilevamento non copre tutte le installazioni/container: verifica prima di disabilitare.</p>';
     }
     if (trim((string)($S['lan_nets'] ?? '')) === '') {
         echo '<div class="msg err">⚠ Nessuna rete LAN in Setup: le aperture «solo LAN» non vengono generate. Imposta la LAN in <a href="?p=setup">Setup</a>.</div>';
@@ -363,9 +438,9 @@ function pg_apps() {
 
     $row = function (array $x, bool $checkedDefault) {
         $id = $x['id'];
-        $badge = $x['listening'] ? '<span class="b b-jump">porta compatibile</span>' : (!$x['listener_known'] ? '<span class=mut>listener non verificabile</span>' : ($x['installed'] ? '<span class="b b-jump">installato</span>' : '<span class=mut>catalogo</span>'));
+        $badge = $x['listening'] ? '<span class="b b-jump">in ascolto</span>' : (!$x['listener_known'] ? '<span class=mut>controllo incompleto</span>' : ($x['installed'] ? '<span class="b b-jump">installato</span>' : '<span class=mut>catalogo</span>'));
         $scope = $x['scope'] === 'any' ? 'WAN+LAN' : 'solo LAN';
-        echo '<tr><td><label><input type=checkbox class=acb name="apps[]" data-iptm-no-listener="' . (!empty($x['enabled'])&&!$x['listening']?'1':'0') . '" value="' . h($id) . '"'
+        echo '<tr data-app-key="'.h($id).'"><td><label><input type=checkbox class=acb name="apps[]" data-iptm-no-listener="' . (!empty($x['enabled'])&&!$x['listening']&&$x['listener_known']?'1':'0') . '" value="' . h($id) . '"'
             . (!empty($x['enabled']) ? ' checked' : '')
             . '> <b>' . h($x['name']) . '</b></label></td>'
             . '<td>' . h($x['cat']) . '</td>'
@@ -376,13 +451,14 @@ function pg_apps() {
     };
 
     echo '<form method=post id=iptm-app-selection>' . fh('p=apps') . '<input type=hidden name=action value=apps_save>';
-    echo '<div class=card><h3>Rilevati o già abilitati</h3>';
+    echo '<div class="card iptm-app-filter" hidden><label for="iptm-app-find">Trova programma, categoria o porta</label><input id="iptm-app-find" type="search" autocomplete="off" placeholder="Bitwarden, 8001, Plex…"><output id="iptm-app-results" aria-live="polite"></output></div>';
+    echo '<div class="card iptm-app-found"><h3>Rilevati o già abilitati</h3>';
     if (!$found) {
         echo '<p class=mut>Nessun software del catalogo risulta installato o in ascolto. Puoi comunque abilitare voci dal catalogo completo sotto (es. Shelly/MQTT).</p>';
     } else {
-        echo '<p><button type=button class=s data-iptm-bulk="apps-on">Seleziona tutto</button> '
+        echo '<p data-iptm-unfiltered><button type=button class=s data-iptm-bulk="apps-on">Seleziona tutto</button> '
             . '<button type=button class=s data-iptm-bulk="apps-off">Nessuna</button></p>';
-        echo '<p><button type=button class=s data-iptm-bulk="apps-no-listener">Deseleziona profili senza listener rilevato (solo selezione)</button></p>';
+        echo '<p data-iptm-unfiltered><button type=button class=s data-iptm-bulk="apps-no-listener">Deseleziona quelli senza porte in ascolto</button></p>';
         echo '<p class=mut>Verifica le voci prima di salvare: container e porte personalizzate potrebbero non essere rilevati.</p>';
         echo '<table><tr><th>Software</th><th>Categoria</th><th>Porte</th><th>Ambito</th><th>Stato</th></tr>';
         foreach ($found as $x) $row($x, true);
@@ -395,8 +471,8 @@ function pg_apps() {
     foreach ($other as $x) $row($x, false);
     echo '</table></details>';
 
-    echo '<p class=sticky><button>💾 Salva selezione (bozza)</button> '
-        . '<a class="btn s" href="?p=apply">Apri Applica firewall</a> '
+    echo '<p class=sticky><button>Salva selezione (bozza)</button> '
+        . '<a class="btn s" href="?p=apply">Verifica e applica il firewall</a> '
         . '<span class=mut>Le regole finiscono nei blocchi gestiti «Porte software»; restano modificabili anche da Accesso router.</span></p>';
     echo '</form>';
 }

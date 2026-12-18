@@ -74,10 +74,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try { $stored = iptm_read_local_state($ff); $decoded = $stored === null ? [] : json_decode($stored,true,64,JSON_THROW_ON_ERROR); }
         catch (Throwable $e) { flock($flock, LOCK_UN); fclose($flock); http_response_code(503); exit('Storico dei tentativi non verificabile: login sospeso'); }
         if (!is_array($decoded)) { flock($flock, LOCK_UN); fclose($flock); http_response_code(503); exit('Storico dei tentativi non valido: login sospeso, non azzerato'); }
+        $U = users_get(); $nm = strtolower(trim((string)($_POST['user'] ?? 'admin'))) ?: 'admin'; $u = $U[$nm] ?? null;
+        // Account counters represent real, local accounts only. Unknown names
+        // still consume the source quota and undergo dummy verification.
+        $accountKey = is_array($u) ? 'acct:' . $nm : null;
+        $decoded=array_filter($decoded,static fn($k)=>!is_string($k)||!str_starts_with($k,'acct:')||isset($U[substr($k,5)]),ARRAY_FILTER_USE_KEY);
         $fl = iptm_login_failures_prune($decoded,time(),$ip);
         $fl[$ip] ??= [];
-        $U = users_get(); $nm = strtolower(trim((string)($_POST['user'] ?? 'admin'))) ?: 'admin'; $u = $U[$nm] ?? null;
-        $accountKey = preg_match('/^[a-z0-9_.-]{2,20}$/D', $nm) ? 'acct:' . $nm : null;
         if ($accountKey !== null && count($fl[$accountKey] ?? []) >= 8) { flock($flock, LOCK_UN); fclose($flock); flash('Troppi tentativi: riprova tra 10 minuti.', 'err'); go(); }
         if (count($fl[$ip]) >= 5) { flock($flock, LOCK_UN); fclose($flock); flash('Troppi tentativi: riprova tra 10 minuti.', 'err'); go(); }
         // Reserve before expensive password hashing, so concurrent requests cannot bypass limits.

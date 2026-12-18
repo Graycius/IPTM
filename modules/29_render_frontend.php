@@ -65,6 +65,75 @@ function iptm_page_description(string $page): string {
     return $descriptions[$page]??'Impostazioni e informazioni disponibili.';
 }
 
+/** Same entry point on every page. All destinations are existing GET routes. */
+function iptm_page_help(string $page, array $pages):string {
+    static $tips=[
+        'manual'=>['Riconosci le regole inserite a mano prima di cambiare l’ordine. Salva una copia delle regole che vuoi conservare.','config','Salva una copia'],
+        'update'=>['Scegli lo ZIP di aggiornamento IPTM. Verifica la versione e conserva una copia della configurazione prima di installarlo.','config','Apri i backup'],
+        'status'=>['Se sei al primo accesso, controlla quali reti e interfacce sono state riconosciute. Se la rete è già configurata, verifica gli avvisi.','setup','Controlla la rete'],
+        'health'=>['Parti dai controlli in errore. Verifica un servizio alla volta e ripeti il controllo dopo la modifica.','system','Controlla i servizi'],
+        'dnsaudit'=>['Segui il percorso di una richiesta dal dispositivo al resolver. Controlla prima il punto in cui si interrompe.','dns','Verifica il resolver'],
+        'piholehealth'=>['Se i siti non si aprono, controlla che Pi-hole sia attivo e raggiunga il DNS a monte.','dnsaudit','Controlla il percorso DNS'],
+        'zones'=>['Raggruppa prima i dispositivi con le stesse esigenze. Assicurati che il computer di gestione resti raggiungibile.','devices','Identifica i dispositivi'],
+        'topology'=>['Individua la connessione a Internet e la rete locale. Controlla se i dispositivi compaiono sulla rete prevista.','devices','Vedi i dispositivi'],
+        'config'=>['Esporta una copia prima di importare modifiche. Confronta le impostazioni da sostituire e conserva una via di accesso locale.','history','Controlla le versioni'],
+        'retention'=>['Controlla la data dell’ultima copia utilizzabile. Riduci la conservazione solo dopo aver salvato i dati importanti.','config','Esporta una copia'],
+        'stats'=>['Scegli un intervallo e confrontalo con il traffico normale. Un picco da solo non identifica un problema.','traffic','Esamina il traffico'],
+        'search'=>['Cerca prima un indirizzo IP o una porta. Apri la regola e verifica sia l’origine sia la destinazione.','tracer','Simula una connessione'],
+        'postcheck'=>['Prova l’accesso alla console, la navigazione e il DNS da un altro dispositivo prima di confermare le modifiche.','health','Controlla i servizi'],
+        'impact'=>['Verifica quali dispositivi potrebbero perdere accesso. Controlla prima la connessione che stai usando per amministrare IPTM.','tracer','Prova una connessione'],
+        'operations'=>['Prima di riprovare, controlla se il comando è ancora in corso e quando si è concluso l’ultimo tentativo.','log','Consulta gli eventi'],
+        'deviceinsights'=>['Confronta l’attività con quella abituale del dispositivo. Verifica il proprietario prima di limitarne la rete.','devices','Apri l’elenco'],
+        'attacks'=>['Verifica frequenza e origine degli eventi prima di decidere un blocco. Un tentativo respinto non indica un accesso riuscito.','log','Vedi gli eventi'],
+        'log'=>['Riproduci il problema una sola volta e cerca gli eventi dello stesso minuto. Nascondi i dati privati prima di condividere il registro.','diag','Apri la diagnostica'],
+        'diag'=>['Annota la funzione che non risponde e l’ora. Inizia dai controlli di lettura prima di riavviare servizi.','health','Controlla lo stato'],
+        'advisor'=>['Leggi quali dati supportano il suggerimento e quali informazioni mancano. Simula le modifiche prima di applicarle.','impact','Valuta le conseguenze'],
+        'setup'=>['Identifica la scheda collegata a Internet e quella locale. Tieni aperta una console indipendente prima di cambiare indirizzi.','topology','Guarda la mappa'],
+        'dns'=>['Scegli il servizio che riceve le richieste dei dispositivi. Controlla indirizzo e porta del servizio a cui le inoltra.','dnsaudit','Controlla la catena DNS'],
+        'dnsguard'=>['Prova prima la risoluzione dei nomi. Attiva una protezione alla volta e ricontrolla i siti che usi spesso.','dnsaudit','Verifica il DNS'],
+        'unbound'=>['Controlla l’indirizzo e la porta di ascolto. Pi-hole deve inoltrare le richieste alla stessa destinazione.','dns','Controlla gli inoltri'],
+        'piholelists'=>['Aggiungi una lista alla volta. Se un sito smette di funzionare, verifica quale dominio viene bloccato.','piholehealth','Verifica Pi-hole'],
+        'security'=>['Controlla chi può accedere alla console prima di irrigidire la protezione. Esamina le modifiche prima di applicarle.','rulesaudit','Rivedi le regole'],
+        'crowdsec'=>['Controlla quali eventi causano il blocco e verifica di poter ancora accedere dalla rete di gestione.','attacks','Controlla gli eventi'],
+        'forward'=>['Usa questa pagina solo per pubblicare un servizio verso Internet. Per un programma sul DietPi accessibile dalla rete locale usa Porte dei programmi.','apps','Apri le porte locali'],
+        'access'=>['Scegli prima il dispositivo. Verifica giorni e orari e controlla che resti possibile gestire la rete.','devices','Riconosci il dispositivo'],
+        'admin'=>['Crea un account personale e verifica il nuovo accesso prima di rimuovere quello attuale.','log','Verifica gli accessi'],
+        'router'=>['Distingui i servizi del router dai programmi installati sul DietPi. Per un’app locale puoi partire dal catalogo.','apps','Trova un programma'],
+        'import'=>['Salva la configurazione corrente. Importa una copia alla volta e leggi le differenze prima di confermare.','config','Crea un backup'],
+        'conns'=>['Identifica indirizzo, porta e programma. Una connessione in corso può restare attiva dopo una modifica alle regole.','search','Cerca la regola'],
+        'devices'=>['Confronta indirizzo e nome con quelli del dispositivo. Verifica l’identità prima di bloccarlo.','access','Configura i permessi'],
+        'ips'=>['Inizia osservando gli avvisi. Attiva un blocco solo dopo aver controllato gli eventi legittimi.','attacks','Esamina gli avvisi'],
+        'history'=>['Controlla data e versione della copia. Salva anche lo stato attuale prima di tornare indietro.','config','Esporta lo stato attuale'],
+        'tracer'=>['Inserisci origine, destinazione e porta della connessione desiderata. Verifica poi il risultato sul dispositivo reale.','search','Cerca le regole coinvolte'],
+        'lists'=>['Controlla l’origine delle liste e le eccezioni. Un’intera area geografica può comprendere anche servizi necessari.','impact','Valuta i blocchi'],
+        'sqm'=>['Misura la velocità senza altri download. Parti da un limite prudente e confronta la latenza durante il carico.','traffic','Controlla il traffico'],
+        'performance'=>['Individua le regole più usate. Confronta le prestazioni prima e dopo una sola modifica.','rulesaudit','Controlla i duplicati'],
+        'v6'=>['Verifica quali indirizzi IPv6 sono pubblici. Controlla accesso amministrativo e servizi prima di applicare le regole IPv6.','postcheck','Prova la connettività'],
+        'v6convert'=>['Controlla manualmente gli indirizzi convertiti e le regole che non hanno un equivalente diretto.','v6','Controlla IPv6'],
+        'harden'=>['Leggi il valore in uso e la modifica proposta. Seleziona un parametro per volta e annota il valore precedente.','health','Controlla il sistema'],
+        'advise'=>['Risolvi per primi i problemi che impediscono la connessione. Leggi la motivazione prima di seguire un suggerimento.','health','Controlla la rete'],
+        'system'=>['Controlla se il servizio è attivo. Un riavvio può interrompere le connessioni che dipendono da quel servizio.','health','Verifica dopo la modifica'],
+        'progs'=>['Verifica quali programmi sono già presenti. Per consentire l’accesso a un programma installato apri il catalogo delle porte.','apps','Scegli le porte'],
+        'apps'=>['Cerca il programma o la porta, seleziona la voce e salva la bozza. Le regole cambiano quando le applichi. Per Bitwarden cerca Vaultwarden.','apply','Rivedi la bozza'],
+        'vpn'=>['Verifica il tunnel e le reti raggiungibili. Prova prima l’accesso da un singolo dispositivo esterno.','tracer','Verifica il percorso'],
+        'multinic'=>['Dai un nome alle interfacce e associa ogni rete alla scheda corretta. Evita reti sovrapposte.','topology','Controlla la mappa'],
+        'monitor'=>['Scegli quali dati raccogliere. Verifica lo spazio disponibile e per quanto tempo vuoi conservarli.','retention','Controlla la conservazione'],
+        'avscan'=>['Scegli un percorso limitato e verifica l’aggiornamento delle firme. Esamina il risultato prima di rimuovere file.','log','Controlla il registro'],
+        'traffic'=>['Confronta dispositivi e intervalli di tempo. Verifica quali connessioni generano traffico prima di impostare limiti.','conns','Vedi le connessioni'],
+        'rule'=>['Scegli chi deve raggiungere quale servizio. Specifica solo il protocollo e la porta necessari, poi controlla l’ordine delle regole.','rules','Rivedi le regole'],
+        'chains'=>['Segui i passaggi tra gruppi di regole. Controlla i riferimenti esistenti prima di rimuovere una catena.','rules','Controlla i riferimenti'],
+        'raw'=>['Questa vista è per chi conosce la sintassi di iptables. Per una modifica guidata usa il modulo delle regole.','rule','Crea una regola guidata'],
+        'apply'=>['Controlla la bozza e tieni pronta una console indipendente. Verifica l’accesso da un altro dispositivo prima di confermare.','impact','Verifica l’impatto'],
+        'guide'=>['Parti dalla rete locale. Salva una copia prima di regolare i permessi e prova ogni modifica separatamente.','setup','Verifica la rete'],
+        'rules'=>['Leggi le regole in ordine. Una regola precedente può decidere il risultato prima che venga raggiunta quella selezionata.','tracer','Simula una connessione'],
+        'rulesaudit'=>['Verifica se le regole segnalate coprono davvero lo stesso traffico. Salva una copia prima di rimuovere duplicati.','config','Crea una copia'],
+    ];
+    if(!isset($tips[$page]))return '';
+    [$tip,$target,$label]=$tips[$page];
+    $link=isset($pages[$target])?'<a href="?p='.h($target).'">'.h($label).'</a>':'';
+    return '<details class="iptm-task-help"><summary>Come si usa questa pagina?</summary><div><p>'.h($tip).'</p>'.$link.'</div></details>';
+}
+
 // Navigation follows the network: uplink -> local segments -> resolution -> policy -> operations.
 // Stable ?p= routes and POST action names stay unchanged to preserve bookmarks and forms.
 $MENU = [
@@ -144,6 +213,7 @@ $MENU_LABELS = [
 // actions or alternate versions of existing workflows.
 // Search synonyms are for discovery only, not separate actions or routes.
 $MENU_ALIASES = [
+    'apps'=>'software porte programmi aprire porta locale Bitwarden Vaultwarden 8001 Navidrome Gitea DietPi',
     'multinic' => 'network fabric dual lan wan bridge bonding vlan switch rete interfacce secondo dhcp',
     'setup' => 'nat interfacce legacy route router lan wan',
     'sqm' => 'cake traffic shaping qos bandwidth upload download speedtest calibrazione velocità',
@@ -329,7 +399,7 @@ $GROUP_ICONS = ['overview'=>'overview','uplink'=>'network','dns'=>'dns','firewal
 $admin = ($_SESSION['role'] ?? '') === 'admin';
 echo '<header class="top iptm-masthead navbar" role="banner"><div class="iptm-masthead-left">';
 echo '<button id="burger" class="s sm nav-toggle iptm-icon-button" type="button" aria-controls="side" aria-expanded="false" aria-label="Apri il menu di navigazione">☰</button>';
-echo '<a href="?p=status" class="iptm-logo" aria-label="IPTM · Panoramica"><span class="iptm-logo-glyph">'.iptm_svg_icon('shield').'</span><span class="iptm-logo-word">IPTM</span></a><span class="iptm-version">'.h(preg_match('/^6\.99\.([0-9]+(?:\.[0-9]+)?)$/D',APP_VERSION,$releaseMatch) ? '7.1.0 RC'.$releaseMatch[1].' ('.APP_VERSION.')' : APP_VERSION).'</span></div>';
+echo '<a href="?p=status" class="iptm-logo" aria-label="IPTM · Panoramica"><span class="iptm-logo-glyph">'.iptm_svg_icon('shield').'</span><span class="iptm-logo-word">IPTM</span></a><span class="iptm-version">'.h(preg_match('/^6\.99\.([0-9]+(?:\.[0-9]+)?)$/D',APP_VERSION,$releaseMatch) ? '7.1.3 RC'.$releaseMatch[1].' ('.APP_VERSION.')' : APP_VERSION).'</span></div>';
 echo '<div class="iptm-masthead-center"><button class="iptm-command-open" type="button" id="iptm-open-search" aria-label="Cerca una funzione" aria-haspopup="dialog" aria-controls="iptm-command">'.iptm_svg_icon('search').'<span>Cerca</span><kbd>Ctrl K</kbd></button></div>';
 $headerPending = pending();
 $v6State = iptm_ui_v6_draft_state();
@@ -357,6 +427,7 @@ echo '<button type="button" id="navBackdrop" class="nav-backdrop" tabindex="-1" 
 echo '<main id="main-content" class="wrap2 container-fluid" tabindex="-1" aria-label="Contenuto principale">';
 echo '<div class="iptm-content-topline"><div class="iptm-page-path" role="navigation" aria-label="Percorso corrente"><a href="?p=status">IPTM</a><span aria-hidden="true">/</span><span>'.h($MENU[$grp][0]).'</span></div><span class="iptm-access-label">'.($admin?'Amministrazione':'Sola lettura').'</span></div>';
 echo '<div class="iptm-section-heading"><div class="iptm-heading-copy"><h1>'.h($pageLabel).'</h1><p class="iptm-view-description">'.h(iptm_page_description($p)).'</p></div></div>';
+echo iptm_page_help($p,$pages);
 if(isset($IPTM_WORKSPACES[$workspace])) {
     $tabs=[$workspace=>($IPTM_WORKSPACE_ROOT_LABELS[$workspace]??$MENU_LABELS[$workspace]??$workspace)]+$IPTM_WORKSPACES[$workspace];
     echo '<nav class="iptm58-workspace" aria-label="Funzioni della sezione">';

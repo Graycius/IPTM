@@ -186,7 +186,14 @@ function iptm_health_policy_preview(array $original, array $selected, string $or
         [$rc,$out,$err]=priv('test',$txt);
         if ($rc!==0) $errors[]='iptables-restore --test non superato: '.herr(substr($out.$err,0,600));
     }
+    $serviceCompare=[];
+    if(($genietto||$geniettoReview)&&!$errors){
+        $serviceCompare=iptm_genietto_service_compare($originalDraft,$txt);
+        if(!empty($serviceCompare['management_loss']))$errors[]='Genietto: perdita FILTER nelle autorizzazioni di gestione dichiarate. Trial bloccato.';
+        elseif($genietto&&!empty($serviceCompare['changed']))$errors[]='Genietto: variazione FILTER nei servizi dichiarati incompatibile con ottimizzazione equivalente.';
+    }
     return ['candidate'=>$candidate,'txt'=>$txt,'errors'=>$errors,'warnings'=>array_merge($notes,$warnings),
+        'service_compare'=>$serviceCompare,
         'blocked'=>$blocked,'changed'=>array_keys(array_filter(iptm_health_policy_catalog(),
             fn($k)=>!empty($candidate[$k])!==!empty($original[$k]),ARRAY_FILTER_USE_KEY))];
 }
@@ -276,6 +283,7 @@ function pg_health_policy(): void {
         echo '<div class=ops><button class=g>1. Verifica bozza, compatibilità e rischio</button></div></form>';
         if($guided)echo '</details>';
     } else echo '<p class=mut>La modifica della policy richiede un account amministratore.</p>';
+    if(!$ro&&$marker===null)echo '<form method="post">'.fh('p=health').'<input type="hidden" name="action" value="health_policy_preview"><input type="hidden" name="preset" value="genietto-symbolic-clear"><button class="s" type="submit">Cancella checkpoint Genietto locale (slot condiviso)</button></form>';
     if (is_array($preview) && $marker===null) {
         echo '<div class="card" data-iptm-layout="ui-c53ea1da23"><h3>Risultato preflight della proposta</h3>';
         if(($preview['genietto']??false)===true){
@@ -290,6 +298,11 @@ function pg_health_policy(): void {
             foreach((array)($preview['review_rows']??[]) as $row)echo '<p><b>'.h($row['label']).'</b> · '.h($row['expected']).' · '.h($row['risk']).'</p>';
             echo iptm_genietto_review_diff_ui((array)($preview['review_diff']??[]));
         }
+        if(($preview['genietto']??false)||($preview['genietto_review']??false))echo iptm_genietto_symbolic_ui((array)($preview['symbolic_compare']??[]));
+        echo iptm_genietto_service_ui((array)($preview['service_compare']??[]));
+        if(!empty($preview['symbolic_restored']))echo '<p>Frontiera FILTER consultiva ripresa da disco dopo un nuovo preflight; nessuna autorizzazione ripristinata.</p>';
+        if(!empty($preview['symbolic_persist'])&&is_array($preview['symbolic_checkpoint']??null))echo '<p>Checkpoint locale attivo; riutilizzabile per non oltre 24 ore dalla prima passata con la stessa bozza e impostazioni. Nessun riavvio automatico.</p>';
+        if(!$ro&&empty($preview['errors'])&&is_array($preview['symbolic_checkpoint']??null))echo '<form method="post">'.fh('p=health').'<input type="hidden" name="action" value="health_policy_preview"><input type="hidden" name="preset" value="genietto-symbolic-resume"><button class="s" type="submit">Continua analisi simbolica (stessa fotografia)</button></form>';
         foreach ((array)($preview['errors']??[]) as $e) echo '<p class="msg err">'.h($e).'</p>';
         foreach (array_slice((array)($preview['warnings']??[]),0,12) as $e) echo '<p class="mut">⚠ '.h($e).'</p>';
         if (empty($preview['errors'])) {
@@ -503,7 +516,7 @@ function iptm_page_update(): void {   // distribuzione nativa modulare
     $ro = ($_SESSION['role'] ?? 'viewer') === 'viewer'; [, $hv] = priv('version'); $hv = trim($hv) ?: '?';
     $bk = glob(DATA_DIR . '/iptables-manager.php.bak-*') ?: []; rsort($bk);
     echo '<div class=card><h2>Aggiornamento completo da web</h2><p>Versione installata: applicazione <code>' . h(APP_VERSION) . '</code> · build <code>' . h(APP_BUILD) . '</code> · helper <code>' . h($hv) . '</code>.</p>';
-    echo '<p class=mut>Carica lo ZIP di aggiornamento. Integrità e backup vengono verificati automaticamente. <b>Sicurezza:</b> usa solo pacchetti affidabili: il download HTTP non ne autentica la provenienza.</p>';
+    echo '<p class=mut>Scegli lo ZIP <strong>Native Update</strong> del progetto, senza estrarlo. IPTM prepara una copia di sicurezza prima di installarlo. Usa solo file provenienti da una fonte fidata.</p>';
     if ($ro) echo '<div class="msg err">Account in sola lettura.</div>';
     else echo '<form method=post action="?p=update" enctype="multipart/form-data" class="iptm-classic-form">' . fh('p=update') . '<input type=hidden name=action value=update_apply>'
         . '<label class=fl><span>ZIP installabile: Native Update (max 8 MiB; PHP: ' . h(ini_get('upload_max_filesize')) . ')</span><input type=file name=pkg accept=".zip" required></label>'
@@ -511,12 +524,11 @@ function iptm_page_update(): void {   // distribuzione nativa modulare
         . '<label><input type=checkbox name=force value=1> Forza reinstallazione della stessa versione <b>o downgrade</b> a una release precedente (verifica backup e regole attive)</label>'
         . '<p><button class=g type=submit >Installa pacchetto completo</button></p></form>';
     if (!$ro) echo '<details class=card><summary><b>Scarica aggiornamento via HTTP / HTTPS</b></summary>'
-        . '<p class=mut>SHA-256 esterno facoltativo. HTTP non autentica la provenienza: usare solo un server LAN fidato. HTTPS consigliato. Nessun downgrade da HTTPS a HTTP.</p>'
+        . '<p class=mut>Incolla il collegamento diretto allo ZIP. Preferisci HTTPS. Usa HTTP solo da un server fidato sulla tua rete locale.</p>'
         . '<form method=post action="?p=update" class="iptm-classic-form">' . fh('p=update')
         . '<input type=hidden name=action value=update_url_apply>'
         . '<label class=fl><span>URL HTTP o HTTPS dello ZIP (max 8 MiB)</span><input name=package_url type=url maxlength=1500 placeholder="http://server.lan/releases/IPTM.zip" required></label>'
-        . '<label class=fl><span>SHA-256 atteso (facoltativo)</span><input name=sha maxlength=64 pattern="[a-fA-F0-9]{64}" placeholder="64 caratteri esadecimali"></label>'
-        . '<label><input type=checkbox name=confirm_http_unverified value=1> Solo per HTTP senza SHA-256: confermo la provenienza fidata e accetto il rischio di alterazione durante il trasferimento.</label>'
+        . '<label><input type=checkbox name=confirm_http_unverified value=1> Se uso HTTP, confermo di conoscere la provenienza e accetto il rischio di modifiche durante il trasferimento.</label>'
         . '<label><input type=checkbox name=force value=1> Forza stessa versione o <b>downgrade</b> (richiede conferma esplicita)</label>'
         . '<p><button class=g type=submit >Scarica e installa</button></p></form></details>';
         // Local release rollback (keep last three on disk after prune).

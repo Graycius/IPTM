@@ -6,6 +6,12 @@ on:
       - '**/*.py'
       - 'docs/audit/codeql-7034-4411-inventory.json'
       - '.github/workflows/current-security-audit.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - '**/*.py'
+      - 'docs/audit/codeql-7034-4411-inventory.json'
+      - '.github/workflows/current-security-audit.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -66,13 +72,52 @@ jobs:
       - name: Compare with individually reviewed inventory (no suppression)
         run: |
           python3 - <<'PY'
-          import collections,json,pathlib
+          import collections,json,pathlib,hashlib
           baseline=json.loads(pathlib.Path('docs/audit/codeql-7034-4411-inventory.json').read_text())
           current=json.loads(pathlib.Path('/tmp/audit/findings.json').read_text())
           def key(r):return (r['rule'],r['path'],r['line'])
           reviewed=baseline['findings']
           assert len(reviewed)==baseline['findings_total']==37
           assert len({key(r) for r in reviewed})==37
+          # Review of the exact archived installer copy; keep every query enabled.
+          original=[r for r in reviewed if key(r)==('py/overly-permissive-file','mailguard/4.0.1/install_401.py',466)]
+          assert len(original)==1
+          src=pathlib.Path('mailguard/4.0.1/install_401.py').read_bytes()
+          copy=pathlib.Path('mailguard/4.4.12/install_401.py').read_bytes()
+          assert src==copy
+          assert hashlib.sha1(b'blob '+str(len(src)).encode()+b'\0'+src).hexdigest()=='105403f80a99ecd4d0f10ca7efe0000dbb6b134e'
+          reviewed=reviewed+[dict(original[0],path='mailguard/4.4.12/install_401.py')]
+          assert len({key(r) for r in reviewed})==38
+          # The paired QA tree adds another exact copy of the historical
+          # installer. Extend only the already reviewed, hash-bound finding.
+          candidate=pathlib.Path('mailguard/4.4.13/install_401.py')
+          if candidate.exists():
+              assert candidate.read_bytes()==src
+              reviewed=reviewed+[dict(original[0],path=str(candidate))]
+              assert len({key(r) for r in reviewed})==39
+          # 4.4.14 carries the same historical installer. Accept only the
+          # byte-identical reviewed empty maintenance-marker operation.
+          correction=pathlib.Path('mailguard/4.4.14/install_401.py')
+          assert correction.read_bytes()==src
+          reviewed=reviewed+[dict(original[0],path=str(correction))]
+          # RC1 setup differs from the individually reviewed 4.4.11 setup
+          # only at seven version/provenance/registry/message lines. Bind the
+          # review to both exact file blobs and identical permission code.
+          # Conditional ownership/group checks still require physical QA.
+          setup_old=pathlib.Path('mailguard/setup-4.4.11/setup_clean.py')
+          setup_rc=pathlib.Path('mailguard/setup-4.4.13-rc1/setup_clean.py')
+          def blob(p):
+              data=p.read_bytes()
+              return hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+          assert blob(setup_old)=='af7a9136ab0d239a1369c182bc8bae49ba0c5e1c'
+          assert blob(setup_rc)=='d990fa4905b62ca07e7b77bb0ab4d058f0fd47c2'
+          a,b=setup_old.read_bytes().splitlines(),setup_rc.read_bytes().splitlines()
+          assert len(a)==len(b)
+          assert [i for i,(x,y) in enumerate(zip(a,b),1) if x!=y]==[2,6,7,8,39,234,271]
+          inherited=[r for r in reviewed if r['rule']=='py/overly-permissive-file' and r['path']==str(setup_old) and r['line'] in (100,122,126)]
+          assert {r['line'] for r in inherited}=={100,122,126}
+          reviewed=reviewed+[dict(r,path=str(setup_rc)) for r in inherited]
+          assert len({key(r) for r in reviewed})==43
           before=collections.Counter(map(key,reviewed))
           after=collections.Counter(map(key,current))
           def rows(c):return [dict(rule=k[0],path=k[1],line=k[2],count=n) for k,n in sorted(c.items(),key=lambda x:repr(x[0]))]

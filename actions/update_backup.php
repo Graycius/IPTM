@@ -171,10 +171,7 @@ case 'policy_export': {
         case 'update_url_apply': {
             $back = 'p=update';
             if (($_SESSION['role'] ?? '') !== 'admin') { flash('Solo admin.', 'err'); break; }
-            // HTTP remains supported; a trusted independently supplied hash is
-            // mandatory for HTTP URLs. Reject non-scalar request fields first.
-            if ((isset($_POST['sha']) && !is_string($_POST['sha'])) ||
-                ($a === 'update_url_apply' && !is_string($_POST['package_url'] ?? null)) ||
+            if (($a === 'update_url_apply' && !is_string($_POST['package_url'] ?? null)) ||
                 (isset($_POST['force']) && !is_string($_POST['force']))) {
                 flash('Parametri aggiornamento non validi.', 'err'); break;
             }
@@ -198,12 +195,8 @@ case 'policy_export': {
                 // HTTP does not authenticate the publisher. A missing external digest requires explicit acknowledgement.
                 try { $urlScheme = iptm_update_url_parts($url)['scheme']; }
                 catch (InvalidArgumentException $ex) { flash('URL rifiutato: '.$ex->getMessage(),'err'); break; }
-                $httpSha = strtolower(trim((string)($_POST['sha'] ?? '')));
-                if ($httpSha !== '' && !preg_match('/^[a-f0-9]{64}$/D', $httpSha)) {
-                    flash('SHA-256 facoltativo non valido.','err'); break;
-                }
-                if ($urlScheme === 'http' && $httpSha === '' && ($_POST['confirm_http_unverified'] ?? null) !== '1') {
-                    flash('Conferma la provenienza fidata per usare HTTP senza impronta esterna.','err'); break;
+                if ($urlScheme === 'http' && ($_POST['confirm_http_unverified'] ?? null) !== '1') {
+                    flash('Conferma la provenienza fidata per usare HTTP.','err'); break;
                 }
                 [$dlrc, $dlerr] = iptm_update_download_zip($url, $path);
                 if ($dlrc !== 0) {
@@ -240,28 +233,34 @@ case 'policy_export': {
                         $nested = count(array_filter($names, static fn($n) => str_ends_with(strtolower($n), '.zip'))) > 0;
                         flash($nested
                             ? 'Archivio contenitore non installabile: carica il solo ZIP Native Update.'
-                            : 'Formato non supportato: usa un pacchetto Native Update con manifest SHA-256.', 'err');
+                            : 'Formato non supportato: usa un pacchetto Native Update con il suo manifest.', 'err');
                         break;
                     }
                 }
             }
-            $sha = hash_file('sha256', $path);
-            if (!is_string($sha) || !preg_match('/^[a-f0-9]{64}$/D', $sha)) {
-                @unlink($path); flash('Impossibile verificare l’integrità della copia ZIP.', 'err'); break;
+            // Pass one bounded snapshot. The root helper never reopens a web-writable path.
+            try {
+                $zip = iptm_read_local_state($path, 8 * 1048576);
+            } catch (RuntimeException $ex) {
+                $zip = null;
+            } finally {
+                @unlink($path);
             }
-            $manualSha = strtolower(trim((string)($_POST['sha'] ?? '')));
-            if ($manualSha !== '' && (!preg_match('/^[a-f0-9]{64}$/D', $manualSha) || !hash_equals($manualSha, $sha))) {
-                @unlink($path); flash('Hash facoltativo diverso da quello calcolato.', 'err'); break;
+            if ($zip === null || strlen($zip) < 100) {
+                flash('Impossibile leggere lo ZIP completo. Seleziona di nuovo il file.', 'err'); break;
             }
-            [$c, $o, $e] = priv('self-update', null, [realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) ?: '', !empty($_POST['force']) ? 'force' : '-', $name, $sha]);
-            @unlink($path);
+            [$c, $o, $e] = priv('self-update', $zip, [
+                realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) ?: '',
+                !empty($_POST['force']) ? 'force' : '-', '--stdin', (string)strlen($zip)
+            ]);
+            unset($zip);
             if ($c !== 0) { flash(herr($o . $e), 'err'); break; }
             if (function_exists('opcache_reset')) @opcache_reset();
             $vl = ''; foreach (explode("\n", $o) as $ln) {
                 if (str_starts_with($ln, 'versione ')) { $vl = trim($ln); break; }
             }
             audit('aggiornamento da web (' . ($a === 'update_url_apply' ? 'URL' : 'upload') . '): '
-                . ($vl !== '' ? $vl : trim(strtok($o, "\n"))) . ' sha256=' . substr($sha, 0, 16));
+                . ($vl !== '' ? $vl : trim(strtok($o, "\n"))));
             flash("Aggiornamento completato:\n" . trim($o)
                 . (str_contains($o, 'FULL') ? "\nEseguire anche update-dietpi.sh --full via SSH." : ''));
             break;
