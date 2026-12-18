@@ -339,6 +339,22 @@ python3 -B tools/check_repository.py --mailguard-4414-dir /tmp/mailguard-build
 
 Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runner effimero, non una macchina di produzione. I builder storici sono vincolati alle versioni corrispondenti.
 
+### Sviluppo e pubblicazione su GitHub
+
+Nella scheda [Actions](https://github.com/Graycius/IPTM/actions) sono disponibili cinque workflow. Per prepararli manualmente seleziona il nome e poi **Run workflow**.
+
+| Workflow | Funzione |
+|---|---|
+| [Integrity](.github/workflows/repository-integrity.yml) | Verifica manifest, sintassi e controlli di sicurezza di base su ogni PR verso `main` e su ogni modifica di `main`. |
+| [Security](.github/workflows/current-security-audit.yml) | Esegue CodeQL per Python e confronta i risultati con le segnalazioni già esaminate. |
+| [Tests](.github/workflows/tests.yml) | Esegue le regressioni IPTM, Genietto e MailGuard sui cambiamenti al codice e richiama Build. In avvio manuale seleziona `legacy` per aggiungere i laboratori storici MailGuard 4.4.11 e 4.4.13. |
+| [Build](.github/workflows/build.yml) | Con `products` prepara i due pacchetti IPTM e i cinque file MailGuard. Con `suricata-setup` o `suricata-deb` esegue solo la preparazione manuale selezionata. |
+| [Release](.github/workflows/release.yml) | Da `main`, scegli `iptm` o `mailguard`. Lascia `publish` disattivato per vedere tag e file senza pubblicare. |
+
+Per una nuova versione aggiorna i sorgenti, il manifest, i builder, i test di compatibilità e i riferimenti in `tools/ci/`. Aggiorna i link di download e le note di versione. Il workflow ricava il tag dai pacchetti verificati. Non occorre creare uno YAML per ogni versione.
+
+Per pubblicare, avvia **Release** con `publish` attivo. Ogni esecuzione ripete i controlli, usa gli archivi di quella stessa esecuzione e pubblica un solo prodotto. Il lavoro con permesso di scrittura rifiuta tag già esistenti e commit superati su `main`, poi riscarica e confronta gli allegati. Per IPTM il tag è `vX.Y.Z`, per MailGuard è `mailguard-vX.Y.Z`. Gli ZIP Suricata rimangono artefatti manuali. [Configurazione precedente alla pulizia](https://github.com/Graycius/IPTM/tree/c2aa1cbc804c79f6bb191b0514cff5ae0b288fae/.github/workflows).
+
 ## Verifiche e limiti
 
 - [Correzione delle segnalazioni CodeQL #8–#11 e #17–#28](docs/audit/codeql-remediation-2026-12-16.md): fixture senza token su disco, contesti TLS espliciti e protezione header HTTP nei sorgenti storici. Le release operative non sono state modificate.

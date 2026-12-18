@@ -6,7 +6,7 @@ Le immagini in `docs/images/screenshots/` sono catture PNG effettuate con Chromi
 - MailGuard: dashboard, protezione AI, addestramento, quarantena, selezione operazioni, archivio esiti, diagnostica e layout mobile.
 - Schemi SVG in `docs/images/`: diagrammi illustrativi, non screenshot.
 
-La pipeline [Repository hygiene and real screenshots](https://github.com/Graycius/IPTM/actions/workflows/project-handbook-7034-4411.yml) verifica l'inventario nativo e rigenera le schermate. Il test browser pubblicato non viene modificato; uno strumento aggiunge la cattura ai punti di verifica nella copia eseguita.
+Le catture sono state prodotte dal workflow storico `project-handbook-7034-4411.yml`. Per riprodurle usa il comando seguente. Il workflow Tests conserva separatamente le evidenze Chromium delle versioni in sviluppo.
 
 Riproduzione su runner effimero GitHub-hosted: `python3 -B tools/capture_docs_7034_4411.py /tmp/axe/package/axe.min.js`, con Playwright, Chromium, PHP CLI, cryptography e axe-core installati come nel workflow. Non eseguire su gateway reale. Il processo di cattura IPTM rifiuta ambienti non CI e installazioni preesistenti. Per aggiornare le immagini a una nuova versione, aggiornare i riferimenti e ripetere i test; non sovrascrivere le release storiche.
 

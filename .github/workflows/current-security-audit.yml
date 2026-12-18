@@ -1,18 +1,21 @@
-name: Current runtime CodeQL and alert inventory
+name: Security
 on:
   push:
     branches: [main]
     paths:
       - '**/*.py'
+      - 'mailguard/**'
       - 'docs/audit/codeql-7034-4411-inventory.json'
-      - '.github/workflows/current-security-audit.yml'
+      - '.github/workflows/**'
   pull_request:
     branches: [main]
     paths:
       - '**/*.py'
+      - 'mailguard/**'
       - 'docs/audit/codeql-7034-4411-inventory.json'
-      - '.github/workflows/current-security-audit.yml'
+      - '.github/workflows/**'
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
   actions: read
@@ -91,10 +94,9 @@ jobs:
           # The paired QA tree adds another exact copy of the historical
           # installer. Extend only the already reviewed, hash-bound finding.
           candidate=pathlib.Path('mailguard/4.4.13/install_401.py')
-          if candidate.exists():
-              assert candidate.read_bytes()==src
-              reviewed=reviewed+[dict(original[0],path=str(candidate))]
-              assert len({key(r) for r in reviewed})==39
+          assert candidate.read_bytes()==src
+          reviewed=reviewed+[dict(original[0],path=str(candidate))]
+          assert len({key(r) for r in reviewed})==39
           # 4.4.14 carries the same historical installer. Accept only the
           # byte-identical reviewed empty maintenance-marker operation.
           correction=pathlib.Path('mailguard/4.4.14/install_401.py')
