@@ -1131,7 +1131,7 @@ function confirm_pending(?string $healthToken=null,?string $confirmedSettingsHas
         // between the last read and successful firewall confirmation.
         iptm_draft_remove_if_same($txt,'4');
         [$persistRc,$persistOut,$persistErr]=priv('ipset-persist');
-        if ($persistRc!==0) flash('Regole confermate; salvataggio IPSet non verificato, copia precedente conservata. '.herr($persistErr.$persistOut),'err');
+        if ($persistRc!==0) flash('Regole confermate. Salvataggio IPSet non verificato. Controlla le liste richieste prima di riavviare. '.herr($persistErr.$persistOut),'err');
         $currentSettings = @file_get_contents(DATA_DIR . '/settings.json');
         if (is_string($currentSettings) && !empty($confirmedSettingsHash??$p['settings_hash']) && hash_equals((string)($confirmedSettingsHash??$p['settings_hash']),hash('sha256',$currentSettings))) {
             // Irreversible session cleanup only after persistence, watchdog cancellation and matching settings.

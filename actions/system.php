@@ -252,12 +252,19 @@ case 'sec_preset': {
                 if (!$isP) foreach ($tk as $x) if (!v_ok('nets', $x) || str_contains($x, ',')) $err[] = 'alias ' . $n . ': ' . $x;
                 $al[] = ['name' => $n, 'items' => implode(' ', $tk)];
             }
-            $bl = []; foreach (BL_PRESETS as $id => [$nm, $url]) { $d = iptm_list_direction($_POST['bd'][$id] ?? 'in'); $bl[] = ['on' => empty($_POST['bp'][$id]) ? 0 : 1, 'id' => $id, 'name' => $nm, 'url' => $url, 'dir' => in_array($d, ['in', 'out', 'both'], true) ? $d : 'in']; }
+            $bl = [];
+            foreach (BL_PRESETS as $id => [$nm, $url]) {
+                $flags = iptm_feed_flags(!empty($_POST['bp'][$id]), $_POST['bd'][$id] ?? null, $nm, $err);
+                $bl[] = $flags + ['id'=>$id, 'name'=>$nm, 'url'=>$url];
+            }
             $existing=[]; foreach ($S['blocklists']??[] as $old) $existing[$old['id']]=$old;
             $used=[]; $k=0; foreach ((array)($_POST['bc'] ?? []) as $r) {
                 if (!is_array($r) || !empty($r['del'])) continue; $url = trim((string)($r['url'] ?? '')); $nm = trim((string)($r['name'] ?? '')); if ($url === '' && $nm === '') continue;
                 if (!preg_match('~^https?://[A-Za-z0-9._:/?#@&()*+,;=%\~-]{4,300}$~D', $url) || !v_ok('name', $nm)) { $err[] = 'lista «' . $nm . '»'; continue; }
-                $d = iptm_list_direction($r['dir'] ?? 'in'); ++$k; $id=iptm_custom_feed_id(is_string($r['id']??null)?$r['id']:'',$url,$existing,$used); $bl[] = ['on' => empty($r['on']) ? 0 : 1, 'id' => $id, 'name' => $nm ?: 'lista ' . $k, 'url' => $url, 'dir' => in_array($d, ['in', 'out', 'both'], true) ? $d : 'in'];
+                ++$k;
+                $id=iptm_custom_feed_id(is_string($r['id']??null)?$r['id']:'',$url,$existing,$used);
+                $flags=iptm_feed_flags(!empty($r['on']), $r['dir'] ?? null, $nm ?: 'Lista '.$k, $err);
+                $bl[] = $flags + ['id'=>$id, 'name'=>$nm ?: 'lista '.$k, 'url'=>$url];
             }
             $man = preg_split('/[\s,;]+/', trim((string)($_POST['manual_block'] ?? '')), -1, PREG_SPLIT_NO_EMPTY); foreach ($man as $x) if (!v_ok('nets', $x) || str_contains($x, ',')) $err[] = 'blocco manuale: ' . $x;
             $alw = preg_split('/[\s,;]+/', trim((string)($_POST['manual_allow'] ?? '')), -1, PREG_SPLIT_NO_EMPTY); foreach ($alw as $x) if (!v_ok('nets', $x) || str_contains($x, ',')) $err[] = 'lista bianca: ' . $x;
