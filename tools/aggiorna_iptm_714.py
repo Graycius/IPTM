@@ -105,6 +105,81 @@ def php_unit():
     return None
 
 
+OBSERVER = 'iptm-advisor.service'
+REPORT = Path('/var/lib/iptm-advisor/report.json')
+SYSTEMCTL = '/usr/bin/systemctl'
+
+
+def observer_active():
+    result=subprocess.run([SYSTEMCTL,'show',OBSERVER,'--property=ActiveState,LoadState,Transient'],
+                          env=ENV,capture_output=True,text=True,timeout=8)
+    props=dict(line.split('=',1) for line in result.stdout.splitlines() if '=' in line)
+    state=props.get('ActiveState')
+    if state in ('inactive','failed') and (result.returncode==0 or props.get('LoadState')=='not-found'):
+        return False
+    need(result.returncode==0 and state=='active' and props.get('Transient')=='yes',
+         'Stato osservatore Advisor non stabile o unità non temporanea. Nessun arresto automatico.')
+    return True
+
+
+def checkpoint():
+    protected(REPORT)
+    with REPORT.open('rb') as stream:
+        raw=stream.read(262145)
+    need(len(raw)<=262144,'Rapporto Advisor fuori limite')
+    data=json.loads(raw)
+    need(isinstance(data,dict),'Rapporto Advisor non valido')
+    if data.get('status') not in ('running','queued','interrupted'):
+        return None
+    hours,elapsed=data.get('hours'),data.get('observed_seconds')
+    need(data.get('resume_schema')==1 and type(hours)==int and hours in (1,3,6,12,24,48,72,168)
+         and type(elapsed)==int and 0<=elapsed<hours*3600 and type(data.get('started'))==int,
+         'Osservazione senza punto di ripresa compatibile. Attendi che termini.')
+    return data['started'],data.get('boot_id')
+
+
+def resume_observer(session):
+    need(not os.path.lexists(PENDING),'Transazione IPTM pendente. Ripresa rinviata.')
+    if observer_active():
+        return
+    if checkpoint()!=session:
+        print('Osservazione terminata o cambiata. Nessuna nuova sessione avviata.',flush=True)
+        return
+    # The observer is a transient systemd-run unit. Only the helper can
+    # relaunch it with the original constraints and remaining observation time.
+    subprocess.run([str(HELPER),'advisor','resume'],input='{"confirm":true}\n',
+                   env=ENV,text=True,timeout=40,check=True)
+    time.sleep(1)
+    if observer_active():
+        print('Advisor ripreso dal punto salvato.',flush=True)
+    else:
+        need(checkpoint()!=session,'Ripresa Advisor non confermata.')
+
+
+def run_update(args,folder):
+    if not observer_active():
+        subprocess.run(args,cwd=folder,env=ENV,check=True)
+        return True
+    session=checkpoint()
+    need(session is not None,'Osservazione in chiusura. Riprova fra qualche secondo.')
+    print('Pausa temporanea del solo osservatore Advisor.',flush=True)
+    restored=True
+    try:
+        # "advisor stop" permanently closes the report and revokes boot consent.
+        subprocess.run([SYSTEMCTL,'stop',OBSERVER],env=ENV,check=True,timeout=110)
+        need(not observer_active(),'Advisor ancora attivo')
+        subprocess.run(args,cwd=folder,env=ENV,check=True)
+    finally:
+        try:
+            resume_observer(session)
+        except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as exc:
+            restored=False
+            print('Ripresa Advisor non confermata.',exc,
+                  'Controlla Advisor → Riprendi analisi interrotta dopo la chiusura della transazione.',
+                  file=sys.stderr)
+    return restored
+
+
 def install(app,helper):
     updater=RELEASES/app/'extensions/native_update.py'
     protected(updater)
@@ -120,7 +195,7 @@ def install(app,helper):
             meta=z.getinfo('native-manifest.json')
             need(meta.file_size<=900000 and json.loads(z.read(meta))['version']==TARGET,'Pacchetto IPTM inatteso')
         args=['/usr/bin/python3','-EsB',str(updater),str(WEB),str(archive)]
-        subprocess.run(args,cwd=folder,env=ENV,check=True)
+        return run_update(args,folder)
 
 
 def main():
@@ -129,8 +204,9 @@ def main():
     need(not os.path.lexists(PENDING),'Transazione IPTM pendente. Nessun file modificato.')
     app,helper=versions()
     url=endpoint()
+    restored=True
     if (app,helper)!=(TARGET,TARGET):
-        install(app,helper)
+        restored=install(app,helper)
         need(versions()==(TARGET,TARGET),'Aggiornamento incompleto')
     need(not os.path.lexists(PENDING),'Transazione IPTM ancora pendente')
     subprocess.run([str(HELPER),'driver-check'],env=ENV,check=True)
@@ -158,7 +234,7 @@ def main():
         print('File e helper allineati. Versione del pannello da confermare nel browser.')
         return 2
     print('IPTM 7.1.4 allineato su disco, helper e HTTP locale.')
-    return 0
+    return 0 if restored else 3
 
 
 if __name__=='__main__':
