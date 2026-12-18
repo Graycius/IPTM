@@ -1,7 +1,8 @@
 """Exercise the actual installer, backup and rollback in an ephemeral QA runner.
 
-Only the service manager and health responses are simulated. No live mail,
-systemd, system configuration, or pre-existing database is used.
+The deployment service manager and health responses are simulated. A
+separate disposable recovery test uses real transient units when available.
+No live mail, system configuration changes, or pre-existing database.
 """
 from contextlib import ExitStack, closing
 import json
@@ -371,6 +372,40 @@ class Deployment(unittest.TestCase):
         self.assertEqual(self.registry.read_bytes(), self.initial)
         self.assertTrue(m.active(installer.TIMER))
         self.assertEqual(self.checks, [])
+
+
+@unittest.skipUnless(Path('/run/systemd/system').is_dir() and os.geteuid()==0,
+                     'requires systemd in the isolated QA runner')
+class RecoverySandbox(unittest.TestCase):
+    def test_isolated_backup_reader_on_synthetic_sqlite(self):
+        import runpy
+        check = runpy.run_path(str(ROOT/'tools/recupero_dietpi.py'))
+        out = {}
+        try:
+            profile = check['probe'](out)
+        finally:
+            print('QA isolated probe', out, flush=True)
+        with tempfile.TemporaryDirectory() as folder:
+            snapshot = Path(folder)/'sample.sqlite3'
+            with closing(sqlite3.connect(snapshot)) as db:
+                db.executescript("""
+                    CREATE TABLE manual_tasks(state);
+                    CREATE TABLE move_intent(id);
+                    CREATE TABLE learn_intent(account, fingerprint);
+                    CREATE TABLE professional_learn_uncertain(account, fingerprint, acknowledged);
+                    INSERT INTO move_intent VALUES (1);
+                """)
+            original = snapshot.read_bytes()
+            with snapshot.open('rb', buffering=0) as src:
+                result = check['exercise']('sqlite', src, len(original), profile)
+            self.assertEqual(result, {'attivita_in_corso':False,'spostamenti_pendenti':True,
+                                      'apprendimenti_incerti':False})
+            self.assertEqual(snapshot.read_bytes(), original)
+            # A synthetically invalid RDB must never succeed or leak diagnostics.
+            with snapshot.open('rb', buffering=0) as src:
+                result = check['exercise']('redis', src, len(original), profile)
+            self.assertIn(result, ('strumento Redis assente','verifica RDB fallita'))
+            print('QA RDB negative control:', result, flush=True)
 
 
 if __name__ == '__main__':

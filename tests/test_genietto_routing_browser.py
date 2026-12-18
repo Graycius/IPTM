@@ -3,7 +3,7 @@
 Only two fixture-specific path constants are changed in a temporary copy.
 No system files, live firewall, IPSet, APT or systemd operations.
 """
-import io, json,os,pathlib,pwd,shutil,socket,subprocess,tempfile,time,urllib.request
+import io,json,os,re,pathlib,pwd,shutil,socket,subprocess,tempfile,time,urllib.request
 from unittest.mock import patch
 from playwright.sync_api import sync_playwright
 import test_genietto_routing as t
@@ -89,6 +89,8 @@ else:sys.exit(1)
                         find.fill('Bitwarden')
                         row=page.locator('tr[data-app-key="vaultwarden"]')
                         assert row.is_visible() and '8001' in row.inner_text()
+                        assert '1 risultato ·' in page.locator('#iptm-app-results').inner_text()
+                        assert not page.locator('.iptm-app-found').is_visible()
                         selected=row.locator('input.acb')
                         assert not selected.is_checked()
                         selected.scroll_into_view_if_needed()
@@ -110,6 +112,12 @@ else:sys.exit(1)
                         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
                         row.scroll_into_view_if_needed()
                         page.screenshot(path=str(output/f'apps-{width}.png'))
+                        find.fill('no-such-software-8617')
+                        assert 'Nessun risultato' in page.locator('#iptm-app-results').inner_text()
+                        assert not page.locator('#iptm-app-selection table:visible').count()
+                        find.fill('')
+                        assert page.locator('.iptm-app-found').is_visible()
+                        assert not page.locator('#iptm-app-selection details.card').evaluate('el=>el.open')
                     page.goto(url+'?p=update',wait_until='domcontentloaded')
                     assert page.locator('input[name=pkg]').count()==1
                     assert not page.locator('input[name=sha]').count()
@@ -125,6 +133,35 @@ else:sys.exit(1)
                     assert not list((data/'update').glob('package-*.zip'))
                     assert rules.read_bytes()==before
                     print('PASS: Bitwarden selection, phone and desktop, and byte-exact IPTM upload without checksum input')
+                    # First screen, keyboard help, page sizing and script errors on every route.
+                    front=(release/'modules/29_render_frontend.php').read_text()
+                    table=re.search(r'\$IPTM_PAGE_HANDLERS\s*=\s*\[(.*?)\];',front,re.S).group(1)
+                    pages=re.findall(r"'([^']+)'\s*=>\s*'[^']+'",table)
+                    assert len(pages)==59 and len(set(pages))==len(pages)
+                    errors=[]
+                    page.on('pageerror',lambda error:errors.append(str(error)[:160]))
+                    page.route('**/*',lambda route:route.continue_() if route.request.url.startswith(url) and route.request.method=='GET' else route.abort())
+                    failures=[]
+                    for width,height in ((390,844),(1280,920)):
+                        page.set_viewport_size(dict(width=width,height=height))
+                        for name in pages:
+                            errors.clear()
+                            response=page.goto(url+'?p='+name,wait_until='domcontentloaded')
+                            assert response.status==200 and page.locator('#iptm-page-body').count()==1,name
+                            guide=page.locator('details.iptm-task-help')
+                            summary=guide.locator('summary')
+                            assert summary.is_visible(),name
+                            summary.focus()
+                            page.keyboard.press('Enter')
+                            assert guide.locator('p').is_visible(),name
+                            spill=page.evaluate('document.documentElement.scrollWidth-innerWidth')
+                            if spill>1 or errors:
+                                failures.append((name,width,spill,errors.copy()))
+                                if len(failures)<=8:
+                                    page.screenshot(path=str(output/f'layout-{name}-{width}.png'))
+                        print('Checked IPTM pages:',len(pages),'at',width,flush=True)
+                    assert not failures,failures
+                    assert rules.read_bytes()==before
                     browser.close()
             except Exception:
                 print(log.read_text(errors='replace')[-7000:]);raise

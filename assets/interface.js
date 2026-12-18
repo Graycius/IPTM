@@ -179,6 +179,7 @@ function applicationSelection(){
    tr,box:tr.querySelector('.acb'),text:fold(tr.dataset.appKey+' '+[...tr.cells].slice(0,3).map(c=>c.textContent).join(' '))
  }));
  const catalog=form.querySelector('details.card');
+ const found=form.querySelector('.iptm-app-found');
  let wasOpen=null;
  function filter(){
    const terms=fold(input.value).split(/\s+/).filter(Boolean);
@@ -189,11 +190,16 @@ function applicationSelection(){
      if(box.checked){selected++;if(tr.hidden)outside++;}
    }
    if(catalog){
+     catalog.hidden=!!terms.length&&!catalogHits;
      if(terms.length){if(wasOpen===null)wasOpen=catalog.open;catalog.open=!!catalogHits;}
      else if(wasOpen!==null){catalog.open=wasOpen;wasOpen=null;}
    }
-   status.textContent=(count?count+' risultati':'Nessun risultato. Prova il nome o il numero di porta.')+' · '+selected+' selezionati'+(outside?' ('+outside+' fuori dal filtro)':'');
-   for(const btn of form.querySelectorAll('[data-iptm-bulk]'))btn.disabled=!!terms.length;
+   if(found)found.hidden=!!terms.length&&count===catalogHits;
+   for(const node of form.querySelectorAll('[data-iptm-unfiltered]'))node.hidden=!!terms.length;
+   for(const btn of bar.querySelectorAll('button'))btn.hidden=!terms.length||!count;
+   const hits=count===1?'1 risultato':count+' risultati';
+   const chosen=selected===1?'1 selezionato':selected+' selezionati';
+   status.textContent=(count?hits:'Nessun risultato. Prova il nome o il numero di porta.')+' · '+chosen+(outside?' ('+outside+' fuori dal filtro)':'');
  }
  const bar=form.querySelector('.iptm-app-filter');
  bar.hidden=false;

@@ -452,13 +452,13 @@ function pg_apps() {
 
     echo '<form method=post id=iptm-app-selection>' . fh('p=apps') . '<input type=hidden name=action value=apps_save>';
     echo '<div class="card iptm-app-filter" hidden><label for="iptm-app-find">Trova programma, categoria o porta</label><input id="iptm-app-find" type="search" autocomplete="off" placeholder="Bitwarden, 8001, Plex…"><output id="iptm-app-results" aria-live="polite"></output></div>';
-    echo '<div class=card><h3>Rilevati o già abilitati</h3>';
+    echo '<div class="card iptm-app-found"><h3>Rilevati o già abilitati</h3>';
     if (!$found) {
         echo '<p class=mut>Nessun software del catalogo risulta installato o in ascolto. Puoi comunque abilitare voci dal catalogo completo sotto (es. Shelly/MQTT).</p>';
     } else {
-        echo '<p><button type=button class=s data-iptm-bulk="apps-on">Seleziona tutto</button> '
+        echo '<p data-iptm-unfiltered><button type=button class=s data-iptm-bulk="apps-on">Seleziona tutto</button> '
             . '<button type=button class=s data-iptm-bulk="apps-off">Nessuna</button></p>';
-        echo '<p><button type=button class=s data-iptm-bulk="apps-no-listener">Deseleziona quelli senza porte in ascolto</button></p>';
+        echo '<p data-iptm-unfiltered><button type=button class=s data-iptm-bulk="apps-no-listener">Deseleziona quelli senza porte in ascolto</button></p>';
         echo '<p class=mut>Verifica le voci prima di salvare: container e porte personalizzate potrebbero non essere rilevati.</p>';
         echo '<table><tr><th>Software</th><th>Categoria</th><th>Porte</th><th>Ambito</th><th>Stato</th></tr>';
         foreach ($found as $x) $row($x, true);
