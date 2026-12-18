@@ -1,0 +1,350 @@
+name: Tests
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - 'tools/**'
+      - 'native-manifest.json'
+      - 'actions/**'
+      - 'assets/**'
+      - 'extensions/**'
+      - 'genietto/**'
+      - 'installer/**'
+      - 'loader/**'
+      - 'mailguard/**'
+      - 'modules/**'
+      - 'runtime/**'
+      - 'security/**'
+      - 'tests/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - 'tools/**'
+      - 'native-manifest.json'
+      - 'actions/**'
+      - 'assets/**'
+      - 'extensions/**'
+      - 'genietto/**'
+      - 'installer/**'
+      - 'loader/**'
+      - 'mailguard/**'
+      - 'modules/**'
+      - 'runtime/**'
+      - 'security/**'
+      - 'tests/**'
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      legacy:
+        description: Include historical MailGuard runtime, setup and upgrade labs
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  packages:
+    uses: ./.github/workflows/build.yml
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Dependencies for isolated backup test
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends age php-cli iproute2 iptables iputils-ping util-linux
+      - name: Recovered nonprivileged regression tests
+        run: |
+          set -euo pipefail
+          for test in tests/*_test.py; do
+            if [ "$test" = tests/rc37_qos_companions_test.py ]; then continue; fi
+            echo "::group::$test"; python3 -B "$test"; echo "::endgroup::"
+          done
+          for test in tests/*_test.php; do echo "::group::$test"; php "$test"; echo "::endgroup::"; done
+      - name: Backup ownership and isolated kernel rollback labs
+        run: |
+          set -euo pipefail
+          sudo -n python3 -B tests/portable_backup_test.py
+          sudo -n python3 -B tests/rc37_qos_companions_test.py
+          for test in kernel_syntax kernel_traffic pbr6_kernel_lab proxyarp_kernel_lab; do
+            echo "::group::$test"
+            bash "tests/$test.sh"
+            echo "::endgroup::"
+          done
+  genietto:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -B security/test_native_genietto.py
+      - run: python3 -B security/test_advisor_resume_7029.py
+      - run: python3 -B security/test_genietto_110.py /tmp/genietto-benchmark.json
+      - run: python3 -B security/test_genietto_common.py
+      - run: python3 -B security/test_genietto_revision.py
+      - run: python3 -B security/test_genietto_broker.py
+      - run: python3 -B security/test_genietto_assurance.py
+      - run: python3 -B security/test_genietto_7033.py
+      - run: php -l modules/32_diagnostics_pages.php
+  iptm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install isolated test dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends php-cli iproute2 iptables python3-venv python3-cryptography util-linux
+          python3 -m venv "$RUNNER_TEMP/iptm-venv"
+          "$RUNNER_TEMP/iptm-venv/bin/python" -m pip install playwright==1.57.0 requests==2.32.5 beautifulsoup4==4.14.3
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/iptm-chromium" "$RUNNER_TEMP/iptm-venv/bin/python" -m playwright install --with-deps chromium
+      - name: Routing metadata IPv6 and audit regressions
+        run: |
+          set -euo pipefail
+          for test in routing metadata ipv6 audit_evidence stateful; do
+            python3 -B "tests/test_genietto_$test.py"
+          done
+          python3 -B security/test_genietto_planner_v2.py
+          python3 -B security/test_genietto_runtime_adapters.py --package mailguard/4.4.12/MailGuard_Rspamd_4.4.12_UPDATE_SSH.zip
+          for test in semantic_grants_7035 semantic_compiler_7035 genietto_full_audit_7035 genietto_simple_7035 genietto_symbolic_global genietto_problem_plan genietto_persistent genietto_stateful_audit; do
+            php "security/test_$test.php"
+          done
+          php security/test_iptm_reliability_711.php
+          php security/test_genietto_manual_union.php
+          php security/test_genietto_service_scopes.php
+          php security/test_genietto_live_dependencies.php
+          python3 -B tests/test_genietto_readiness_evidence.py
+          php security/test_genietto_service6.php
+          php tests/test_genietto_model_types.php modules/42_policy_review.php
+          php tests/test_genietto_model_coverage.php modules/42_policy_review.php
+          php tests/test_genietto_audit_offline.php modules/42_policy_review.php modules/03_rule_generation.php
+          php tests/test_genietto_local_service_coverage.php modules/42_policy_review.php
+          python3 -B tests/test_genietto_dnscrypt_units.py
+          python3 -B tests/test_genietto_resource_timeout.py .
+          python3 -B tests/test_genietto_dns_integration.py .
+          php tests/test_genietto_model_declarations.php modules/42_policy_review.php
+          python3 -B tests/test_genietto_advisor_coverage.py .
+          php tests/test_dashboard_presentation.php .
+          php tests/test_statistics_history.php .
+          php tests/test_app_catalog_presentation.php .
+          php tests/test_visual_extreme_values.php modules/38_visual_engine.php
+          php tests/test_topology_presentation.php .
+      - name: Authenticated IPv4 and IPv6 HTTP contracts
+        run: |
+          set -euo pipefail
+          sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_routing_http.py
+          sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_ipv6_http.py
+          sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_manual_http.py
+          sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_stateful_http.py
+          sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_all_pages.py . "$RUNNER_TEMP/iptm-pages.json"
+      - name: Real Chromium desktop and mobile
+        run: |
+          sudo -n env PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/iptm-chromium" IPTM_TEST_BROWSER_OUT="$RUNNER_TEMP/iptm-browser" "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_routing_browser.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: iptm-browser
+          path: ${{ runner.temp }}/iptm-browser/
+          if-no-files-found: warn
+  mailguard:
+    needs: packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install test-only Python dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-cryptography python3-venv
+          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/mg-ui-venv"
+          "$RUNNER_TEMP/mg-ui-venv/bin/python" -m pip install playwright==1.57.0 beautifulsoup4==4.14.3
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/mg-chromium" "$RUNNER_TEMP/mg-ui-venv/bin/python" -m playwright install --with-deps chromium
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: mailguard-packages
+          path: ${{ runner.temp }}/mailguard
+      - run: bash tools/ci/mailguard-tests.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: mailguard-browser
+          path: ${{ runner.temp }}/mg-browser/
+          if-no-files-found: warn
+  legacy-setup:
+    if: github.event_name == 'workflow_dispatch' && inputs.legacy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify published release unchanged; build fresh setup
+        run: |
+          set -euo pipefail
+          git diff --exit-code 7ff17b4b8757f7af789e3a2db948e99ca87c8e01 HEAD -- mailguard/4.4.11
+          python3 -B tools/check_repository.py
+          (cd mailguard/4.4.11 && sha256sum -c RELEASE_SHA256SUMS.txt)
+          python3 -B mailguard/setup-4.4.11/build_clean.py --out /tmp/mailguard-clean-build
+          (cd /tmp/mailguard-clean-build && sha256sum -c *.sha256)
+          python3 -B mailguard/setup-4.4.11/test_clean.py
+          mkdir /tmp/mg-verify
+          unzip -q /tmp/mailguard-clean-build/*.zip -d /tmp/mg-verify
+          (cd /tmp/mg-verify && bash INSTALLA.sh --verify-only)
+      - name: Build ephemeral Debian 13 systemd test container
+        run: |
+          set -euo pipefail
+          docker build -t mailguard-clean-ci - <<'DOCKER'
+          FROM debian:13
+          ENV DEBIAN_FRONTEND=noninteractive container=docker
+          RUN apt-get update && apt-get install -y --no-install-recommends systemd systemd-sysv dbus python3 unzip curl ca-certificates iproute2 && apt-get clean
+          STOPSIGNAL SIGRTMIN+3
+          CMD ["/sbin/init"]
+          DOCKER
+      - name: Install and verify actual MailGuard, Redis, Rspamd, proxy and root timer
+        run: |
+          set -euo pipefail
+          docker run -d --name mg-clean --privileged --cgroupns=host --tmpfs /run --tmpfs /run/lock -v /sys/fs/cgroup:/sys/fs/cgroup:rw -v /tmp/mailguard-clean-build:/input:ro -v "$PWD/mailguard/setup-4.4.11/integration.sh:/integration.sh:ro" mailguard-clean-ci
+          trap 'docker rm -f mg-clean >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 45); do if docker exec mg-clean test -d /run/systemd/system; then break; fi; sleep 1; done
+          if ! docker exec mg-clean bash /integration.sh; then
+            docker exec mg-clean systemctl --failed --no-pager || true
+            docker exec mg-clean journalctl -u iptm-rspamd.service -u iptm-rspamd-redis.service -u iptm-mailguard.service -u iptm-mailguard-web.service -n 100 --no-pager || true
+            exit 1
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MailGuard-4.4.11-clean-setup-verified
+          path: /tmp/mailguard-clean-build/*
+          if-no-files-found: error
+  legacy-runtime:
+    if: github.event_name == 'workflow_dispatch' && inputs.legacy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build exact runtime
+        run: |
+          set -euo pipefail
+          (cd mailguard/4.4.11 && sha256sum -c RELEASE_SHA256SUMS.txt)
+          python3 mailguard/4.4.11/build_4411.py --out /tmp/mg4411
+          for name in MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip MailGuard_Rspamd_4.4.11_SOURCE.zip; do
+            cmp "/tmp/mg4411/$name" "mailguard/4.4.11/$name"
+          done
+      - name: Pagination regression
+        run: python3 mailguard/4.4.11/test_pagination_4411.py --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+      - name: Native runtime regression
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.4.11/test_runtime_4411.py --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+      - name: Provider spam integration and real HTTP browser flow
+        run: python3 mailguard/4.4.11/test_spam_4411.py --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+      - name: IMAP metadata and policy regression
+        run: python3 mailguard/4.4.11/test_hardening_4411.py --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+      - name: Real TLS and IMAP wire protocol
+        run: python3 mailguard/4.4.11/test_wire_4411.py --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+      - name: Verify installer and root worker
+        run: |
+          set -euo pipefail
+          python3 mailguard/4.4.11/install_4411.py --verify-only --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+          sudo -n python3 mailguard/4.4.11/test_deployment_4411.py mailguard/4.0.1/MailGuard_Rspamd_4.0.1_UPDATE_SSH.zip mailguard/4.0.2/MailGuard_Rspamd_4.0.2_UPDATE_SSH.zip mailguard/4.0.3/MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip mailguard/4.1.0/MailGuard_Rspamd_4.1.0_UPDATE_SSH.zip mailguard/4.1.1/MailGuard_Rspamd_4.1.1_UPDATE_SSH.zip mailguard/4.2.0/MailGuard_Rspamd_4.2.0_UPDATE_SSH.zip mailguard/4.3.0/MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip mailguard/4.3.1/MailGuard_Rspamd_4.3.1_UPDATE_SSH.zip mailguard/4.3.2/MailGuard_Rspamd_4.3.2_UPDATE_SSH.zip mailguard/4.3.3/MailGuard_Rspamd_4.3.3_UPDATE_SSH.zip mailguard/4.3.4/MailGuard_Rspamd_4.3.4_UPDATE_SSH.zip mailguard/4.3.5/MailGuard_Rspamd_4.3.5_UPDATE_SSH.zip mailguard/4.3.6/MailGuard_Rspamd_4.3.6_UPDATE_SSH.zip mailguard/4.3.7/MailGuard_Rspamd_4.3.7_UPDATE_SSH.zip mailguard/4.3.8/MailGuard_Rspamd_4.3.8_UPDATE_SSH.zip mailguard/4.4.0/MailGuard_Rspamd_4.4.0_UPDATE_SSH.zip mailguard/4.4.1/MailGuard_Rspamd_4.4.1_UPDATE_SSH.zip mailguard/4.4.2/MailGuard_Rspamd_4.4.2_UPDATE_SSH.zip mailguard/4.4.3/MailGuard_Rspamd_4.4.3_UPDATE_SSH.zip mailguard/4.4.4/MailGuard_Rspamd_4.4.4_UPDATE_SSH.zip mailguard/4.4.5/MailGuard_Rspamd_4.4.5_UPDATE_SSH.zip mailguard/4.4.6/MailGuard_Rspamd_4.4.6_UPDATE_SSH.zip mailguard/4.4.7/MailGuard_Rspamd_4.4.7_UPDATE_SSH.zip mailguard/4.4.8/MailGuard_Rspamd_4.4.8_UPDATE_SSH.zip mailguard/4.4.9/MailGuard_Rspamd_4.4.9_UPDATE_SSH.zip mailguard/4.4.10/MailGuard_Rspamd_4.4.10_UPDATE_SSH.zip /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+      - name: Official full update trust and orchestration
+        run: sudo -n python3 mailguard/4.4.11/test_full_update_4411.py
+      - name: Real browser and accessibility checks
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/mg4411-qa
+          /tmp/mg4411-qa/bin/pip install --disable-pip-version-check 'cryptography==44.0.2' 'playwright==1.51.0'
+          /tmp/mg4411-qa/bin/python -m playwright install chromium
+          mkdir /tmp/mg4411-axe
+          cd /tmp/mg4411-axe
+          npm pack axe-core@4.10.3 --silent
+          tar -xzf axe-core-4.10.3.tgz
+          cd "$GITHUB_WORKSPACE"
+          /tmp/mg4411-qa/bin/python mailguard/4.4.11/test_browser_4411.py --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip --axe /tmp/mg4411-axe/package/axe.min.js
+      - name: Verify that testing did not rewrite tracked files
+        run: git diff --exit-code
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MailGuard-4.4.11-runtime-regression
+          path: /tmp/mg4411/*
+          if-no-files-found: error
+  legacy-upgrade:
+    if: github.event_name == 'workflow_dispatch' && inputs.legacy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install test-only Python dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-cryptography python3-venv
+          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/mg-ui-venv"
+          "$RUNNER_TEMP/mg-ui-venv/bin/python" -m pip install playwright==1.57.0 beautifulsoup4==4.14.3
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/mg-chromium" "$RUNNER_TEMP/mg-ui-venv/bin/python" -m playwright install --with-deps chromium
+      - name: Reproduce reviewed runtime and verify previous web updater
+        run: /usr/bin/python3 -B tools/build_mailguard_4413_qa.py --out "$RUNNER_TEMP/mailguard-4413"
+      - name: SQLite and real loopback HTTP regression
+        run: /usr/bin/python3 -B tests/test_mailguard_4413.py --package "$RUNNER_TEMP/mailguard-4413/MailGuard_Rspamd_4.4.13_UPDATE_SSH.zip"
+      - name: Authenticated HTTP, semantic HTML and Chromium desktop/mobile
+        run: |
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/mg-chromium" "$RUNNER_TEMP/mg-ui-venv/bin/python" -B tests/test_mailguard_4413_ui.py --package "$RUNNER_TEMP/mailguard-4413/MailGuard_Rspamd_4.4.13_UPDATE_SSH.zip" --browser --output "$RUNNER_TEMP/mg-browser"
+      - name: Build and verify standalone Bash updater (no live apply)
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/mailguard-4413"
+          /usr/bin/python3 -B tools/build_mailguard_4413_direct.py --package "$out/MailGuard_Rspamd_4.4.13_AGGIORNAMENTO_COMPLETO.zip" --out "$out/MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_QA.sh" --source-commit "$(git rev-parse HEAD)"
+          bash -n "$out/MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_QA.sh"
+          bash "$out/MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_QA.sh" --verify-only
+          python3 - "$out/MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_QA.sh" "$RUNNER_TEMP/tampered-mailguard.sh" <<'PY'
+          import sys,pathlib
+          s=pathlib.Path(sys.argv[1]).read_text()
+          anchor="<<'MAILGUARD_ARCHIVE_4413'\n"
+          i=s.index(anchor)+len(anchor)
+          pathlib.Path(sys.argv[2]).write_text(s[:i]+('A' if s[i]!='A' else 'B')+s[i+1:])
+          PY
+          if bash "$RUNNER_TEMP/tampered-mailguard.sh" --verify-only; then echo 'Corrupt payload accepted' >&2; exit 1; fi
+          (cd "$out"; sha256sum MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_QA.sh >> SHA256SUMS.txt)
+      - name: Verify unchanged checkout and checksum inventory
+        run: |
+          git diff --exit-code
+          git rev-parse HEAD > "$RUNNER_TEMP/mailguard-4413/SOURCE_COMMIT.txt"
+          cd "$RUNNER_TEMP/mailguard-4413"
+          sha256sum -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MailGuard-4.4.13-QA-not-release
+          path: ${{ runner.temp }}/mailguard-4413/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: MailGuard-4.4.13-browser-evidence
+          path: ${{ runner.temp }}/mg-browser/
+          if-no-files-found: warn

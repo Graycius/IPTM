@@ -69,10 +69,11 @@ def clean_setup(out, update):
                             "put(APP/'lighttpd.conf',proxy_config(bind,nets,port,ui),0o640,0,grp.getgrnam('www-data').gr_gid)")
     files['setup_clean.py'] = source.encode()
     files['README.md'] = (
-        '# MailGuard 4.4.14 · setup QA per Debian 13 / DietPi amd64\n\n'
-        'Solo per un sistema di prova pulito. Per verificare offline, estrarre in una nuova '
-        'cartella ed eseguire `bash INSTALLA.sh --verify-only`. Per una istanza esistente '
-        'serve il pacchetto di aggiornamento. Collaudo fisico ancora richiesto.\n'
+        f'# MailGuard {VERSION} · setup per Debian 13 e DietPi amd64\n\n'
+        'Estrai in una cartella vuota su un host pulito. Esegui `sudo bash INSTALLA.sh --apply` '
+        'per installare su loopback. Per la LAN consulta la '
+        f'[guida](https://github.com/Graycius/IPTM/blob/mailguard-v{VERSION}/docs/INSTALLATION.md). '
+        'Se MailGuard è già installato usa lo ZIP di aggiornamento completo.\n'
     ).encode()
     sums = {n: sha(b) for n, b in sorted(files.items())}
     files['SETUP_SHA256.json'] = (json.dumps(sums, indent=2) + '\n').encode()
