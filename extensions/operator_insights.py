@@ -1784,7 +1784,7 @@ def arecommend(report):
     return sorted(correlated+rec,key=lambda x:{'alta':0,'media':1,'bassa':2}.get(x['confidence'],3))[:24]
 
 
-# 7.1.2: bounded, read-only collection and a privilege-separated policy analyzer.
+# 7.1.3: bounded, read-only collection and a privilege-separated policy analyzer.
 # Only single IPv4 address hash:ip/net sets are probed, without dumping members.
 def _ipset_probe_pairs(raw,scenarios,draft='',*,family=4):
     # Same priority and 40-probe ceiling as the original collector.

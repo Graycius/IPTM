@@ -1,8 +1,17 @@
-# IPTM 7.1.2 e MailGuard 4.4.14 · candidato in collaudo
+# IPTM 7.1.3 e MailGuard 4.4.14 · candidato in collaudo
 
 La PR #79 prepara un rilascio coordinato. Gli artefatti servono alle prove.
 La pubblicazione stabile, l'aggiornamento automatico e l'installazione sul
 gateway richiedono ancora le verifiche di seguito.
+
+## Percorso di aggiornamento dalla 7.1.2
+
+Lo ZIP Native Update propone la 7.1.3. Caricalo dalla pagina Aggiornamenti
+sul clone di prova con la 7.1.2. Lascia disattivata la reinstallazione forzata.
+Il nuovo codice usa una cartella di versione separata. Dopo il passaggio
+controlla la versione di applicazione e helper, l’accesso alla console,
+lo stato del firewall e la risoluzione dei nomi. Non usare il setup per
+aggiornare il sistema esistente.
 
 ## Come usare i due pannelli
 

@@ -1,3 +1,10 @@
+# IPTM 7.1.3 · candidato per il collaudo DietPi
+
+- Nuova versione per aggiornare la 7.1.2 senza sostituire i file della release attiva.
+- Guida in ogni vista, ricerca per programma e porta, profilo Vaultwarden (Bitwarden) sulla porta TCP 8001 limitato alla LAN.
+- Il pannello invia lo ZIP direttamente al programma di installazione. Non occorre inserire codici o scaricare altri file.
+- Genietto continua a rispettare i limiti di memoria e le operazioni in corso.
+
 # IPTM 7.1.2 - candidato correttivo
 
 - Identita numerica nuova per aggiornare 7.1.1 senza riparare la release attiva.

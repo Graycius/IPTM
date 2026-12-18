@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a manifest-verified IPTM 7.1.2 QA setup and its exact native update.
+"""Build a manifest-verified IPTM 7.1.3 QA setup and its exact native update.
 
 Run only in an isolated CI runner or QA environment. No live installation,
 publishing, version mutation, or writes to the checkout.
@@ -20,8 +20,9 @@ sys.path[:0] = [str(ROOT / "installer"), str(ROOT / "extensions")]
 import build_setup_7035 as setup_builder
 from native_update import parse_package, parse_archive, receive_web_archive, UpdateError, WEB_ARCHIVE_LIMIT
 
-VERSION = "7.1.2"
-BASELINE = "6f674f0c83a1820a8848ee7cf5fac8ee54cbabb9"
+VERSION = "7.1.3"
+BASELINES = (("7.1.0", "6f674f0c83a1820a8848ee7cf5fac8ee54cbabb9"),
+             ("7.1.2", "764dd8d670aeb75583660c5a627127ad41136f30"))
 SETUP = f"IPTM_{VERSION}_SETUP_COMPLETO_ATOM_N450.zip"
 UPDATE = f"IPTM_{VERSION}_UPDATE_ATOM_N450.zip"
 
@@ -35,13 +36,13 @@ def require(value, message):
         raise ValueError(message)
 
 
-def verify_prior_updater(update, entries):
-    # Test the actual 7.1.0 parser, independently of the new stdin transport.
+def verify_prior_updater(update, entries, previous_version, revision):
+    # Test the actual prior parser, independently of the new stdin transport.
     def baseline(name):
-        return subprocess.check_output(["git", "show", BASELINE + ":" + name],
+        return subprocess.check_output(["git", "show", revision + ":" + name],
                                        cwd=ROOT, timeout=30)
     previous = json.loads(baseline("native-manifest.json"))
-    require(previous["version"] == "7.1.0", "incorrect updater baseline")
+    require(previous["version"] == previous_version, "incorrect updater baseline")
     with tempfile.TemporaryDirectory(prefix="iptm-prior-") as work:
         for name in ("extensions/native_update.py", "extensions/command_transport.py"):
             data = baseline(name)
@@ -85,7 +86,7 @@ def build(out):
     setup_builder.VERSION = VERSION
     setup_builder.NAME = SETUP
     setup_builder.build(out, test_root=True, external_test_log=True)
-    with tempfile.TemporaryDirectory(prefix="iptm-712-rebuild-") as work:
+    with tempfile.TemporaryDirectory(prefix="iptm-713-rebuild-") as work:
         repeat = Path(work)
         setup_builder.build(repeat, test_root=True, external_test_log=True)
         require((out / SETUP).read_bytes() == (repeat / SETUP).read_bytes(),
@@ -103,7 +104,11 @@ def build(out):
     update = out / UPDATE
     with update.open("xb") as f:
         f.write(native)
-    verify_prior_updater(update, entries)
+    for previous_version, revision in BASELINES:
+        require(tuple(map(int, previous_version.split("."))) < tuple(map(int, VERSION.split("."))),
+                "target must have a separate release directory")
+        verify_prior_updater(update, entries, previous_version, revision)
+        print("Previous updater accepted the complete archive:", previous_version, "->", VERSION)
     verify_dashboard_upload(native, entries)
     version, decoded = parse_package(update, None)
     require(version == VERSION and decoded == entries,
