@@ -118,7 +118,7 @@ def build(out, test_root, *, external_test_log=False):
         log_dir = out if external_test_log else setup
         (log_dir / "TEST_SETUP.log").write_bytes(result.stdout)
         (stage / "LEGGIMI.txt").write_text(
-            f"IPTM {VERSION} - setup candidato per host pulito DietPi/Debian amd64.\n"
+            f"IPTM {VERSION} - setup per host pulito DietPi/Debian amd64.\n"
             "Non usare come aggiornamento. Nessun add-on viene installato automaticamente.\n"
             "Verifica automatica inclusa: bash install.sh --verify-only\n"
             "Installazione: sudo bash install.sh\n"

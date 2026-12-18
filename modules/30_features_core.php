@@ -14,13 +14,21 @@ function iptm_iot_policy_options(): array {
 function iptm_iot_policy_short_labels(): array {
     return ['internet'=>'Internet','lan'=>'LAN','dns'=>'DNS','dot'=>'DoT','quic'=>'QUIC','vpn'=>'VPN','forward'=>'Tutto'];
 }
-/** Filtering directions are stored in the old in/out/both format. */
+/** An unchecked group is absent from POST. Never invent an inbound rule. */
 function iptm_list_direction(mixed $selection): string {
     if (is_string($selection) && in_array($selection,['in','out','both'],true)) return $selection;
-    if (!is_array($selection) || count($selection)>2) return 'in';
-    foreach ($selection as $dir) if (!is_string($dir) || !in_array($dir,['in','out'],true)) return 'in';
-    $in=in_array('in',$selection,true); $out=in_array('out',$selection,true);
-    return $in && $out?'both':($out?'out':'in');
+    if (!is_array($selection) || !$selection || count($selection)>2) return '';
+    foreach ($selection as $dir) if (!is_string($dir) || !in_array($dir,['in','out'],true)) return '';
+    if (count($selection)===2 && count(array_unique($selection))!==2) return '';
+    return count($selection)===2 ? 'both' : reset($selection);
+}
+function iptm_feed_flags(bool $enabled, mixed $selection, string $label, array &$errors): array {
+    $dir = $enabled ? iptm_list_direction($selection) : '';
+    if ($enabled && $dir==='') $errors[] = $label.' — seleziona Ingresso o Uscita, oppure togli Attiva';
+    return ['on'=>(int)$enabled,'dir'=>$dir];
+}
+function iptm_feed_direction_ui(array $feed): string {
+    return empty($feed['on']) ? '' : (string)($feed['dir'] ?? 'in');
 }
 function iptm_v4_to_v6_preview(string $text, string $mapping): array {
     if (strlen($text)>131072 || strlen($mapping)>8192) throw new InvalidArgumentException('Input troppo grande');

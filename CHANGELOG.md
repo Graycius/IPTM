@@ -1,3 +1,10 @@
+# IPTM 7.1.4 · Persistenza IPSet e direzione delle liste
+
+- La conferma ignora le sole voci del registro assenti dal kernel e inutilizzate. Le regole IPv4 e IPv6 e le dipendenze degli aggregati restano vincolanti.
+- Togliendo Attiva e salvando la bozza, Ingresso e Uscita restano deselezionati. Una lista attiva richiede una direzione esplicita.
+- Spamhaus ha [unito EDROP a DROP](https://www.spamhaus.org/resource-hub/network-security/spamhaus-drop-and-edrop-to-become-a-single-list/). EDROP resta visibile se già attiva. Nessuna migrazione automatica delle regole.
+- Aggiornamento e setup condividono la stessa build. MailGuard rimane alla versione 4.4.14.
+
 # IPTM 7.1.3 · candidato per il collaudo DietPi
 
 - Nuova versione per aggiornare la 7.1.2 senza sostituire i file della release attiva.

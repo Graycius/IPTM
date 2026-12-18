@@ -433,7 +433,9 @@ def capture_records(wanted,setlock):
         if len(captured)>=MAX_SETS or time.monotonic()>=deadline or total>=SET_BYTES:
             raise RecoveryError('Limite acquisizione cache IPSet superato')
         result=capture(['ipset','save',name],timeout=max(1,deadline-time.monotonic()),stdout_limit=SET_BYTES-total,text=False,pass_fds=(setlock,))
-        if result.returncode or not result.stdout: raise RecoveryError('IPSet non acquisibile: '+name)
+        if result.returncode or not result.stdout:
+            reason = ('ipset save, codice '+str(result.returncode)) if result.returncode else 'risposta vuota'
+            raise RecoveryError('IPSet non acquisibile: '+name+' ('+reason+')')
         data=result.stdout.rstrip(b'\n')+b'\n'; total+=len(data)
         if total>SET_BYTES: raise RecoveryError('Cache IPSet oltre il limite')
         _,_,deps=_parse_set(name,[line.split() for line in data.decode('utf-8','strict').splitlines() if line.strip()])
@@ -456,8 +458,9 @@ def persist_boot_sets(cache=None, registry=None, paths=None, *, candidate=None, 
             raw,family=candidate
             for name in required_sets(raw,family):
                 if MANAGED_SET.fullmatch(name): refs.setdefault(name,set()).add(family)
-            # Stale registry entries unrelated to either policy are not a
-            # reason to block a trial. All referenced sets remain mandatory.
+        # Ignore absent registry-only entries during both trial and boot persistence.
+        # All policy references and transitive dependencies remain mandatory.
+        if names - refs.keys():
             names &= inventory()
         wanted=names | refs.keys()
         if not wanted: return 0
