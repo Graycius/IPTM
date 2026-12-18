@@ -1,3 +1,0 @@
-# MailGuard 4.4.9 — liste di lavoro ed esiti
-
-Nasconde i messaggi già trattati dalle liste operative, mantenendo uno storico consultabile. La cartella remota conserva la paginazione IMAP e il totale del provider; i trattati vengono filtrati sulla pagina corrente. Le azioni sulle liste confermate vengono registrate per casella, cartella, UIDVALIDITY e UID; non si deducono azioni non documentate. Gli esiti incerti rimangono disponibili in Diagnostica. In Operazioni è possibile archiviare per stato o selezione, ripristinare lo storico, annullare attese selezionate e recuperare soltanto rifiuti preventivi verificabili, senza ripetere MOVE incerti. La pulizia non elimina email, addestramento o evidenze. Nessuna modifica IPTM.
