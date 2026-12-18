@@ -17,6 +17,9 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: python3 -B tools/check_repository.py --lint
+      - name: Verify the archived baseline and the current MailGuard release from source
+        run: |
+          python3 -B tools/build_mailguard_4414_qa.py --out "$RUNNER_TEMP/mg4414"
+          python3 -B tools/check_repository.py --lint --mailguard-4414-dir "$RUNNER_TEMP/mg4414"
       - run: python3 -B security/test_supervised_boundary.py
       - run: python3 -B security/test_codeql_fixes.py
