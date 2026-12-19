@@ -455,8 +455,8 @@ case 'sec_preset': {
             $available=[];foreach($catalog as $id=>$r)$available[$id]=true;
             foreach($sel as $id)if(!is_string($id)||!isset($available[$id])){flash('Proposta non disponibile: aggiorna l’analisi.','err');break 2;}
             $sel=array_values(array_unique($sel));
-            $flags=[];$rows=[];
-            foreach($sel as $id){$r=$catalog[$id];$rows[$id]=$r;foreach($r['flags'] as $f)$flags[$f]=true;}
+            $flags=[];
+            foreach($sel as $id){$r=$catalog[$id];foreach($r['flags'] as $f)$flags[$f]=true;}
             if((isset($flags['spi'])||isset($flags['final_drop'])||!empty($S['spi'])||!empty($S['final_drop']))&&empty($S['lockout_on'])&&!isset($flags['lockout_on'])){flash('Seleziona esplicitamente anche anti-lockout per SPI o scarto finale.','err');break;}
             $flagIds=array_keys($flags);
             $S2=$S;$nKeys=0;
