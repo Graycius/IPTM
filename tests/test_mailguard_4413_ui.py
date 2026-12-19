@@ -147,7 +147,9 @@ def run(package, browser=False, output=None, expected_version='4.4.13'):
                                         page.screenshot(path=str(output/((path[1:] or 'home')+'-'+str(width)+'.png')))
                                 page.goto(base+'/updates',wait_until='domcontentloaded')
                                 field=page.locator('#mg-zip')
-                                original=dict(name='MailGuard_Rspamd_4.4.15_AGGIORNAMENTO_COMPLETO.zip',mimeType='application/zip',buffer=b'PK\x03\x04'+b'a'*410000)
+                                major, minor, patch_version=map(int,expected_version.split('.'))
+                                next_version=f'{major}.{minor}.{patch_version+1}'
+                                original=dict(name=f'MailGuard_Rspamd_{next_version}_AGGIORNAMENTO_COMPLETO.zip',mimeType='application/zip',buffer=b'PK\x03\x04'+b'a'*410000)
                                 field.set_input_files(dict(original,name='wrong.zip'))
                                 require(not field.evaluate('(input)=>input.checkValidity()'),'invalid update file blocked')
                                 field.set_input_files(original)
@@ -157,7 +159,7 @@ def run(package, browser=False, output=None, expected_version='4.4.13'):
                                     page.locator('#mg-file-update button').click()
                                 require(reply.value.status==200,'file request accepted')
                                 queued=m.STATE/'update-request.json'
-                                require(queued.read_bytes()==b'MG-ZIP-1 4.4.15\n'+original['buffer'],'byte-exact upload')
+                                require(queued.read_bytes()==f'MG-ZIP-1 {next_version}\n'.encode('ascii')+original['buffer'],'byte-exact upload')
                                 require(not page.locator('#mg-zip').count(),'repeat while busy')
                                 queued.unlink()
                             context.close();print('PASS Chromium',width,flush=True)

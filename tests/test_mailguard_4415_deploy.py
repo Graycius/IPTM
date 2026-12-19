@@ -391,7 +391,7 @@ class Deployment(unittest.TestCase):
     def test_upgrade_and_application_rollback_preserve_newer_rows(self):
         installer.apply(self.new, PACKAGE)
         self.assert_finished(OLD, NEW, 'complete', NEW)
-        self.assertEqual(set(json.loads(self.registry.read_bytes())), {'4.4.11', OLD, '4.4.13', NEW})
+        self.assertEqual(set(json.loads(self.registry.read_bytes())), {'4.4.11', OLD, '4.4.13','4.4.14', NEW})
         admin.load_registry()
         self.assertEqual(admin.staged_payload()[0], NEW)
         valid, ignored = admin.inventory()
