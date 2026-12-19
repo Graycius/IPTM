@@ -1,11 +1,3 @@
-# MailGuard 4.4.15 · affidabilità aggiornamenti
-
-- Le richieste programmate ma mai avviate vengono chiuse dopo il periodo di attesa solo quando systemd conferma le unità arrestate e non risulta una transazione incompleta.
-- Lo stato web è una proiezione riparabile del journal privato; il lock concorrente ha attesa limitata a 45 secondi.
-- Riattivazione del timer preesistente con tentativi limitati, senza ripetizione dell'installazione.
-- Compatibilità con gli aggiornatori 4.4.12, 4.4.13 e 4.4.14; nessuna nuova impronta da inserire manualmente.
-- Pubblicazione tramite richiesta esplicita versionata e pipeline Release invariata nei controlli.
-
 # IPTM 7.1.4 · Persistenza IPSet e direzione delle liste
 
 - La conferma ignora le sole voci del registro assenti dal kernel e inutilizzate. Le regole IPv4 e IPv6 e le dipendenze degli aggregati restano vincolanti.
