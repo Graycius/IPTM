@@ -240,6 +240,7 @@ function iptm_action_registry(): array {
   'update_url_apply' => 'update_backup',
   'dismiss_reset_flag' => 'update_backup',
   'advise_apply' => 'system',
+  'advisor_apply' => 'system',
   'settings_rollback' => 'system',
   'backup_prune' => 'update_backup',
   'restore_backup' => 'update_backup',
@@ -334,7 +335,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         flash('Account in sola lettura.', 'err'); go($back);
     }
-    $MUT = ['rule_save', 'rule_op', 'chain_op', 'raw_save', 'settings_save', 'settings_reset', 'lists_apply', 'strip_managed', 'import_apply', 'rules_cleanup_apply', 'custom_rules_integrate', 'custom_rules_delete', 'apply', 'save_file', 'iot_bulk_save', 'iot_local_ports_save', 'sec_preset', 'regen_now', 'rules_compact_safe', 'rules_audit_import', 'dns_guard_restore_disk', 'restore_backup', 'settings_rollback', 'config_bundle_import', 'advise_apply'];
+    $MUT = ['rule_save', 'rule_op', 'chain_op', 'raw_save', 'settings_save', 'settings_reset', 'lists_apply', 'strip_managed', 'import_apply', 'rules_cleanup_apply', 'custom_rules_integrate', 'custom_rules_delete', 'apply', 'save_file', 'iot_bulk_save', 'iot_local_ports_save', 'sec_preset', 'regen_now', 'rules_compact_safe', 'rules_audit_import', 'dns_guard_restore_disk', 'restore_backup', 'settings_rollback', 'config_bundle_import', 'advise_apply', 'advisor_apply'];
     if (in_array($a, $MUT, true) && ($_POST['rev'] ?? '') !== $rev) { flash('La bozza è cambiata in un\'altra scheda: operazione annullata, ricarica e riprova.', 'err'); go($back); }
     try {
     $iptm_handlers=iptm_action_registry();

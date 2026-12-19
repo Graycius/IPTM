@@ -146,7 +146,7 @@ $MENU = [
     'protection' => ['Sicurezza', ['crowdsec'=>'CrowdSec','ips'=>'Suricata','lists'=>'Liste e GeoIP','harden'=>'Hardening','avscan'=>'Antivirus','traffic'=>'Analisi HTTPS','attacks'=>'Attacchi','advise'=>'Consigli']],
     'clients' => ['Dispositivi', ['devices'=>'Dispositivi','zones'=>'Zone e isolamento','access'=>'Permessi di accesso']],
     'services' => ['Servizi', ['router'=>'Routing e servizi','apps'=>'Servizi e porte','system'=>'Servizi di sistema','progs'=>'Programmi']],
-    'system' => ['Sistema', ['update'=>'Aggiornamenti','config'=>'Backup e ripristino','history'=>'Versioni e backup','retention'=>'Pulizia','admin'=>'Account e utenti','operations'=>'Operazioni','diag'=>'Diagnostica','advisor'=>'Analisi intelligente','health'=>'Salute sistema','guide'=>'Guida']],
+    'system' => ['Sistema', ['update'=>'Aggiornamenti','config'=>'Backup e ripristino','history'=>'Versioni e backup','retention'=>'Pulizia','admin'=>'Account e utenti','operations'=>'Operazioni','diag'=>'Diagnostica','advisor'=>'Analisi intelligente','advisor_apply'=>'Applica proposte Genietto','health'=>'Salute sistema','guide'=>'Guida']],
     'apply' => ['Applica', ['apply'=>'Applica firewall IPv4','v6'=>'Firewall IPv6','postcheck'=>'Controllo dopo applicazione']],
 ];
 $MENU_LABELS = [
@@ -200,6 +200,7 @@ $MENU_LABELS = [
     'tracer'=>'Simula una connessione',
     'impact'=>'Confronta le configurazioni',
     'advise'=>'Consigli di configurazione',
+    'advisor_apply'=>'Applica proposte Genietto',
     'system'=>'Servizi del sistema',
     'history'=>'Storico e backup',
     'search'=>'Cerca nelle regole',
@@ -296,7 +297,7 @@ $IPTM_PAGE_HANDLERS = [
     'operations' => 'pg_security_operations',
     'deviceinsights' => 'pg_device_insights',
     'attacks' => 'pg_attacks',
-    'log' => 'pg_log', 'diag' => 'pg_diag', 'advisor'=>'pg_advisor',
+    'log' => 'pg_log', 'diag' => 'pg_diag', 'advisor'=>'pg_advisor', 'advisor_apply'=>'pg_advisor_apply',
     'setup' => 'pg_setup',
     'dns' => 'pg_dns', 'dnsguard' => 'pg_dns_guard', 'unbound' => 'pg_unbound_hardening',
     'piholelists' => 'pg_pihole_lists',

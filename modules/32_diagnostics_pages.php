@@ -278,3 +278,90 @@ function pg_advisor(): void {
     iptm_view_end();
     iptm_advisor_local_panel($j,$active,$aiActive,$downloadActive,$uploadPending);
 }
+
+/** Applica proposte Genietto (IPTM) alla bozza. Nessuna modifica live. */
+function pg_advisor_apply(): void {
+    if(($_SESSION['role']??'viewer')!=='admin'){iptm_view_error('Analisi intelligente riservata agli amministratori.');return;}
+    $S = S_get();
+    $draft = get_draft();
+    $rev = hash('sha256', $draft);
+
+    $catalog = iptm_genietto_review_catalog($S);
+    $semantic = iptm_genietto_semantic_options($draft);
+    $nSemantic = 0;
+    foreach ($semantic as $p) { $nSemantic += count($p['proofs']); }
+
+    $recommendations = [];
+    try {
+        $j = iptm_view_probe('advisor', ['status']);
+        if (!empty($j['ok'])) {
+            $r = $j['report'] ?? [];
+            $recommendations = iptm_view_rows($r['recommendations'] ?? []);
+        }
+    } catch (Throwable $e) {}
+
+    iptm_view_start('Applica proposte Genietto — IPTM',
+        'Le proposte Genietto sono consultive: il salvataggio modifica la bozza, non il firewall attivo. La prova e la conferma restano passaggi separati.');
+    iptm_view_table(['Indicatore', 'Valore'], [
+        ['Opzioni protezione disponibili', count($catalog)],
+        ['Regole ridondanti rilevate', $nSemantic],
+        ['Bozza modificata', $draft !== rules_live() ? 'sì' : 'no']
+    ], 'Riepilogo');
+
+    if ($catalog) {
+        iptm_view_start('Protezione nativa (modifiche alle impostazioni)',
+            'Seleziona le opzioni da attivare. Nessuna è preselezionata. Le modifiche riguardano solo la bozza.');
+        iptm_view_form('advisor_apply', 'advisor_apply');
+        echo '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '">';
+        echo '<input type="hidden" name="rev" value="' . h($rev) . '">';
+        echo '<div class="iptm-table-scroll"><table><thead><tr><th>Selezione</th><th>Gruppo</th><th>Opzione e motivazione</th></tr></thead><tbody>';
+        $labels = [
+            'management' => 'Accesso amministrativo',
+            'routing' => 'Topologia e ingressi',
+            'security' => 'Guardie di sicurezza',
+            'resources' => 'Capacità e limiti',
+            'services' => 'Servizi web',
+            'dns' => 'DNS e UDP'
+        ];
+        $by = [];
+        foreach ($catalog as $id => $r) { $by[$r['subject'] ?? 'security'][$id] = $r; }
+        foreach ($by as $subject => $choices) {
+            echo '<tr><td colspan="3"><strong>' . h($labels[$subject] ?? 'Protezione') . '</strong></td></tr>';
+            foreach ($choices as $id => $r) {
+                echo '<tr>';
+                echo '<td><label><input type="checkbox" name="sel[]" value="' . h($id) . '"> ' . h($id) . '</label></td>';
+                echo '<td>' . h($r['subject'] ?? 'security') . '</td>';
+                echo '<td><strong>' . h($r['label']) . '</strong><p>' . h($r['why']) . '</p>';
+                echo '<p class="mut">Opzioni: ' . h(implode(', ', $r['flags'])) . ' · Risultato atteso: ' . h($r['expected']) . '</p></td>';
+                echo '</tr>';
+            }
+        }
+        echo '</tbody></table></div>';
+        echo '<div class="iptm-workspace-actions"><button type="submit" class="g">Salva selezione nella bozza</button>';
+        echo ' <label style="margin-left:12px"><input type="checkbox" name="apply" value="1"> Vai direttamente a Applica firewall</label>';
+        echo ' <a class="btn s" href="?p=apply" style="margin-left:8px">Solo Applica firewall</a></div></form>';
+        iptm_view_end();
+    }
+
+    if ($recommendations) {
+        iptm_view_start('Proposte consultive (nessuna modifica diretta)',
+            'Queste proposte indicano configurazioni da verificare. Clicca per aprire la pagina corrispondente.');
+        foreach ($recommendations as $item) {
+            echo '<article class="card"><h3>' . h($item['title'] ?? '') . '</h3>';
+            echo '<p>Confidenza: ' . h($item['confidence'] ?? '') . '</p>';
+            echo '<p><strong>Evidenza:</strong> ' . h($item['evidence'] ?? '') . '</p>';
+            echo '<p><strong>Proposta:</strong> ' . h($item['action'] ?? '') . '</p>';
+            $route = $item['route'] ?? '';
+            if (in_array($route, ['vpn', 'zones', 'operations', 'dns', 'health', 'conns', 'sqm', 'security', 'rulesaudit'], true)) {
+                echo iptm_view_link($route, 'Verifica la configurazione (nessuna modifica automatica)');
+            } elseif ($route === 'qos') {
+                echo iptm_view_link('sqm', 'Apri configurazione QoS');
+            }
+            echo '</article>';
+        }
+        iptm_view_end();
+    }
+
+    echo '<p><a class="btn s" href="?p=apply">Apri Applica firewall (prova + conferma)</a></p>';
+    iptm_view_end();
+}
