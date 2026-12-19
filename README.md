@@ -12,11 +12,9 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 | Suricata Atom3 | 8.0.8 | [Setup Debian 13](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
 | IoT Discovery | 1.0.2 | [Relay opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
 
-I link della nuova versione diventano disponibili al completamento del workflow Release. Se la pubblicazione è ancora in corso, resta disponibile [MailGuard 4.4.14](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.14).
-
 **Hai già installato il programma?** Scarica il solo ZIP di aggiornamento del prodotto interessato. I pacchetti di setup servono per la prima installazione.
 
-[Installazione congiunta da zero](docs/INSTALLATION.md) · [Installazione IPTM](#installazione-iptm-da-zero) · [Primo avvio](#prima-configurazione-e-collaudo) · [Guida IPTM](#guida-operativa-iptm) · [MailGuard](#mailguard) · [Genietto AI](#genietto-ai-core) · [Add-on](#componenti-opzionali) · [Aggiornamenti](#aggiornamenti-e-ripristino) · [Sviluppo](#sorgenti-build-e-controlli)
+[Installazione congiunta da zero](docs/INSTALLATION.md) · [Installazione IPTM](#installazione-iptm-da-zero) · [Primo avvio](#prima-configurazione-e-collaudo) · [Guida IPTM](#guida-operativa-iptm) · [MailGuard](#mailguard) · [Genietto AI](#genietto-ai-core) · [Add-on](#componenti-opzionali) · [Aggiornamenti](#aggiornamenti-e-ripristino) · [Backup esterno e recupero](docs/RECOVERY.md) · [Sviluppo](#sorgenti-build-e-controlli)
 
 ## Novità di IPTM 7.1.4 e MailGuard 4.4.15
 
@@ -28,7 +26,7 @@ MailGuard 4.4.15 gestisce lo stato web non disponibile, attende i lock concorren
 
 Il motore riutilizza le fotografie NAT/filter e le evidenze consultive ancora valide; l'osservatore riprende dopo il boot soltanto con consenso esplicito, con checkpoint a scadenza. MailGuard riusa le evidenze aggregate della casella senza duplicare i servizi. Le proposte non autorizzano modifiche al firewall o spostamenti IMAP; i controlli, il trial e il rollback rimangono obbligatori.
 
-[IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50460847736) · [Modifiche della versione](https://github.com/Graycius/IPTM/pull/80)
+[IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50462703538) · [Modifiche della versione](https://github.com/Graycius/IPTM/pull/80)
 
 Le verifiche automatiche coprono i pacchetti e le interfacce. La compatibilità con ciascun gateway fisico, i provider IMAP e i dispositivi N450 dipende dalla configurazione locale. Conserva un backup e un accesso da console.
 
@@ -307,7 +305,7 @@ Gli aggiornatori 7.1.0, 7.1.2 e 7.1.3 leggono direttamente il pacchetto 7.1.4. P
 
 ### Backup e sicurezza operativa
 
-Conservare copie di configurazione e dati su supporto separato e protetto, controllare che siano ripristinabili. MailGuard mantiene le ultime tre copie valide per il rollback applicativo; ciò non sostituisce backup del database e delle credenziali. Non copiare database SQLite in uso con metodi che ignorano il WAL. Non modificare permessi privilegiati, timer, file manifest o journal per aggirare un errore. Un'installazione reale deve essere collaudata dopo ogni aggiornamento.
+Conservare copie di configurazione e dati su supporto separato e protetto, controllare che siano ripristinabili. MailGuard mantiene le ultime tre copie valide per il rollback applicativo; ciò non sostituisce backup del database e delle credenziali. Non copiare database SQLite in uso con metodi che ignorano il WAL. Non modificare permessi privilegiati, timer, file manifest o journal per aggirare un errore. Un'installazione reale deve essere collaudata dopo ogni aggiornamento. Seguire la [procedura di backup esterno e recupero](docs/RECOVERY.md).
 
 ## Sorgenti, build e controlli
 
@@ -353,13 +351,13 @@ Nella scheda [Actions](https://github.com/Graycius/IPTM/actions) sono disponibil
 
 | Workflow | Funzione |
 |---|---|
-| [Integrity](.github/workflows/repository-integrity.yml) | Verifica manifest, sintassi e controlli di sicurezza di base su ogni PR verso `main` e su ogni modifica di `main`. |
+| [Integrity](.github/workflows/repository-integrity.yml) | Verifica manifest, sintassi e controlli di sicurezza di base su ogni PR verso `main` e su ogni modifica di `main` esclusa la sola richiesta di release (verificata da Release). |
 | [Security](.github/workflows/current-security-audit.yml) | Esegue CodeQL per Python e confronta i risultati con le segnalazioni già esaminate. |
 | [Tests](.github/workflows/tests.yml) | Esegue le regressioni IPTM, Genietto e MailGuard sui cambiamenti al codice e richiama Build. In avvio manuale seleziona `legacy` per aggiungere i laboratori storici MailGuard 4.4.11 e 4.4.13. |
 | [Build](.github/workflows/build.yml) | Con `products` prepara i due pacchetti IPTM e i cinque file MailGuard. Con `suricata-setup` o `suricata-deb` esegue solo la preparazione manuale selezionata. |
 | [Release](.github/workflows/release.yml) | Da `main`, scegli `iptm` o `mailguard`. Lascia `publish` disattivato per vedere tag e file senza pubblicare. |
 
-Per una nuova versione aggiorna i sorgenti, il manifest, i builder, i test di compatibilità e i riferimenti in `tools/ci/`. Aggiorna i link di download e le note di versione. Il workflow ricava il tag dai pacchetti verificati. Non occorre creare uno YAML per ogni versione.
+Per una nuova versione aggiorna i sorgenti, il manifest, i builder, i test di compatibilità e i riferimenti in `tools/ci/`. Aggiorna i link di download e le note di versione. Il workflow ricava il tag dai pacchetti verificati. Non occorre creare uno YAML per ogni versione. Dopo aver integrato il codice e verificato la CI, usa un commit separato che modifica solo `.github/release-request.json`: questo evita avvii duplicati dei workflow autonomi, mentre Release esegue integralmente Integrity, Security, Tests e Build sul commit finale. Le modifiche miste non saltano i controlli autonomi.
 
 Per pubblicare, avvia **Release** con `publish` attivo oppure, dopo esplicita autorizzazione, integra in `main` una modifica al file `.github/release-request.json` con il solo prodotto e la versione da pubblicare. Il trigger automatico parte soltanto se la richiesta cambia nel commit finale, valida il tag richiesto contro quello ricavato dai pacchetti e non viene attivato dai normali aggiornamenti del codice. Ogni esecuzione ripete i controlli, usa gli archivi di quella stessa esecuzione e pubblica un solo prodotto. Il lavoro con permesso di scrittura rifiuta tag già esistenti e commit superati su `main`, poi riscarica e confronta gli allegati. Per IPTM il tag è `vX.Y.Z`, per MailGuard è `mailguard-vX.Y.Z`. Gli ZIP Suricata rimangono artefatti manuali. [Configurazione precedente alla pulizia](https://github.com/Graycius/IPTM/tree/c2aa1cbc804c79f6bb191b0514cff5ae0b288fae/.github/workflows).
 
@@ -368,7 +366,7 @@ Per pubblicare, avvia **Release** con `publish` attivo oppure, dopo esplicita au
 - [Correzione delle segnalazioni CodeQL #8–#11 e #17–#28](docs/audit/codeql-remediation-2026-12-16.md): fixture senza token su disco, contesti TLS espliciti e protezione header HTTP nei sorgenti storici. Le release operative non sono state modificate.
 
 - [Audit sistemico](docs/audit/system-assurance-2026-12-16.md), [stato consegna](docs/releases/delivery-status-2026-12-16.md), [changelog](CHANGELOG.md).
-- [IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50460847736) · [Modifiche della versione](https://github.com/Graycius/IPTM/pull/80)
+- [IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50462703538) · [Modifiche della versione](https://github.com/Graycius/IPTM/pull/80)
 - [CI IPTM 7.0.34](https://github.com/Graycius/IPTM/actions/runs/49789866453): integrità, parser 7.0.29, setup e regressioni.
 - [CI MailGuard 4.4.11](https://github.com/Graycius/IPTM/actions/runs/49789197910): runtime, IMAP/TLS locale e simulato, installer, recupero, browser e accessibilità.
 - [Setup MailGuard 4.4.11 su Debian 13](https://github.com/Graycius/IPTM/actions/runs/49790728199): installazione effettiva, login, pagine operative, Rspamd/Redis, backup e riavvio.
