@@ -4,6 +4,8 @@ on:
     branches: [main]
   push:
     branches: [main]
+    # Release independently runs this full workflow for request-only pushes.
+    paths-ignore: ['.github/release-request.json']
   workflow_dispatch:
   workflow_call:
 permissions:
