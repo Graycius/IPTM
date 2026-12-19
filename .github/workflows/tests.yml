@@ -317,17 +317,7 @@ jobs:
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/mailguard-4413"
-          /usr/bin/python3 -B tools/build_mailguard_4413_direct.py --package "$out/MailGuard_Rspamd_4.4.13_AGGIORNAMENTO_COMPLETO.zip" --out "$out/MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_QA.sh" --source-commit "$(git rev-parse HEAD)"
-          bash -n "$out/MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_QA.sh"
-          bash "$out/MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_QA.sh" --verify-only
-          python3 - "$out/MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_QA.sh" "$RUNNER_TEMP/tampered-mailguard.sh" <<'PY'
-          import sys,pathlib
-          s=pathlib.Path(sys.argv[1]).read_text()
-          anchor="<<'MAILGUARD_ARCHIVE_4413'\n"
-          i=s.index(anchor)+len(anchor)
-          pathlib.Path(sys.argv[2]).write_text(s[:i]+('A' if s[i]!='A' else 'B')+s[i+1:])
-          PY
-          if bash "$RUNNER_TEMP/tampered-mailguard.sh" --verify-only; then echo 'Corrupt payload accepted' >&2; exit 1; fi
+          bash tools/ci/mailguard-direct-test.sh 4.4.13 "$out"
           (cd "$out"; sha256sum MailGuard_4.4.13_AGGIORNAMENTO_DIRETTO_QA.sh >> SHA256SUMS.txt)
       - name: Verify unchanged checkout and checksum inventory
         run: |
