@@ -102,6 +102,9 @@ jobs:
           correction=pathlib.Path('mailguard/4.4.14/install_401.py')
           assert correction.read_bytes()==src
           reviewed=reviewed+[dict(original[0],path=str(correction))]
+          candidate=pathlib.Path('mailguard/4.4.15/install_401.py')
+          assert candidate.read_bytes()==src
+          reviewed=reviewed+[dict(original[0],path=str(candidate))]
           # RC1 setup differs from the individually reviewed 4.4.11 setup
           # only at seven version/provenance/registry/message lines. Bind the
           # review to both exact file blobs and identical permission code.
@@ -119,7 +122,7 @@ jobs:
           inherited=[r for r in reviewed if r['rule']=='py/overly-permissive-file' and r['path']==str(setup_old) and r['line'] in (100,122,126)]
           assert {r['line'] for r in inherited}=={100,122,126}
           reviewed=reviewed+[dict(r,path=str(setup_rc)) for r in inherited]
-          assert len({key(r) for r in reviewed})==43
+          assert len({key(r) for r in reviewed})==44
           before=collections.Counter(map(key,reviewed))
           after=collections.Counter(map(key,current))
           def rows(c):return [dict(rule=k[0],path=k[1],line=k[2],count=n) for k,n in sorted(c.items(),key=lambda x:repr(x[0]))]

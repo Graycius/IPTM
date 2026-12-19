@@ -94,7 +94,7 @@ def run(package, browser=False, output=None, expected_version='4.4.13'):
                 if path=='/':require(label in soup.get_text() and 'Simulazione' in soup.get_text(),'literal label and simulation')
                 if path=='/advisor':require('Genietto condiviso' in soup.get_text() and 'Nessuna azione autorizzata' in soup.get_text(),'advisory only')
                 print('PASS HTTP/HTML',path,flush=True)
-            if expected_version=='4.4.14':
+            if expected_version in ('4.4.14','4.4.15'):
                 status,home,_=request('/')
                 routes={a['href'] for a in home.select('header nav a[href^="/"]') if '#' not in a['href']}
                 require(len(routes)>=20,'all navigation groups present')
@@ -133,7 +133,7 @@ def run(package, browser=False, output=None, expected_version='4.4.13'):
                             if output:
                                 output.mkdir(parents=True,exist_ok=True)
                                 page.screenshot(path=str(output/f'advisor-{width}.png'),full_page=False)
-                            if expected_version=='4.4.14':
+                            if expected_version in ('4.4.14','4.4.15'):
                                 for path in sorted(routes):
                                     page.goto(base+path,wait_until='domcontentloaded')
                                     require(page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'page overflow '+path+' '+str(width))
@@ -147,7 +147,9 @@ def run(package, browser=False, output=None, expected_version='4.4.13'):
                                         page.screenshot(path=str(output/((path[1:] or 'home')+'-'+str(width)+'.png')))
                                 page.goto(base+'/updates',wait_until='domcontentloaded')
                                 field=page.locator('#mg-zip')
-                                original=dict(name='MailGuard_Rspamd_4.4.15_AGGIORNAMENTO_COMPLETO.zip',mimeType='application/zip',buffer=b'PK\x03\x04'+b'a'*410000)
+                                major, minor, patch_version=map(int,expected_version.split('.'))
+                                next_version=f'{major}.{minor}.{patch_version+1}'
+                                original=dict(name=f'MailGuard_Rspamd_{next_version}_AGGIORNAMENTO_COMPLETO.zip',mimeType='application/zip',buffer=b'PK\x03\x04'+b'a'*410000)
                                 field.set_input_files(dict(original,name='wrong.zip'))
                                 require(not field.evaluate('(input)=>input.checkValidity()'),'invalid update file blocked')
                                 field.set_input_files(original)
@@ -157,7 +159,7 @@ def run(package, browser=False, output=None, expected_version='4.4.13'):
                                     page.locator('#mg-file-update button').click()
                                 require(reply.value.status==200,'file request accepted')
                                 queued=m.STATE/'update-request.json'
-                                require(queued.read_bytes()==b'MG-ZIP-1 4.4.15\n'+original['buffer'],'byte-exact upload')
+                                require(queued.read_bytes()==f'MG-ZIP-1 {next_version}\n'.encode('ascii')+original['buffer'],'byte-exact upload')
                                 require(not page.locator('#mg-zip').count(),'repeat while busy')
                                 queued.unlink()
                             context.close();print('PASS Chromium',width,flush=True)
@@ -169,7 +171,7 @@ def run(package, browser=False, output=None, expected_version='4.4.13'):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--package',type=Path,required=True)
-    parser.add_argument('--expected-version',choices=('4.4.13','4.4.14'),default='4.4.13')
+    parser.add_argument('--expected-version',choices=('4.4.13','4.4.14','4.4.15'),default='4.4.13')
     parser.add_argument('--browser',action='store_true')
     parser.add_argument('--output',type=Path)
     args=parser.parse_args();run(args.package,args.browser,args.output,args.expected_version)

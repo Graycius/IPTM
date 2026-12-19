@@ -339,6 +339,10 @@ python3 -B tools/check_repository.py --mailguard-4414-dir /tmp/mailguard-build
 
 Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runner effimero, non una macchina di produzione. I builder storici sono vincolati alle versioni corrispondenti. I due generatori degli aggiornatori autonomi QA MailGuard 4.4.13 e 4.4.14 condividono ora `tools/build_mailguard_direct.py` e il test `tools/ci/mailguard-direct-test.sh`. I comandi precedenti restano utilizzabili da un checkout del repository; gli script QA generati non fanno parte delle release pubbliche.
 
+### Candidato MailGuard 4.4.15
+
+I sorgenti in `mailguard/4.4.15/` correggono il coordinamento del worker aggiornamenti: lo stato web non blocca un job già registrato, i lock hanno attesa limitata, una richiesta mai avviata scade solo dopo conferma systemd e il timer preesistente viene riattivato con tentativi limitati. Nessun aggiornamento interrotto viene ripetuto automaticamente. La pubblicazione stabile è affidata al workflow Release.
+
 ### Sviluppo e pubblicazione su GitHub
 
 Nella scheda [Actions](https://github.com/Graycius/IPTM/actions) sono disponibili cinque workflow. Per prepararli manualmente seleziona il nome e poi **Run workflow**.
