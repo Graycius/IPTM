@@ -337,7 +337,7 @@ python3 -B tools/build_mailguard_4414_qa.py --out /tmp/mailguard-build
 python3 -B tools/check_repository.py --mailguard-4414-dir /tmp/mailguard-build
 ~~~
 
-Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runner effimero, non una macchina di produzione. I builder storici sono vincolati alle versioni corrispondenti.
+Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runner effimero, non una macchina di produzione. I builder storici sono vincolati alle versioni corrispondenti. I due generatori degli aggiornatori autonomi QA MailGuard 4.4.13 e 4.4.14 condividono ora `tools/build_mailguard_direct.py` e il test `tools/ci/mailguard-direct-test.sh`. I comandi precedenti restano utilizzabili da un checkout del repository; gli script QA generati non fanno parte delle release pubbliche.
 
 ### Sviluppo e pubblicazione su GitHub
 
