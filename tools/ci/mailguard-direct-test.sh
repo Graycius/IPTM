@@ -5,14 +5,14 @@ set -euo pipefail
 version="${1:?MailGuard version required}"
 out="${2:?Package directory required}"
 case "$version" in
-    4.4.13|4.4.14) ;;
+    4.4.13|4.4.14|4.4.15) ;;
     *) echo "Unsupported QA updater version: $version" >&2; exit 2 ;;
 esac
 compact="${version//./}"
 archive="MailGuard_Rspamd_${version}_AGGIORNAMENTO_COMPLETO.zip"
 direct="MailGuard_${version}_AGGIORNAMENTO_DIRETTO_QA.sh"
 args=()
-if [ "$version" = 4.4.14 ]; then
+if [ "$version" != 4.4.13 ]; then
     digest="$(awk -v n="$archive" '$2==n {print $1}' "$out/RELEASE_SHA256SUMS.txt")"
     args=(--expected-sha256 "$digest")
 fi
