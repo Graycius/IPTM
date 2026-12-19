@@ -7,24 +7,28 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 | Componente | Versione | Download |
 | --- | --- | --- |
 | IPTM | **7.1.4** | [Setup da zero](https://github.com/Graycius/IPTM/releases/download/v7.1.4/IPTM_7.1.4_SETUP_COMPLETO_ATOM_N450.zip) · [Aggiornamento](https://github.com/Graycius/IPTM/releases/download/v7.1.4/IPTM_7.1.4_UPDATE_ATOM_N450.zip) · [Release](https://github.com/Graycius/IPTM/releases/tag/v7.1.4) |
-| MailGuard | **4.4.14** | [Setup da zero](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.14/MailGuard_Rspamd_4.4.14_SETUP_COMPLETO.zip) · [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.14/MailGuard_Rspamd_4.4.14_AGGIORNAMENTO_COMPLETO.zip) · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.14) |
+| MailGuard | **4.4.15** | [Setup da zero](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.15/MailGuard_Rspamd_4.4.15_SETUP_COMPLETO.zip) · [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.15/MailGuard_Rspamd_4.4.15_AGGIORNAMENTO_COMPLETO.zip) · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.15) |
 | Genietto | **2.0** | Pianificatore e adattatori condivisi; nucleo di apprendimento 1.1.0 preservato |
 | Suricata Atom3 | 8.0.8 | [Setup Debian 13](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
 | IoT Discovery | 1.0.2 | [Relay opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
+
+I link della nuova versione diventano disponibili al completamento del workflow Release. Se la pubblicazione è ancora in corso, resta disponibile [MailGuard 4.4.14](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.14).
 
 **Hai già installato il programma?** Scarica il solo ZIP di aggiornamento del prodotto interessato. I pacchetti di setup servono per la prima installazione.
 
 [Installazione congiunta da zero](docs/INSTALLATION.md) · [Installazione IPTM](#installazione-iptm-da-zero) · [Primo avvio](#prima-configurazione-e-collaudo) · [Guida IPTM](#guida-operativa-iptm) · [MailGuard](#mailguard) · [Genietto AI](#genietto-ai-core) · [Add-on](#componenti-opzionali) · [Aggiornamenti](#aggiornamenti-e-ripristino) · [Sviluppo](#sorgenti-build-e-controlli)
 
-## Novità di IPTM 7.1.4 e MailGuard 4.4.14
+## Novità di IPTM 7.1.4 e MailGuard 4.4.15
 
 Il salvataggio IPSet ora ignora le vecchie voci del registro assenti dal kernel e inutilizzate. Se EDROP è attiva, verifica che Spamhaus DROP copra le direzioni desiderate, togli **Attiva** a EDROP, salva la bozza e conferma le regole. Le direzioni delle liste disattivate restano vuote. Se una regola o un gruppo richiede una lista mancante, risolvi il riferimento prima di riavviare.
 
 IPTM offre indicazioni nelle 59 viste. In **Porte dei programmi** cerca un nome o una porta. Su DietPi, **Vaultwarden (Bitwarden)** propone TCP 8001 sulla LAN. La selezione resta in bozza fino a quando confermi le regole. MailGuard aggiorna la navigazione delle 20 viste, aggiunge il caricamento da file e migliora la gestione delle richieste di Genietto.
 
+MailGuard 4.4.15 gestisce lo stato web non disponibile, attende i lock concorrenti e recupera le richieste scadute mai avviate; riprova il riavvio del timer senza ripetere l’installazione.
+
 Il motore riutilizza le fotografie NAT/filter e le evidenze consultive ancora valide; l'osservatore riprende dopo il boot soltanto con consenso esplicito, con checkpoint a scadenza. MailGuard riusa le evidenze aggregate della casella senza duplicare i servizi. Le proposte non autorizzano modifiche al firewall o spostamenti IMAP; i controlli, il trial e il rollback rimangono obbligatori.
 
-[IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.14](https://github.com/Graycius/IPTM/actions/runs/50282053870) · [Modifiche della versione](https://github.com/Graycius/IPTM/pull/80)
+[IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50460847736) · [Modifiche della versione](https://github.com/Graycius/IPTM/pull/80)
 
 Le verifiche automatiche coprono i pacchetti e le interfacce. La compatibilità con ciascun gateway fisico, i provider IMAP e i dispositivi N450 dipende dalla configurazione locale. Conserva un backup e un accesso da console.
 
@@ -181,12 +185,12 @@ MailGuard è un filtro IMAP centralizzato: legge e classifica messaggi nelle cas
 
 ### Installazione e prerequisiti
 
-**Installazione da zero.** Il [setup autonomo 4.4.14](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.14/MailGuard_Rspamd_4.4.14_SETUP_COMPLETO.zip) include MailGuard e richiede un host compatibile privo di MailGuard e Rspamd. IPTM si installa separatamente. Per scaricare le dipendenze devono essere disponibili i repository APT.
+**Installazione da zero.** Il [setup autonomo 4.4.15](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.15/MailGuard_Rspamd_4.4.15_SETUP_COMPLETO.zip) include MailGuard e richiede un host compatibile privo di MailGuard e Rspamd. IPTM si installa separatamente. Per scaricare le dipendenze devono essere disponibili i repository APT.
 
 ~~~bash
 mkdir -p "$HOME/mailguard-setup" && cd "$HOME/mailguard-setup"
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.14/MailGuard_Rspamd_4.4.14_SETUP_COMPLETO.zip' -o MailGuard_Rspamd_4.4.14_SETUP_COMPLETO.zip
-unzip MailGuard_Rspamd_4.4.14_SETUP_COMPLETO.zip -d setup
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.15/MailGuard_Rspamd_4.4.15_SETUP_COMPLETO.zip' -o MailGuard_Rspamd_4.4.15_SETUP_COMPLETO.zip
+unzip MailGuard_Rspamd_4.4.15_SETUP_COMPLETO.zip -d setup
 cd setup
 bash INSTALLA.sh --verify-only
 ~~~
@@ -199,13 +203,13 @@ sudo mailguardctl password
 sudo mailguardctl status
 ~~~
 
-Aprire `http://192.168.1.1:8443`, accedere come admin con la password iniziale e aggiungere le caselle. Il default senza bind è loopback; aggiungere `--rspamd-ui` solo se si desidera il pannello Rspamd su porta 11334 nella rete autorizzata. HTTP non cifra le credenziali: non esporre a WAN. [Guida setup 4.4.14](docs/INSTALLATION.md) · [Test storico della 4.4.11 in container](https://github.com/Graycius/IPTM/actions/runs/49790728199). Il gateway fisico e l'accesso LAN effettivo restano da collaudare.
+Aprire `http://192.168.1.1:8443`, accedere come admin con la password iniziale e aggiungere le caselle. Il default senza bind è loopback; aggiungere `--rspamd-ui` solo se si desidera il pannello Rspamd su porta 11334 nella rete autorizzata. HTTP non cifra le credenziali: non esporre a WAN. [Guida setup 4.4.15](docs/INSTALLATION.md) · [Test storico della 4.4.11 in container](https://github.com/Graycius/IPTM/actions/runs/49790728199). Il gateway fisico e l'accesso LAN effettivo restano da collaudare.
 
 ### Aggiornamento di una base compatibile
 
-In **Operazioni** sospendi la coda e attendi la fine delle attività. Conserva un backup di configurazioni e database. Per passare da 4.4.12 scarica lo [ZIP di aggiornamento completo 4.4.14](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.14/MailGuard_Rspamd_4.4.14_AGGIORNAMENTO_COMPLETO.zip), estrailo in una nuova directory privata ed esegui `sudo bash INSTALLA.sh --apply` dalla directory estratta. Verifica la versione e riprendi la coda se era attiva.
+In **Operazioni** sospendi la coda e attendi la fine delle attività. Conserva un backup di configurazioni e database. Per passare da 4.4.12 scarica lo [ZIP di aggiornamento completo 4.4.15](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.15/MailGuard_Rspamd_4.4.15_AGGIORNAMENTO_COMPLETO.zip), estrailo in una nuova directory privata ed esegui `sudo bash INSTALLA.sh --apply` dalla directory estratta. Verifica la versione e riprendi la coda se era attiva.
 
-Da 4.4.14, per le versioni successive, apri **Aggiornamenti → Aggiorna da file**. Seleziona lo ZIP ufficiale `AGGIORNAMENTO_COMPLETO` con il nome originale, fino a 8 MiB. Conferma e usa **Aggiorna stato**. Il server confronta il pacchetto con la copia ufficiale. [Uso senza Internet](https://github.com/Graycius/IPTM/blob/main/mailguard/4.4.14/README.md#aggiornamento-da-file).
+Da 4.4.14, per le versioni successive, apri **Aggiornamenti → Aggiorna da file**. Seleziona lo ZIP ufficiale `AGGIORNAMENTO_COMPLETO` con il nome originale, fino a 8 MiB. Conferma e usa **Aggiorna stato**. Il server confronta il pacchetto con la copia ufficiale. [Uso senza Internet](https://github.com/Graycius/IPTM/blob/main/mailguard/4.4.15/README.md#aggiornamento-da-file).
 
 ### Configurazione delle caselle
 
@@ -314,9 +318,9 @@ Conservare copie di configurazione e dati su supporto separato e protetto, contr
 | `native-manifest.json` | Inventario con hash dei 129 componenti nativi |
 | `installer/`, `security/` | Builder, setup, strumenti di verifica e test |
 | `genietto/` | Core di apprendimento, pianificatore e adattatori canonici |
-| `mailguard/4.4.14/src/mailguard_modules316/` | Runtime MailGuard corrente, modulare |
-| `mailguard/4.4.14/` | Sorgenti, builder e installer della versione. Gli ZIP sono pubblicati nelle release. |
-| `tools/build_mailguard_4414_qa.py` | Generazione del setup autonomo e dello ZIP di aggiornamento |
+| `mailguard/4.4.15/src/mailguard_modules316/` | Runtime MailGuard corrente, modulare |
+| `mailguard/4.4.15/` | Sorgenti, builder e installer della versione. Gli ZIP sono pubblicati nelle release. |
+| `tools/build_mailguard_4415_qa.py` | Generazione del setup autonomo e dello ZIP di aggiornamento |
 | `tests/` | Regressioni recuperate dalla PR #3, incluso kernel in namespace |
 | `discovery/`, `suricata-atom/` | Add-on e test dedicati |
 | `releases/`, versioni storiche MailGuard | Pacchetti e basi necessarie per compatibilità e rollback |
@@ -333,13 +337,13 @@ python3 -B security/test_genietto_assurance.py
 python3 -B security/test_genietto_broker.py
 python3 -B security/test_native_genietto.py
 python3 -B tools/build_iptm_712_qa.py --out /tmp/iptm-build
-python3 -B tools/build_mailguard_4414_qa.py --out /tmp/mailguard-build
-python3 -B tools/check_repository.py --mailguard-4414-dir /tmp/mailguard-build
+python3 -B tools/build_mailguard_4415_qa.py --out /tmp/mailguard-build
+python3 -B tools/check_repository.py --mailguard-4415-dir /tmp/mailguard-build
 ~~~
 
-Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runner effimero, non una macchina di produzione. I builder storici sono vincolati alle versioni corrispondenti. I due generatori degli aggiornatori autonomi QA MailGuard 4.4.13 e 4.4.14 condividono ora `tools/build_mailguard_direct.py` e il test `tools/ci/mailguard-direct-test.sh`. I comandi precedenti restano utilizzabili da un checkout del repository; gli script QA generati non fanno parte delle release pubbliche.
+Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runner effimero, non una macchina di produzione. I builder storici sono vincolati alle versioni corrispondenti. I generatori degli aggiornatori autonomi QA MailGuard 4.4.13, 4.4.14 e 4.4.15 condividono ora `tools/build_mailguard_direct.py` e il test `tools/ci/mailguard-direct-test.sh`. I comandi precedenti restano utilizzabili da un checkout del repository; gli script QA generati non fanno parte delle release pubbliche.
 
-### Candidato MailGuard 4.4.15
+### Correzioni MailGuard 4.4.15
 
 I sorgenti in `mailguard/4.4.15/` correggono il coordinamento del worker aggiornamenti: lo stato web non blocca un job già registrato, i lock hanno attesa limitata, una richiesta mai avviata scade solo dopo conferma systemd e il timer preesistente viene riattivato con tentativi limitati. Nessun aggiornamento interrotto viene ripetuto automaticamente. La pubblicazione stabile è affidata al workflow Release.
 
@@ -357,14 +361,14 @@ Nella scheda [Actions](https://github.com/Graycius/IPTM/actions) sono disponibil
 
 Per una nuova versione aggiorna i sorgenti, il manifest, i builder, i test di compatibilità e i riferimenti in `tools/ci/`. Aggiorna i link di download e le note di versione. Il workflow ricava il tag dai pacchetti verificati. Non occorre creare uno YAML per ogni versione.
 
-Per pubblicare, avvia **Release** con `publish` attivo. Ogni esecuzione ripete i controlli, usa gli archivi di quella stessa esecuzione e pubblica un solo prodotto. Il lavoro con permesso di scrittura rifiuta tag già esistenti e commit superati su `main`, poi riscarica e confronta gli allegati. Per IPTM il tag è `vX.Y.Z`, per MailGuard è `mailguard-vX.Y.Z`. Gli ZIP Suricata rimangono artefatti manuali. [Configurazione precedente alla pulizia](https://github.com/Graycius/IPTM/tree/c2aa1cbc804c79f6bb191b0514cff5ae0b288fae/.github/workflows).
+Per pubblicare, avvia **Release** con `publish` attivo oppure, dopo esplicita autorizzazione, integra in `main` una modifica al file `.github/release-request.json` con il solo prodotto e la versione da pubblicare. Il trigger automatico parte soltanto se la richiesta cambia nel commit finale, valida il tag richiesto contro quello ricavato dai pacchetti e non viene attivato dai normali aggiornamenti del codice. Ogni esecuzione ripete i controlli, usa gli archivi di quella stessa esecuzione e pubblica un solo prodotto. Il lavoro con permesso di scrittura rifiuta tag già esistenti e commit superati su `main`, poi riscarica e confronta gli allegati. Per IPTM il tag è `vX.Y.Z`, per MailGuard è `mailguard-vX.Y.Z`. Gli ZIP Suricata rimangono artefatti manuali. [Configurazione precedente alla pulizia](https://github.com/Graycius/IPTM/tree/c2aa1cbc804c79f6bb191b0514cff5ae0b288fae/.github/workflows).
 
 ## Verifiche e limiti
 
 - [Correzione delle segnalazioni CodeQL #8–#11 e #17–#28](docs/audit/codeql-remediation-2026-12-16.md): fixture senza token su disco, contesti TLS espliciti e protezione header HTTP nei sorgenti storici. Le release operative non sono state modificate.
 
 - [Audit sistemico](docs/audit/system-assurance-2026-12-16.md), [stato consegna](docs/releases/delivery-status-2026-12-16.md), [changelog](CHANGELOG.md).
-- [IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.14](https://github.com/Graycius/IPTM/actions/runs/50282053870) · [Modifiche della versione](https://github.com/Graycius/IPTM/pull/80)
+- [IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50460847736) · [Modifiche della versione](https://github.com/Graycius/IPTM/pull/80)
 - [CI IPTM 7.0.34](https://github.com/Graycius/IPTM/actions/runs/49789866453): integrità, parser 7.0.29, setup e regressioni.
 - [CI MailGuard 4.4.11](https://github.com/Graycius/IPTM/actions/runs/49789197910): runtime, IMAP/TLS locale e simulato, installer, recupero, browser e accessibilità.
 - [Setup MailGuard 4.4.11 su Debian 13](https://github.com/Graycius/IPTM/actions/runs/49790728199): installazione effettiva, login, pagine operative, Rspamd/Redis, backup e riavvio.

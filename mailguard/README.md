@@ -1,16 +1,16 @@
 # MailGuard — protezione IMAP centralizzata
 
-**MailGuard 4.4.14** · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.14) · [Guida integrata IPTM e MailGuard](../docs/INSTALLATION.md)
+**MailGuard 4.4.15** · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.15) · [Guida integrata IPTM e MailGuard](../docs/INSTALLATION.md)
 
 ![Dashboard MailGuard reale in CI](../docs/images/screenshots/mailguard-dashboard-desktop.png)
 
 ## Installazione e aggiornamento
 
-Usa il [setup](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.14/MailGuard_Rspamd_4.4.14_SETUP_COMPLETO.zip) per un host pulito Debian 13 o DietPi amd64. Per aggiornare una versione esistente scegli lo [ZIP completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.14/MailGuard_Rspamd_4.4.14_AGGIORNAMENTO_COMPLETO.zip).
+Usa il [setup](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.15/MailGuard_Rspamd_4.4.15_SETUP_COMPLETO.zip) per un host pulito Debian 13 o DietPi amd64. Per aggiornare una versione esistente scegli lo [ZIP completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.15/MailGuard_Rspamd_4.4.15_AGGIORNAMENTO_COMPLETO.zip).
 
 ### Prima installazione
 
-[Scarica il setup autonomo 4.4.14](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.14/MailGuard_Rspamd_4.4.14_SETUP_COMPLETO.zip) ed estrailo in una nuova cartella. Adatta indirizzo e rete di accesso nella riga di installazione.
+[Scarica il setup autonomo 4.4.15](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.15/MailGuard_Rspamd_4.4.15_SETUP_COMPLETO.zip) ed estrailo in una nuova cartella. Adatta indirizzo e rete di accesso nella riga di installazione.
 
 ~~~bash
 bash INSTALLA.sh --verify-only
@@ -19,13 +19,13 @@ sudo mailguardctl password
 sudo mailguardctl status
 ~~~
 
-Aprire `http://192.168.1.1:8443`. Aggiungere le caselle con il wizard; iniziare in simulazione. La verifica del setup comprende Rspamd, Redis, proxy, backup e riavvio in container Debian 13; [evidenza CI](https://github.com/Graycius/IPTM/actions/runs/49790728199). Non esporre HTTP sulla WAN.
+Aprire `http://192.168.1.1:8443`. Aggiungere le caselle con il wizard; iniziare in simulazione. Il collaudo storico del setup 4.4.11 comprende Rspamd, Redis, proxy, backup e riavvio in container Debian 13; [evidenza CI](https://github.com/Graycius/IPTM/actions/runs/49790728199). Non esporre HTTP sulla WAN.
 
 ### Aggiornamento di una installazione esistente
 
-In **Operazioni** sospendi la coda e attendi la fine delle attività. Conserva un backup di configurazioni e database. Per passare da 4.4.12 scarica lo [ZIP di aggiornamento completo 4.4.14](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.14/MailGuard_Rspamd_4.4.14_AGGIORNAMENTO_COMPLETO.zip), estrailo in una nuova directory privata ed esegui `sudo bash INSTALLA.sh --apply` dalla directory estratta. Verifica la versione e riprendi la coda se era attiva.
+In **Operazioni** sospendi la coda e attendi la fine delle attività. Conserva un backup di configurazioni e database. Per passare da 4.4.12 scarica lo [ZIP di aggiornamento completo 4.4.15](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.15/MailGuard_Rspamd_4.4.15_AGGIORNAMENTO_COMPLETO.zip), estrailo in una nuova directory privata ed esegui `sudo bash INSTALLA.sh --apply` dalla directory estratta. Verifica la versione e riprendi la coda se era attiva.
 
-Da 4.4.14, per le versioni successive, apri **Aggiornamenti → Aggiorna da file**. Seleziona lo ZIP ufficiale `AGGIORNAMENTO_COMPLETO` con il nome originale, fino a 8 MiB. Conferma e usa **Aggiorna stato**. Il server confronta il pacchetto con la copia ufficiale. [Uso senza Internet](https://github.com/Graycius/IPTM/blob/main/mailguard/4.4.14/README.md#aggiornamento-da-file).
+Da 4.4.14, per le versioni successive, apri **Aggiornamenti → Aggiorna da file**. Seleziona lo ZIP ufficiale `AGGIORNAMENTO_COMPLETO` con il nome originale, fino a 8 MiB. Conferma e usa **Aggiorna stato**. Il server confronta il pacchetto con la copia ufficiale. [Uso senza Internet](https://github.com/Graycius/IPTM/blob/main/mailguard/4.4.15/README.md#aggiornamento-da-file).
 
 ## Uso quotidiano
 
@@ -69,6 +69,6 @@ In **Operazioni → Esiti delle operazioni**, scegliere uno stato (Completato, A
 
 ## Sviluppo e limiti
 
-[Sorgenti](4.4.14/src/mailguard_modules316/) · [Test](https://github.com/Graycius/IPTM/actions/runs/50282053870) · [Report accessibilità 4.4.11](4.4.11/ACCESSIBILITY_4411.json). I test di integrazione locale, SQLite, IMAP/TLS, rollback e browser sono superati; il collaudo con provider e DietPi reali resta necessario. Le schermate sono reali con dati di prova. Non pubblicare il pannello HTTP su WAN.
+[Sorgenti](4.4.15/src/mailguard_modules316/) · [Test](https://github.com/Graycius/IPTM/actions/runs/50460847736) · [Report accessibilità 4.4.11](4.4.11/ACCESSIBILITY_4411.json). I test di integrazione locale, SQLite, IMAP/TLS, rollback e browser sono superati; il collaudo con provider e DietPi reali resta necessario. Le schermate sono reali con dati di prova. Non pubblicare il pannello HTTP su WAN.
 
 [Documentazione storica completa](https://github.com/Graycius/IPTM/blob/a3087f0a9b31cd1e1873d0540b422e497e2d0c43/mailguard/README.md).
