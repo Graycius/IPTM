@@ -91,8 +91,8 @@ Il setup installa direttamente la 4.4.15; non occorrono aggiornamenti intermedi.
 - [Genietto](../README.md#genietto-ai-core): incluso, nessun download necessario. Motore generativo opzionale solo se compatibile con CPU/RAM; non attivarlo per il solo addestramento antispam.
 
 ## 5. Verifica finale
-Verificare accesso LAN a entrambi i pannelli, SSH di emergenza, DNS, Internet, VPN e servizi locali prima di confermare la policy IPTM. Controllare che la scansione MailGuard parta in simulazione e che backup e timer siano attivi. Per i successivi aggiornamenti utilizzare i pacchetti specifici, non il setup. Conservare separatamente dati, configurazioni e credenziali in backup protetti. Per installazioni senza accesso Internet trasferire gli archivi verificati da un PC connesso; le dipendenze APT devono essere disponibili separatamente.
+Verificare accesso LAN a entrambi i pannelli, SSH di emergenza, DNS, Internet, VPN e servizi locali prima di confermare la policy IPTM. Controllare che la scansione MailGuard parta in simulazione e che backup e timer siano attivi. Per i successivi aggiornamenti utilizzare i pacchetti specifici, non il setup. Conservare separatamente dati, configurazioni e credenziali in backup protetti: [backup esterno e recupero](RECOVERY.md). Per installazioni senza accesso Internet trasferire gli archivi verificati da un PC connesso; le dipendenze APT devono essere disponibili separatamente.
 
 ## Evidenze e limiti
-[IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50460847736) · [Modifiche della versione](https://github.com/Graycius/IPTM/pull/80)
+[IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50462703538) · [Modifiche della versione](https://github.com/Graycius/IPTM/pull/80)
 I setup sono collaudati separatamente; non si dichiara collaudo combinato su gateway fisico, né con provider reali, né compatibilità universale. Il server HTTP locale gestito e il pannello IPTM non possono ascoltare sulla medesima porta loopback.

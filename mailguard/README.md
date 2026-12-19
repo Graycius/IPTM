@@ -67,8 +67,10 @@ In **Operazioni → Esiti delle operazioni**, scegliere uno stato (Completato, A
 
 ![Archivio esiti](../docs/images/screenshots/mailguard-operations-archive-desktop.png)
 
+Per archiviare fuori dal gateway le copie cifrate di SQLite, Redis e delle configurazioni, seguire la [procedura di recupero](../docs/RECOVERY.md).
+
 ## Sviluppo e limiti
 
-[Sorgenti](4.4.15/src/mailguard_modules316/) · [Test](https://github.com/Graycius/IPTM/actions/runs/50460847736) · [Report accessibilità 4.4.11](4.4.11/ACCESSIBILITY_4411.json). I test di integrazione locale, SQLite, IMAP/TLS, rollback e browser sono superati; il collaudo con provider e DietPi reali resta necessario. Le schermate sono reali con dati di prova. Non pubblicare il pannello HTTP su WAN.
+[Sorgenti](4.4.15/src/mailguard_modules316/) · [Test](https://github.com/Graycius/IPTM/actions/runs/50462703538) · [Report accessibilità 4.4.11](4.4.11/ACCESSIBILITY_4411.json). I test di integrazione locale, SQLite, IMAP/TLS, rollback e browser sono superati; il collaudo con provider e DietPi reali resta necessario. Le schermate sono reali con dati di prova. Non pubblicare il pannello HTTP su WAN.
 
 [Documentazione storica completa](https://github.com/Graycius/IPTM/blob/a3087f0a9b31cd1e1873d0540b422e497e2d0c43/mailguard/README.md).
