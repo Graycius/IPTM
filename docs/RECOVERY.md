@@ -65,7 +65,7 @@ Se serve una copia più recente, sospendere la coda da **Operazioni**, attendere
 
 `tools/export_mailguard_backup.py` è uno strumento amministrativo separato, non un nuovo runtime. Copiarlo da un checkout GitHub fidato sul DietPi in un percorso root-only (`/root/export_mailguard_backup.py`). Non serve alcuna chiave privata sul gateway. Esporta la più recente directory pubblicata, non `.stage-*`; confronta l'inventario e le impronte già presenti sul backup mentre crea il tar cifrato. Non richiede impronte da digitare, e non copia i database attivi. Non installa, non elimina e non modifica servizi.
 
-Esempio da un **PC di recupero Linux** con SSH amministrativo già configurato (sostituire `192.168.1.165` con l'indirizzo del proprio gateway):
+Esempio da un **PC di recupero Linux** con SSH amministrativo già configurato (sostituire `192.168.1.1` con l'indirizzo del proprio gateway):
 
 ```bash
 (
@@ -76,7 +76,7 @@ Esempio da un **PC di recupero Linux** con SSH amministrativo già configurato (
   [[ "$recipient" =~ ^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$ ]]
   part=$(mktemp ./mailguard.XXXXXXXX.part)
   trap 'rm -f -- "$part"' EXIT
-  ssh -T root@192.168.1.165 \
+  ssh -T root@192.168.1.1 \
     "/usr/bin/python3 -I -B /root/export_mailguard_backup.py --recipient '$recipient'" > "$part"
   age -d -i identity.txt "$part" | tar -tf - >/dev/null
   # Nome univoco creato dalla directory privata; non sovrascrivere una copia precedente.
