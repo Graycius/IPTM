@@ -448,6 +448,29 @@ case 'sec_preset': {
             if(!empty($_POST['apply'])){apply_result(do_apply(ROLLBACK_SECS));$back='p=apply';}
             break;
         }
+        case 'advisor_apply': {
+            $back='p=advisor_apply';$S=S_get();$sel=$_POST['sel']??null;
+            if(!is_array($sel)||!array_is_list($sel)||!$sel||count($sel)>256) {flash('Selezione non valida.','err');break;}
+            $catalog=iptm_genietto_review_catalog($S);
+            $available=[];foreach($catalog as $id=>$r)$available[$id]=true;
+            foreach($sel as $id)if(!is_string($id)||!isset($available[$id])){flash('Proposta non disponibile: aggiorna l’analisi.','err');break 2;}
+            $sel=array_values(array_unique($sel));
+            $flags=[];$rows=[];
+            foreach($sel as $id){$r=$catalog[$id];$rows[$id]=$r;foreach($r['flags'] as $f)$flags[$f]=true;}
+            if((isset($flags['spi'])||isset($flags['final_drop'])||!empty($S['spi'])||!empty($S['final_drop']))&&empty($S['lockout_on'])&&!isset($flags['lockout_on'])){flash('Seleziona esplicitamente anche anti-lockout per SPI o scarto finale.','err');break;}
+            $flagIds=array_keys($flags);
+            $S2=$S;$nKeys=0;
+            foreach($flagIds as $f){if(($S2[$f]??null)!==1){$S2[$f]=1;$nKeys++;}}
+            $S2=iptm_safe_settings($S2);$errors=iptm_settings_cross_validate($S2);
+            if($errors){flash('Impostazioni incoerenti: '.implode('; ',$errors),'err');break;}
+            $M2=parse_rules(get_draft());$warnings=regen($M2,$S2);$draft=ser($M2);
+            iptm_stage_settings($S2,$draft);$M=$M2;$rev=hash('sha256',$draft);
+            audit('advisor_apply n='.count($sel));
+            flash(count($sel).' proposte Genietto salvate nella bozza. Nessuna modifica live prima della prova.');
+            foreach($warnings as $warning)flash($warning,'warn');
+            if(!empty($_POST['apply'])){go('p=apply');}
+            break;
+        }
         case 'settings_rollback': {
             $name = trim((string)($_POST['name'] ?? 'prev'));
             $r = settings_restore_from($name === '' ? 'prev' : $name);
