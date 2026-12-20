@@ -1,7 +1,7 @@
 name: Tests
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'security/wave1-*', 'feature/wave*']
     paths:
       - '.github/workflows/**'
       - 'tools/**'
@@ -70,6 +70,7 @@ jobs:
           set -euo pipefail
           python3 -B tools/sync_wave.py
           sudo -n python3 -B tests/wave1_iptm_test.py
+          sudo -n python3 -B tests/wave1_mailguard_test.py
           sudo -n python3 -B tests/portable_backup_test.py
           sudo -n python3 -B tests/rc37_qos_companions_test.py
           for test in kernel_syntax kernel_traffic pbr6_kernel_lab proxyarp_kernel_lab; do

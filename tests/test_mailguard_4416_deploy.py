@@ -5,6 +5,7 @@ separate disposable recovery test uses real transient units when available.
 No live mail, system configuration changes, or pre-existing database.
 """
 from contextlib import ExitStack, closing
+import io
 import json
 import os
 from pathlib import Path
@@ -125,7 +126,7 @@ class Deployment(unittest.TestCase):
         request = m.STATE / 'update-request.json'
         data = {'action': action}
         if action == 'official430':
-            data['version'] = NEW
+            data.update(version=NEW,sha256='a'*64,allow_unsigned=False)
         m.save_private(request, json.dumps(data).encode())
         return request
 
@@ -153,6 +154,8 @@ class Deployment(unittest.TestCase):
             self.assertEqual(args[-4:], ('/usr/bin/python3', '-I', str(full.HERE/'full_update.py'), '--apply'))
             job = full.read_job()
             self.assertEqual(job['phase'], 'scheduled')
+            self.assertEqual(job['feed_sha256'],'a'*64)
+            self.assertNotIn('allow_unsigned',job)
             self.assertNotIn(job['token'], (m.UPDATE/'full-status430.json').read_text())
             self.assertNotIn(job['token'], args)
             self.assertEqual({p: p.read_bytes() for p in admin.INSTALL_DIR.iterdir()}, before)
@@ -310,27 +313,30 @@ class Deployment(unittest.TestCase):
         admin.check_requests()
         self.assertFalse(installer.full_update.pending())
 
-    def test_zip_is_the_only_release_asset_needed(self):
+    def test_unsigned_upload_needs_consent_and_an_independent_trust_anchor(self):
         full = installer.full_update
-        data = b'PK\x03\x04' + b'fixture' * 64000
+        out=io.BytesIO()
+        with zipfile.ZipFile(out,'w') as stream:stream.writestr('fixture',b'fixture'*64000)
+        data=out.getvalue()
         name = 'MailGuard_Rspamd_' + NEW + '_AGGIORNAMENTO_COMPLETO.zip'
-        url = full.ORIGIN+'mailguard-v'+NEW+'/'+name
-        for upload in (None, data):
-            with patch.object(full, 'download', return_value=data) as get:
-                self.assertEqual(full.official_archive(NEW, upload), data)
-                get.assert_called_once_with(url, full.MAX_ARCHIVE)
-        with patch.object(full, 'download', return_value=data):
+        client=full.feed_client(OLD)
+        with patch.object(client,'download',return_value=data) as get:
+            with self.assertRaises(RuntimeError):full.official_archive(NEW,client=client,digest='d'*64)
+            self.assertEqual(full.official_archive(NEW,client=client,digest='d'*64,allow_unsigned=True),data)
+            get.assert_called_with(NEW,'d'*64)
+        with patch.object(client,'status',return_value=dict(available=False)):
             with self.assertRaises(RuntimeError):
-                full.official_archive(NEW, data[:-1]+b'x')
+                full.official_archive(NEW,data,client=client,allow_unsigned=True)
         offline = admin.INSTALL_DIR/name
         m.save_private(offline, data)
-        with patch.object(full, 'download', side_effect=AssertionError('unexpected network')):
-            self.assertEqual(full.official_archive(NEW, data), data)
+        with patch.object(client,'download',side_effect=AssertionError('unexpected network')):
+            with self.assertRaises(RuntimeError):full.official_archive(NEW,data,client=client)
+            self.assertEqual(full.official_archive(NEW,data,client=client,allow_unsigned=True),data)
             with self.assertRaises(RuntimeError):
-                full.official_archive(NEW, data+b'extra')
+                full.official_archive(NEW,data.replace(b'fixture',b'invalid',1),client=client,allow_unsigned=True)
             offline.chmod(0o644)
             with self.assertRaises(RuntimeError):
-                full.official_archive(NEW, data)
+                full.official_archive(NEW,data,client=client,allow_unsigned=True)
 
     def test_binary_request_is_single_use_and_rechecked_by_installer(self):
         full = installer.full_update
@@ -346,8 +352,8 @@ class Deployment(unittest.TestCase):
         self.assertEqual(full.upload_path().stat().st_mode & 0o777, 0o600)
         self.assertNotIn('upload_bytes', (m.UPDATE/'full-status430.json').read_text())
         self.assertFalse(request.exists())
-        full.upload_path().write_bytes(archive+b'changed')
-        with patch.object(full,'download',side_effect=AssertionError('unexpected network')), patch.object(full,'extract_verified') as extract:
+        full.upload_path().write_bytes(archive[:-1]+b'y')
+        with patch.object(full.SignedFeed,'download',side_effect=AssertionError('unexpected network')), patch.object(full,'extract_verified') as extract:
             with self.assertRaisesRegex(RuntimeError,'cambiato'):
                 full.apply()
             extract.assert_not_called()
@@ -357,6 +363,9 @@ class Deployment(unittest.TestCase):
 
     def test_disallow_untrusted_zip_metadata_and_json_upload(self):
         for raw in (b'MG-ZIP-1 ../../path\nPK\x03\x04test', b'MG-ZIP-1 4.4.16\ntext',
+                    b'MG-ZIP-2 4.4.16 --allow\nPK\x03\x04test', b'{"action":"official430","version":"4.4.16"}',
+                    b'{"action":"feed-check","feed_url":"https://untrusted.example"}',
+                    b'{"action":"official430","action":"feed-check"}',
                     b'x'*1025, b'{"action":"file4414","version":"4.4.16","archive":"fake"}'):
             self.queue().write_bytes(raw)
             with self.assertRaises(RuntimeError):
