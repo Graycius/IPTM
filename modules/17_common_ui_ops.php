@@ -408,6 +408,26 @@ function update_notice_mark_seen(string $version): bool {
     [$c] = priv('notice-ack', null, [$version]);
     return $c === 0;
 }
+/** Banner non bloccante letto solo dalla cache locale del feed ufficiale HTTPS. */
+function iptm_update_feed_banner_html(): string {
+    static $html = null;
+    if ($html !== null) return $html;
+    $html = '';
+    if (($_SESSION['role'] ?? '') !== 'admin') return $html;
+    $cache = @file_get_contents('/var/lib/iptm-update-feed/status.json', false, null, 0, 65537);
+    if (!is_string($cache) || $cache === '' || strlen($cache) > 65536) return $html;
+    $data = json_decode($cache, true);
+    if (!is_array($data) || empty($data['available']) || empty($data['signed']) ||
+        empty($data['version']) || (int)($data['expires_at'] ?? 0) <= time()) return $html;
+    $ver = (string)$data['version'];
+    if (!preg_match('/^\d+(?:\.\d+){1,3}$/D', $ver)) return $html;
+    if (version_compare($ver, APP_VERSION, '<=')) return $html;
+    $html = '<div class="banner iptm-update-banner" role="region" aria-label="Aggiornamento disponibile">'
+        . '<span><b>Aggiornamento disponibile:</b> IPTM <code>' . h($ver) . '</code> '
+        . '(feed firmato verificato)'
+        . '</span> <a class="btn s sm" href="?p=update">Apri flusso guidato</a></div>';
+    return $html;
+}
 /** Estende runtime_chain con prefissi da conf (RUNTIME_CHAINS=IOT_,FOO_). */
 function runtime_chain_conf_prefixes(): array {
     static $p = null;

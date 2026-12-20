@@ -17,6 +17,59 @@ PRIVATE=tuple(ipaddress.ip_network(x) for x in ('10.0.0.0/8','172.16.0.0/12','19
 RUNTIME={'runtime/iptm-helper':P('/usr/local/sbin/iptm-helper'),**{'runtime/'+n:ROOT/n for n in ('iptm-maintenance.py','iptm-traffic-av.py','iptm-security.py','iptm-iot-warden.py','iptm-dns-bundle.py','iptm-crowdsec-audit.py')}}
 CONF=P('/etc/iptables-manager.web.json'); HCONF=P('/etc/iptables-manager.conf'); DDIR=P('/etc/iptables-manager.d'); VAR=P('/var/lib/iptm'); QSTATE=P('/var/lib/iptm-qos-engine')
 HELPER=RUNTIME['runtime/iptm-helper']; CREATED=[]
+LIGHT=P('/etc/iptm-lighttpd')
+LUNIT=P('/etc/systemd/system/iptm-lighttpd.service')
+
+def use_lighttpd():
+    # Isolate PHP, its sudo grant and its configuration from other vhosts.
+    global SITE,ENABLED,DROP
+    SITE=LIGHT/'lighttpd.conf'
+    ENABLED=LUNIT
+    DROP=P('/etc/systemd/system/iptm-lighttpd.service.d/iptm-recovery.conf')
+
+def lighttpd_config(bind,port):
+    listen='' if bind=='127.0.0.1' else f'$SERVER["socket"] == "{bind}:{port}" {{ }}\n'
+    return f'''# Dedicated IPTM lighttpd; no include of the system-wide sites.
+server.modules = ( "mod_access", "mod_cgi" )
+server.document-root = "/var/www/iptm"
+server.username = "iptm-web"
+server.groupname = "iptm-web"
+server.bind = "127.0.0.1"
+server.port = {port}
+server.pid-file = "/run/iptm-lighttpd/server.pid"
+server.max-request-size = 12288
+server.max-read-idle = 120
+server.max-write-idle = 1500
+index-file.names = ( "iptables-manager.php" )
+cgi.assign = ( ".php" => "/etc/iptm-lighttpd/php-cgi" )
+static-file.exclude-extensions = ( ".php" )
+{listen}include "/etc/iptm-lighttpd/conf-enabled/*.conf"
+'''.encode()
+
+
+def lighttpd_files(bind,port):
+    mkdir(LIGHT);mkdir(LIGHT/'conf-available');mkdir(LIGHT/'conf-enabled')
+    put(LIGHT/'conf-enabled/00-iptm.conf',b'# IPTM local includes\n')
+    put(LIGHT/'php-cgi',b'''#!/bin/sh
+exec /usr/bin/php-cgi -d upload_max_filesize=8M -d post_max_size=12M -d max_execution_time=1500 -d max_input_time=120 -d memory_limit=256M -d session.save_path=/var/lib/iptables-manager/sessions -d display_errors=Off -d log_errors=On
+''',0o755)
+    put(SITE,lighttpd_config(bind,port))
+    put(LUNIT,b'''[Unit]
+Description=IPTM isolated lighttpd
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+RuntimeDirectory=iptm-lighttpd
+ExecStartPre=/usr/sbin/lighttpd -tt -f /etc/iptm-lighttpd/lighttpd.conf
+ExecStart=/usr/sbin/lighttpd -D -f /etc/iptm-lighttpd/lighttpd.conf
+ExecReload=/bin/kill -USR1 $MAINPID
+Restart=on-failure
+RestartSec=3
+[Install]
+WantedBy=multi-user.target
+''')
+    run(['lighttpd','-tt','-f',SITE])
 
 def run(args,timeout=60,check=True,**kw):
     p=subprocess.run([str(x) for x in args],timeout=timeout,check=False,**kw)
@@ -132,6 +185,11 @@ def no_existing():
     candidates=[ROOT,WEB,DATA,STATE,INSTALL,HELPER,CONF,HCONF,DDIR,VAR,QSTATE,SITE,ENABLED,SUDO,UNIT,DROP,QUNIT,GUARD,NUNIT,NTIMER,RETUNIT,RETTIMER,RETLOG]
     for p in candidates:
         if os.path.lexists(p): raise RuntimeError('Installazione non pulita: '+str(p)+'; non sovrascrivo')
+    if SITE.parent==LIGHT:
+        if os.path.lexists(LIGHT):raise RuntimeError('Directory della istanza lighttpd IPTM già presente')
+        try:pwd.getpwnam('iptm-web')
+        except KeyError:return
+        raise RuntimeError('Account iptm-web preesistente: verifica manuale richiesta')
     # www-data is privileged by the existing IPTM helper design; do not share
     # it with another application/vhost or pre-existing reverse proxy.
     sites=P('/etc/apache2/sites-enabled')
@@ -171,16 +229,31 @@ def check_data_health(url):
 
 def install(a,nu,data,raw):
     bind,nets=networks(a.bind,a.allow)
+    light=SITE.parent==LIGHT
+    username='iptm-web' if light else 'www-data'
+    tls=getattr(a,'https',False)
     if not 1024<=a.port<=65535: raise ValueError('Porta HTTP: 1024–65535 (predefinita 8080)')
     check_ancestors(); no_existing(); check_port(bind,a.port)
+    if tls:
+        if not light or not hasattr(nu,'tls_preview'):raise ValueError('--https richiede un setup lighttpd compatibile')
+        params=nu.tls_parameters({'bind':bind,'port':a.https_port,'hostname':a.https_name or bind,'web':str(WEB/'iptables-manager.php')})
+        if a.https_port==a.port:raise ValueError('Porte HTTP e HTTPS distinte richieste')
+        with socket.socket() as test:test.bind((bind,a.https_port))
+    packages=PACKAGES
+    if light:
+        packages=('lighttpd','php-cgi',*PACKAGES[2:])
+        if tls:packages+=('lighttpd-mod-openssl',)
+    packages=(*packages,'python3-apt','openssl')
     if not a.no_apt:
         env=dict(os.environ,DEBIAN_FRONTEND='noninteractive')
-        run(['apt-get','update'],900,env=env);run(['apt-get','install','-y','--no-install-recommends',*PACKAGES],1800,env=env)
+        run(['apt-get','update'],900,env=env);run(['apt-get','install','-y','--no-install-recommends','--no-remove','--no-upgrade',*packages],1800,env=env)
     check_ancestors(); no_existing(); check_port(bind,a.port)
-    if not all(shutil.which(x) for x in ('php','apache2ctl','a2ensite','a2dissite','visudo','sudo','iptables-save','iptables-restore','ip6tables-save','ip6tables-restore','ip','tc','ipset','systemctl','runuser','flock')):raise RuntimeError('Dipendenze essenziali mancanti')
+    web_tools=('lighttpd','php-cgi','useradd') if light else ('apache2ctl','a2ensite','a2dissite')
+    if not all(shutil.which(x) for x in ('php',*web_tools,'visudo','sudo','iptables-save','iptables-restore','ip6tables-save','ip6tables-restore','ip','tc','ipset','systemctl','runuser','flock')):raise RuntimeError('Dipendenze essenziali mancanti')
     run(['php','-r','exit(PHP_VERSION_ID>=80100 && extension_loaded("curl") && extension_loaded("mbstring") && function_exists("proc_open") ? 0 : 1);'])
-    mods=out(['apache2ctl','-M']).decode(errors='replace')
-    if 'php_module' not in mods or 'mpm_prefork_module' not in mods:raise RuntimeError('Apache mod_php / mpm_prefork richiesti; non converto installazioni esistenti')
+    if not light:
+        mods=out(['apache2ctl','-M']).decode(errors='replace')
+        if 'php_module' not in mods or 'mpm_prefork_module' not in mods:raise RuntimeError('Apache mod_php / mpm_prefork richiesti; non converto installazioni esistenti')
     if bind!='127.0.0.1':
         links=json.loads(out(['ip','-j','-4','addr','show']))
         if not any(a.get('local')==bind for l in links for a in l.get('addr_info',[])):raise RuntimeError('Indirizzo bind non assegnato al sistema')
@@ -190,7 +263,9 @@ def install(a,nu,data,raw):
             if k.endswith('.php'):run(['php','-l',p],15,stdout=subprocess.DEVNULL)
             elif k.endswith('.py'):compile(b,k,'exec')
             elif k=='runtime/iptm-helper':run(['bash','-n',p],15)
-    w=pwd.getpwnam('www-data'); mkdir(INSTALL,0o700)
+    if light:
+        run(['useradd','--system','--user-group','--no-create-home','--home-dir','/nonexistent','--shell','/usr/sbin/nologin',username])
+    w=pwd.getpwnam(username); mkdir(INSTALL,0o700)
     # The installed release manifest covers the immutable web tree, as expected
     # by native_update.py and the helper's modules-deploy operation.
     mkdir(RELEASE); mkdir(WEB); mkdir(STATE,0o700); mkdir(DDIR); mkdir(VAR,0o700); mkdir(QSTATE,0o700)
@@ -204,6 +279,12 @@ def install(a,nu,data,raw):
     for k,dest in RUNTIME.items():put(dest,data[k],0o755 if dest==HELPER else 0o644)
     put(WEB/'iptables-manager.php',data['loader/iptables-manager.php'])
     put(ROOT/'packages'/f'{VERSION}.zip',raw,0o600);os.chmod(ROOT/'packages',0o700)
+    atom=BASE/'suricata-atom-amd64.deb'
+    if atom.is_file() and not atom.is_symlink() and atom.stat().st_size==5071956:
+        content=atom.read_bytes()
+        if hashlib.sha256(content).hexdigest()!='de46a6f0eab4efccd420ef574bc042e03a0204de3ed160d6c9404e5262eeae41':
+            raise ValueError('Pacchetto opzionale Atom3 modificato')
+        put(ROOT/'suricata-atom/dist'/atom.name,content,0o600)
     put(RECOVER,(BASE/'iptm-update-rescue.py').read_bytes(),0o755)
     put(CONF,(json.dumps({'ALLOWED_NETS':nets,'ALLOWED_NETS6':['::1/128'],'MIN_PW':14,'ROLLBACK_SECS':120},indent=2)+'\n').encode())
     put(HCONF,b'# IPTM clean setup: optional integrations disabled until configured.\n')
@@ -211,29 +292,48 @@ def install(a,nu,data,raw):
     if P('/proc/sys/net/ipv6/conf/all/disable_ipv6').exists() and P('/proc/sys/net/ipv6/conf/all/disable_ipv6').read_text().strip()=='0':save_rules(6)
     # Seed a 256-bit one-time code before exposing the UI.
     put(DATA/'setup-token.txt',(secrets.token_hex(32)+'\n').encode(),0o600,w.pw_uid,w.pw_gid,True)
-    put(SUDO,b'# IPTM helper only; dedicated www-data account required.\nwww-data ALL=(root) NOPASSWD: /usr/local/sbin/iptm-helper\n',0o440)
+    put(SUDO,f'# IPTM helper only; dedicated {username} account required.\n{username} ALL=(root) NOPASSWD: /usr/local/sbin/iptm-helper\n'.encode(),0o440)
     run(['visudo','-cf',SUDO]);run(['visudo','-c'])
-    put(UNIT,b'''[Unit]\nDescription=IPTM independent software-update recovery\nAfter=local-fs.target\nBefore=apache2.service\nConditionPathExists=/var/lib/iptm-update-recovery/pending.json\n[Service]\nType=oneshot\nUMask=0077\nExecStart=/usr/bin/flock -w 90 /run/iptm-software-update.lock /usr/bin/python3 -I -B /usr/local/lib/iptables-manager/iptm-update-rescue.py update-recovery recover --state /var/lib/iptm-update-recovery\nTimeoutStartSec=180\n[Install]\nWantedBy=multi-user.target\n''')
+    web_service='iptm-lighttpd.service' if light else 'apache2.service'
+    put(UNIT,f'''[Unit]\nDescription=IPTM independent software-update recovery\nAfter=local-fs.target\nBefore={web_service}\nConditionPathExists=/var/lib/iptm-update-recovery/pending.json\n[Service]\nType=oneshot\nUMask=0077\nExecStart=/usr/bin/flock -w 90 /run/iptm-software-update.lock /usr/bin/python3 -I -B /usr/local/lib/iptables-manager/iptm-update-rescue.py update-recovery recover --state /var/lib/iptm-update-recovery\nTimeoutStartSec=180\n[Install]\nWantedBy=multi-user.target\n'''.encode())
     put(DROP,b'[Unit]\nRequires=iptm-update-recover.service\nAfter=iptm-update-recover.service\n')
     put(QUNIT,f'''[Unit]\nDescription=IPTM QoS independent rollback watchdog\nAfter=network.target\n[Service]\nType=simple\nExecStart=/usr/bin/python3 -B {RELEASE}/extensions/qos_engine.py watchdog\nRestart=always\nRestartSec=2\nNoNewPrivileges=true\n[Install]\nWantedBy=multi-user.target\n'''.encode())
     url=f'http://127.0.0.1:{a.port}/iptables-manager.php'
     put(ROOT/'health-url',(url+'\n').encode())
-    put(SITE,vhost(bind,a.port,nets))
+    if light:lighttpd_files(bind,a.port)
+    else:put(SITE,vhost(bind,a.port,nets))
     run(['systemctl','daemon-reload']);run(['systemctl','enable',UNIT.name]);run(['systemctl','enable','--now',QUNIT.name])
     run(['systemctl','is-active','--quiet',QUNIT.name]);run(['systemctl','is-enabled','--quiet',QUNIT.name]);run([HELPER,'driver-check'],90);run([HELPER,'ping'],90)
     if not nu.release_matches(RELEASE,data,VERSION):raise RuntimeError('Release pubblicata non integra')
-    if out(['runuser','-u','www-data','--','sudo','-n',HELPER,'version']).strip()!=VERSION.encode():raise RuntimeError('Sudo helper non verificato')
+    if out(['runuser','-u',username,'--','sudo','-n',HELPER,'version']).strip()!=VERSION.encode():raise RuntimeError('Sudo helper non verificato')
     nu.cli_loader_health(WEB/'iptables-manager.php',VERSION)
-    run(['a2ensite','iptm']);run(['apache2ctl','configtest']);run(['systemctl','enable','apache2.service']);run(['systemctl','start','apache2.service']);run(['systemctl','reload','apache2.service'])
+    if light:
+        run(['systemctl','enable','--now',web_service])
+        for attempt in range(20):
+            try:
+                with socket.create_connection(('127.0.0.1',a.port),timeout=1):break
+            except OSError:time.sleep(.2)
+    else:
+        run(['a2ensite','iptm']);run(['apache2ctl','configtest']);run(['systemctl','enable','apache2.service']);run(['systemctl','start','apache2.service']);run(['systemctl','reload','apache2.service'])
     nu.check_http_health(url,VERSION,data);check_data_health(url)
     # Install only the notification queue after HTTP health; no webhook is configured.
-    put(NUNIT, notification_service())
+    put(NUNIT, notification_service().replace(b'www-data',username.encode()))
     put(NTIMER, notification_timer())
     run(['systemctl','daemon-reload']);run(['systemctl','enable','--now',NTIMER.name]);run(['systemctl','is-enabled','--quiet',NTIMER.name]);run(['systemctl','is-active','--quiet',NTIMER.name])
     # Explicit opt-in; installation never applies firewall rules now.
     if a.enable_firewall_boot:run([HELPER,'ensure-units']);run(['systemctl','is-enabled','--quiet',GUARD.name])
-    put(INSTALL/'installed.json',(json.dumps({'version':VERSION,'bind':bind,'port':a.port,'allowed_nets':nets,'native_sha256':SHA,'firewall_boot_opt_in':a.enable_firewall_boot,'notification_timer':NTIMER.name},indent=2)+'\n').encode(),0o600)
+    put(INSTALL/'installed.json',(json.dumps({'version':VERSION,'web_service':web_service,'bind':bind,'port':a.port,'allowed_nets':nets,'native_sha256':SHA,'firewall_boot_opt_in':a.enable_firewall_boot,'notification_timer':NTIMER.name},indent=2)+'\n').encode(),0o600)
     print(f'IPTM {VERSION} installato: http://{bind}:{a.port}/iptables-manager.php')
+    if tls:
+        try:
+            with nu.software_lock():
+                nu.check_dir(nu.TLS_STATE,create=True)
+                plan=nu.tls_preview(params)
+                nu.shared_transport().durable_json(nu.TLS_STATE/'plan.json',plan)
+                result=nu.tls_apply(plan['sha256'])
+                print(f'HTTPS: https://{bind}:{a.https_port}/iptables-manager.php · SHA-256 certificato: '+result['fingerprint'])
+        except (OSError,ValueError,nu.UpdateError,subprocess.SubprocessError) as exc:
+            print('HTTPS opzionale non attivo: '+str(exc)+'. Riprovare dal pannello HTTP locale.',file=sys.stderr)
     print('Codice di primo accesso: sudo cat /var/lib/iptables-manager/setup-token.txt')
     if bind=='127.0.0.1':print('Da un client: ssh -L 8080:127.0.0.1:'+str(a.port)+' UTENTE@IP_DIETPI e aprire http://127.0.0.1:8080/iptables-manager.php')
 
@@ -245,7 +345,9 @@ def notification_timer():
 
 def safe_failure():
     # Do not destroy state or overwrite pre-existing rules. Close access first.
-    if ('file',SITE) in CREATED:
+    if SITE.parent==LIGHT and ('file',LUNIT) in CREATED:
+        run(['systemctl','disable','--now',LUNIT.name],check=False)
+    elif SITE.parent!=LIGHT and ('file',SITE) in CREATED:
         run(['a2dissite','iptm'],check=False);run(['systemctl','reload','apache2.service'],check=False)
     if ('file',NTIMER) in CREATED:
         run(['systemctl','disable','--now',NTIMER.name],check=False)
@@ -263,7 +365,12 @@ def safe_failure():
 def main():
     ap=argparse.ArgumentParser(description='Prima installazione IPTM 7.0.0, Debian 12/13 amd64')
     ap.add_argument('--bind',default='127.0.0.1');ap.add_argument('--allow',action='append',default=[]);ap.add_argument('--port',type=int,default=8080)
+    ap.add_argument('--web-server',choices=['apache','lighttpd'],default='apache')
+    ap.add_argument('--https',action='store_true',help='Abilita HTTPS aggiuntivo per lighttpd; conserva HTTP')
+    ap.add_argument('--https-port',type=int,default=443);ap.add_argument('--https-name')
     ap.add_argument('--no-apt',action='store_true');ap.add_argument('--enable-firewall-boot',action='store_true');ap.add_argument('--verify-only',action='store_true');a=ap.parse_args()
+    if a.web_server=='lighttpd':use_lighttpd()
+    if a.https and a.web_server!='lighttpd':ap.error('--https richiede --web-server lighttpd')
     networks(a.bind,a.allow)
     if not 1024<=a.port<=65535:ap.error('porta non valida')
     raw=verified_archive()

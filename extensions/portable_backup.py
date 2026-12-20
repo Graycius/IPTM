@@ -125,7 +125,7 @@ def existing_request_gate(data,uid):
 
 def snapshot(version):
     import pwd
-    uid=pwd.getpwnam('www-data').pw_uid
+    uid=pwd.getpwnam('iptm-web' if Path('/etc/iptm-lighttpd/lighttpd.conf').is_file() else 'www-data').pw_uid
     cfg=optional_read(WEB,0,65536,{0})
     wc=strict_json_loads(cfg) if cfg is not None else {}
     if not isinstance(wc,dict):raise ValueError('web config')

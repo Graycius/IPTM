@@ -156,13 +156,112 @@ case 'policy_export': {
                 break;
             }
             $web = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) ?: '';
-            [$c, $o, $e] = priv('release-rollback', null, [$web, $ver]);
+            $unsigned = (($_POST['confirm_unsigned'] ?? null) === '1') ? 'allow-unsigned' : '-';
+            [$c, $o, $e] = priv('release-rollback', null, [$web, $ver, $unsigned]);
             if ($c !== 0) {
                 flash('Ripristino release fallito: ' . herr(trim($e ?: $o)), 'err');
             } else {
                 flash("Ripristino completato:\n" . trim($o));
             }
             $back = 'p=update';
+            break;
+        }
+        case 'update_feed_check': {
+            $back = 'p=update';
+            if (($_SESSION['role'] ?? '') !== 'admin') { flash('Solo admin.', 'err'); break; }
+            [$c, $o, $e] = priv('update-feed', null, ['check-force']);
+            $res = json_decode($o, true);
+            if ($c === 0 && is_array($res)) {
+                if (empty($res['ok'])) flash('Controllo non riuscito: ' . herr((string)($res['error'] ?? '')), 'err');
+                elseif (($res['state'] ?? '') === 'unconfigured') flash('Feed ufficiale non configurato (segnaposto sicuro). Imposta URL HTTPS e chiave pubblica Ed25519.', 'err');
+                elseif (!empty($res['rate_limited'])) flash('Controllo feed limitato (rate-limit). Riprova tra ' . (int)($res['retry_after_seconds'] ?? 30) . ' secondi.', 'ok');
+                elseif (!empty($res['available'])) flash('Aggiornamento disponibile dal feed ufficiale: ' . (string)($res['version'] ?? ''), 'ok');
+                else flash('Nessun nuovo aggiornamento disponibile sul feed ufficiale.', 'ok');
+            } else flash('Controllo feed non riuscito: ' . herr($e ?: $o), 'err');
+            break;
+        }
+        case 'update_feed_config_save': {
+            $back = 'p=update';
+            if (($_SESSION['role'] ?? '') !== 'admin') { flash('Solo admin.', 'err'); break; }
+            $cfg = [
+                'enabled' => (($_POST['feed_enabled'] ?? null) === '1'),
+                'feed_url' => is_string($_POST['feed_url'] ?? null) ? trim($_POST['feed_url']) : '',
+                'channel' => $_POST['feed_channel'] ?? 'stable',
+            ];
+            [$c, $o, $e] = priv('update-feed', json_encode($cfg, JSON_THROW_ON_ERROR), ['config-write']);
+            $res = json_decode($o, true);
+            flash($c === 0 && !empty($res['ok']) ? 'Configurazione feed ufficiale salvata.' : 'Configurazione feed rifiutata: ' . herr((string)($res['error'] ?? $e ?: $o)), $c === 0 && !empty($res['ok']) ? 'ok' : 'err');
+            break;
+        }
+        case 'update_feed_install': {
+            $back = 'p=update';
+            if (($_SESSION['role'] ?? '') !== 'admin') { flash('Solo admin.', 'err'); break; }
+            $ver = trim((string)($_POST['feed_version'] ?? ''));
+            $digest = $_POST['feed_digest'] ?? '';
+            if (($_POST['confirm_feed_install'] ?? null) !== '1' || !is_string($digest)
+                || !preg_match('/^[a-f0-9]{64}$/D', $digest) || !preg_match('/^\d+(?:\.\d+){2,3}$/D', $ver)) {
+                flash('Conferma esplicita e versione valida richieste.', 'err'); break;
+            }
+            $web = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) ?: '';
+            $unsigned = (($_POST['confirm_unsigned'] ?? null) === '1') ? 'allow-unsigned' : '-';
+            [$c, $o, $e] = priv('update-feed', null, ['install', $ver, $digest, $web, $unsigned]);
+            $res = json_decode($o, true);
+            if ($c !== 0 || !is_array($res) || empty($res['ok'])) {
+                flash('Installazione dal feed ufficiale fallita: ' . herr((string)($res['error'] ?? $e ?: $o)), 'err'); break;
+            }
+            if (function_exists('opcache_reset')) @opcache_reset();
+            audit('aggiornamento da feed ufficiale: ' . $ver);
+            flash('Aggiornamento verificato completato dal feed ufficiale: ' . $ver, 'ok');
+            break;
+        }
+        case 'lighttpd_https_plan': {
+            $back = 'p=update#lighttpd-https';
+            if (($_SESSION['role'] ?? '') !== 'admin') { flash('Solo admin.', 'err'); break; }
+            $opts = [
+                'hostname' => trim((string)($_POST['https_hostname'] ?? 'iptm.local')),
+                'bind' => trim((string)($_POST['https_bind'] ?? '127.0.0.1')),
+                'web' => realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) ?: '',
+                'port' => (int)($_POST['https_port'] ?? 443),
+                'mode' => $_POST['https_mode'] ?? 'self-signed',
+                'cert_path' => trim((string)($_POST['https_cert_path'] ?? '')),
+                'key_path' => trim((string)($_POST['https_key_path'] ?? '')),
+            ];
+            [$c, $o, $e] = priv('lighttpd-https', json_encode($opts, JSON_THROW_ON_ERROR), ['plan']);
+            $res = json_decode($o, true);
+            if ($c === 0 && is_array($res) && !empty($res['ok']) && !empty($res['plan']['sha256'])) {
+                $_SESSION['iptm_https_plan'] = $res['plan'];
+                flash('Anteprima HTTPS lighttpd generata. Controlla il blocco di configurazione e conferma per applicare.', 'ok');
+            } else {
+                unset($_SESSION['iptm_https_plan']);
+                flash('Anteprima HTTPS rifiutata: ' . herr((string)($res['error'] ?? $e ?: $o)), 'err');
+            }
+            break;
+        }
+        case 'lighttpd_https_apply': {
+            $back = 'p=update#lighttpd-https';
+            if (($_SESSION['role'] ?? '') !== 'admin') { flash('Solo admin.', 'err'); break; }
+            $plan = $_SESSION['iptm_https_plan'] ?? null;
+            $hash = $_POST['plan_sha256'] ?? '';
+            if (($_POST['confirm_https_apply'] ?? null) !== '1' || !is_array($plan) || !is_string($hash) || !preg_match('/^[a-f0-9]{64}$/D', $hash) || !hash_equals((string)($plan['sha256'] ?? ''), $hash)) {
+                flash('Conferma esplicita o digest piano HTTPS non validi.', 'err'); break;
+            }
+            [$c, $o, $e] = priv('lighttpd-https', null, ['apply', $hash]);
+            $res = json_decode($o, true);
+            unset($_SESSION['iptm_https_plan']);
+            if ($c === 0 && is_array($res) && !empty($res['ok'])) {
+                audit('lighttpd-https apply backup=' . ($res['backup_id'] ?? ''));
+                flash('HTTPS attivo su ' . $res['bind'] . ':' . $res['port'] . ' · backup: ' . $res['backup_id'] . ' · impronta SHA-256: ' . $res['fingerprint'], 'ok');
+            } else flash('Abilitazione HTTPS fallita (rollback tentato): ' . herr((string)($res['error'] ?? $e ?: $o)), 'err');
+            break;
+        }
+        case 'lighttpd_https_rollback': {
+            $back = 'p=update#lighttpd-https';
+            if (($_SESSION['role'] ?? '') !== 'admin') { flash('Solo admin.', 'err'); break; }
+            $bid = trim((string)($_POST['backup_id'] ?? ''));
+            if (($_POST['confirm_rollback'] ?? '') !== '1' || !preg_match('/^[0-9]{8}-[0-9]{6}-[a-f0-9]{6}$/D', $bid)) { flash('Conferma o backup HTTPS non valido.', 'err'); break; }
+            [$c, $o, $e] = priv('lighttpd-https', null, ['rollback', $bid]);
+            $res = json_decode($o, true);
+            flash($c === 0 && is_array($res) && !empty($res['ok']) ? 'Rollback HTTPS lighttpd completato (' . $bid . ').' : 'Rollback HTTPS fallito: ' . herr((string)($res['error'] ?? $e ?: $o)), $c === 0 && !empty($res['ok']) ? 'ok' : 'err');
             break;
         }
 
@@ -251,7 +350,8 @@ case 'policy_export': {
             }
             [$c, $o, $e] = priv('self-update', $zip, [
                 realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) ?: '',
-                !empty($_POST['force']) ? 'force' : '-', '--stdin', (string)strlen($zip)
+                !empty($_POST['force']) ? 'force' : '-', '--stdin', (string)strlen($zip),
+                (($_POST['confirm_unsigned'] ?? null) === '1') ? 'allow-unsigned' : '-'
             ]);
             unset($zip);
             if ($c !== 0) { flash(herr($o . $e), 'err'); break; }

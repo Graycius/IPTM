@@ -72,6 +72,11 @@ def build(out, test_root, *, external_test_log=False):
         setup.mkdir()
         native = setup / "native.zip"
         make_zip(native, entries)
+        if "extensions/security_stack.py" in entries and b"ATOM_DEB =" in entries["extensions/security_stack.py"]:
+            atom = read_source("suricata-atom/dist/suricata-atom-amd64.deb")
+            require(sha(atom) == "de46a6f0eab4efccd420ef574bc042e03a0204de3ed160d6c9404e5262eeae41",
+                    "Unexpected Atom3 digest")
+            (setup / "suricata-atom-amd64.deb").write_bytes(atom)
         require(native.stat().st_size <= 8 * 1024 * 1024, "Native archive exceeds existing web upload limit")
         for name in ("install.sh", "uninstall.sh", "setup/iptm-update-rescue.py"):
             (stage / name).write_bytes(read_source("installer/" + name))
@@ -123,6 +128,8 @@ def build(out, test_root, *, external_test_log=False):
             "Verifica automatica inclusa: bash install.sh --verify-only\n"
             "Installazione: sudo bash install.sh\n"
             "Default HTTP loopback; per LAN indicare --bind IP_PRIVATO --allow RETE_CIDR.\n"
+            "Istanza lighttpd dedicata: --web-server lighttpd. HTTPS facoltativo: --https --https-name HOST.\n"
+            "IPTM > IPS: scegliere Debian o Atom3. Il DEB incluso è solo predisposto.\n"
             "HTTP non cifra credenziali e sessioni: non esporre su Internet.\n"
             "Backup e console locale prima del collaudo; nessuna policy applicata automaticamente.\n"
             "Il runtime AI incluso richiede glibc >= 2.38; il motore nativo non ne dipende.\n"

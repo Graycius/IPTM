@@ -296,7 +296,7 @@ def _read_web_state(name, limit):
         raise ValueError('Nome stato non previsto')
     path = DRAFT_DIR / name
     owners = {0}
-    try: owners.add(pwd.getpwnam('www-data').pw_uid)
+    try: owners.add(pwd.getpwnam('iptm-web' if pathlib.Path('/etc/iptm-lighttpd/lighttpd.conf').is_file() else 'www-data').pw_uid)
     except KeyError: pass
     owner = path.lstat().st_uid
     if owner not in owners:

@@ -75,6 +75,62 @@ case 'su_source_apply': {
     flash($c===0&&!empty($res['ok'])?'Sorgenti aggiornate e regole verificate con suricata -T. Reload resta manuale.':
         'Aggiornamento bloccato o fallito: '.herr((string)($res['error']??$e??$o)),$c===0&&($res['ok']??false)===true?'ok':'err');break;
 }
+case 'su_install_plan': {
+    $back='p=ips';
+    if(($_SESSION['role']??'viewer')!=='admin'){flash('Solo amministratore.','err');break;}
+    $source=$_POST['suricata_source']??'';
+    if(!is_string($source)||!in_array($source,['debian','custom'],true)){flash('Sorgente Suricata non valida (scegli debian o custom).','err');break;}
+    $payload=json_encode(['source'=>$source],JSON_THROW_ON_ERROR);
+    $file=$_FILES['atom_deb']??null;
+    if(is_array($file)&&($file['error']??null)!==UPLOAD_ERR_NO_FILE){
+        if($source!=='custom'||($file['error']??null)!==UPLOAD_ERR_OK||!is_int($file['size']??null)
+            ||$file['size']>6*1048576||!is_string($file['tmp_name']??null)||!is_uploaded_file($file['tmp_name'])){
+            flash('Seleziona la sorgente Atom3 e il relativo .deb (max 6 MiB).','err');break;
+        }
+        $payload=file_get_contents($file['tmp_name'],false,null,0,6*1048576+1);
+        if(!is_string($payload)||!str_starts_with($payload,"!<arch>\n")||strlen($payload)!==$file['size']){
+            flash('Pacchetto Debian illeggibile o incompleto.','err');break;
+        }
+    }
+    [$c,$o,$e]=priv('suricata-install',$payload,['plan']);
+    unset($payload);
+    $res=json_decode($o,true);
+    if($c!==0||!is_array($res)||empty($res['ok'])||empty($res['plan']['sha256'])){
+        unset($_SESSION['iptm_su_install_plan']);
+        flash('Anteprima installazione Suricata rifiutata: '.herr((string)($res['error']??$e??$o)),'err');break;
+    }
+    $_SESSION['iptm_su_install_plan']=$res['plan'];
+    flash('Anteprima installazione Suricata preparata ('.$source.'). Verifica i dettagli e conferma per installare.','ok');break;
+}
+case 'su_install_apply': {
+    $back='p=ips';
+    if(($_SESSION['role']??'viewer')!=='admin'){flash('Solo amministratore.','err');break;}
+    $plan=$_SESSION['iptm_su_install_plan']??null;
+    $hash=$_POST['plan_sha256']??'';
+    if(($_POST['confirm_install']??'')!=='1'||!is_array($plan)||!is_string($hash)||!preg_match('/^[a-f0-9]{64}$/D',$hash)||!hash_equals((string)($plan['sha256']??''),$hash)){
+        flash('Conferma esplicita o digest piano non validi.','err');break;
+    }
+    [$c,$o,$e]=priv('suricata-install',null,['apply',$hash]);
+    $res=json_decode($o,true);
+    unset($_SESSION['iptm_su_install_plan']);
+    if($c===0&&is_array($res)&&!empty($res['ok'])){
+        audit('suricata-install source='.$res['source'].' backup='.$res['backup_id']);
+        flash('Suricata installato ('.$res['source'].'): '.($res['version']??'ok').' · backup config: '.$res['backup_id'],'ok');
+    }else{
+        flash('Installazione Suricata fallita: '.herr((string)($res['error']??$e??$o)),'err');
+    }
+    break;
+}
+case 'su_install_rollback': {
+    $back='p=ips';
+    if(($_SESSION['role']??'viewer')!=='admin'){flash('Solo amministratore.','err');break;}
+    $bid=trim((string)($_POST['backup_id']??''));
+    if(($_POST['confirm_rollback']??'')!=='1'||!preg_match('/^[0-9]{8}-[0-9]{6}-[a-f0-9]{6}$/D',$bid)){flash('Conferma o backup Suricata non valido.','err');break;}
+    [$c,$o,$e]=priv('suricata-install',null,['rollback',$bid]);
+    $res=json_decode($o,true);
+    flash($c===0&&is_array($res)&&!empty($res['ok'])?'Rollback Suricata completato ('.$bid.').':'Rollback Suricata fallito: '.herr((string)($res['error']??$e??$o)),$c===0&&!empty($res['ok'])?'ok':'err');
+    break;
+}
 case 'cs_autodetect': {
             $d = cs_detect();
             $mode = (string)($d['mode'] ?? 'unknown');

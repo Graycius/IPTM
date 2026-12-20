@@ -68,6 +68,8 @@ jobs:
       - name: Backup ownership and isolated kernel rollback labs
         run: |
           set -euo pipefail
+          python3 -B tools/sync_wave.py
+          sudo -n python3 -B tests/wave1_iptm_test.py
           sudo -n python3 -B tests/portable_backup_test.py
           sudo -n python3 -B tests/rc37_qos_companions_test.py
           for test in kernel_syntax kernel_traffic pbr6_kernel_lab proxyarp_kernel_lab; do
@@ -75,6 +77,21 @@ jobs:
             bash "tests/$test.sh"
             echo "::endgroup::"
           done
+  trixie:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Isolated Debian 13 lighttpd, PHP, TLS rollback and APT previews
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src debian:13 bash -euc '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y --no-install-recommends lighttpd lighttpd-mod-openssl php-cgi python3-apt openssl ca-certificates
+            python3 -B tests/trixie_wave1.py
+          '
   genietto:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
