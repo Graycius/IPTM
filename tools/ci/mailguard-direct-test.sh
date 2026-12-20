@@ -5,7 +5,7 @@ set -euo pipefail
 version="${1:?MailGuard version required}"
 out="${2:?Package directory required}"
 case "$version" in
-    4.4.13|4.4.14|4.4.15) ;;
+    4.4.13|4.4.14|4.4.15|4.4.16) ;;
     *) echo "Unsupported QA updater version: $version" >&2; exit 2 ;;
 esac
 compact="${version//./}"

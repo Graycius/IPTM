@@ -1,3 +1,10 @@
+# IPTM 7.1.5 · Azioni pronte dall’analisi dell’Advisor
+
+- Nella pagina Analisi intelligente la sezione **Azioni pronte** collega i risultati rilevati (DNS, VPN, IDS, Docker, traffico bloccato) alle protezioni già previste da IPTM, quando risultano applicabili e non ancora attive. Nulla è preselezionato né eseguito da solo.
+- Ogni azione si può preparare in bozza oppure preparare e provare con ritorno automatico. La prova richiede una conferma esplicita, ora verificata anche dal server.
+- La pagina Consigli offre lo stesso percorso «Salva e prova con ritorno automatico» con conferma.
+- Aggiornamento e setup condividono la stessa build. MailGuard passa alla versione 4.4.16.
+
 # IPTM 7.1.4 · Persistenza IPSet e direzione delle liste
 
 - La conferma ignora le sole voci del registro assenti dal kernel e inutilizzate. Le regole IPv4 e IPv6 e le dipendenze degli aggregati restano vincolanti.

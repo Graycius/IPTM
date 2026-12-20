@@ -432,7 +432,8 @@ case 'sec_preset': {
             break;
         }
         case 'advise_apply': {
-            $back='p=advise';$S=S_get();$sel=$_POST['sel']??null;
+            $back=($_POST['back']??'')==='advisor'?'p=advisor#advisor-ready':'p=advise';$S=S_get();$sel=$_POST['sel']??null;
+            if(!empty($_POST['apply'])&&($_POST['confirm']??null)!=='1'){flash('Conferma richiesta per avviare la prova.','err');break;}
             if(!is_array($sel)||!array_is_list($sel)||!$sel||count($sel)>256) {flash('Selezione non valida.','err');break;}
             $available=[];foreach(sys_propose($S) as $p)if(empty($p['active'])&&($p['keys']||$p['apps']))$available[$p['id']]=true;
             foreach($sel as $id)if(!is_string($id)||!isset($available[$id])){flash('Proposta non disponibile: aggiorna l’analisi.','err');break 2;}
