@@ -516,28 +516,75 @@ function iptm_page_update(): void {   // distribuzione nativa modulare
     $ro = ($_SESSION['role'] ?? 'viewer') === 'viewer'; [, $hv] = priv('version'); $hv = trim($hv) ?: '?';
     $bk = glob(DATA_DIR . '/iptables-manager.php.bak-*') ?: []; rsort($bk);
     echo '<div class=card><h2>Aggiornamento completo da web</h2><p>Versione installata: applicazione <code>' . h(APP_VERSION) . '</code> · build <code>' . h(APP_BUILD) . '</code> · helper <code>' . h($hv) . '</code>.</p>';
-    echo '<p class=mut>Scegli lo ZIP <strong>Native Update</strong> del progetto, senza estrarlo. IPTM prepara una copia di sicurezza prima di installarlo. Usa solo file provenienti da una fonte fidata.</p>';
+    [$fc, $fo] = priv('update-feed', null, ['status']);
+    $feed = ($fc === 0) ? (json_decode($fo, true) ?: []) : [];
+    echo '<section class="card iptm-feed-panel"><h3>Feed ufficiale HTTPS firmato (Ed25519)</h3>';
+    if (empty($feed['configured'])) {
+        echo '<p class="mut">Feed disattivato. Installa la chiave pubblica in <code>/etc/iptm-update-ed25519.pub</code> e configura il dominio HTTPS. Upload e URL diretti restano disponibili.</p>';
+        if (!empty($feed['error'])) echo '<p class="msg err">' . h((string)$feed['error']) . '</p>';
+    } else {
+        $fState = (string)($feed['state'] ?? 'sconosciuto');
+        echo '<p>Stato: <b>' . h($fState) . '</b> · canale: <code>' . h((string)($feed['channel'] ?? 'stable')) . '</code>';
+        if (!empty($feed['version'])) echo ' · ultima versione vista: <code>' . h((string)$feed['version']) . '</code>';
+        if (!empty($feed['signed'])) echo ' · <span class="b b-ACCEPT">firma Ed25519 verificata</span>';
+        echo '</p>';
+        if (!empty($feed['error'])) echo '<p class="msg warn">Controllo offline o non riuscito (non bloccante): ' . h((string)$feed['error']) . '</p>';
+        if (!$ro && !empty($feed['available']) && !empty($feed['version'])) {
+            echo '<p>' . h((string)($feed['summary'] ?? '')) . '</p><p>ZIP: ' . (int)$feed['size'] . ' byte · SHA-256 <code>' . h($feed['sha256']) . '</code></p>'
+                . '<p>Prima di procedere controlla i backup locali qui sotto. Il ripristino resta disponibile da questa pagina.</p>'
+                . '<form method="post" action="?p=update" class="ops">' . fh('p=update')
+                . '<input type="hidden" name="action" value="update_feed_install">'
+                . '<input type="hidden" name="feed_version" value="' . h((string)$feed['version']) . '">'
+                . '<input type="hidden" name="feed_digest" value="' . h($feed['sha256']) . '">'
+                . '<label><input type="checkbox" name="confirm_unsigned" value="1"> Accetto anche uno ZIP privo di firma propria se il digest coincide con il feed firmato.</label>'
+                . '<label><input type="checkbox" name="confirm_feed_install" value="1" required> Confermo download verificato dal feed ufficiale e installazione guidata di <code>' . h((string)$feed['version']) . '</code></label>'
+                . ' <button class="g" type="submit">Installa dal feed ufficiale</button></form>';
+        }
+    }
+    if (!$ro) {
+        echo '<form method="post" action="?p=update" class="ops">' . fh('p=update')
+            . '<input type="hidden" name="action" value="update_feed_check">'
+            . '<button class="s" type="submit">Controlla feed ufficiale ora</button></form>';
+        echo '<details><summary>Configura feed ufficiale HTTPS e chiave pubblica</summary>'
+            . '<form method="post" action="?p=update" class="iptm-classic-form">' . fh('p=update')
+            . '<input type="hidden" name="action" value="update_feed_config_save">'
+            . '<label><input type="checkbox" name="feed_enabled" value="1"' . (!empty($feed['configured']) ? ' checked' : '') . '> Abilita il controllo orario del feed HTTPS. L’installazione richiede sempre conferma.</label>'
+            . '<label class="fl"><span>URL feed HTTPS</span><input name="feed_url" type="url" maxlength="1024" value="' . h((string)($feed['feed_url'] ?? 'https://updates.example.invalid/iptm/feed.json')) . '"></label>'
+            . '<label class="fl"><span>Canale</span><select name="feed_channel"><option value="stable">stable</option><option value="beta"' . (($feed['channel'] ?? '') === 'beta' ? ' selected' : '') . '>beta</option></select></label>'
+            . '<p class="mut">La chiave pubblica Ed25519 deve trovarsi in <code>/etc/iptm-update-ed25519.pub</code> (proprietario root, non scrivibile da altri). Nessuna chiave privata viene salvata.</p>'
+            . '<button class="s" type="submit">Salva configurazione feed</button></form></details>';
+    }
+    echo '</section>';
+    echo '<p class=mut>Scegli lo ZIP <strong>Native Update</strong> del progetto, senza estrarlo. IPTM prepara una copia di sicurezza prima di installarlo. Le firme Ed25519 presenti vengono verificate in modo rigoroso (fail-closed); gli archivi non firmati richiedono conferma esplicita.</p>';
     if ($ro) echo '<div class="msg err">Account in sola lettura.</div>';
     else echo '<form method=post action="?p=update" enctype="multipart/form-data" class="iptm-classic-form">' . fh('p=update') . '<input type=hidden name=action value=update_apply>'
         . '<label class=fl><span>ZIP installabile: Native Update (max 8 MiB; PHP: ' . h(ini_get('upload_max_filesize')) . ')</span><input type=file name=pkg accept=".zip" required></label>'
         . '<p class=mut><b>Non caricare</b> il Kit completo, Sorgenti e test, README o uno ZIP che contiene altri ZIP. Se hai scaricato il Kit, estrailo sul computer e seleziona soltanto l’archivio Native Update.</p>'
+        . '<label><input type=checkbox name=confirm_unsigned value=1> Ho verificato la provenienza e accetto anche uno ZIP <b>privo di firma Ed25519</b>.</label>'
         . '<label><input type=checkbox name=force value=1> Forza reinstallazione della stessa versione <b>o downgrade</b> a una release precedente (verifica backup e regole attive)</label>'
         . '<p><button class=g type=submit >Installa pacchetto completo</button></p></form>';
     if (!$ro) echo '<details class=card><summary><b>Scarica aggiornamento via HTTP / HTTPS</b></summary>'
-        . '<p class=mut>Incolla il collegamento diretto allo ZIP. Preferisci HTTPS. Usa HTTP solo da un server fidato sulla tua rete locale.</p>'
+        . '<p class=mut>Incolla il collegamento diretto allo ZIP. Preferisci HTTPS. L’aggiornamento via HTTP resta temporaneamente supportato per reti locali fidate.</p>'
         . '<form method=post action="?p=update" class="iptm-classic-form">' . fh('p=update')
         . '<input type=hidden name=action value=update_url_apply>'
         . '<label class=fl><span>URL HTTP o HTTPS dello ZIP (max 8 MiB)</span><input name=package_url type=url maxlength=1500 placeholder="http://server.lan/releases/IPTM.zip" required></label>'
         . '<label><input type=checkbox name=confirm_http_unverified value=1> Se uso HTTP, confermo di conoscere la provenienza e accetto il rischio di modifiche durante il trasferimento.</label>'
+        . '<label><input type=checkbox name=confirm_unsigned value=1> Se lo ZIP è <b>non firmato</b>, confermo esplicitamente l’installazione.</label>'
         . '<label><input type=checkbox name=force value=1> Forza stessa versione o <b>downgrade</b> (richiede conferma esplicita)</label>'
         . '<p><button class=g type=submit >Scarica e installa</button></p></form></details>';
         // Local release rollback (keep last three on disk after prune).
     [$rlc, $rlo] = priv('release-list');
     $localReleases = [];
+    $localDetails = [];
     if ($rlc === 0) {
         $decoded = json_decode($rlo, true);
         if (is_array($decoded) && !empty($decoded['releases']) && is_array($decoded['releases'])) {
             $localReleases = array_values(array_filter($decoded['releases'], static fn($v) => is_string($v) && preg_match('/^\d+(?:\.\d+){1,3}$/D', $v)));
+        }
+        if (is_array($decoded) && !empty($decoded['details']) && is_array($decoded['details'])) {
+            foreach ($decoded['details'] as $row) {
+                if (is_array($row) && isset($row['version']) && is_string($row['version'])) $localDetails[$row['version']] = $row;
+            }
         }
     }
     echo '<div class="card"><h3>Archivi locali di ripristino</h3>';
@@ -545,15 +592,19 @@ function iptm_page_update(): void {   // distribuzione nativa modulare
     if (!$localReleases) {
         echo '<p class="mut">Nessuna release locale elencabile.</p>';
     } else {
-        echo '<table class="tbl"><tr><th>Versione</th><th></th></tr>';
+        echo '<table class="tbl"><tr><th>Versione</th><th>Firma</th><th></th></tr>';
         foreach ($localReleases as $ver) {
             $current = ($ver === APP_VERSION);
-            echo '<tr><td><code>'.h($ver).'</code>'.($current ? ' <span class="b b-ACCEPT">attiva</span>' : '').'</td><td>';
-            if (!$ro && !$current) {
+            $sig = (string)($localDetails[$ver]['signature'] ?? 'unknown');
+            echo '<tr><td><code>'.h($ver).'</code>'.($current ? ' <span class="b b-ACCEPT">attiva</span>' : '').'</td><td><span class="mut">'.h($sig).'</span></td><td>';
+            if ($sig === 'invalid') {
+                echo '<span class="msg err">Firma non verificabile: controlla la chiave e lo ZIP.</span>';
+            } elseif (!$ro && !$current) {
                 echo '<form method="post" class="ops" data-iptm-confirm="Ripristinare questa release? Verranno usati force e un journal di recovery.">'
                     . fh('p=update')
                     . '<input type="hidden" name="action" value="release_rollback">'
                     . '<input type="hidden" name="target_version" value="'.h($ver).'">'
+                    . ($sig !== 'verified' ? '<label><input type="checkbox" name="confirm_unsigned" value="1"> Conferma ripristino non firmato</label> ' : '')
                     . '<button class="s" type="submit">Ripristina questa versione</button></form>';
             } elseif ($current) {
                 echo '<span class="mut">in uso</span>';
@@ -561,6 +612,48 @@ function iptm_page_update(): void {   // distribuzione nativa modulare
             echo '</td></tr>';
         }
         echo '</table>';
+    }
+    echo '</div>';
+    // Optional non-destructive HTTPS enablement for lighttpd + PHP (Debian/DietPi Trixie)
+    [$hc, $ho] = priv('lighttpd-https', null, ['status']);
+    $hs = ($hc === 0) ? (json_decode($ho, true) ?: []) : [];
+    echo '<div class="card" id="lighttpd-https"><h3>HTTPS opzionale su lighttpd (Debian/DietPi Trixie)</h3>';
+    echo '<p class="mut">IPTM avvia un’istanza lighttpd separata (<code>iptm-https.service</code>) con il solo pannello PHP. Il servizio HTTP ' . h($hs['service'] ?? 'lighttpd') . ' resta attivo con la configurazione originale. Con un certificato autofirmato verifica l’impronta da console prima di accedere.</p>';
+    echo '<p>lighttpd: <b>' . (!empty($hs['lighttpd_installed']) ? 'rilevato' : 'assente') . '</b> · mod_openssl: <b>' . (!empty($hs['mod_openssl_available']) ? 'disponibile' : 'assente') . '</b> · HTTPS IPTM: <b>' . (!empty($hs['iptm_https_enabled']) ? 'attivo' : 'disattivato') . '</b></p>';
+    if (!$ro) {
+        $bind = (string)($_SERVER['SERVER_ADDR'] ?? '127.0.0.1');
+        echo '<form method="post" action="?p=update" class="iptm-classic-form">' . fh('p=update')
+            . '<input type="hidden" name="action" value="lighttpd_https_plan">'
+            . '<label class="fl"><span>IPv4 locale di gestione</span><input name="https_bind" value="' . h($bind) . '" maxlength="15" required></label>'
+            . '<label class="fl"><span>Hostname / CN certificato</span><input name="https_hostname" value="iptm.local" maxlength="250" required></label>'
+            . '<label class="fl"><span>Porta HTTPS</span><input name="https_port" type="number" min="1" max="65535" value="443"></label>'
+            . '<label class="fl"><span>Modalità certificato</span><select name="https_mode"><option value="self-signed">Autofirmato locale (ECDSA P-256)</option><option value="existing-cert">Certificato/chiave esistenti su disco</option></select></label>'
+            . '<label class="fl"><span>Percorso certificato (solo se esistenti)</span><input name="https_cert_path" placeholder="/etc/ssl/certs/iptm.crt"></label>'
+            . '<label class="fl"><span>Percorso chiave privata chmod 600 (solo se esistenti)</span><input name="https_key_path" placeholder="/etc/ssl/private/iptm.key"></label>'
+            . '<p><button class="s" type="submit">Genera anteprima HTTPS (dry-run)</button></p></form>';
+        $hplan = $_SESSION['iptm_https_plan'] ?? null;
+        if (is_array($hplan) && !empty($hplan['sha256'])) {
+            echo '<div class="msg ok"><b>Anteprima pronta</b> — SHA-256: <code>' . h((string)$hplan['sha256']) . '</code></div>';
+            echo '<pre>' . h((string)($hplan['snippet'] ?? '')) . '</pre>';
+            echo '<form method="post" action="?p=update">' . fh('p=update')
+                . '<input type="hidden" name="action" value="lighttpd_https_apply">'
+                . '<input type="hidden" name="plan_sha256" value="' . h((string)$hplan['sha256']) . '">'
+                . '<label><input type="checkbox" name="confirm_https_apply" value="1" required> Confermo backup, test <code>lighttpd -tt</code> e abilitazione HTTPS</label>'
+                . ' <button class="g" type="submit">Applica HTTPS su lighttpd</button></form>';
+        }
+        if (!empty($hs['backups']) && !empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') {
+            echo '<p>Per disattivare HTTPS usa il pannello HTTP sulla rete di gestione oppure la console SSH. In questo modo la procedura di ripristino resta raggiungibile.</p>';
+        } elseif (!empty($hs['backups']) && is_array($hs['backups'])) {
+            echo '<details><summary>Rollback HTTPS lighttpd</summary>';
+            foreach ($hs['backups'] as $bid) {
+                if (!is_string($bid)) continue;
+                echo '<form method="post" class="ops">' . fh('p=update')
+                    . '<input type="hidden" name="action" value="lighttpd_https_rollback">'
+                    . '<input type="hidden" name="backup_id" value="' . h($bid) . '">'
+                    . '<code>' . h($bid) . '</code> <label><input type=checkbox name=confirm_rollback value=1 required> Ho accesso HTTP o console e confermo la disattivazione TLS di IPTM.</label> <button class="s" type="submit">Ripristina backup</button></form>';
+            }
+            echo '</details>';
+        }
     }
     echo '</div>';
 
@@ -1068,11 +1161,59 @@ function pg_ips() {
         echo '</table></section>';
     }
     if ($tab === 'stato' || $tab === 'avvisi') (function_exists('iptm_operator_insights') ? iptm_operator_insights('suricata') : null);
-    echo '<div class=card><h2>Suricata (IDS/IPS)</h2><p class=mut>Gestione guidata di servizio, interfaccia di cattura, sorgenti regole (suricata-update), regole avanzate (HOME_NET, local.rules, suppress SID), avvisi e statistiche.</p>';
+    echo '<div class=card><h2>Suricata (IDS/IPS)</h2><p class=mut>Gestione guidata di servizio, installazione (repository Debian oppure build custom Atom del progetto), interfaccia di cattura, sorgenti regole (suricata-update), regole avanzate, avvisi e statistiche.</p>';
+    $renderSuInstaller = static function () use ($ro): void {
+        if ($ro) return;
+        [$ic, $io] = priv('suricata-install', null, ['status']);
+        $ist = ($ic === 0) ? (json_decode($io, true) ?: []) : [];
+        echo '<details class="card"' . (empty($ist['version']) || !empty($_SESSION['iptm_su_install_plan']) ? ' open' : '') . '><summary><b>Installa o cambia sorgente Suricata</b></summary>';
+        echo '<p class="mut">Origine attuale: <b>' . h((string)($ist['origin'] ?? 'absent')) . '</b>';
+        if (!empty($ist['debian_candidate'])) echo ' · Debian APT: <code>' . h((string)$ist['debian_candidate']) . '</code>';
+        if (!empty($ist['custom']['available'])) echo ' · Atom3 presente: SHA-256 e metadati verranno verificati in anteprima.';
+        echo '</p>';
+        if (!empty($ist['pending'])) echo '<p class="msg err">Operazione in sospeso. Verificare da console il backup ' . h($ist['pending']) . ' prima di proseguire.</p>';
+        echo '<form method="post" action="?p=ips" enctype="multipart/form-data" class="iptm-classic-form">' . fh('p=ips')
+            . '<input type="hidden" name="action" value="su_install_plan">'
+            . '<label class="fl"><span>Sorgente pacchetto</span><select name="suricata_source">'
+            . '<option value="debian">Repository ufficiali Debian (apt)</option>'
+            . '<option value="custom">Versione custom progetto (suricata-atom-amd64.deb)</option>'
+            . '</select></label>'
+            . '<label class="fl"><span>Solo per Atom3, se assente: suricata-atom/dist/suricata-atom-amd64.deb (Trixie amd64, max 6 MiB)</span><input type="file" name="atom_deb" accept=".deb"></label>'
+            . '<p class=mut>Debian richiede indici aggiornati e python3-apt. Le migrazioni da sorgente e gli IPS inline richiedono la console locale.</p>'
+            . '<button class="s" type="submit">Prepara anteprima installazione (dry-run)</button></form>';
+        $plan = $_SESSION['iptm_su_install_plan'] ?? null;
+        if (is_array($plan) && !empty($plan['sha256'])) {
+            echo '<div class="msg ok"><b>Piano pronto (' . h((string)($plan['source'] ?? '')) . ')</b> · SHA-256 piano: <code>' . h((string)$plan['sha256']) . '</code></div>';
+            echo '<p>Versione: <code>' . h($plan['target']) . '</code> · scade dopo 15 minuti.</p>';
+            if (!empty($plan['deb_sha256'])) echo '<p>SHA-256 Atom3 verificato: <code>' . h($plan['deb_sha256']) . '</code></p>';
+            echo '<details><summary>Pacchetti e dipendenze previsti da APT</summary><pre>' . h(implode("\n",$plan['commands_summary'])) . '</pre></details>';
+            if (!empty($plan['warnings'])) echo '<ul><li>' . implode('</li><li>', array_map('h', (array)$plan['warnings'])) . '</li></ul>';
+            echo '<form method="post" action="?p=ips">' . fh('p=ips')
+                . '<input type="hidden" name="action" value="su_install_apply">'
+                . '<input type="hidden" name="plan_sha256" value="' . h((string)$plan['sha256']) . '">'
+                . '<label><input type="checkbox" name="confirm_install" value="1" required> Confermo backup di <code>/etc/suricata</code> e installazione selezionata</label>'
+                . ' <button class="g" type="submit">Conferma e installa Suricata</button></form>';
+        }
+        if (!empty($ist['backups']) && is_array($ist['backups'])) {
+            echo '<details><summary>Rollback installazione / configurazione Suricata</summary>';
+            foreach ($ist['backups'] as $bid) {
+                if (!is_string($bid)) continue;
+                echo '<form method="post" class="ops">' . fh('p=ips')
+                    . '<input type="hidden" name="action" value="su_install_rollback">'
+                    . '<input type="hidden" name="backup_id" value="' . h($bid) . '">'
+                    . '<code>' . h($bid) . '</code> <label><input type=checkbox name=confirm_rollback value=1 required> Confermo il ritorno alla versione precedente o la rimozione di Suricata se prima assente. Le dipendenze restano installate.</label> <button class="s" type="submit">Ripristina backup</button></form>';
+            }
+            echo '</details>';
+        }
+        echo '</details>';
+    };
     if (!$info['installed']) {
-        echo '<div class="msg err">Suricata non risulta installato. Vai in <a href="?p=progs">Strumenti → Programmi</a> e installa «Suricata (IDS)» scegliendo l\'interfaccia da monitorare (se l\'hai compilato da sorgenti, assicurati che <code>suricata</code> sia in <code>/usr/local/bin</code> e rilancia l\'installer).</div></div>';
+        echo '<div class="msg err">Suricata non risulta installato. Puoi installarlo qui sotto scegliendo tra repository ufficiali Debian oppure la build custom del progetto, oppure da <a href="?p=progs">Strumenti → Programmi</a>.</div>';
+        $renderSuInstaller();
+        echo '</div>';
         return;
     }
+    $renderSuInstaller();
     $pill = function ($id, $label) use ($tab) {
         return '<a class="' . ($tab === $id ? 'on' : '') . '" href="?p=ips&t=' . $id . '">' . $label . '</a>';
     };

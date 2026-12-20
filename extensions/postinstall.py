@@ -274,7 +274,8 @@ def observer_data():
     if cfg.exists() or cfg.is_symlink():data=json.loads(read_regular(cfg,owner=0,limit=65536)).get('DATA_DIR',data)
     if not isinstance(data,str) or not re.fullmatch(r'/[A-Za-z0-9._/-]{1,200}',data) or '..' in pathlib.Path(data).parts:raise ValueError('DATA_DIR non valido')
     st=pathlib.Path(data).lstat()
-    if not stat.S_ISDIR(st.st_mode) or st.st_uid!=pwd.getpwnam('www-data').pw_uid or st.st_mode&0o022:raise ValueError('DATA_DIR non protetto')
+    web_user='iptm-web' if pathlib.Path('/etc/iptm-lighttpd/lighttpd.conf').is_file() else 'www-data'
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid!=pwd.getpwnam(web_user).pw_uid or st.st_mode&0o022:raise ValueError('DATA_DIR non protetto')
     return data
 
 

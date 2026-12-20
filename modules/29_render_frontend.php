@@ -435,6 +435,7 @@ if(isset($IPTM_WORKSPACES[$workspace])) {
     echo '</nav>';
 }
 echo flashes();
+echo iptm_update_feed_banner_html();
 if(iptm_stage_journal_pending()){
     echo '<div class="msg warn" role="alert">Transazione di configurazione interrotta: modifiche bloccate fino al recupero. Le regole attive non vengono modificate.';
     if($admin)echo '<form method="post">'.fh('p=status').'<input type="hidden" name="action" value="configuration_recover"><button type="submit" class="btn">Recupera configurazione</button></form>';

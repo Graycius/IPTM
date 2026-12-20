@@ -1,0 +1,22 @@
+# The native manifest and reproducible packages cover the bytes shipped to Linux.
+/CHANGELOG.md text eol=lf
+/native-manifest.json text eol=lf
+/actions/*.php text eol=lf
+/modules/*.php text eol=lf
+/loader/*.php text eol=lf
+/assets/*.js text eol=lf
+/assets/*.css text eol=lf
+/extensions/*.py text eol=lf
+/extensions/llama_notices.txt text eol=lf
+/runtime/iptm-* text eol=lf
+/genietto/*.py text eol=lf
+/installer/*.sh text eol=lf
+/installer/build_setup_7035.py text eol=lf
+/tools/build_iptm_712_qa.py text eol=lf
+/installer/setup/*.py text eol=lf
+/mailguard/4.4.16/**/*.py text eol=lf
+/mailguard/4.4.16/*.sh text eol=lf
+/mailguard/4.4.16/*.md text eol=lf
+*.bin binary
+*.zip binary
+*.deb binary

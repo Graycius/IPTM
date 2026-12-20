@@ -14,13 +14,26 @@ flock -n 9
 exec 8>>/run/iptm-software-update.lock
 flock -n 8
 [[ ! -e /var/lib/iptm-update-recovery/pending.json && ! -L /var/lib/iptm-update-recovery/pending.json && ! -e /var/lib/iptables-manager/pending.json && ! -L /var/lib/iptables-manager/pending.json ]] || { echo 'Transazione pendente: recuperarla prima' >&2; exit 1; }
-[[ -f /etc/apache2/sites-available/iptm.conf && ! -L /etc/apache2/sites-available/iptm.conf ]] || { echo 'Virtual host non riconosciuto' >&2; exit 1; }
-if [[ -e /etc/sudoers.d/iptm || -L /etc/sudoers.d/iptm ]]; then
-  [[ ! -L /etc/sudoers.d/iptm ]] && cmp -s /etc/sudoers.d/iptm <(printf '# IPTM helper only; dedicated www-data account required.\nwww-data ALL=(root) NOPASSWD: /usr/local/sbin/iptm-helper\n') || { echo 'Sudoers modificato: intervento amministrativo richiesto' >&2; exit 1; }
+web_user=www-data
+if [[ -f /etc/iptm-lighttpd/lighttpd.conf && ! -L /etc/iptm-lighttpd/lighttpd.conf ]]; then
+  web_user=iptm-web
+else
+  [[ -f /etc/apache2/sites-available/iptm.conf && ! -L /etc/apache2/sites-available/iptm.conf ]] || { echo 'Virtual host non riconosciuto' >&2; exit 1; }
 fi
-a2dissite iptm
-apache2ctl configtest
-systemctl reload apache2.service
+if [[ -e /etc/sudoers.d/iptm || -L /etc/sudoers.d/iptm ]]; then
+  [[ ! -L /etc/sudoers.d/iptm ]] && cmp -s /etc/sudoers.d/iptm <(printf '# IPTM helper only; dedicated %s account required.\n%s ALL=(root) NOPASSWD: /usr/local/sbin/iptm-helper\n' "$web_user" "$web_user") || { echo 'Sudoers modificato: intervento amministrativo richiesto' >&2; exit 1; }
+fi
+if [[ -e /var/lib/iptm-https/active.json || -e /etc/systemd/system/iptm-https.service || -L /etc/systemd/system/iptm-https.service ]]; then
+  echo 'Disattivare prima il listener HTTPS dalla pagina Aggiornamenti via HTTP o da console.' >&2
+  exit 1
+fi
+if [[ $web_user == iptm-web ]]; then
+  systemctl disable --now iptm-lighttpd.service
+else
+  a2dissite iptm
+  apache2ctl configtest
+  systemctl reload apache2.service
+fi
 if [[ -f /etc/sudoers.d/iptm ]]; then rm -- /etc/sudoers.d/iptm; fi
 visudo -c
 echo 'UI disattivata. Regole, configurazioni, pacchetti, watchdog e recovery conservati.'

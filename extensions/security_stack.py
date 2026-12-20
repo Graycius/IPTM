@@ -499,10 +499,284 @@ def suricata_apply(digest):
     return suricata_transaction(p)
 
 
+ATOM_DEB = 'suricata-atom-amd64.deb'
+ATOM_SHA = 'de46a6f0eab4efccd420ef574bc042e03a0204de3ed160d6c9404e5262eeae41'
+ATOM_VERSION = '1:8.0.8-1~bpo13+2+atom3'
+ATOM_DIST = pathlib.Path('/usr/local/lib/iptables-manager/suricata-atom/dist') / ATOM_DEB
+SU_INSTALL = BASE/'install'
+APT_OPTIONS = ['--no-remove','--no-install-recommends','-o','Dpkg::Options::=--force-confold',
+               '-o','APT::Get::AllowUnauthenticated=false','-o','Acquire::AllowInsecureRepositories=false',
+               '-o','DPkg::Lock::Timeout=30']
+
+
+def su_command(args, *, timeout=20, optional=False):
+    env = {'LC_ALL':'C','PATH':'/usr/sbin:/usr/bin:/sbin:/bin','DEBIAN_FRONTEND':'noninteractive',
+           'NEEDRESTART_MODE':'l'}
+    result = capture(args, timeout=timeout, env=env, stdout_limit=2*1024*1024, stderr_limit=65536)
+    if result.returncode:
+        if optional:return ''
+        raise StackError('Comando '+args[0]+' fallito: '+(result.stderr or result.stdout)[-240:])
+    return result.stdout.strip()
+
+
+def debian_suricata():
+    """Require a Debian archive that APT regards as authenticated."""
+    try:
+        import apt
+    except ImportError as exc:
+        raise StackError('La verifica dei repository Debian richiede python3-apt') from exc
+    cache = apt.Cache()
+    try:
+        if 'suricata' not in cache:raise StackError('Indice APT mancante: aggiornare gli indici Debian')
+        for version in cache['suricata'].versions:
+            origins = [o for o in version.origins if o.archive != 'now']
+            if (origins and all(o.trusted and o.origin == 'Debian' and o.component == 'main' for o in origins)
+                    and any(o.archive not in ('experimental','unstable') and 'backports' not in o.archive for o in origins)
+                    and re.fullmatch(r'[0-9][A-Za-z0-9.+:~-]{0,100}',version.version)):
+                return version.version
+    finally:
+        cache.close()
+    raise StackError('Nessuna versione Suricata autenticata da Debian main negli indici APT')
+
+
+def su_inventory():
+    output = su_command(['dpkg-query','-W','-f=${Status}\t${Version}','suricata'],optional=True)
+    if output.startswith('install ok installed\t'):
+        version = output.split('\t',1)[1]
+        return ('custom' if version==ATOM_VERSION else 'debian', version)
+    if output and not output.startswith('deinstall ok config-files'):
+        raise StackError('Stato DPKG incompleto o pacchetto in hold')
+    return ('manual' if shutil.which('suricata') else 'absent','')
+
+
+def su_package_plan(output, target, *, allow_change=False):
+    steps = []
+    for line in output.splitlines():
+        if line.startswith(('Remv ','Purg ')):
+            raise StackError('APT propone rimozioni: installazione annullata')
+        if not line.startswith(('Inst ','Conf ')):continue
+        parts = line.split()
+        if len(parts)<3:raise StackError('Piano APT non riconosciuto')
+        if line.startswith('Inst ') and parts[2].startswith('[') and not (allow_change and parts[1].split(':')[0]=='suricata'):
+            raise StackError('APT propone aggiornamenti di altri pacchetti')
+        steps.append(line)
+    if not any(re.match(r'^Inst suricata(?::[a-z0-9]+)? (?:\[[^\]]+\] )?\('+re.escape(target)+r'(?: |\))',line) for line in steps):
+        raise StackError('Il piano APT non contiene la versione richiesta')
+    if len(steps)>300:raise StackError('Piano APT eccessivo')
+    return steps
+
+
+def su_custom(data=None):
+    from command_transport import read_regular, durable_replace
+    dest = SU_INSTALL/ATOM_DEB
+    if data is None:
+        source = dest if dest.exists() else ATOM_DIST
+        try:data = read_regular(source,owner=0,limit=6*1024*1024)
+        except FileNotFoundError as exc:raise StackError('Caricare il DEB Atom3 dalla cartella suricata-atom/dist') from exc
+    if hashlib.sha256(data).hexdigest()!=ATOM_SHA:
+        raise StackError('SHA-256 del DEB diverso dalla build Atom3 del progetto')
+    if not dest.exists() or read_regular(dest,owner=0,limit=6*1024*1024)!=data:
+        durable_replace(dest,data,mode=0o600)
+    for field,expected in [('Package','suricata'),('Version',ATOM_VERSION),('Architecture','amd64')]:
+        if su_command(['dpkg-deb','-f',str(dest),field])!=expected:
+            raise StackError('Metadati del pacchetto custom inattesi')
+    return str(dest)
+
+
+def su_config_hash():
+    from command_transport import read_regular
+    if not os.path.lexists(SU_CONFIG):return None
+    if SU_CONFIG.is_symlink() or not SU_CONFIG.is_dir():raise StackError('Percorso configurazione non sicuro')
+    files = {}
+    total = 0
+    for path in [SU_CONFIG,*sorted(SU_CONFIG.rglob('*'))]:
+        st = path.lstat()
+        if st.st_uid or st.st_mode & 0o022 or path.is_symlink():
+            raise StackError('Configurazione Suricata non protetta: richiesta verifica da console')
+        name = path.relative_to(SU_CONFIG).as_posix()
+        if path.is_dir():files[name] = 'dir'
+        else:
+            total += st.st_size
+            if len(files)>SU_MAX_FILES or total>SU_MAX_TOTAL:raise StackError('Configurazione troppo grande')
+            raw = read_regular(path,owner=0,limit=SU_MAX_RULE_BYTES,allow_empty=True)
+            if path.suffix in ('.yaml','.yml') and re.search(rb'(?mi)^\s*copy-mode:\s*["\']?ips\b',raw):
+                raise StackError('IPS inline: usare la console locale')
+            files[name] = hashlib.sha256(raw).hexdigest()
+    return plan_digest({'configuration':files})
+
+
+def su_install_guard():
+    if su_command(['dpkg','--audit']):raise StackError('DPKG non coerente')
+    if (BASE/'suricata-pending.json').exists():raise StackError('Aggiornamento delle regole in sospeso')
+    if su_command(['systemctl','is-active','suricata.service'],optional=True) or su_command(['pgrep','-x','suricata'],optional=True):
+        raise StackError('Suricata in esecuzione: pianificare una finestra di manutenzione')
+    state = su_command(['systemctl','show','suricata.service','-p','LoadState','-p','ActiveState','-p','DropInPaths'])
+    if not ('ActiveState=inactive' in state and ('LoadState=loaded' in state or 'LoadState=not-found' in state)
+            and 'DropInPaths=' in state.splitlines()):
+        raise StackError('Unità personalizzata, mascherata o in transizione')
+    for cmd in (['iptables-save'],['ip6tables-save'],['nft','list','ruleset']):
+        if shutil.which(cmd[0]) and re.search(r'(?i)\b(?:NFQUEUE|queue)\b',su_command(cmd)):
+            raise StackError('Code IPS rilevate: usare la console locale')
+    if any(os.path.lexists(p) for p in ('/usr/local/bin/suricata','/usr/local/sbin/suricata',
+                                         '/etc/systemd/system/suricata.service','/usr/local/etc/suricata')):
+        raise StackError('Installazione personalizzata: usare il setup di migrazione da console')
+
+
+def su_target(source, data=None):
+    if source=='debian':
+        version = debian_suricata()
+        return version,'suricata='+version
+    if source!='custom':raise StackError('Sorgente non valida')
+    if su_command(['dpkg','--print-architecture'])!='amd64' or 'VERSION_CODENAME=trixie' not in pathlib.Path('/etc/os-release').read_text().splitlines():
+        raise StackError('Atom3 richiede Debian/DietPi Trixie amd64')
+    return ATOM_VERSION, su_custom(data)
+
+
+def su_simulate(package, version, change):
+    return su_package_plan(su_command(['apt-get','-s',*APT_OPTIONS,'install',package]),version,allow_change=change)
+
+
+def su_install_plan(source, data=None):
+    if (SU_INSTALL/'pending.json').exists():raise StackError('Installazione interrotta: controllare il journal da console')
+    if data is not None and source!='custom':raise StackError('Il DEB è ammesso solo per Atom3')
+    su_install_guard()
+    old,previous = su_inventory()
+    if old=='manual':raise StackError('Migrazione manuale richiesta')
+    version,package = su_target(source,data)
+    if version==previous:raise StackError('Versione già installata')
+    if previous and su_target(old)[0]!=previous:
+        raise StackError('Pacchetto precedente non reperibile per il ripristino')
+    if previous and su_command(['systemctl','is-enabled','suricata.service'],optional=True):
+        raise StackError('Per cambiare sorgente arrestare e disabilitare prima il servizio da console')
+    steps = su_simulate(package,version,bool(previous))
+    plan = {'created_at':int(time.time()),'revision':secrets.token_hex(16),'source':source,
+            'previous':previous,'origin':old,'target':version,'config':su_config_hash(),
+            'commands_summary':steps,'deb_sha256':ATOM_SHA if source=='custom' else '',
+            'warnings':['Servizio lasciato fermo: configurare interfaccia e regole prima dell’avvio.',
+                        'Il rollback conserva le dipendenze aggiunte.']}
+    plan['sha256'] = plan_digest(plan)
+    write_json(SU_INSTALL/'plan.json',plan)
+    return {'ok':True,'plan':plan}
+
+
+def su_change_package(version, package, steps, previous):
+    """Only alter the selected package, never run a generic dependency repair."""
+    args = ['apt-get',*APT_OPTIONS,'-y']
+    if previous:args.append('--allow-downgrades')
+    su_command([*args,'--download-only','install',package],timeout=300)
+    if su_simulate(package,version,bool(previous))!=steps:
+        raise StackError('Piano APT modificato durante il download')
+    su_install_guard()
+    su_command(['systemctl','mask','--runtime','suricata.service'])
+    try:
+        su_command([*args,'--no-download','install',package],timeout=360)
+        if su_inventory()[1]!=version:raise StackError('Versione installata inattesa')
+        if su_command(['systemctl','is-active','suricata.service'],optional=True):
+            raise StackError('Servizio attivo inaspettatamente')
+    finally:
+        su_command(['systemctl','unmask','--runtime','suricata.service'])
+    if su_command(['systemctl','is-enabled','suricata.service'],optional=True):
+        su_command(['systemctl','disable','suricata.service'])
+    info = su_command(['/usr/bin/suricata','-V'])
+    configs = [p for p in (SU_CONFIG/'suricata.yaml',SU_CONFIG/'suricata/suricata.yaml') if p.is_file()]
+    if len(configs)!=1:raise StackError('Configurazione mancante o ambigua')
+    su_command(['/usr/bin/suricata','-T','-c',str(configs[0])],timeout=100)
+    return info[:140]
+
+
+def su_install_apply(digest):
+    from command_transport import read_private_json, durable_unlink
+    path = SU_INSTALL/'plan.json'
+    plan = read_private_json(path,limit=131072)
+    if (not plan or plan.pop('sha256',None)!=digest or plan_digest(plan)!=digest or
+            not 0<=time.time()-plan['created_at']<=TTL or (SU_INSTALL/'pending.json').exists()):
+        raise StackError('Piano cambiato, scaduto o journal pendente')
+    su_install_guard()
+    version,package = su_target(plan['source'])
+    if (su_inventory()!=(plan['origin'],plan['previous']) or su_config_hash()!=plan['config']
+            or version!=plan['target'] or su_simulate(package,version,bool(plan['previous']))!=plan['commands_summary']):
+        raise StackError('Stato cambiato: rigenerare anteprima')
+    backup = time.strftime('%Y%m%d-%H%M%S',time.gmtime())+'-'+secrets.token_hex(3)
+    folder = SU_INSTALL/backup
+    folder.mkdir(mode=0o700)
+    if plan['config'] is not None:
+        shutil.copytree(SU_CONFIG,folder/'etc-suricata',symlinks=True)
+        if su_config_hash()!=plan['config']:raise StackError('Configurazione cambiata durante il backup')
+    record = dict(plan,backup_id=backup)
+    write_json(folder/'before.json',record)
+    write_json(SU_INSTALL/'pending.json',record)
+    durable_unlink(path)
+    try:
+        info = su_change_package(version,package,plan['commands_summary'],plan['previous'])
+        record['after'] = su_config_hash()
+        write_json(SU_INSTALL/'last.json',record)
+        durable_unlink(SU_INSTALL/'pending.json')
+    except Exception as exc:
+        raise StackError('Verificare da console il journal e il backup '+backup+': '+str(exc)[:200]) from exc
+    return {'ok':True,'backup_id':backup,'version':info,'source':plan['source'],'config_test_ok':True}
+
+
+def su_install_rollback(backup):
+    from command_transport import read_private_json, durable_unlink
+    if not re.fullmatch('[0-9]{8}-[0-9]{6}-[a-f0-9]{6}',backup):raise StackError('Backup non valido')
+    last = read_private_json(SU_INSTALL/'last.json',limit=131072)
+    if not last or last['backup_id']!=backup or (SU_INSTALL/'pending.json').exists():
+        raise StackError('Backup superato o transazione in sospeso')
+    su_install_guard()
+    if su_inventory()[1]!=last['target'] or su_config_hash()!=last['after']:
+        raise StackError('Configurazione modificata dopo l’installazione: ripristino manuale richiesto')
+    folder = SU_INSTALL/backup
+    if last['previous']:
+        version,package = su_target(last['origin'])
+        if version!=last['previous']:raise StackError('Versione precedente non disponibile')
+        steps = su_simulate(package,version,True)
+    write_json(SU_INSTALL/'pending.json',dict(last,rollback=True))
+    if last['previous']:
+        su_change_package(version,package,steps,last['target'])
+    else:
+        su_command(['dpkg','--remove','suricata'],timeout=150)
+        if su_inventory()[0]!='absent':raise StackError('Rimozione Suricata incompleta')
+    if last['config'] is not None and su_config_hash()!=last['config']:
+        restored = SU_CONFIG.with_name('.iptm-suricata-'+backup)
+        shutil.copytree(folder/'etc-suricata',restored,symlinks=True)
+        if SU_CONFIG.exists():SU_CONFIG.rename(SU_CONFIG.with_name('.iptm-after-'+backup))
+        restored.rename(SU_CONFIG)
+        if su_config_hash()!=last['config']:raise StackError('Controllare il ripristino della configurazione')
+    durable_unlink(SU_INSTALL/'last.json')
+    durable_unlink(SU_INSTALL/'pending.json')
+    return {'ok':True,'backup_id':backup}
+
+
+def su_install(args):
+    from command_transport import read_private_json
+    os.close(trusted_directory(SU_INSTALL,create=True,private=True))
+    if args==['status']:
+        old,version = su_inventory()
+        last = read_private_json(SU_INSTALL/'last.json',limit=131072)
+        pending = read_private_json(SU_INSTALL/'pending.json',limit=131072)
+        known = (SU_INSTALL/ATOM_DEB).is_file() or ATOM_DIST.is_file()
+        return {'ok':True,'origin':old,'version':version,'custom':{'available':known,'sha256':ATOM_SHA},
+                'pending':pending.get('backup_id') if pending else None,
+                'backups':[last['backup_id']] if last and not pending else []}
+    if args==['plan']:
+        raw = sys.stdin.buffer.read(6*1024*1024+1)
+        if raw.startswith(b'!<arch>\n'):return su_install_plan('custom',raw)
+        if len(raw)>1024:raise StackError('DEB o richiesta non validi')
+        obj = strict_json_loads(raw)
+        if type(obj) is not dict or set(obj)!={'source'}:raise StackError('Opzioni non consentite')
+        return su_install_plan(obj['source'])
+    if len(args)==2 and args[0]=='apply':return su_install_apply(args[1])
+    if len(args)==2 and args[0]=='rollback':return su_install_rollback(args[1])
+    raise StackError('Operazione installazione non valida')
+
+
 def main(argv):
     check_root();safe_dir()
     from command_transport import domain_lock
     with domain_lock(LOCK):
+        if argv[:1]==['suricata-install']:return su_install(argv[1:])
+        if argv and argv[0] in ('suricata-refresh','suricata-stage','suricata-apply') and os.path.lexists(SU_INSTALL/'pending.json'):
+            raise StackError('Installazione Suricata in sospeso: verificare il journal')
         if argv==['status']:return inventory()
         if argv==['suricata-sources']:return suricata_sources()
         if argv==['suricata-refresh']:return suricata_transaction()
@@ -518,11 +792,13 @@ def main(argv):
             p=read_plan();return {k:v for k,v in p.items() if k!='values'}
         raise StackError('comando sconosciuto')
 def coordinated_main(args):
-    from command_transport import driver_admission
+    from command_transport import driver_admission, transaction_gate
+    if args[:1]==['suricata-install'] and args[1:]!=['status']:
+        with transaction_gate():return main(args)
     with driver_admission('security_stack',args):
         return main(args)
 
 if __name__=='__main__':
     try:print(json.dumps(coordinated_main(sys.argv[1:]),ensure_ascii=False))
-    except (StackError,ValueError,KeyError,OSError) as e:
+    except (StackError,ValueError,KeyError,OSError,subprocess.SubprocessError) as e:
         print(json.dumps({'ok':False,'error':str(e)},ensure_ascii=False));sys.exit(1)

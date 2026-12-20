@@ -10,6 +10,15 @@ OBSERVATION_UNIT_NAMES = frozenset((
     'iptm-observer-recovery.service', 'iptm-observer-recovery.timer',
 ))
 
+def web_units(units):
+    if not pathlib.Path('/etc/iptm-lighttpd/lighttpd.conf').is_file():
+        return units
+    def as_panel(raw):
+        return raw.replace(b'User=www-data\nGroup=www-data\n', b'User=iptm-web\nGroup=iptm-web\n')
+    return {name:as_panel(item) if isinstance(item,bytes) else (item[0],as_panel(item[1]))
+            for name,item in units.items()}
+
+
 def observation_units(release, data):
     release=str(release); data=str(data)
     if not re.fullmatch(r'/[A-Za-z0-9._/-]{1,250}',release) or not re.fullmatch(r'/[A-Za-z0-9._/-]{1,200}',data) or '..' in pathlib.Path(release).parts or '..' in pathlib.Path(data).parts:
@@ -42,7 +51,7 @@ def observation_units(release, data):
     out['iptm-observer-recovery.timer']=(desc,(f'[Unit]\n{desc}\n[Timer]\nOnBootSec=5min\nOnUnitInactiveSec=5min\nUnit=iptm-observer-recovery.service\n[Install]\nWantedBy=timers.target\n').encode())
     if set(out) != OBSERVATION_UNIT_NAMES:
         raise ValueError("catalogo unità osservazione incoerente")
-    return out
+    return web_units(out)
 
 # First-class helper timers. The stable helper is replaced atomically by the
 # native updater, so these jobs never need an immutable release path.
@@ -212,10 +221,10 @@ RELEASE_PATH_RX = re.compile(rb'/usr/local/lib/iptables-manager/web/releases/[0-
 
 def notification_units(release, data):
     desc='Description=IPTM managed notification queue'
-    return {
+    return web_units({
         'iptm-notification.service': (f'[Unit]\n{desc}\nAfter=network-online.target\n[Service]\nType=oneshot\nUser=www-data\nGroup=www-data\nExecStart=/usr/bin/python3 -I -B {release}/extensions/notification_worker.py drain {data}\nTimeoutStartSec=65\nUMask=0077\nNoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=strict\nProtectHome=true\nReadWritePaths={data}\nRestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\nCapabilityBoundingSet=\n').encode(),
         'iptm-notification.timer': (f'[Unit]\n{desc}\n[Timer]\nOnBootSec=45s\nOnUnitInactiveSec=60s\nUnit=iptm-notification.service\n[Install]\nWantedBy=timers.target\n').encode(),
-    }
+    })
 
 
 def retention_units(release):

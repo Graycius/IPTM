@@ -786,13 +786,13 @@ def prepare_apply_lock(data_dir):
     is eligible. A busy lock or pending recovery is not disturbed.
     """
     import pwd
-    account = pwd.getpwnam('www-data')
+    account = pwd.getpwnam('iptm-web' if pathlib.Path('/etc/iptm-lighttpd/lighttpd.conf').is_file() else 'www-data')
     dfd = open_directory(pathlib.Path(data_dir))
     fd = None
     try:
         parent = os.fstat(dfd)
         if parent.st_uid != account.pw_uid or parent.st_mode & 0o022:
-            raise RecoveryError('Directory lock firewall non protetta o non www-data')
+            raise RecoveryError('Directory lock firewall non protetta o proprietario errato')
         flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
         try:
             fd = os.open('apply.lock', flags, dir_fd=dfd)
