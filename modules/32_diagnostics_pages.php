@@ -126,6 +126,7 @@ function pg_advisor(): void {
     iptm_view_end();
     $renderResults=static function() use ($r,$j,$coverage,$outcome,$explanation,$active,$aiActive,$downloadActive,$uploadPending): void {
     echo '<div id="advisor-results"></div>';
+    if(function_exists('sys_propose')&&function_exists('iptm_advisor_render_ready_actions')){try{iptm_advisor_render_ready_actions(iptm_view_rows($r['recommendations']??[]),sys_propose(),true);}catch(Throwable $e){echo '<p class="msg warn">Azioni pronte non disponibili: analisi del sistema non riuscita.</p>';}}
     iptm_view_start('Risultati e proposte native','Le evidenze indicano controlli da eseguire, non autorizzazioni da applicare alla cieca. Ogni modifica passa dal normale salvataggio, rigenerazione, trial e rollback di IPTM.');
     echo '<h3>'.h($outcome).'</h3><p>'.h($explanation).'</p><details><summary>Come vengono generate le proposte?</summary><p>Genietto, il motore nativo, combina soglie, un profilo statistico appreso durante la sessione e correlazioni tra campioni contemporanei. Distingue eventi sporadici da sequenze persistenti; le sorgenti assenti interrompono la sequenza e non sono considerate normali. Il profilo non viene modificato da picchi anomali. Le proposte non sono prove di causalità né regole da applicare automaticamente.</p></details>';
     $memory=(array)($j['native_memory']??[]);$memoryToken=(string)($memory['token']??'');$memoryBusy=$active||$aiActive||$downloadActive||$uploadPending;

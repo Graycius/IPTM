@@ -190,6 +190,96 @@ function sys_propose_apply(array $S, array $selectedIds): array {
     return [$S, $nKeys, count($apps)];
 }
 
+/**
+ * Collega le raccomandazioni dell'Advisor alle proposte applicabili di sys_propose().
+ * Funzione pura: nessun I/O e nessuna modifica. Produce solo candidati che la pagina
+ * mostrerà come azioni attivabili con clic e conferma esplicita; nulla è preselezionato
+ * né eseguito automaticamente. Un candidato esiste solo se sys_propose() lo propone,
+ * non è già attivo e modifica davvero chiavi o app (stessa regola di advise_apply).
+ *
+ * @param list<array<string,mixed>> $recommendations raccomandazioni dell'Advisor
+ * @param list<array<string,mixed>> $proposals       risultato di sys_propose()
+ * @return array{linked:list<array{proposal:array,reasons:list<string>}>,baseline:list<array>}
+ */
+function iptm_advisor_ready_actions(array $recommendations, array $proposals): array {
+    // Area dell'Advisor → proposte di configurazione pertinenti.
+    static $byArea = [
+        'dns'    => ['setup:dns'],
+        'iot'    => ['setup:dns'],
+        'vpn'    => ['vpn:wg'],
+        'ids'    => ['sec:crowdsec'],
+        'docker' => ['sec:cs_docker'],
+    ];
+    // Segnali specifici (route dell'Advisor) che aggiungono proposte pertinenti.
+    static $byRoute = [
+        'security' => ['sec:portscan', 'sec:crowdsec'],
+    ];
+    $actionable = [];
+    foreach ($proposals as $p) {
+        if (!is_array($p) || !is_string($p['id'] ?? null)) continue;
+        if (!empty($p['active'])) continue;
+        if (empty($p['keys']) && empty($p['apps'])) continue;
+        $actionable[$p['id']] = $p;
+    }
+    $linked = [];
+    foreach ($recommendations as $rec) {
+        if (!is_array($rec)) continue;
+        $ids = array_merge($byArea[(string)($rec['area'] ?? '')] ?? [], $byRoute[(string)($rec['route'] ?? '')] ?? []);
+        $reason = trim((string)($rec['title'] ?? ''));
+        foreach (array_unique($ids) as $id) {
+            if (!isset($actionable[$id])) continue;
+            $linked[$id]['proposal'] = $actionable[$id];
+            if ($reason !== '' && !in_array($reason, $linked[$id]['reasons'] ?? [], true)) $linked[$id]['reasons'][] = $reason;
+        }
+    }
+    $rows = [];
+    foreach ($linked as $row) $rows[] = ['proposal' => $row['proposal'], 'reasons' => array_slice($row['reasons'] ?? [], 0, 3)];
+    usort($rows, fn($a, $b) => [(int)$a['proposal']['priority'], (string)$a['proposal']['id']] <=> [(int)$b['proposal']['priority'], (string)$b['proposal']['id']]);
+    $rows = array_slice($rows, 0, 12);
+    // Lacune di base ad alta priorità, indipendenti dall'analisi e non già collegate.
+    $baseline = [];
+    foreach ($actionable as $id => $p) {
+        if ((int)$p['priority'] === 1 && !isset($linked[$id])) $baseline[] = $p;
+    }
+    usort($baseline, fn($a, $b) => [(string)$a['cat'], (string)$a['id']] <=> [(string)$b['cat'], (string)$b['id']]);
+    return ['linked' => $rows, 'baseline' => array_slice($baseline, 0, 8)];
+}
+
+/** Mostra le azioni pronte. Solo amministratori; ogni azione è un modulo separato con conferma. */
+function iptm_advisor_render_ready_actions(array $recommendations, array $proposals, bool $admin): void {
+    $ready = iptm_advisor_ready_actions($recommendations, $proposals);
+    echo '<div id="advisor-ready"></div>';
+    iptm_view_start('Azioni pronte', 'Opzioni già pronte per essere attivate, in base a ciò che l’analisi ha rilevato. Nessuna è eseguita da sola: scegli tu, e ogni modifica passa dalla bozza e dalla prova con ritorno automatico.');
+    if (!$ready['linked'] && !$ready['baseline']) {
+        echo '<p>Nessuna opzione pronta: le protezioni correlate ai risultati sono già attive oppure non applicabili a questo sistema.</p>';
+        iptm_view_end();
+        return;
+    }
+    $render = static function (array $p, array $reasons, bool $admin): void {
+        $prio = [1 => 'Alta', 2 => 'Media', 3 => 'Bassa'][(int)($p['priority'] ?? 0)] ?? '';
+        echo '<article class="card"><h3>' . h((string)$p['title']) . '</h3>';
+        echo '<p><strong>Cosa fa:</strong> ' . h((string)$p['why']) . '</p>';
+        if ($reasons) echo '<p><strong>Perché ora:</strong> collegata a ' . h(implode('; ', $reasons)) . '.</p>';
+        echo '<p class="mut">Categoria: ' . h((string)$p['cat']) . ($prio !== '' ? ' · Priorità ' . h($prio) : '') . '</p>';
+        if ($admin) {
+            $cid = 'ready-' . substr(hash('sha256', (string)$p['id']), 0, 10);
+            iptm_view_form('advise', 'advise_apply', ['back' => 'advisor']);
+            echo '<input type="hidden" name="sel[]" value="' . h((string)$p['id']) . '">';
+            echo '<label for="' . h($cid) . '"><input type="checkbox" id="' . h($cid) . '" name="confirm" value="1"> Confermo: prepara questa modifica. Il firewall attivo non cambia finché non avvii la prova.</label>';
+            echo '<div class="iptm-workspace-actions"><button type="submit" class="s">Prepara in bozza</button> ';
+            echo '<button type="submit" name="apply" value="1" class="g">Prepara e prova con ritorno automatico</button></div></form>';
+        }
+        echo '</article>';
+    };
+    foreach ($ready['linked'] as $row) $render($row['proposal'], $row['reasons'], $admin);
+    if ($ready['baseline']) {
+        echo '<details><summary>Altre protezioni di base non ancora attive (' . count($ready['baseline']) . ')</summary>';
+        foreach ($ready['baseline'] as $p) $render($p, [], $admin);
+        echo '</details>';
+    }
+    iptm_view_end();
+}
+
 function pg_advise(): void {
     $settings=S_get();$admin=($_SESSION['role']??'viewer')==='admin';
     $groups=['todo'=>[],'active'=>[],'info'=>[]];
@@ -209,7 +299,7 @@ function pg_advise(): void {
             $title=(string)($p['title']??'');
             echo '<tr><td>'.iptm_edit_check('sel[]','Seleziona '.$title,false,(string)$p['id']).'</td><td>'.iptm_view_text([1=>'Alta',2=>'Media',3=>'Bassa'][$p['priority']]??$p['priority']).'</td><td>'.iptm_view_text($p['cat']).'</td><td><strong>'.iptm_view_text($title).'</strong><p>'.iptm_view_text($p['why']).'</p></td></tr>';
         }
-        echo '</tbody></table></div><div class="iptm-workspace-actions"><button type="submit" class="g">Salva selezione nella bozza</button><a class="btn s" href="?p=apply">Apri Applica firewall</a></div></form>';
+        echo '</tbody></table></div><label for="advise-confirm"><input type="checkbox" id="advise-confirm" name="confirm" value="1"> Confermo la prova: le regole attive cambiano subito e tornano indietro da sole se non confermi in tempo.</label><div class="iptm-workspace-actions"><button type="submit" class="s">Salva selezione nella bozza</button><button type="submit" name="apply" value="1" class="g">Salva e prova con ritorno automatico</button><a class="btn s" href="?p=apply">Apri Applica firewall</a></div></form>';
     } else {
         $rows=[];foreach($groups['todo'] as $p)$rows[]=[$p['title'],$p['cat'],$p['why']];
         iptm_view_table(['Opzione','Categoria','Motivazione'],$rows,'Proposte in consultazione');

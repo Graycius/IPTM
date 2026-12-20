@@ -1,6 +1,6 @@
 # Backup esterno e recupero di IPTM e MailGuard
 
-Ambiente di riferimento: IPTM 7.1.4, MailGuard 4.4.15, Debian 13 / DietPi amd64. Non è un ripristino automatico dell'intero disco. Conservare una console amministrativa e un supporto distinto dal gateway. Non copiare database attivi e non inserire credenziali o chiavi private in issue, chat o repository.
+Ambiente di riferimento: IPTM 7.1.5, MailGuard 4.4.16, Debian 13 / DietPi amd64. Non è un ripristino automatico dell'intero disco. Conservare una console amministrativa e un supporto distinto dal gateway. Non copiare database attivi e non inserire credenziali o chiavi private in issue, chat o repository.
 
 ## 1. Chiave di recupero (su un altro computer)
 
@@ -46,12 +46,12 @@ Il file `iptm-portable-*.age` contiene un'esportazione `iptm.config.v2` riconosc
 
 ### Configurazioni host (NAS, PC o USB)
 
-L'estensione già inclusa nella 7.1.4 crea una copia cifrata di una lista esplicita di file host, incluse alcune configurazioni DNS, WireGuard e regole, più la configurazione portabile. Non include ogni file del sistema, né ogni dato applicativo. Assicurarsi che applicazione e helper siano entrambi alla 7.1.4, con nessuna transazione in corso, poi da root:
+L'estensione già inclusa nella 7.1.5 crea una copia cifrata di una lista esplicita di file host, incluse alcune configurazioni DNS, WireGuard e regole, più la configurazione portabile. Non include ogni file del sistema, né ogni dato applicativo. Assicurarsi che applicazione e helper siano entrambi alla 7.1.5, con nessuna transazione in corso, poi da root:
 
 ```bash
 read -r -p 'Destinatario pubblico age: ' recipient
 /usr/bin/python3 -E -s -B \
-  /usr/local/lib/iptables-manager/web/releases/7.1.4/extensions/host_config_backup.py \
+  /usr/local/lib/iptables-manager/web/releases/7.1.5/extensions/host_config_backup.py \
   create "$recipient"
 ```
 
