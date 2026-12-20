@@ -161,6 +161,25 @@ function pg_advisor(): void {
         echo '<details'.(empty($coverage['coverage_ok'])?' open':'').'><summary>Copertura per ambito: cosa è stato realmente osservato</summary><p>Non sono voti di sicurezza. I campioni possono perdere flussi ed eventi. Un rapporto precedente senza contatori risorse è indicato come non misurato. Campioni parziali globali: '.(int)($r['partial_samples']??0).'.</p>';
         iptm_view_table(['Ambito','Copertura','Sorgenti e campioni'],$rows,'Copertura dell’osservazione');echo '</details>';
     }
+    // === Report esecutivo ===
+    echo '<details><summary>Report esecutivo (sintesi per la direzione)</summary>';
+    $readyDomains=0;$failedDomains=0;
+    if(is_file(DATA_DIR.'/genietto-state.json')){
+        $gs=json_decode(file_get_contents(DATA_DIR.'/genietto-state.json'),true);
+        if(is_array($gs)){
+            foreach($gs['domains']??[] as $dom=>$d){
+                if(!empty($d['ready']))$readyDomains++;else $failedDomains++;
+            }
+            $checked=isset($gs['checked_at'])?date('Y-m-d H:i:s',(int)$gs['checked_at']):'non disponibile';
+            echo '<p><strong>Ultima verifica Genietto:</strong> '.h($checked).'</p>';
+            echo '<p><strong>Stato:</strong> '.($readyDomains>0&&$failedDomains===0?'Tutti i domini verificati':'Alcuni domini richiedono attenzione').' — '.(int)$readyDomains.' pronti, '.(int)$failedDomains.' da esaminare.</p>';
+            echo '<p><strong>Raccomandazioni native:</strong> '.count(iptm_view_rows($r['recommendations']??[])).' proposte da verificare manualmente prima di qualsiasi modifica.</p>';
+            echo '<p class="mut">Questo report è una sintesi delle evidenze raccolte. Non costituisce certificazione di sicurezza né autorizzazione a modificare regole, blacklist o configurazioni senza verifica separata.</p>';
+        }
+    }else{
+        echo '<p>Nessun report Genietto disponibile. Esegui la verifica dalla pagina o attendi il timer ricorrente iptm-genietto.timer.</p>';
+    }
+    echo '</details>';
     echo '<p><a class="btn s" href="#advisor-ai">Seconda opinione IA (facoltativa)</a></p><details><summary>Dettagli tecnici e simulazioni (avanzati)</summary>';
     $rows=[];foreach((array)($r['vpn_destinations']??[]) as $key=>$count){$parts=explode('|',(string)$key);if(count($parts)===4)$rows[]=[$parts[0],$parts[1],strtoupper($parts[2]),$parts[3],$count];}
     echo '<details><summary>Dettagli VPN (solo locali)</summary>';iptm_view_table(['Sorgente','Destinazione','Protocollo','Porta','Log osservati'],$rows,'Tentativi osservati; non identificano con certezza una singola app');echo '</details>';

@@ -113,7 +113,7 @@
     "modules/29_render_frontend.php": "646701dfaaa60eb7f8e9faef31c8f00922d29b98e5a858b3175015f5c666d3f0",
     "modules/30_features_core.php": "131dd456fd43db8a0b396534df1660826fa5620b74bc28a4bbdfd922a1cb5a19",
     "modules/31_features_pages.php": "5dec84a4948b09f71cdeb83422c132bbb599b20f0a175fabfb574b5c589b5cdb",
-    "modules/32_diagnostics_pages.php": "bc8ecb29cbda7f46c03aa47b2ed7b5d4692252b03fb91568b397b23ed6615ccc",
+    "modules/32_diagnostics_pages.php": "2cb5a2e3540076e16873e46891773d7b74d79a0755be41d55cd319f3578d9afe",
     "modules/33_dns_wizard.php": "ee134f605ffcea496a1d30b6dce8fb7aed40592cb12cf8cb8b4ff3943184f242",
     "modules/34_qos_pages.php": "1e713784e4a205510f79e22fb0b03979b6c419bdb5d4b4898c7c030933495c6e",
     "modules/35_iot_zones_pages.php": "b47bbc3952386d32ebeb3f417ce0ad2c457deaf54a5c2c83838b31fc3f136081",
