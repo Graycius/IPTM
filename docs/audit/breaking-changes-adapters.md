@@ -1,0 +1,14 @@
+# Breaking Changes e Adapter di Compatibilità
+
+| Area | Comportamento precedente | Nuovo comportamento | Adapter / Mitigazione |
+|---|---|---|---|
+| IPTM `native_update.parse_archive` | `parse_archive(archive, require_publisher=False)` | `parse_archive(archive, require_publisher=False, *, allow_unsigned=False, key=None)` | Le letture di inventario restano compatibili; installazione e rollback richiedono firma valida o conferma `allow-unsigned` per file privi di firma. Una firma presente senza chiave viene rifiutata. |
+| IPTM `native_update` CLI `web-upload` | `web-upload WEB LENGTH force\|-` | Accetta argomento opzionale finale `allow-unsigned\|-` (default `-`, rifiuta ZIP non firmati senza conferma) | `runtime/iptm-helper` accetta 5 o 6 argomenti; la UI PHP aggiunge checkbox `confirm_unsigned` |
+| IPTM `update_url_apply` (HTTP) | Checkbox `confirm_http_unverified` | Mantiene HTTP funzionante con `confirm_http_unverified`; aggiunge `confirm_unsigned` se lo ZIP non ha firma Ed25519 verificata | Nessun blocco al flusso HTTP locale temporaneo |
+| IPTM `rollback_local_release` | Nessun controllo firma | Controlla firma Ed25519 (fail-closed se firma corrotta/invalida); rollback legacy non firmato consentito solo con flag esplicito di conferma admin (`allow_unsigned=True` solo da UI confermata) | Nessuna perdita di rollback sugli archivi locali preesistenti |
+| IPTM `native-manifest.json` | 129 file, limite del lettore già installato | 129 file, 43 moduli PHP, 10 controller | Feed e HTTPS sono incorporati nel driver `native_update.py`; l'installer Suricata usa `security_stack.py`. I test dei parser precedenti e l'identità byte per byte del pacchetto restano obbligatori. |
+| IPTM API snippet | Mostra `?token=YOUR_TOKEN` in query string | Mostra solo `Authorization: Bearer YOUR_TOKEN` header-only | Compatibilità temporanea backend preservata e segnalata in `SECURITY.md` |
+| MailGuard `full_update.py` | Scarica/confronta esclusivamente da `github.com/Graycius/IPTM/releases/download/` | Usa feed ufficiale HTTPS strict firmato Ed25519 + conferma esplicita `confirm_unsigned` per upload ZIP non firmati; zero chiamate GitHub | File storici `mailguard/4.4.15/` e precedenti intatti; test 4.4.16 aggiornati al nuovo contratto feed |
+| MailGuard login & `/security` | 2FA sempre disattivato | 2FA TOTP opzionale attivabile da `/security` con enrollment `/otp` | Disattivato di default sui sistemi esistenti finché l'amministratore non completa l'enrollment |
+| Setup / HTTPS lighttpd | `install.py` rifiuta `lighttpd.service` | Opzione lighttpd in `install.py` e piano HTTPS dal pannello | Apache resta il predefinito; l'HTTP esistente resta attivo. |
+| File preservati | ZIP in `Downloads`, `.github/release-request.json`, tag/release, `tools/aggiorna_iptm_714.py`, `tools/aggiorna_iptm_715.py`, `tests/advisor_update*.py`, `mailguard/4.4.15/` | Non modificati né eliminati | Verificato esplicitamente in Wave 5 |
