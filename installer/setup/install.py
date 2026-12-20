@@ -12,6 +12,7 @@ UNIT=P('/etc/systemd/system/iptm-update-recover.service'); DROP=P('/etc/systemd/
 QUNIT=P('/etc/systemd/system/iptm-qos-watchdog.service'); GUARD=P('/etc/systemd/system/iptm-guard.service')
 NUNIT=P('/etc/systemd/system/iptm-notification.service'); NTIMER=NUNIT.with_suffix('.timer')
 RETUNIT=P('/etc/systemd/system/iptm-retention.service'); RETTIMER=RETUNIT.with_suffix('.timer'); RETLOG=P('/etc/logrotate.d/iptm')
+GENIETTO_UNIT=P('/etc/systemd/system/iptm-genietto.service'); GENIETTO_TIMER=GENIETTO_UNIT.with_suffix('.timer')
 PACKAGES=('apache2','libapache2-mod-php','php-cli','php-curl','php-mbstring','php-xml','python3','sudo','iptables','ipset','iproute2','conntrack','curl','ca-certificates','procps','kmod','util-linux','iputils-ping','dnsutils','ethtool','tcpdump','netcat-openbsd','rsync','unzip','gnupg')
 PRIVATE=tuple(ipaddress.ip_network(x) for x in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','100.64.0.0/10','127.0.0.0/8'))
 RUNTIME={'runtime/iptm-helper':P('/usr/local/sbin/iptm-helper'),**{'runtime/'+n:ROOT/n for n in ('iptm-maintenance.py','iptm-traffic-av.py','iptm-security.py','iptm-iot-warden.py','iptm-dns-bundle.py','iptm-crowdsec-audit.py')}}
@@ -190,13 +191,13 @@ def platform_check():
 
 def check_ancestors():
     # Fail before APT or any install write. Never silently chown shared system paths.
-    for dest in (ROOT, WEB, DATA, STATE, INSTALL, HELPER, CONF, HCONF, DDIR, VAR, QSTATE, SITE, ENABLED, SUDO, UNIT, DROP, QUNIT, GUARD, NUNIT, NTIMER, P('/etc/iptables/rules.v4')):
+    for dest in (ROOT, WEB, DATA, STATE, INSTALL, HELPER, CONF, HCONF, DDIR, VAR, QSTATE, SITE, ENABLED, SUDO, UNIT, DROP, QUNIT, GUARD, NUNIT, NTIMER, GENIETTO_UNIT, GENIETTO_TIMER, P('/etc/iptables/rules.v4')):
         p=dest.parent
         while not os.path.lexists(p): p=p.parent
         protected(p)
 
 def no_existing():
-    candidates=[ROOT,WEB,DATA,STATE,INSTALL,HELPER,CONF,HCONF,DDIR,VAR,QSTATE,SITE,ENABLED,SUDO,UNIT,DROP,QUNIT,GUARD,NUNIT,NTIMER,RETUNIT,RETTIMER,RETLOG]
+    candidates=[ROOT,WEB,DATA,STATE,INSTALL,HELPER,CONF,HCONF,DDIR,VAR,QSTATE,SITE,ENABLED,SUDO,UNIT,DROP,QUNIT,GUARD,NUNIT,NTIMER,RETUNIT,RETTIMER,RETLOG,GENIETTO_UNIT,GENIETTO_TIMER]
     for p in candidates:
         if os.path.lexists(p): raise RuntimeError('Installazione non pulita: '+str(p)+'; non sovrascrivo')
     if SITE.parent==LIGHT:
@@ -335,9 +336,13 @@ def install(a,nu,data,raw):
     put(NUNIT, notification_service().replace(b'www-data',username.encode()))
     put(NTIMER, notification_timer())
     run(['systemctl','daemon-reload']);run(['systemctl','enable','--now',NTIMER.name]);run(['systemctl','is-enabled','--quiet',NTIMER.name]);run(['systemctl','is-active','--quiet',NTIMER.name])
+    # Genietto ricorrente: verifica periodica senza modificare stato firewall o caselle.
+    put(GENIETTO_UNIT, genietto_service().replace(b'www-data',username.encode()))
+    put(GENIETTO_TIMER, genietto_timer())
+    run(['systemctl','daemon-reload']);run(['systemctl','enable','--now',GENIETTO_TIMER.name]);run(['systemctl','is-enabled','--quiet',GENIETTO_TIMER.name]);run(['systemctl','is-active','--quiet',GENIETTO_TIMER.name])
     # Explicit opt-in; installation never applies firewall rules now.
     if a.enable_firewall_boot:run([HELPER,'ensure-units']);run(['systemctl','is-enabled','--quiet',GUARD.name])
-    put(INSTALL/'installed.json',(json.dumps({'version':VERSION,'web_service':web_service,'bind':bind,'port':a.port,'allowed_nets':nets,'native_sha256':SHA,'firewall_boot_opt_in':a.enable_firewall_boot,'notification_timer':NTIMER.name},indent=2)+'\n').encode(),0o600)
+    put(INSTALL/'installed.json',(json.dumps({'version':VERSION,'web_service':web_service,'bind':bind,'port':a.port,'allowed_nets':nets,'native_sha256':SHA,'firewall_boot_opt_in':a.enable_firewall_boot,'notification_timer':NTIMER.name,'genietto_timer':GENIETTO_TIMER.name},indent=2)+'\n').encode(),0o600)
     print(f'IPTM {VERSION} installato: http://{bind}:{a.port}/iptables-manager.php')
     if tls:
         try:
@@ -358,6 +363,12 @@ def notification_service():
 def notification_timer():
     return b'[Unit]\nDescription=IPTM managed notification queue\n[Timer]\nOnBootSec=45s\nOnUnitInactiveSec=60s\nUnit=iptm-notification.service\n[Install]\nWantedBy=timers.target\n'
 
+def genietto_service():
+    return (b'[Unit]\nDescription=IPTM Genietto verifica ricorrente\nAfter=network-online.target\n[Service]\nType=oneshot\nUser=www-data\nGroup=www-data\nExecStart=/usr/bin/python3 -I -B ' + RELEASE.encode() + b'/extensions/genietto_check.py\nTimeoutStartSec=120\nUMask=0077\nNoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=strict\nProtectHome=true\nReadWritePaths=' + DATA.encode() + b'\nRestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\nCapabilityBoundingSet=\n')
+
+def genietto_timer():
+    return b'[Unit]\nDescription=IPTM Genietto verifica ricorrente\n[Timer]\nOnBootSec=60s\nOnUnitInactiveSec=900s\nUnit=iptm-genietto.service\n[Install]\nWantedBy=timers.target\n'
+
 def safe_failure():
     # Do not destroy state or overwrite pre-existing rules. Close access first.
     if SITE.parent==LIGHT and ('file',LUNIT) in CREATED:
@@ -367,6 +378,9 @@ def safe_failure():
     if ('file',NTIMER) in CREATED:
         run(['systemctl','disable','--now',NTIMER.name],check=False)
         run(['systemctl','stop',NUNIT.name],check=False)
+    if ('file',GENIETTO_TIMER) in CREATED:
+        run(['systemctl','disable','--now',GENIETTO_TIMER.name],check=False)
+        run(['systemctl','stop',GENIETTO_UNIT.name],check=False)
     # Keep recovery workers available if any operational state has appeared.
     if ('file',QUNIT) in CREATED and not any(os.path.lexists(QSTATE/n) for n in ('active.json','unshaped-calibration.json')):
         run(['systemctl','disable','--now',QUNIT.name],check=False)
