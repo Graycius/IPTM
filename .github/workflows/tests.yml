@@ -89,7 +89,7 @@ jobs:
           docker run --rm -v "$PWD:/src:ro" -w /src debian:13 bash -euc '
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -qq
-            apt-get install -y --no-install-recommends lighttpd lighttpd-mod-openssl php-cgi python3-apt openssl ca-certificates
+            apt-get install -y --no-install-recommends lighttpd lighttpd-mod-openssl php-cgi php-fpm python3-apt openssl ca-certificates systemd
             python3 -B tests/trixie_wave1.py
           '
   genietto:

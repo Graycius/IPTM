@@ -257,6 +257,9 @@ case 'policy_export': {
         case 'lighttpd_https_rollback': {
             $back = 'p=update#lighttpd-https';
             if (($_SESSION['role'] ?? '') !== 'admin') { flash('Solo admin.', 'err'); break; }
+            if (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') {
+                flash('Per disattivare HTTPS usa il pannello HTTP dalla rete di gestione o la console SSH.', 'err'); break;
+            }
             $bid = trim((string)($_POST['backup_id'] ?? ''));
             if (($_POST['confirm_rollback'] ?? '') !== '1' || !preg_match('/^[0-9]{8}-[0-9]{6}-[a-f0-9]{6}$/D', $bid)) { flash('Conferma o backup HTTPS non valido.', 'err'); break; }
             [$c, $o, $e] = priv('lighttpd-https', null, ['rollback', $bid]);

@@ -150,7 +150,7 @@ class SignedFeed:
     TTL = 3600
     COOLDOWN = 300
 
-    def __init__(self, product, current, *, etc=pathlib.Path('/etc'), state=None, public=None):
+    def __init__(self, product, current, *, etc=pathlib.Path('/etc'), state=None, public=None, reader=None):
         if product not in ('iptm', 'mailguard'):
             raise FeedError('Prodotto sconosciuto')
         self.product = product
@@ -161,6 +161,7 @@ class SignedFeed:
         self.state = state or pathlib.Path('/var/lib/' + product + '-update-feed')
         self.cache = self.state / 'verified.json'
         self.public = public or self.state / 'status.json'
+        self.reader = reader
 
     @staticmethod
     def version(v):
@@ -184,7 +185,7 @@ class SignedFeed:
         return obj
 
     @staticmethod
-    def write(path, data, mode=0o600):
+    def write(path, data, *, reader=None):
         st = path.parent.lstat()
         if not stat.S_ISDIR(st.st_mode) or (os.name == 'posix' and (st.st_uid or st.st_mode & 0o022)):
             raise FeedError('Directory del feed non protetta')
@@ -195,9 +196,27 @@ class SignedFeed:
             with os.fdopen(fd, 'wb') as out:
                 out.write(feed_canonical(data) + b'\n')
                 out.flush()
+                if os.name == 'posix':
+                    if reader is not None:
+                        import pwd
+                        try:
+                            group = pwd.getpwnam(reader).pw_gid
+                        except KeyError as exc:
+                            raise FeedError('Utente del pannello non trovato') from exc
+                        if group <= 0:
+                            raise FeedError('Gruppo del pannello non valido')
+                        os.fchown(out.fileno(), 0, group)
+                        os.fchmod(out.fileno(), 0o640)
+                    else:
+                        os.fchmod(out.fileno(), 0o600)
                 os.fsync(out.fileno())
-            os.chmod(tmp, mode)
             os.replace(tmp, path)
+            if os.name == 'posix':
+                directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
         finally:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(tmp)
@@ -266,7 +285,10 @@ class SignedFeed:
 
     def publish(self, info):
         # No package URLs, secrets, or trust anchors in the web-readable projection.
-        self.write(self.public, {k: v for k, v in info.items() if k not in ('feed_url', 'enabled')}, 0o644)
+        allowed = ('ok', 'current', 'configured', 'available', 'signed', 'version', 'state',
+                   'size', 'sha256', 'checked_at', 'expires_at', 'summary', 'stale',
+                   'rate_limited', 'retry_after_seconds', 'channel')
+        self.write(self.public, {k: info[k] for k in allowed if k in info}, reader=self.reader)
         return info
 
     def refresh(self, *, force=False, now=None, fetch=feed_fetch):

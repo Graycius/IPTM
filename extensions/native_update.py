@@ -298,7 +298,7 @@ class SignedFeed:
     TTL = 3600
     COOLDOWN = 300
 
-    def __init__(self, product, current, *, etc=pathlib.Path('/etc'), state=None, public=None):
+    def __init__(self, product, current, *, etc=pathlib.Path('/etc'), state=None, public=None, reader=None):
         if product not in ('iptm', 'mailguard'):
             raise FeedError('Prodotto sconosciuto')
         self.product = product
@@ -309,6 +309,7 @@ class SignedFeed:
         self.state = state or pathlib.Path('/var/lib/' + product + '-update-feed')
         self.cache = self.state / 'verified.json'
         self.public = public or self.state / 'status.json'
+        self.reader = reader
 
     @staticmethod
     def version(v):
@@ -332,7 +333,7 @@ class SignedFeed:
         return obj
 
     @staticmethod
-    def write(path, data, mode=0o600):
+    def write(path, data, *, reader=None):
         st = path.parent.lstat()
         if not stat.S_ISDIR(st.st_mode) or (os.name == 'posix' and (st.st_uid or st.st_mode & 0o022)):
             raise FeedError('Directory del feed non protetta')
@@ -343,9 +344,27 @@ class SignedFeed:
             with os.fdopen(fd, 'wb') as out:
                 out.write(feed_canonical(data) + b'\n')
                 out.flush()
+                if os.name == 'posix':
+                    if reader is not None:
+                        import pwd
+                        try:
+                            group = pwd.getpwnam(reader).pw_gid
+                        except KeyError as exc:
+                            raise FeedError('Utente del pannello non trovato') from exc
+                        if group <= 0:
+                            raise FeedError('Gruppo del pannello non valido')
+                        os.fchown(out.fileno(), 0, group)
+                        os.fchmod(out.fileno(), 0o640)
+                    else:
+                        os.fchmod(out.fileno(), 0o600)
                 os.fsync(out.fileno())
-            os.chmod(tmp, mode)
             os.replace(tmp, path)
+            if os.name == 'posix':
+                directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
         finally:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(tmp)
@@ -414,7 +433,10 @@ class SignedFeed:
 
     def publish(self, info):
         # No package URLs, secrets, or trust anchors in the web-readable projection.
-        self.write(self.public, {k: v for k, v in info.items() if k not in ('feed_url', 'enabled')}, 0o644)
+        allowed = ('ok', 'current', 'configured', 'available', 'signed', 'version', 'state',
+                   'size', 'sha256', 'checked_at', 'expires_at', 'summary', 'stale',
+                   'rate_limited', 'retry_after_seconds', 'channel')
+        self.write(self.public, {k: info[k] for k in allowed if k in info}, reader=self.reader)
         return info
 
     def refresh(self, *, force=False, now=None, fetch=feed_fetch):
@@ -495,24 +517,31 @@ WantedBy=timers.target
 '''}
 
 
+def managed_unit(path, template):
+    """Return whether the exact managed unit exists; reject overrides and aliases."""
+    check_dir(path.parent)
+    props = subprocess.run(['systemctl','show',path.name,'--all','-p','FragmentPath','-p','DropInPaths',
+                            '-p','LoadState'],capture_output=True,timeout=10,text=True)
+    actual = dict(line.split('=',1) for line in props.stdout.splitlines() if '=' in line)
+    if props.returncode and not (props.returncode==4 and actual.get('LoadState')=='not-found'):
+        raise UpdateError('Impossibile verificare l’unità: '+path.name)
+    if (actual.get('DropInPaths')!='' or actual.get('FragmentPath') not in ('',str(path))
+            or actual.get('LoadState') not in ('loaded','not-found')
+            or os.path.lexists(path.with_name(path.name+'.d'))):
+        raise UpdateError('Unità personalizzata: verificare '+path.name)
+    if os.path.lexists(path):
+        if template is None or read_regular(path,owner=0,limit=16384)!=template:
+            raise UpdateError('Conservo l’unità esistente: '+path.name)
+        return True
+    if actual['LoadState']!='not-found':
+        raise UpdateError('Unità in conflitto: '+path.name)
+    return False
+
+
 def feed_timer(enabled, unit_dir=pathlib.Path('/etc/systemd/system')):
     """Only enable our exact, unmodified timer; no implicit install action."""
-    check_dir(unit_dir)
-    missing = []
-    for name, template in FEED_UNITS.items():
-        path = unit_dir/name
-        props = subprocess.run(['systemctl','show',name,'--all','-p','FragmentPath','-p','DropInPaths',
-                                '-p','LoadState'],capture_output=True,timeout=10,check=True,text=True)
-        actual = dict(line.split('=',1) for line in props.stdout.splitlines() if '=' in line)
-        if actual.get('DropInPaths')!='' or actual.get('FragmentPath') not in ('',str(path)):
-            raise UpdateError('Unità feed personalizzata: verificare '+name)
-        if os.path.lexists(path):
-            if read_regular(path,owner=0,limit=16384)!=template or actual.get('LoadState') not in ('loaded','not-found'):
-                raise UpdateError('Conservo l’unità feed esistente: '+name)
-        elif actual.get('LoadState')=='not-found':
-            missing.append(path)
-        else:
-            raise UpdateError('Unità feed in conflitto: '+name)
+    missing = [unit_dir/name for name,template in FEED_UNITS.items()
+               if not managed_unit(unit_dir/name,template)]
     if not enabled and len(missing)==len(FEED_UNITS):
         return
     if not enabled and missing:
@@ -529,7 +558,7 @@ def feed_command(args):
     manifest = pathlib.Path(__file__).resolve().parents[1] / 'native-manifest.json'
     check_dir(manifest.parent)
     current = strict_loads(read_regular(manifest, owner=0, limit=900000))['version']
-    client = SignedFeed('iptm', current)
+    client = SignedFeed('iptm', current, reader=web_user())
     if args == ['status']:
         return client.status()
     with software_lock():
@@ -566,11 +595,11 @@ def inspect_publisher_signature(archive, key=None):
     Fail-closed: malformed signatures, untrusted keys, non-Ed25519 keys,
     missing openssl, or invalid signatures always raise UpdateError.
     """
-    with zipfile.ZipFile(io.BytesIO(archive)) as z:
-        comment=z.comment
+    end=archive.rfind(b'PK\x05\x06',max(0,len(archive)-65557))
+    if end<4 or end+22>len(archive) or end+22+int.from_bytes(archive[end+20:end+22],'little')!=len(archive):
+        raise UpdateError('Commento ZIP malformato o troncato')
+    comment=archive[end+22:]
     if not comment:
-        return 'unsigned'
-    if b'ED25519' not in comment.upper() and not comment.upper().startswith(b'IPTM-'):
         return 'unsigned'
     if not re.fullmatch(rb'IPTM-ED25519:[0-9a-f]{128}',comment):
         raise UpdateError('Firma Ed25519 malformata')
@@ -699,6 +728,10 @@ def put_file(path,content,mode):
 LIGHTTPD_SITE = pathlib.Path('/etc/iptm-lighttpd/lighttpd.conf')
 TLS_STATE = pathlib.Path('/var/lib/iptm-https')
 TLS_DROPIN = '95-iptm-https.conf'
+TLS_UNIT = pathlib.Path('/etc/systemd/system/iptm-https.service')
+TLS_CGI = b'''#!/bin/sh
+exec /usr/bin/php-cgi -d upload_max_filesize=8M -d post_max_size=12M -d max_execution_time=1500 -d max_input_time=120 -d memory_limit=256M -d display_errors=Off -d log_errors=On
+'''
 
 
 def web_user():
@@ -742,26 +775,80 @@ def tls_parameters(opts):
     return params
 
 
-def tls_snippet(params, cert, key, load_module):
-    # Scope the new listener to the single PHP entrypoint; assets are query routes.
-    module = 'server.modules += ( "mod_openssl" )\n' if load_module else ''
-    return f'''# IPTM managed HTTPS; HTTP listeners are unchanged.
-{module}$SERVER["socket"] == "{params['bind']}:{params['port']}" {{
-    server.document-root = "{pathlib.Path(params['web']).parent}"
-    ssl.engine = "enable"
-    ssl.pemfile = "{cert}"
-    ssl.privkey = "{key}"
-    ssl.openssl.ssl-conf-cmd = ( "MinProtocol" => "TLSv1.2" )
-    $HTTP["url"] != "/iptables-manager.php" {{
-        url.access-deny = ( "" )
-    }}
+def tls_handler(main, parsed):
+    if main==LIGHTTPD_SITE:
+        wrapper=main.parent/'php-cgi'
+        if not read_regular(wrapper,owner=0,limit=4096) or not os.access(wrapper,os.X_OK):
+            raise UpdateError('Wrapper PHP dedicato mancante')
+        return 'cgi',str(wrapper)
+    # Reuse only an unambiguous Debian PHP-FPM socket already used by lighttpd.
+    # Do not import arbitrary vhost directives or an administrator's shell commands.
+    sockets=set(re.findall(rb'"((?:/var)?/run/php/php(?:[0-9]+\.[0-9]+)?-fpm\.sock)"',parsed))
+    if b'mod_fastcgi' in parsed and sockets:
+        paths={pathlib.Path(name.decode()).resolve(strict=True) for name in sockets}
+        if len(paths)!=1:
+            raise UpdateError('Più pool PHP-FPM: configurazione manuale richiesta')
+        path=paths.pop()
+        if (not re.fullmatch(r'/run/php/php[0-9]+\.[0-9]+-fpm\.sock',str(path))
+                or not stat.S_ISSOCK(path.lstat().st_mode)):
+            raise UpdateError('Socket PHP-FPM non riconosciuto')
+        return 'fastcgi',str(path)
+    if not os.access('/usr/bin/php-cgi',os.X_OK):
+        raise UpdateError('Serve php-cgi oppure un socket PHP-FPM Debian riconoscibile')
+    return 'cgi',str(TLS_STATE/'php-cgi')
+
+
+def tls_snippet(params, cert, key, handler):
+    module,endpoint=handler
+    php=(f'cgi.assign = ( ".php" => "{endpoint}" )' if module=='cgi' else
+         f'fastcgi.server = ( ".php" => (( "socket" => "{endpoint}", "broken-scriptfilename" => "enable" )) )')
+    # A separate process can read a root-only key at startup, without reloading
+    # the existing unprivileged HTTP process or inheriting unrelated virtual hosts.
+    return f'''# IPTM HTTPS {params['bind']}:{params['port']}
+server.modules = ( "mod_access", "mod_openssl", "mod_{module}" )
+server.document-root = "{pathlib.Path(params['web']).parent}"
+server.username = "{web_user()}"
+server.groupname = "{web_user()}"
+server.bind = "{params['bind']}"
+server.port = {params['port']}
+server.max-request-size = 12288
+server.max-read-idle = 120
+server.max-write-idle = 1500
+server.follow-symlink = "disable"
+static-file.exclude-extensions = ( ".php" )
+{php}
+ssl.engine = "enable"
+ssl.pemfile = "{cert}"
+ssl.privkey = "{key}"
+ssl.openssl.ssl-conf-cmd = ( "MinProtocol" => "TLSv1.2" )
+$HTTP["url"] != "/iptables-manager.php" {{
+    url.access-deny = ( "" )
 }}
 '''
 
 
+def tls_unit(config):
+    return f'''[Unit]
+Description=IPTM isolated HTTPS
+After=network-online.target iptm-update-recover.service
+Wants=network-online.target
+[Service]
+Type=simple
+ExecStartPre=/usr/sbin/lighttpd -tt -f {config}
+ExecStart=/usr/sbin/lighttpd -D -f {config}
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
+'''.encode()
+
+
+def tls_systemctl(*args):
+    return subprocess.run(['systemctl',*args],capture_output=True,timeout=30,check=True)
+
+
 def tls_status():
     main, service = lighttpd_layout()
-    link = main.parent/'conf-enabled'/TLS_DROPIN
     installed = main.is_file() and bool(shutil.which('lighttpd'))
     active = False
     if installed:
@@ -771,17 +858,16 @@ def tls_status():
     return {'ok':True, 'lighttpd_installed':installed, 'lighttpd_active':active,
             'service':service, 'config':str(main),
             'mod_openssl_available':pathlib.Path('/usr/lib/lighttpd/mod_openssl.so').is_file(),
-            'iptm_https_enabled':active and link.is_symlink() and link.exists() and bool(pending),
+            'iptm_https_enabled':bool(pending) and TLS_UNIT.is_file() and subprocess.run(
+                ['systemctl','is-active','--quiet',TLS_UNIT.name],capture_output=True,timeout=5).returncode==0,
             'backups':[pending['backup_id']] if pending else [],
             'bind':pending['params']['bind'] if pending else None,
             'port':pending['params']['port'] if pending else None}
 
 
-def tls_test(main, service, *, reload=False):
-    for cmd in ([['lighttpd','-tt','-f',str(main)]] +
-                ([['systemctl','reload',service], ['systemctl','is-active','--quiet',service]] if reload else [])):
-        if subprocess.run(cmd, capture_output=True, timeout=20).returncode:
-            raise UpdateError('Verifica lighttpd fallita: '+ ' '.join(cmd[:2])+'; controlla journalctl -u '+service)
+def tls_test(main, service):
+    if subprocess.run(['lighttpd','-tt','-f',str(main)], capture_output=True, timeout=20).returncode:
+        raise UpdateError('Verifica lighttpd -tt fallita; controlla journalctl -u '+service)
 
 
 def tls_config_snapshot(main):
@@ -795,11 +881,9 @@ def tls_config_snapshot(main):
 def tls_preview(options, stamp=None, token=None):
     p = tls_parameters(options)
     main, service = lighttpd_layout()
-    for directory in (main.parent,main.parent/'conf-available',main.parent/'conf-enabled',pathlib.Path(p['web']).parent):
+    for directory in (main.parent,pathlib.Path(p['web']).parent):
         check_dir(directory)
-    avail = main.parent/'conf-available'/TLS_DROPIN
-    link = main.parent/'conf-enabled'/TLS_DROPIN
-    if any(os.path.lexists(f) for f in (avail,link,TLS_STATE/'active.json')):
+    if os.path.lexists(TLS_STATE/'active.json') or managed_unit(TLS_UNIT,None):
         raise UpdateError('Configurazione HTTPS esistente: nessuna sovrascrittura. Verificare lo stato o ripristinare il backup.')
     loader = read_regular(pathlib.Path(p['web']),owner=0,limit=900000)
     version = re.search(rb"APP_VERSION\s*=\s*'([0-9.]+)'",loader)
@@ -812,8 +896,10 @@ def tls_preview(options, stamp=None, token=None):
         raise UpdateError('Servono lighttpd attivo e il pacchetto lighttpd-mod-openssl')
     tls_test(main,service)
     parsed = tls_config_snapshot(main)
-    if b'mod_access' not in parsed or b'.php' not in parsed or not (b'mod_fastcgi' in parsed or b'mod_cgi' in parsed):
-        raise UpdateError('Verificare mod_access e il gestore PHP di lighttpd')
+    handler = tls_handler(main,parsed)
+    if handler[1]==str(TLS_STATE/'php-cgi') and os.path.lexists(TLS_STATE/'php-cgi'):
+        if read_regular(TLS_STATE/'php-cgi',owner=0,limit=4096)!=TLS_CGI:
+            raise UpdateError('Wrapper HTTPS personalizzato: verifica manuale richiesta')
     with socket.socket() as test:
         test.bind((p['bind'],p['port']))
     token = token or time.strftime('%Y%m%d-%H%M%S',time.gmtime())+'-'+os.urandom(3).hex()
@@ -828,9 +914,9 @@ def tls_preview(options, stamp=None, token=None):
         cert_digest = hashlib.sha256(read_regular(cert,owner=0,limit=131072)).hexdigest()
         read_regular(key,owner=0,private=True,limit=32768)
     plan = {'created_at':int(time.time()) if stamp is None else stamp, 'backup_id':token,
-            'params':p,'service':service,'config':str(main),'dropin':str(avail),
+            'params':p,'service':service,'config':str(main),'dropin':str(folder/TLS_DROPIN),
             'main_sha256':hashlib.sha256(parsed).hexdigest(),'cert_sha256':cert_digest,'asset_sha256':css_digest,
-            'snippet':tls_snippet(p,cert,key,b'mod_openssl' not in parsed)}
+            'php':handler[1],'snippet':tls_snippet(p,cert,key,handler)}
     plan['sha256'] = hashlib.sha256(feed_canonical(plan)).hexdigest()
     return plan
 
@@ -881,20 +967,15 @@ def tls_restore(token):
     transport = shared_transport()
     pending = TLS_STATE/'active.json'
     plan = transport.read_private_json(pending,limit=16384)
-    main, service = lighttpd_layout()
-    if not plan or token!=plan['backup_id'] or plan['config']!=str(main) or plan['service']!=service:
+    if not plan or token!=plan['backup_id'] or not re.fullmatch('[0-9]{8}-[0-9]{6}-[a-f0-9]{6}',token):
         raise UpdateError('Backup HTTPS non attivo')
-    avail = main.parent/'conf-available'/TLS_DROPIN
-    link = main.parent/'conf-enabled'/TLS_DROPIN
-    if os.path.lexists(avail) and read_regular(avail,owner=0,limit=8192)!=plan['snippet'].encode():
+    config = TLS_STATE/'backups'/token/TLS_DROPIN
+    if str(config)!=plan['dropin'] or read_regular(config,owner=0,limit=8192)!=plan['snippet'].encode():
         raise UpdateError('Configurazione modificata esternamente: richiesta verifica manuale')
-    if os.path.lexists(link):
-        if not link.is_symlink() or os.readlink(link)!='../conf-available/'+TLS_DROPIN:
-            raise UpdateError('Collegamento modificato: nessuna rimozione')
-        link.unlink()
-    if avail.exists():
-        transport.durable_unlink(avail)
-    tls_test(main, service, reload=True)
+    if managed_unit(TLS_UNIT,tls_unit(config)):
+        tls_systemctl('disable','--now',TLS_UNIT.name)
+        transport.durable_unlink(TLS_UNIT)
+        tls_systemctl('daemon-reload')
     transport.durable_unlink(pending)
     return {'ok':True,'rolled_back_to':token}
 
@@ -905,27 +986,33 @@ def tls_apply(digest):
     if (not plan or plan['sha256']!=digest or not 0<=time.time()-plan['created_at']<=900 or
             tls_preview(plan['params'],plan['created_at'],plan['backup_id'])!=plan):
         raise UpdateError('Anteprima HTTPS cambiata o scaduta')
-    main, service = lighttpd_layout()
     token, p = plan['backup_id'], plan['params']
     folder = TLS_STATE/'backups'/token
     check_dir(folder.parent,create=True)
     folder.mkdir(mode=0o700)
-    put_file(folder/'before.json',feed_canonical({'dropin':None,'link':None,'plan':plan}),0o600)
+    put_file(folder/'before.json',feed_canonical({'unit':None,'plan':plan}),0o600)
     if p['mode']=='self-signed':
         tls_keypair(folder,p)
-    avail = main.parent/'conf-available'/TLS_DROPIN
-    link = main.parent/'conf-enabled'/TLS_DROPIN
+    if plan['php']==str(TLS_STATE/'php-cgi') and not os.path.lexists(TLS_STATE/'php-cgi'):
+        transport.durable_replace(TLS_STATE/'php-cgi',TLS_CGI,mode=0o755,create_only=True)
+    config=folder/TLS_DROPIN
+    transport.durable_replace(config,plan['snippet'].encode(),mode=0o600,create_only=True)
+    tls_test(config,TLS_UNIT.name)
     transport.durable_unlink(TLS_STATE/'plan.json')
     transport.durable_replace(TLS_STATE/'active.json',feed_canonical(plan),create_only=True)
     try:
-        transport.durable_replace(avail,plan['snippet'].encode(),mode=0o644,create_only=True)
-        link.symlink_to('../conf-available/'+TLS_DROPIN)
-        tls_test(main,service,reload=True)
+        transport.durable_replace(TLS_UNIT,tls_unit(config),mode=0o644,create_only=True)
+        tls_systemctl('daemon-reload')
+        if not managed_unit(TLS_UNIT,tls_unit(config)):
+            raise UpdateError('Unità HTTPS non caricata')
+        tls_systemctl('start',TLS_UNIT.name)
         fingerprint = tls_probe(plan)
+        tls_systemctl('is-active','--quiet',TLS_UNIT.name)
+        tls_systemctl('enable',TLS_UNIT.name)
     except Exception as exc:
         try:tls_restore(token)
         except Exception as failed:
-            raise UpdateError('Rollback HTTPS incompleto: controlla '+token+' e '+service) from failed
+            raise UpdateError('Rollback HTTPS incompleto: controlla '+token+' e '+TLS_UNIT.name) from failed
         raise UpdateError('HTTPS annullato, configurazione ripristinata: '+str(exc)[:160]) from exc
     return {'ok':True, 'backup_id':token,'bind':p['bind'],'port':p['port'],'fingerprint':fingerprint}
 

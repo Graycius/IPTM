@@ -414,11 +414,17 @@ function iptm_update_feed_banner_html(): string {
     if ($html !== null) return $html;
     $html = '';
     if (($_SESSION['role'] ?? '') !== 'admin') return $html;
-    $cache = @file_get_contents('/var/lib/iptm-update-feed/status.json', false, null, 0, 65537);
+    $file = '/var/lib/iptm-update-feed/status.json';
+    $stat = @lstat($file);
+    if (!$stat || $stat['uid'] !== 0 || $stat['nlink'] !== 1 || ($stat['mode'] & 0170022) !== 0100000) return $html;
+    $cache = @file_get_contents($file, false, null, 0, 65537);
     if (!is_string($cache) || $cache === '' || strlen($cache) > 65536) return $html;
     $data = json_decode($cache, true);
-    if (!is_array($data) || empty($data['available']) || empty($data['signed']) ||
-        empty($data['version']) || (int)($data['expires_at'] ?? 0) <= time()) return $html;
+    if (!is_array($data) || ($data['current'] ?? null) !== APP_VERSION ||
+        ($data['available'] ?? null) !== true || ($data['signed'] ?? null) !== true ||
+        !is_string($data['version'] ?? null) || !is_int($data['checked_at'] ?? null) ||
+        !is_int($data['expires_at'] ?? null) || $data['checked_at'] > time() ||
+        $data['expires_at'] > $data['checked_at'] + 3600 || $data['expires_at'] <= time()) return $html;
     $ver = (string)$data['version'];
     if (!preg_match('/^\d+(?:\.\d+){1,3}$/D', $ver)) return $html;
     if (version_compare($ver, APP_VERSION, '<=')) return $html;

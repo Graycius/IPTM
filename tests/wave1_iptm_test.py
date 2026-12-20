@@ -80,6 +80,14 @@ class FeedTests(Fixture):
         report = c.refresh(now=10100,fetch=lambda *_:signed)
         self.assertTrue(report['available'] and report['signed'])
         self.assertNotIn('package_url',json.loads(c.public.read_bytes()))
+        if os.name=='posix':
+            import pwd
+            c.reader='www-data'
+            c.publish(dict(report,package_url='private',secret='private'))
+            self.assertEqual(c.public.stat().st_gid,pwd.getpwnam(c.reader).pw_gid)
+            self.assertEqual(c.public.stat().st_mode&0o777,0o640)
+            self.assertEqual(c.cache.stat().st_mode&0o777,0o600)
+            self.assertNotIn(b'private',c.public.read_bytes())
         self.assertTrue(c.refresh(force=True,now=10101,fetch=lambda *_:self.fail())['rate_limited'])
         def offline(*_):raise TimeoutError()
         self.assertFalse(c.refresh(force=True,now=10401,fetch=offline)['ok'])
@@ -132,7 +140,7 @@ class NativeTests(Fixture):
         self.assertEqual(len(nu.parse_archive(self.native)[1]),129)
         with self.assertRaises(nu.UpdateError):nu.parse_archive(self.native,True)
         self.assertEqual(nu.parse_archive(self.native,True,allow_unsigned=True)[0],'7.1.5')
-        for bad in (b'IPTM-ED25519:00',b'IPTM-ED25519:'+b'0'*128):
+        for bad in (b'unrecognized',b'IPTM-ED25519:00',b'IPTM-ED25519:'+b'0'*128):
             with self.assertRaises(nu.UpdateError):
                 nu.parse_archive(self.commented(bad),True,allow_unsigned=True,key=self.folder/'absent')
 
@@ -150,17 +158,47 @@ class NativeTests(Fixture):
                       dict(web='/var/www/../iptables-manager.php'),dict(redirect_http=True),
                       dict(mode='existing-cert',cert_path='/etc/ssl/certs/test"\n',key_path='/etc/ssl/private/test')):
             with self.assertRaises((ValueError,nu.UpdateError)):nu.tls_parameters({**base,**extra})
-        config = nu.tls_snippet(nu.tls_parameters(base),'/etc/ssl/certs/a','/etc/ssl/private/b',True)
+        config = nu.tls_snippet(nu.tls_parameters(base),'/etc/ssl/certs/a','/etc/ssl/private/b',('cgi','/usr/bin/php-cgi'))
         self.assertIn('192.168.1.10:443',config)
         self.assertIn('url.access-deny',config)
         self.assertNotIn('url.redirect',config)
-        self.assertNotIn('server.port',config)
+        self.assertIn('server.port = 443',config)
+        self.assertNotIn('include ',config)
+        self.assertNotIn('ExecReload',nu.tls_unit('/etc/isolated.conf').decode())
         with patch.object(Path,'is_file',return_value=True):
             units=observation_units.notification_units('/opt/iptm','/var/lib/iptm')
             self.assertIn(b'User=iptm-web\nGroup=iptm-web',units['iptm-notification.service'])
             units=observation_units.observation_units('/opt/iptm','/var/lib/iptm')
             self.assertIn(b'User=iptm-web\nGroup=iptm-web',units['iptm-aggregate.service'][1])
             self.assertIn(b'User=root',units['iptm-rule-counter.service'][1])
+
+    @unittest.skipUnless(os.name=='posix' and PROTECTED,'root-owned unit directory')
+    def test_timer_consent_and_custom_units(self):
+        with tempfile.TemporaryDirectory(dir='/root') as base:
+            root=Path(base)
+            calls=[]
+            def systemctl(args,**kwargs):
+                self.assertEqual(args[0],'systemctl')
+                if args[1]=='show':
+                    path=root/args[2]
+                    loaded=path.exists()
+                    out='LoadState='+('loaded' if loaded else 'not-found')+'\nFragmentPath='+(str(path) if loaded else '')+'\nDropInPaths=\n'
+                    return subprocess.CompletedProcess(args,0 if loaded else 4,stdout=out)
+                calls.append(args[1:])
+                return subprocess.CompletedProcess(args,0)
+            with patch.object(nu.subprocess,'run',side_effect=systemctl):
+                nu.feed_timer(False,root)
+                self.assertFalse(calls)
+                nu.feed_timer(True,root)
+                self.assertEqual(calls[-1],['enable','--now','iptm-update-feed.timer'])
+                self.assertNotIn(b' install ',(root/'iptm-update-feed.service').read_bytes())
+                nu.feed_timer(False,root)
+                self.assertEqual(calls[-1],['disable','--now','iptm-update-feed.timer'])
+                custom=root/'iptm-update-feed.timer'
+                custom.write_bytes(b'local policy')
+                with self.assertRaises(nu.UpdateError):nu.feed_timer(True,root)
+                self.assertEqual(custom.read_bytes(),b'local policy')
+                self.assertEqual(len(calls),4)
 
     def test_suricata_pinned_artifact_and_plan(self):
         actual = (ROOT/'suricata-atom/dist'/su.ATOM_DEB).read_bytes()

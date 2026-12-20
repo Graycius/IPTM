@@ -618,7 +618,7 @@ function iptm_page_update(): void {   // distribuzione nativa modulare
     [$hc, $ho] = priv('lighttpd-https', null, ['status']);
     $hs = ($hc === 0) ? (json_decode($ho, true) ?: []) : [];
     echo '<div class="card" id="lighttpd-https"><h3>HTTPS opzionale su lighttpd (Debian/DietPi Trixie)</h3>';
-    echo '<p class="mut">Configurazione aggiuntiva <code>95-iptm-https.conf</code> per ' . h($hs['service'] ?? 'lighttpd') . '. HTTP resta attivo. Con un certificato autofirmato verifica l’impronta da console prima di accedere.</p>';
+    echo '<p class="mut">IPTM avvia un’istanza lighttpd separata (<code>iptm-https.service</code>) con il solo pannello PHP. Il servizio HTTP ' . h($hs['service'] ?? 'lighttpd') . ' resta attivo con la configurazione originale. Con un certificato autofirmato verifica l’impronta da console prima di accedere.</p>';
     echo '<p>lighttpd: <b>' . (!empty($hs['lighttpd_installed']) ? 'rilevato' : 'assente') . '</b> · mod_openssl: <b>' . (!empty($hs['mod_openssl_available']) ? 'disponibile' : 'assente') . '</b> · HTTPS IPTM: <b>' . (!empty($hs['iptm_https_enabled']) ? 'attivo' : 'disattivato') . '</b></p>';
     if (!$ro) {
         $bind = (string)($_SERVER['SERVER_ADDR'] ?? '127.0.0.1');
@@ -641,7 +641,9 @@ function iptm_page_update(): void {   // distribuzione nativa modulare
                 . '<label><input type="checkbox" name="confirm_https_apply" value="1" required> Confermo backup, test <code>lighttpd -tt</code> e abilitazione HTTPS</label>'
                 . ' <button class="g" type="submit">Applica HTTPS su lighttpd</button></form>';
         }
-        if (!empty($hs['backups']) && is_array($hs['backups'])) {
+        if (!empty($hs['backups']) && !empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') {
+            echo '<p>Per disattivare HTTPS usa il pannello HTTP sulla rete di gestione oppure la console SSH. In questo modo la procedura di ripristino resta raggiungibile.</p>';
+        } elseif (!empty($hs['backups']) && is_array($hs['backups'])) {
             echo '<details><summary>Rollback HTTPS lighttpd</summary>';
             foreach ($hs['backups'] as $bid) {
                 if (!is_string($bid)) continue;

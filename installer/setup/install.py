@@ -91,7 +91,18 @@ def syncdir(p):
 def mkdir(p,mode=0o755,uid=0,gid=0):
     if os.path.lexists(p): protected(p); return
     if not p.parent.exists(): mkdir(p.parent)
-    protected(p.parent); p.mkdir(mode=mode); CREATED.append(('dir',p)); os.chown(p,uid,gid); os.chmod(p,mode); syncdir(p.parent)
+    if mode not in (0o700,0o750,0o755) or uid and mode!=0o700:
+        raise ValueError('Permessi directory di setup non ammessi')
+    protected(p.parent)
+    p.mkdir(mode=0o700)
+    CREATED.append(('dir',p))
+    fd=os.open(p,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        os.fchown(fd,uid,gid)
+        os.fchmod(fd,mode)
+        os.fsync(fd)
+    finally:os.close(fd)
+    syncdir(p.parent)
 
 def put(p,raw,mode=0o644,uid=0,gid=0,web_parent=False):
     if not p.parent.exists(): mkdir(p.parent)
@@ -100,10 +111,13 @@ def put(p,raw,mode=0o644,uid=0,gid=0,web_parent=False):
         protected(p.parent.parent)
         s=p.parent.lstat()
         if not stat.S_ISDIR(s.st_mode) or s.st_uid!=uid or stat.S_IMODE(s.st_mode)!=0o700: raise ValueError('Directory web privata non verificata')
-    fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,mode)
+    if mode not in (0o440,0o600,0o644,0o755) or (web_parent or uid) and mode!=0o600:
+        raise ValueError('Permessi file di setup non ammessi')
+    fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
     CREATED.append(('file',p))
     with os.fdopen(fd,'wb') as f:
-        os.fchown(f.fileno(),uid,gid); os.fchmod(f.fileno(),mode); f.write(raw); f.flush(); os.fsync(f.fileno())
+        f.write(raw); f.flush()
+        os.fchown(f.fileno(),uid,gid); os.fchmod(f.fileno(),mode); os.fsync(f.fileno())
     syncdir(p.parent)
 
 def networks(bind,allows):

@@ -23,6 +23,10 @@ fi
 if [[ -e /etc/sudoers.d/iptm || -L /etc/sudoers.d/iptm ]]; then
   [[ ! -L /etc/sudoers.d/iptm ]] && cmp -s /etc/sudoers.d/iptm <(printf '# IPTM helper only; dedicated %s account required.\n%s ALL=(root) NOPASSWD: /usr/local/sbin/iptm-helper\n' "$web_user" "$web_user") || { echo 'Sudoers modificato: intervento amministrativo richiesto' >&2; exit 1; }
 fi
+if [[ -e /var/lib/iptm-https/active.json || -e /etc/systemd/system/iptm-https.service || -L /etc/systemd/system/iptm-https.service ]]; then
+  echo 'Disattivare prima il listener HTTPS dalla pagina Aggiornamenti via HTTP o da console.' >&2
+  exit 1
+fi
 if [[ $web_user == iptm-web ]]; then
   systemctl disable --now iptm-lighttpd.service
 else
