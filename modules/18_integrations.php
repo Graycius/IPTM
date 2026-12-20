@@ -1,7 +1,7 @@
 <?php
 // ===================== INTEGRAZIONI: API read-only, CrowdSec preset, liste extra =====================
 
-/** Token API (settings o file in DATA_DIR). Vuoto = API disabilitata. */
+/** Verificatore API (o token storico fino alla rotazione). Mai inviarlo alla UI. */
 function api_token_get(): string {
     $S=S_get();$t=$S['api_token']??'';
     if(!is_string($t))return '';
@@ -19,8 +19,10 @@ function api_token_get(): string {
     return is_string($raw)&&strlen($raw)<=4096?trim($raw):'';
 }
 function api_token_set(string $t): void {
-    if(strlen($t)>4096||preg_match('/[\x00-\x20\x7f]/',$t))throw new InvalidArgumentException('Token API non valido');
-    $S=S_get();$S['api_token']=$t;S_put($S);
+    if ($t !== '' && (!preg_match('/^[!-~]{24,4096}$/D', $t) || str_starts_with($t,'sha256:v1:'))) {
+        throw new InvalidArgumentException('Token API non valido');
+    }
+    $S=S_get();$S['api_token']=$t === '' ? '' : 'sha256:v1:'.hash('sha256',$t);S_put($S);
     // settings.json is authoritative; remove the redundant legacy copy.
     $f=DATA_DIR.'/api.token';if(is_file($f)||is_link($f))@unlink($f);
 }
@@ -28,11 +30,17 @@ function api_token_set(string $t): void {
 function api_auth_ok(): bool {
     $need = api_token_get();
     if ($need === '') return false;
-    $got = '';
     $h = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
-    if (preg_match('/^\s*Bearer[ \t]+(\S+)[ \t]*$/iD', $h, $m)) $got = $m[1];
-    if ($got === '') $got = (string)($_SERVER['HTTP_X_API_TOKEN'] ?? '');
-    return $got !== '' && hash_equals($need, $got);
+    $legacy = $_SERVER['HTTP_X_API_TOKEN'] ?? '';
+    if (!is_string($h) || !is_string($legacy)) return false;
+    if ($h !== '') {
+        if (!preg_match('/^[ \t]*Bearer[ \t]+([^ \t\r\n]+)[ \t]*$/iD', $h, $m)) return false;
+        $got = $m[1];
+        if ($legacy !== '' && !hash_equals($got, $legacy)) return false;
+    } else $got = $legacy;
+    if ($got === '' || strlen($got) > 4096) return false;
+    if (str_starts_with($need, 'sha256:v1:')) return hash_equals($need, 'sha256:v1:'.hash('sha256',$got));
+    return hash_equals($need, $got);
 }
 
 /** Dispaccia ?api=... (solo lettura). Esce con JSON o text/plain metrics. */

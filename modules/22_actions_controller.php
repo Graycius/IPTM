@@ -456,6 +456,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         go($back);
     }
     post_hooks($a);
+    if ($a === 'api_token_gen' && isset($iptmIssuedToken)) {
+        // Avoid persisting the token in flash/session storage or a redirect URL.
+        header('Cache-Control: no-store, private');
+        header('Referrer-Policy: no-referrer');
+        exit(shell_page('Nuovo token API', '<h1>Nuovo token API</h1><p>Copialo ora nel gestore dei segreti. Al prossimo accesso sarà visibile solo lo stato.</p>'
+            . '<p><code id="issued-api-token">' . h($iptmIssuedToken) . '</code></p><p><a href="?p=admin">Torna ad Amministrazione</a></p>'));
+    }
     go($back);
 }
 

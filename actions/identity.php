@@ -64,14 +64,20 @@ case 'notify_save': case 'notify_test': {
             else { $U[me()]['epoch']=bin2hex(random_bytes(16)); $U[me()]['hash'] = iptm_password_hash($n); users_put($U); flash('Password cambiata. Accedi nuovamente.'); } break;
         }
         case 'api_token_save': {
-            api_token_set(trim((string)($_POST['api_token'] ?? '')));
+            $back = 'p=admin';
+            $submitted = $_POST['api_token'] ?? null;
+            if (!is_string($submitted) || (!empty($_POST['api_revoke']) && $submitted !== '') ||
+                ($submitted === '' && ($_POST['api_revoke'] ?? null) !== '1') ||
+                ($submitted !== '' && (!preg_match('/^[!-~]{24,4096}$/D', $submitted) || str_starts_with($submitted,'sha256:v1:')))) {
+                flash('Per sostituire il token inserisci 24–4096 caratteri ASCII senza spazi. Per revocarlo lascia il campo vuoto e conferma la revoca.', 'err'); break;
+            }
+            api_token_set($submitted);
             flash('Token API salvato' . (api_token_get() === '' ? ' (API disabilitata)' : ''));
-            $back = 'p=admin'; break;
+            break;
         }
         case 'api_token_gen': {
-            $tok = bin2hex(random_bytes(24));
-            api_token_set($tok);
-            flash('Nuovo token generato. Copialo ora: ' . $tok);
+            $iptmIssuedToken = bin2hex(random_bytes(32));
+            api_token_set($iptmIssuedToken);
             $back = 'p=admin'; break;
         }
         

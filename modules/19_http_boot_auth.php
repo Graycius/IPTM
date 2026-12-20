@@ -1,14 +1,22 @@
 <?php
 // ===================== BOOT / AUTENTICAZIONE =====================
-session_set_cookie_params(['httponly' => true, 'samesite' => 'Strict', 'secure' => !empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off', 'path' => '/', 'lifetime' => 0]);
+$iptmSecureRequest = !empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off';
+session_set_cookie_params(['httponly' => true, 'samesite' => 'Strict', 'secure' => $iptmSecureRequest, 'domain'=>'', 'path' => '/', 'lifetime' => 0]);
 ini_set('session.use_strict_mode', '1');
 ini_set('session.use_only_cookies', '1');
 ini_set('session.cookie_httponly', '1');
-session_name('iptmgr'); session_start();
+session_name($iptmSecureRequest ? '__Host-iptmgr' : 'iptmgr'); session_start();
+// The session store is shared by HTTP and HTTPS. Never accept a session ID
+// copied to the other cookie name, including sessions created before migration.
+if ($_SESSION && ($_SESSION['secure_transport'] ?? null) !== $iptmSecureRequest) {
+    $_SESSION = [];
+    if (!session_regenerate_id(true)) { http_response_code(503); exit('Sessione non rinnovabile'); }
+}
 iptm_security_headers(true);
 if (!ip_ok()) { http_response_code(403); exit('Accesso negato da questo indirizzo (vedi ALLOWED_NETS).'); }
 if (!empty($_SESSION['u']) && (time() - (int)($_SESSION['t'] ?? 0) > IDLE_SECS || !is_int($_SESSION['issued'] ?? null) || $_SESSION['issued'] > time() || time() - $_SESSION['issued'] >= ABS_SESSION_SECS)) { $_SESSION = []; session_regenerate_id(true); }   // sessione scaduta per inattivita'
 if (!empty($_SESSION['u'])) $_SESSION['t'] = time();
+$_SESSION['secure_transport'] = $iptmSecureRequest;
 if (empty($_SESSION['csrf']) || !is_string($_SESSION['csrf']) || !preg_match('/^[a-f0-9]{64}$/D', $_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(32));
 
 
@@ -102,7 +110,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Remove just this successful reservation; do not erase other pending attempts.
             try { iptm_login_release_reservation($ff,$ip,$accountKey,$attemptTime); } catch (Throwable $e) { error_log('IPTM: pulizia tentativo valido non riuscita'); }
             $latest=users_get()[$nm]??null; if (!is_array($latest) || !hash_equals(iptm_identity_stamp($u),iptm_identity_stamp($latest))) { flash('Credenziali modificate: ripeti il login.', 'err'); go(); }
- if (!session_regenerate_id(true)) { http_response_code(503); exit('Sessione non rinnovabile'); } $_SESSION = []; $_SESSION['u'] = $nm; $_SESSION['role'] = in_array($u['role'] ?? '', ['admin', 'viewer'], true) ? $u['role'] : 'viewer'; $_SESSION['csrf'] = bin2hex(random_bytes(32)); $_SESSION['t'] = time(); $_SESSION['issued'] = time(); $_SESSION['identity_stamp'] = iptm_identity_stamp($u); audit('login'); notify('login', "Accesso di $nm da $ip"); go('p=status'); }
+            if (!session_regenerate_id(true)) { http_response_code(503); exit('Sessione non rinnovabile'); }
+            $_SESSION = ['secure_transport'=>$iptmSecureRequest, 'u'=>$nm,
+                'role'=>in_array($u['role'] ?? '', ['admin','viewer'], true) ? $u['role'] : 'viewer',
+                'csrf'=>bin2hex(random_bytes(32)), 't'=>time(), 'issued'=>time(), 'identity_stamp'=>iptm_identity_stamp($u)];
+            audit('login'); notify('login', "Accesso di $nm da $ip"); go('p=status');
+        }
         sleep(1); notify('loginfail', "Accesso fallito per «{$nm}» da $ip"); flash('Credenziali o codice 2FA non validi.', 'err'); go();
     }
     if ($a === 'logout') { session_destroy(); header('Location: ?p=status', true, 303); exit; }
