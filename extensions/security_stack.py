@@ -775,6 +775,8 @@ def main(argv):
     from command_transport import domain_lock
     with domain_lock(LOCK):
         if argv[:1]==['suricata-install']:return su_install(argv[1:])
+        if argv and argv[0] in ('suricata-refresh','suricata-stage','suricata-apply') and os.path.lexists(SU_INSTALL/'pending.json'):
+            raise StackError('Installazione Suricata in sospeso: verificare il journal')
         if argv==['status']:return inventory()
         if argv==['suricata-sources']:return suricata_sources()
         if argv==['suricata-refresh']:return suricata_transaction()

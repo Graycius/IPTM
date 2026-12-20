@@ -466,6 +466,64 @@ class SignedFeed:
 # END SIGNED FEED
 
 
+FEED_UNITS = {
+    'iptm-update-feed.service': b'''[Unit]
+Description=IPTM signed update availability check
+ConditionPathExists=/etc/iptm-update-feed.json
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/iptm-helper update-feed check
+TimeoutStartSec=45
+UMask=0077
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/iptm-update-feed /run
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+''',
+    'iptm-update-feed.timer': b'''[Unit]
+Description=IPTM hourly signed feed check
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=1h
+RandomizedDelaySec=120
+Unit=iptm-update-feed.service
+[Install]
+WantedBy=timers.target
+'''}
+
+
+def feed_timer(enabled, unit_dir=pathlib.Path('/etc/systemd/system')):
+    """Only enable our exact, unmodified timer; no implicit install action."""
+    check_dir(unit_dir)
+    missing = []
+    for name, template in FEED_UNITS.items():
+        path = unit_dir/name
+        props = subprocess.run(['systemctl','show',name,'--all','-p','FragmentPath','-p','DropInPaths',
+                                '-p','LoadState'],capture_output=True,timeout=10,check=True,text=True)
+        actual = dict(line.split('=',1) for line in props.stdout.splitlines() if '=' in line)
+        if actual.get('DropInPaths')!='' or actual.get('FragmentPath') not in ('',str(path)):
+            raise UpdateError('Unità feed personalizzata: verificare '+name)
+        if os.path.lexists(path):
+            if read_regular(path,owner=0,limit=16384)!=template or actual.get('LoadState') not in ('loaded','not-found'):
+                raise UpdateError('Conservo l’unità feed esistente: '+name)
+        elif actual.get('LoadState')=='not-found':
+            missing.append(path)
+        else:
+            raise UpdateError('Unità feed in conflitto: '+name)
+    if not enabled and len(missing)==len(FEED_UNITS):
+        return
+    if not enabled and missing:
+        raise UpdateError('Coppia servizio/timer incompleta: verificare da console')
+    for path in missing:
+        shared_transport().durable_replace(path,FEED_UNITS[path.name],mode=0o644,create_only=True)
+    for cmd in (['systemctl','daemon-reload'],
+                ['systemctl','enable' if enabled else 'disable','--now','iptm-update-feed.timer']):
+        subprocess.run(cmd,capture_output=True,timeout=20,check=True)
+
+
 def feed_command(args):
     """Keep package bytes in the privileged worker from verification to staging."""
     manifest = pathlib.Path(__file__).resolve().parents[1] / 'native-manifest.json'
@@ -480,9 +538,16 @@ def feed_command(args):
             if len(raw) > 8192:
                 raise UpdateError('Configurazione troppo grande')
             cfg = client.config(strict_loads(raw))
+            if cfg['enabled']:
+                feed_protected(client.key,4096)
             client.prepare()
+            if cfg['enabled']:
+                feed_timer(True)
             client.write(client.config_path, cfg)
-            return client.publish(client.status())
+            info = client.publish(client.status())
+            if not cfg['enabled']:
+                feed_timer(False)
+            return dict(info,ok=True)
         if args in (['check'], ['check-force']):
             return client.refresh(force=args == ['check-force'])
         if len(args) == 5 and args[0] == 'install' and args[4] in ('-', 'allow-unsigned'):
@@ -719,6 +784,14 @@ def tls_test(main, service, *, reload=False):
             raise UpdateError('Verifica lighttpd fallita: '+ ' '.join(cmd[:2])+'; controlla journalctl -u '+service)
 
 
+def tls_config_snapshot(main):
+    # -p includes the PID of the config test itself. Fix its working directory
+    # and remove only this volatile integer, retaining all expanded directives.
+    output = subprocess.run(['lighttpd','-p','-f',str(main)],capture_output=True,timeout=15,
+                            check=True,cwd='/').stdout
+    return re.sub(rb'(?m)^([ \t]*var\.PID[ \t]*=[ \t]*)[0-9]+([ \t]*)$',rb'\g<1>0\2',output)
+
+
 def tls_preview(options, stamp=None, token=None):
     p = tls_parameters(options)
     main, service = lighttpd_layout()
@@ -729,13 +802,16 @@ def tls_preview(options, stamp=None, token=None):
     if any(os.path.lexists(f) for f in (avail,link,TLS_STATE/'active.json')):
         raise UpdateError('Configurazione HTTPS esistente: nessuna sovrascrittura. Verificare lo stato o ripristinare il backup.')
     loader = read_regular(pathlib.Path(p['web']),owner=0,limit=900000)
-    if b'APP_VERSION' not in loader or b'IPTM_RELEASE_DIR' not in loader:
+    version = re.search(rb"APP_VERSION\s*=\s*'([0-9.]+)'",loader)
+    if not version or not VERSION_RX.fullmatch(version[1].decode()) or b'IPTM_RELEASE_DIR' not in loader:
         raise UpdateError('Entrypoint IPTM non riconosciuto')
+    asset = RELEASE_BASE/version[1].decode()/'assets/app.css'
+    css_digest = hashlib.sha256(read_regular(asset,owner=0,limit=1048576)).hexdigest()
     status = tls_status()
     if not status['lighttpd_active'] or not status['mod_openssl_available']:
         raise UpdateError('Servono lighttpd attivo e il pacchetto lighttpd-mod-openssl')
     tls_test(main,service)
-    parsed = subprocess.run(['lighttpd','-p','-f',str(main)],capture_output=True,timeout=15,check=True).stdout
+    parsed = tls_config_snapshot(main)
     if b'mod_access' not in parsed or b'.php' not in parsed or not (b'mod_fastcgi' in parsed or b'mod_cgi' in parsed):
         raise UpdateError('Verificare mod_access e il gestore PHP di lighttpd')
     with socket.socket() as test:
@@ -753,7 +829,7 @@ def tls_preview(options, stamp=None, token=None):
         read_regular(key,owner=0,private=True,limit=32768)
     plan = {'created_at':int(time.time()) if stamp is None else stamp, 'backup_id':token,
             'params':p,'service':service,'config':str(main),'dropin':str(avail),
-            'main_sha256':hashlib.sha256(parsed).hexdigest(),'cert_sha256':cert_digest,
+            'main_sha256':hashlib.sha256(parsed).hexdigest(),'cert_sha256':cert_digest,'asset_sha256':css_digest,
             'snippet':tls_snippet(p,cert,key,b'mod_openssl' not in parsed)}
     plan['sha256'] = hashlib.sha256(feed_canonical(plan)).hexdigest()
     return plan
@@ -788,7 +864,14 @@ def tls_probe(plan):
         try:
             with socket.create_connection((p['bind'],p['port']),timeout=2) as raw:
                 with ctx.wrap_socket(raw,server_hostname=p['hostname']) as tls:
-                    return hashlib.sha256(tls.getpeercert(binary_form=True)).hexdigest()
+                    fingerprint=hashlib.sha256(tls.getpeercert(binary_form=True)).hexdigest()
+                    tls.sendall(('GET /iptables-manager.php?iptm_asset=app.css HTTP/1.1\r\nHost: '+
+                                 p['hostname']+'\r\nConnection: close\r\nAccept-Encoding: identity\r\n\r\n').encode('ascii'))
+                    with http.client.HTTPResponse(tls) as response:
+                        response.begin()
+                        if response.status!=200 or hashlib.sha256(response.read(1048577)).hexdigest()!=plan['asset_sha256']:
+                            raise UpdateError('Verifica del gestore PHP su HTTPS fallita')
+                    return fingerprint
         except (ConnectionError,TimeoutError):
             if attempt==7:raise
             time.sleep(0.25)

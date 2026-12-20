@@ -348,11 +348,14 @@ case 'policy_export': {
             if ($zip === null || strlen($zip) < 100) {
                 flash('Impossibile leggere lo ZIP completo. Seleziona di nuovo il file.', 'err'); break;
             }
-            [$c, $o, $e] = priv('self-update', $zip, [
+            $updateArgs = [
                 realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) ?: '',
-                !empty($_POST['force']) ? 'force' : '-', '--stdin', (string)strlen($zip),
-                (($_POST['confirm_unsigned'] ?? null) === '1') ? 'allow-unsigned' : '-'
-            ]);
+                !empty($_POST['force']) ? 'force' : '-', '--stdin', (string)strlen($zip)
+            ];
+            // The original wire format means "require signature". Only a deliberate
+            // operator acknowledgement adds the sixth helper argument.
+            if (($_POST['confirm_unsigned'] ?? null) === '1') $updateArgs[] = 'allow-unsigned';
+            [$c, $o, $e] = priv('self-update', $zip, $updateArgs);
             unset($zip);
             if ($c !== 0) { flash(herr($o . $e), 'err'); break; }
             if (function_exists('opcache_reset')) @opcache_reset();

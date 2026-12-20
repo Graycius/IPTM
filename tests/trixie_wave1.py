@@ -48,7 +48,10 @@ def lab():
     Path('/run/iptm-lighttpd').mkdir()
     install.WEB.mkdir(parents=True)
     web = install.WEB/'iptables-manager.php'
-    web.write_text("<?php /* APP_VERSION IPTM_RELEASE_DIR */ echo 'panel';")
+    web.write_text("<?php /* APP_VERSION = '7.1.5'; IPTM_RELEASE_DIR */ echo isset($_GET['iptm_asset']) ? 'style' : 'panel';")
+    css=nu.RELEASE_BASE/'7.1.5/assets/app.css'
+    css.parent.mkdir(parents=True)
+    css.write_bytes(b'style')
     (install.WEB/'other.php').write_text("<?php echo 'other';")
     install.lighttpd_files('127.0.0.1',18080)
     default = Path('/etc/lighttpd/lighttpd.conf').read_bytes()

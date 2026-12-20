@@ -23,6 +23,7 @@ import native_update as nu
 import security_stack as su
 import build_setup_7035 as builder
 import update_feed as feed
+import observation_units
 
 PROTECTED = os.name == 'nt' or os.geteuid() == 0
 
@@ -64,7 +65,10 @@ class FeedTests(Fixture):
             with self.subTest(value=value),self.assertRaises(ValueError):feed.feed_url(value)
         with self.assertRaises(feed.FeedError):self.client.config(dict(self.cfg,allow_unsigned_feed=True))
         with self.assertRaises(feed.FeedError):feed.feed_json(b'{"a":0,"a":1}')
-        self.assertEqual(self.client.status()['state'],'unconfigured')
+        if PROTECTED:
+            self.assertEqual(self.client.status()['state'],'unconfigured')
+        else:
+            with self.assertRaises(feed.FeedError):self.client.status()
         with patch.object(feed.socket,'getaddrinfo',return_value=[(0,0,0,'',('10.0.0.1',443))]):
             with self.assertRaises(feed.FeedError):feed.feed_fetch(self.cfg['feed_url'],100,1)
 
@@ -151,6 +155,12 @@ class NativeTests(Fixture):
         self.assertIn('url.access-deny',config)
         self.assertNotIn('url.redirect',config)
         self.assertNotIn('server.port',config)
+        with patch.object(Path,'is_file',return_value=True):
+            units=observation_units.notification_units('/opt/iptm','/var/lib/iptm')
+            self.assertIn(b'User=iptm-web\nGroup=iptm-web',units['iptm-notification.service'])
+            units=observation_units.observation_units('/opt/iptm','/var/lib/iptm')
+            self.assertIn(b'User=iptm-web\nGroup=iptm-web',units['iptm-aggregate.service'][1])
+            self.assertIn(b'User=root',units['iptm-rule-counter.service'][1])
 
     def test_suricata_pinned_artifact_and_plan(self):
         actual = (ROOT/'suricata-atom/dist'/su.ATOM_DEB).read_bytes()

@@ -13,9 +13,10 @@ OBSERVATION_UNIT_NAMES = frozenset((
 def web_units(units):
     if not pathlib.Path('/etc/iptm-lighttpd/lighttpd.conf').is_file():
         return units
-    return {name:(description, data.replace(b'User=www-data\nGroup=www-data\n',
-                                            b'User=iptm-web\nGroup=iptm-web\n'))
-            for name,(description,data) in units.items()}
+    def as_panel(raw):
+        return raw.replace(b'User=www-data\nGroup=www-data\n', b'User=iptm-web\nGroup=iptm-web\n')
+    return {name:as_panel(item) if isinstance(item,bytes) else (item[0],as_panel(item[1]))
+            for name,item in units.items()}
 
 
 def observation_units(release, data):

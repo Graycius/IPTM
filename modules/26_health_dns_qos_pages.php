@@ -548,7 +548,7 @@ function iptm_page_update(): void {   // distribuzione nativa modulare
         echo '<details><summary>Configura feed ufficiale HTTPS e chiave pubblica</summary>'
             . '<form method="post" action="?p=update" class="iptm-classic-form">' . fh('p=update')
             . '<input type="hidden" name="action" value="update_feed_config_save">'
-            . '<label><input type="checkbox" name="feed_enabled" value="1"' . (!empty($feed['configured']) ? ' checked' : '') . '> Abilita feed ufficiale HTTPS</label>'
+            . '<label><input type="checkbox" name="feed_enabled" value="1"' . (!empty($feed['configured']) ? ' checked' : '') . '> Abilita il controllo orario del feed HTTPS. L’installazione richiede sempre conferma.</label>'
             . '<label class="fl"><span>URL feed HTTPS</span><input name="feed_url" type="url" maxlength="1024" value="' . h((string)($feed['feed_url'] ?? 'https://updates.example.invalid/iptm/feed.json')) . '"></label>'
             . '<label class="fl"><span>Canale</span><select name="feed_channel"><option value="stable">stable</option><option value="beta"' . (($feed['channel'] ?? '') === 'beta' ? ' selected' : '') . '>beta</option></select></label>'
             . '<p class="mut">La chiave pubblica Ed25519 deve trovarsi in <code>/etc/iptm-update-ed25519.pub</code> (proprietario root, non scrivibile da altri). Nessuna chiave privata viene salvata.</p>'

@@ -3124,7 +3124,7 @@ case "${1:-}" in
   su-iface|su-homenet|su-local-set|su-disable-sid|su-unit|su-svc)
     if [[ "${1:-}" != su-svc || "${2:-}" != status && "${2:-}" != stop ]]; then
       iptm_direct_admission || { echo 'IPTM: coordinatore occupato' >&2; exit 69; }
-      if [ -e /var/lib/iptm-security-stack/suricata-pending.json ] || [ -L /var/lib/iptm-security-stack/suricata-pending.json ]; then
+      if [[ -e /var/lib/iptm-security-stack/suricata-pending.json || -L /var/lib/iptm-security-stack/suricata-pending.json || -e /var/lib/iptm-security-stack/install/pending.json || -L /var/lib/iptm-security-stack/install/pending.json ]]; then
         echo 'Suricata: recupero pendente; modifica o avvio rifiutato' >&2; exit 69
       fi
     fi ;;

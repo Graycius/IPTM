@@ -268,7 +268,8 @@ def install(a,nu,data,raw):
     w=pwd.getpwnam(username); mkdir(INSTALL,0o700)
     # The installed release manifest covers the immutable web tree, as expected
     # by native_update.py and the helper's modules-deploy operation.
-    mkdir(RELEASE); mkdir(WEB); mkdir(STATE,0o700); mkdir(DDIR); mkdir(VAR,0o700); mkdir(QSTATE,0o700)
+    mkdir(RELEASE); mkdir(WEB,0o750 if light else 0o755,gid=w.pw_gid if light else 0)
+    mkdir(STATE,0o700); mkdir(DDIR); mkdir(VAR,0o700); mkdir(QSTATE,0o700)
     mkdir(DATA,0o700,w.pw_uid,w.pw_gid)
     for n in ('sessions','update','backups'):
         p=DATA/n; p.mkdir(mode=0o700); CREATED.append(('dir',p));os.chown(p,w.pw_uid,w.pw_gid)
