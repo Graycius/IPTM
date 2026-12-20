@@ -3,7 +3,6 @@
 import ast, hashlib, io, json, re, textwrap, zipfile
 from pathlib import Path
 BASE_SHA='45a039778c3459c20ad53bacdbbc36054ae65b254f44fa4c185c693b444bda2c'
-BASE_URL='https://raw.githubusercontent.com/Graycius/IPTM/834668bbe256b6ab0e7954ab503f3589a9669101/mailguard/3.1.7/MailGuard_Rspamd_3.1.7_UPDATE_SSH.zip'
 BASE_CODE='f314eabea0b8820986cb53d1992d4e520c331f35d4efccbfaa9ebf4432009fcf'
 BASE_RUNTIME='fdf06941557fe096f9d35d78ece2afaf6efc71046fc1f4c288c02fd390099142'
 VERSION='3.1.8'
@@ -169,7 +168,6 @@ import argparse, ast, contextlib, contextvars, datetime, hashlib, html, http.cli
 from pathlib import Path
 
 VERSION = '4.0.1'
-PACKAGE_URL = BASE_URL
 PACKAGE_SHA = None
 EXPECTED = None
 BASE_CODE_SHA='2903fb32c2db3a5303dd9ec346a36d4a4944aedb9acfe169b1326ba986b1d503'
@@ -463,9 +461,9 @@ def apply(payload):
             except FileNotFoundError:pass
     try:
         for path in (UPDATE/'maintenance',STATE/'maintenance-v317'):
-            fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o644)
+            fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
             try:
-                os.fchmod(fd,0o644)
+                os.fchmod(fd,0o600)
                 st=os.fstat(fd);markers.append((path,(st.st_dev,st.st_ino)))
             finally:os.close(fd)
         if watchdog_on:
@@ -1239,7 +1237,7 @@ def main():
     group.add_argument('--verify-only',action='store_true')
     group.add_argument('--build-only',action='store_true')
     group.add_argument('--apply',action='store_true')
-    parser.add_argument('--base-package',type=Path)
+    parser.add_argument('--base-package',type=Path,required=True,help='Base 3.1.7 locale per ricostruire il solo runtime storico')
     parser.add_argument('--package',type=Path,help='Optional prebuilt 4.0.1 ZIP; must equal reproducible build')
     parser.add_argument('--out',type=Path)
     args=parser.parse_args()
@@ -1247,9 +1245,6 @@ def main():
     with tempfile.TemporaryDirectory(prefix='mailguard-318-') as td:
         work=Path(td)
         base=args.base_package
-        if base is None:
-            base=work/'base317.zip'
-            cmd('curl','--proto','=https','--tlsv1.2','-fLsS','--retry','3','--max-time','90',BASE_URL,'-o',str(base),timeout=300)
         require(base.stat().st_size<2*1024*1024,'Dimensione base non valida')
         update,source,EXPECTED=build_401(base.read_bytes(),LOGIC_318)
         PACKAGE_SHA=sha(update)

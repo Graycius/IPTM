@@ -1,7 +1,7 @@
 name: Integrity
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'security/wave1-*', 'feature/wave*']
   push:
     branches: [main]
     # Release independently runs this full workflow for request-only pushes.

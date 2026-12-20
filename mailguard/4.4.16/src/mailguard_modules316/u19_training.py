@@ -578,7 +578,7 @@ def bind(_mg_context316):
    file.setAttribute('aria-invalid',String(!!error));
    note.toggleAttribute('data-error',!!error);
    note.textContent=error||(f?'Da '+file.dataset.installed+' a '+found[1]+' · '+Math.ceil(f.size/1024)+' KiB. '+initial:initial);
-   file.form.querySelector('[name=confirm]').checked=false;
+   for(const box of file.form.querySelectorAll('input[type=checkbox]'))box.checked=false;
   });
  }
  for(const table of document.querySelectorAll('main table')){

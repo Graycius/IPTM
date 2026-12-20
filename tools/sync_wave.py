@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = {
-    'SIGNED FEED': ('extensions/update_feed.py', ('extensions/native_update.py',)),
+    'SIGNED FEED': ('extensions/update_feed.py', ('extensions/native_update.py','mailguard/4.4.16/full_update.py')),
 }
 
 
