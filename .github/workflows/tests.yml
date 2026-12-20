@@ -160,6 +160,7 @@ jobs:
       - name: Authenticated IPv4 and IPv6 HTTP contracts
         run: |
           set -euo pipefail
+          sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_iptm_access_http.py
           sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_routing_http.py
           sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_ipv6_http.py
           sudo -n "$RUNNER_TEMP/iptm-venv/bin/python" -B tests/test_genietto_manual_http.py

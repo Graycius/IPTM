@@ -1979,37 +1979,47 @@ function pg_admin() {
             '<p class=ops data-iptm-layout="ui-491198ddb7"><button>💾 Salva</button><button class=s name=action value=notify_test>Prova senza salvare</button></p></form></div>';
         echo '<div class=card><h3>Backend iptables</h3><p>Attivo: <b>' . h($bk ?: 'n/d') . '</b> <span class=mut>(iptables-legacy è il backend prioritario)</span></p><p class=mut>Per evitare interruzioni della GUI, un cambio backend richiede una console con accesso indipendente e un piano di rollback; non è disponibile dal browser.</p></div>';
         echo '<div class=card><h3>API read-only</h3><p class=mut>Endpoint JSON per Home Assistant, script e Prometheus. Solo lettura; richiede token.</p>';
-        $tok = function_exists('api_token_get') ? api_token_get() : '';
-        echo '<form method=post class=acc>' . fh('p=admin') . '<input type=hidden name=action value=api_token_save>'
-            . dd('Token', '<input name=api_token value="' . h($tok) . '" placeholder="vuoto = API disabilitata" autocomplete=off data-iptm-layout="mw420"> '
-            . '<button class=s name=action value=api_token_gen type=submit>Genera nuovo</button>')
+        $apiEnabled = function_exists('api_token_get') && api_token_get() !== '';
+        echo '<p>Stato: <strong>' . ($apiEnabled ? 'attiva' : 'disattivata') . '</strong>. La rotazione invalida subito il token precedente.</p>'
+            . '<form method=post data-iptm-confirm="Generare un nuovo token e revocare quello precedente?">' . fh('p=admin')
+            . '<button class=s name=action value=api_token_gen type=submit>Genera nuovo token</button></form>'
+            . '<details><summary>Imposta un token o revoca l’accesso</summary><form method=post class=acc>' . fh('p=admin') . '<input type=hidden name=action value=api_token_save>'
+            . dd('Nuovo token', '<input type=password name=api_token minlength=24 maxlength=4096 placeholder="Almeno 24 caratteri casuali" autocomplete=new-password data-iptm-layout="mw420">')
+            . '<label><input type=checkbox name=api_revoke value=1> Revoca il token e disabilita l’API (lascia il campo vuoto).</label>'
             . '<p class=mut>Esempi: <code>?api=status</code>  · <code>?api=decisions</code> · <code>?api=metrics</code><br>Header: <code>Authorization: Bearer …</code></p>'
-            . '<p class=ops><button>💾 Salva token</button></p></form></div>';
+            . '<p class=ops><button>Salva token</button></p></form></details></div>';
 
-        $base = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'ROUTER') . ($_SERVER['SCRIPT_NAME'] ?? '/iptables-manager.php');
-        $tokHint = $tok !== '' ? '(token già impostato)' : 'TOKEN';
+        $path = (string)($_SERVER['SCRIPT_NAME'] ?? '');
+        if (!preg_match('~^/(?:[A-Za-z0-9_-]+/)*iptables-manager\.php$~D', $path)) $path = '/iptables-manager.php';
+        $base = 'https://ROUTER' . $path;
         echo '<details class=card data-iptm-layout="mt8"><summary><b>Snippet Home Assistant</b> (REST sensor)</summary>';
-        echo '<p class=mut>Incolla in <code>configuration.yaml</code> (sostituisci host e token). Solo lettura.</p><pre data-iptm-layout="ui-5c26764056">';
+        echo '<p class=mut>Sostituisci ROUTER con il nome del server e la porta HTTPS. In Home Assistant configura il segreto <code>iptm_bearer</code> con il valore <code>Bearer &lt;token&gt;</code>. Il token viaggia solo nell’header Authorization. Per Prometheus usa un file privato con il solo token.</p><pre data-iptm-layout="ui-5c26764056">';
         echo h("rest:\n"
-            . "  - resource: {$base}?api=status&token=YOUR_TOKEN\n"
+            . "  - resource: {$base}?api=status\n"
             . "    headers:\n"
-            . "      Authorization: Bearer YOUR_TOKEN\n"
+            . "      Authorization: !secret iptm_bearer\n"
             . "    scan_interval: 60\n"
             . "    sensor:\n"
             . "      - name: IPTM version\n"
             . "        value_template: \"{{ value_json.app }}\"\n"
             . "      - name: IPTM WAN\n"
             . "        value_template: \"{{ value_json.wan_if }}\"\n"
-            . "  - resource: {$base}?api=decisions&token=YOUR_TOKEN\n"
+            . "  - resource: {$base}?api=decisions\n"
+            . "    headers:\n"
+            . "      Authorization: !secret iptm_bearer\n"
             . "    scan_interval: 120\n"
             . "    sensor:\n"
             . "      - name: IPTM CrowdSec decisions\n"
             . "        value_template: \"{{ value_json.count }}\"\n\n"
             . "# Prometheus scrape (opzionale):\n"
             . "#   - job_name: iptm\n"
-            . "#     metrics_path: " . parse_url($base, PHP_URL_PATH) . "\n"
-            . "#     params: { api: [metrics], token: [YOUR_TOKEN] }\n"
-            . "#     static_configs: [{ targets: [\"HOST:80\"] }]");
+            . "#     scheme: https\n"
+            . "#     metrics_path: {$path}\n"
+            . "#     params: { api: [metrics] }\n"
+            . "#     authorization:\n"
+            . "#       type: Bearer\n"
+            . "#       credentials_file: /etc/prometheus/iptm.token\n"
+            . "#     static_configs: [{ targets: [\"ROUTER:443\"] }]");
         echo '</pre><p class=mut>wg-easy: apri <b>udp/51820</b> (tunnel) e, solo LAN, <b>tcp/51821</b> (UI) da Porte software o regole manuali. node_exporter tipicamente <b>tcp/9100</b> LAN.</p></details>';
         
         echo '<div class=card><h3>Servizi riavviati dopo l\'applicazione</h3><p class=mut>Configurazione di root in <code>/etc/iptables-manager.conf</code> (<code>POST_SERVICES</code>, <code>POST_SCRIPT</code>).</p><pre>' . h(trim($conf) ?: '(file vuoto o non presente)') . '</pre></div>
