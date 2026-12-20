@@ -105,7 +105,7 @@
     "modules/21_application_state.php": "1e4f6d8dac50c54595a257c8d08c1c146eb9dc76e292c3eb7bba113d506a7683",
     "modules/22_actions_controller.php": "8a967830ea61ef635cc6ebc43ba229f4dc630680a86675fe89ee6a4e2d4afa35",
     "modules/23_firewall_pages.php": "509c411066e3925a746654f0f7e5aad5c630cdf3f6e324badcc187a2aeb1ae48",
-    "modules/24_network_pages.php": "1c9f0200e8b6c6605c9b889cab3ac2c451c2a1cfcbbd303664f675d65b26ea7c",
+    "modules/24_network_pages.php": "f4ec07c54bb7c924b1991ab8fe182a15c10e52742fcec24aa18aeaf99b4cbadf",
     "modules/25_antivirus_pages.php": "0d9707e772088ec45c232f5aa3e04e566184907ca35338a232233111ce85071f",
     "modules/26_health_dns_qos_pages.php": "0a329c327034615fca2700e16cde7aa20085e4ad3455aff438abbd7ab0d77202",
     "modules/27_more_system_pages.php": "040a5d4461423b57698bec2c49292b25de3bf9270f65217c70ce94ce14e33d3a",
