@@ -114,6 +114,24 @@ jobs:
           # maintenance markers with mode 0600. No inherited exception here.
           assert hashlib.sha256(candidate.read_bytes()).hexdigest()=='13e197a0871a574eb1b3e2ef0febb0f786444d4feeb4a46b3c0ac7bc9a67e52d'
           assert len({key(r) for r in reviewed})==40
+          # The consolidated mailguard/sources tree keeps byte-identical copies
+          # of previously reviewed files under new names. Accept a relocated
+          # finding only when INDEX.json binds the copy to a reviewed origin by
+          # SHA-256 and the same rule/line exists at that origin.
+          index=json.loads(pathlib.Path('mailguard/sources/INDEX.json').read_text())
+          origins=[(v,e['source'],e['dest'],e['sha256']) for v,items in index['versions'].items() for e in items]
+          reviewed_keys={key(r) for r in reviewed}
+          relocated=[]
+          for r in current:
+              if not r['path'].startswith('mailguard/sources/'):
+                  continue
+              rel=r['path'].removeprefix('mailguard/sources/')
+              digest=hashlib.sha256(pathlib.Path(r['path']).read_bytes()).hexdigest()
+              matches=[(v,s) for v,s,d,h in origins if d==rel and h==digest]
+              assert matches,('unmapped consolidated source',r)
+              assert any((r['rule'],f'mailguard/{v}/{s}',r['line']) in reviewed_keys for v,s in matches),('unreviewed origin',r,matches)
+              relocated.append(r)
+          reviewed=reviewed+relocated
           before=collections.Counter(map(key,reviewed))
           after=collections.Counter(map(key,current))
           def rows(c):return [dict(rule=k[0],path=k[1],line=k[2],count=n) for k,n in sorted(c.items(),key=lambda x:repr(x[0]))]
