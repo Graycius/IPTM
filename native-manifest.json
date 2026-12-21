@@ -48,7 +48,7 @@
     "extensions/llama_server.bin": "9e82ad45828321baa850cc571de05b6c5e5f43d692d1632f399d5347de39ba87",
     "extensions/maintenance_diagnostics.py": "bdcd56f9442e8f476834c56ada5b33f74a3d2f980fa1b2e24505e5d6f2920d14",
     "extensions/multinic_manager.py": "385ded66812f5c2aa87318b7ca67f2994c0d7acf2122bb68bdfb43662e1eb4ed",
-    "extensions/native_update.py": "f17a8ed945e91dcfb00df987b60f2490ef6915d025c28dc0f0eecda6439ed164",
+    "extensions/native_update.py": "7dde94a265e37d4ddf527581c67e7cf6d2fe49897ef05f1b537adb7368d2fcd2",
     "extensions/network_alias_trial.py": "c27ce7fcab9a41cc71610675deca09cf6a556d0d56883971ae90c0f493badd93",
     "extensions/network_audit.py": "8663817f357be345fe4fa99753a77eca9a55c6b1199286d034abd68324faf342",
     "extensions/network_guard.py": "e0d049399e543e3dec18881c102b84a8887fd6af5101568c18e3cd8ecebba1d5",

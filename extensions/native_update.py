@@ -11,6 +11,10 @@ import hashlib,json,os,pathlib,re,shutil,stat,subprocess,sys,tempfile,zipfile,to
 import http.client,ipaddress,socket,ssl
 from command_transport import strict_json_loads as strict_loads, read_regular
 
+
+def canonical_json(value):
+    return json.dumps(value,sort_keys=True,separators=(',',':')).encode('ascii')
+
 VERSION_RX=re.compile(r'(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){1,3}\Z')
 PATH_RX=re.compile(r'(?:modules/[0-9]{2}_[a-z0-9_]+\.php|actions/[a-z_]+\.php|assets/[a-z]+\.(?:css|js)|extensions/[a-z0-9_]+\.py|runtime/iptm-[a-z-]+(?:\.py)?|loader/iptables-manager\.php|CHANGELOG\.md|extensions/llama_server\.bin|extensions/llama_notices\.txt)\Z')
 ROOT=pathlib.Path('/usr/local/lib/iptables-manager')
@@ -456,7 +460,7 @@ def tls_preview(options, stamp=None, token=None):
             'params':p,'service':service,'config':str(main),'dropin':str(folder/TLS_DROPIN),
             'main_sha256':hashlib.sha256(parsed).hexdigest(),'cert_sha256':cert_digest,'asset_sha256':css_digest,
             'php':handler[1],'snippet':tls_snippet(p,cert,key,handler)}
-    plan['sha256'] = hashlib.sha256(feed_canonical(plan)).hexdigest()
+    plan['sha256'] = hashlib.sha256(json.dumps(plan,sort_keys=True,separators=(',',':')).encode('ascii')).hexdigest()
     return plan
 
 
@@ -529,7 +533,7 @@ def tls_apply(digest):
     folder = TLS_STATE/'backups'/token
     check_dir(folder.parent,create=True)
     folder.mkdir(mode=0o700)
-    put_file(folder/'before.json',feed_canonical({'unit':None,'plan':plan}),0o600)
+    put_file(folder/'before.json',canonical_json({'unit':None,'plan':plan}),0o600)
     if p['mode']=='self-signed':
         tls_keypair(folder,p)
     if plan['php']==str(TLS_STATE/'php-cgi') and not os.path.lexists(TLS_STATE/'php-cgi'):
@@ -538,7 +542,7 @@ def tls_apply(digest):
     transport.durable_replace(config,plan['snippet'].encode(),mode=0o600,create_only=True)
     tls_test(config,TLS_UNIT.name)
     transport.durable_unlink(TLS_STATE/'plan.json')
-    transport.durable_replace(TLS_STATE/'active.json',feed_canonical(plan),create_only=True)
+    transport.durable_replace(TLS_STATE/'active.json',canonical_json(plan),create_only=True)
     try:
         transport.durable_replace(TLS_UNIT,tls_unit(config),mode=0o644,create_only=True)
         tls_systemctl('daemon-reload')
