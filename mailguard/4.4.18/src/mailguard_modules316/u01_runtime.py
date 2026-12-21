@@ -17,7 +17,7 @@ def bind(_mg_context316):
     _mg_context316.parse_update = parse_update
     _mg_context316.MAX_ZIP = MAX_ZIP
     _mg_context316.update_version = update_version
-    _mg_context316.VERSION = '4.4.15'
+    _mg_context316.VERSION = '4.4.18'
     import csv, shutil, errno, functools
     _mg_context316.csv = csv
     _mg_context316.shutil = shutil

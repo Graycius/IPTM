@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Fresh MailGuard 4.4.17 install; never migrate or modify an existing instance."""
+"""Fresh MailGuard 4.4.18 install; never migrate or modify an existing instance."""
 import argparse, contextlib, fcntl, grp, hashlib, http.client, ipaddress, json, os, pathlib, pwd, re, secrets, shutil, socket, stat, subprocess, sys, tempfile, time, zipfile
 P=pathlib.Path
 HERE=P(__file__).resolve().parent
-VERSION='4.4.17'
-PACKAGE='MailGuard_Rspamd_4.4.17_UPDATE_SSH.zip'
-RUNTIME_SHA='2c20b0b2398862eb9302a419d7fa9f7cc8229741adc0bf534a04fc7a53fc962e'
+VERSION='4.4.18'
+PACKAGE='MailGuard_Rspamd_4.4.18_UPDATE_SSH.zip'
+RUNTIME_SHA='9ee5706bbf4bad3c11739655db61dbc3a93eed60846c3a0fef882ea0e9fb7bf8'
 APP=P('/opt/iptm-mailguard')
 CFG=P('/etc/iptm-mailguard')
 STATE=P('/var/lib/iptm-mailguard')
@@ -36,7 +36,7 @@ def verify(root):
     need(set(manifest)==FILES-{'SETUP_SHA256.json'},'Manifest setup incompleto')
     data={n:ordinary(root/n) for n in manifest}
     need(all(sha(b)==manifest[n] for n,b in data.items()),'Impronta setup non valida')
-    need(sha(data[PACKAGE])==RUNTIME_SHA,'Runtime 4.4.17 non corrispondente al candidato verificato')
+    need(sha(data[PACKAGE])==RUNTIME_SHA,'Runtime 4.4.18 non corrispondente al candidato verificato')
     import io
     with zipfile.ZipFile(io.BytesIO(data[PACKAGE])) as z:
         need(len(z.infolist())==3 and set(z.namelist())=={'manifest.json','mailguard.py','mailguard_modules316.zip'} and all(i.file_size<2*1024*1024 and not i.is_dir() for i in z.infolist()) and z.testzip() is None,'Runtime ZIP non valido')

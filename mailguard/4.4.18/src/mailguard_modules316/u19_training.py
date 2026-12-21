@@ -578,7 +578,7 @@ def bind(_mg_context316):
    file.setAttribute('aria-invalid',String(!!error));
    note.toggleAttribute('data-error',!!error);
    note.textContent=error||(f?'Da '+file.dataset.installed+' a '+found[1]+' · '+Math.ceil(f.size/1024)+' KiB. '+initial:initial);
-   file.form.querySelector('[name=confirm]').checked=false;
+   for(const box of file.form.querySelectorAll('input[type=checkbox]'))box.checked=false;
   });
  }
  for(const table of document.querySelectorAll('main table')){
@@ -589,6 +589,87 @@ def bind(_mg_context316):
    wrap.tabIndex=0;wrap.setAttribute('role','region');
    wrap.setAttribute('aria-label',table.caption?.textContent||'Tabella con scorrimento orizzontale');
   }
+ }
+})();
+;(()=>{
+ const topics=[
+  ['payment','pagamento',/\b(iban|bonific[oi]|pagament[oi]|fattur[ae]|invoice|payment|wire transfer|bank account)\b/i],
+  ['change','variazione',/\b(cambia\w*|modific\w*|nuov[oaie]|aggiorna\w*|change\w*|new|updated?)\b/i],
+  ['pressure','urgenza o riservatezza',/\b(urgent\w*|subito|oggi|riservat[oa]|immediately|asap|confidential|today)\b/i],
+  ['access','accesso o codici',/\b(password|credenzial[ie]|otp|codice di accesso|login|sign in|credentials?)\b/i],
+  ['link','link o allegato',/https?:\/\/|\b(link|allegat[oi]|attachment|clicca|click)\b/i],
+  ['meeting','appuntamento',/\b(appuntamento|riunione|incontro|meeting|appointment)\b/i],
+  ['order','ordine o consegna',/\b(ordin[ei]|consegna|spedizione|order|delivery|shipment)\b/i]
+ ];
+ for(const panel of document.querySelectorAll('[data-thread-review]')){
+  const text=panel.querySelector('textarea'), verified=panel.querySelector('input');
+  const output=panel.querySelector('[role=status]'), download=panel.querySelector('[data-audit]');
+  const checks=panel.dataset.threadReview.split(' ').filter(Boolean);
+  let audit=null, timer;
+  function invalidate(){
+   audit=null; download.hidden=true; output.replaceChildren();
+  }
+  function clear(){
+   clearTimeout(timer); invalidate(); text.value=''; verified.checked=false;
+  }
+  function expire(){
+   clearTimeout(timer); timer=setTimeout(clear,600000);
+  }
+  function line(value){
+   const p=document.createElement('p'); p.textContent=value; output.append(p);
+  }
+  function analyze(){
+   invalidate(); expire();
+   const lines=text.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+   if(!lines.length||lines.length>20||text.value.length>8000){
+    line('Inserisci da 1 a 20 messaggi, entro 8.000 caratteri.');return;
+   }
+   const evidence=lines.map(s=>topics.filter(t=>t[2].test(s.normalize('NFKC'))));
+   const signals=new Set(evidence.flat().map(t=>t[0]));
+   const bec=signals.has('payment')&&(signals.has('pressure')||signals.has('change'));
+   const phishing=signals.has('access')||signals.has('link');
+   const unknown=evidence.some(row=>!row.length);
+   line('1. Sintesi per argomenti: '+evidence.map((row,i)=>
+    'M'+(i+1)+': '+(row.map(t=>t[1]).join(', ')||'tema non riconosciuto')).join(' → '));
+   const flags=[];
+   if(bec)flags.push('possibile frode aziendale (BEC): pagamento con variazione o urgenza');
+   if(phishing)flags.push('verifica phishing: accesso, link o allegato');
+   if(unknown)flags.push('informazioni parziali');
+   if(verified.checked&&(bec||phishing))flags.push('conferma in conflitto con i segnali: riesamina');
+   line('2. Triage: '+(flags.join('; ')||'nessun segnale specifico. La sicurezza resta da verificare.')+
+        (checks.length?' Verifiche sulla casella: '+checks.join(', ')+'.':''));
+   let proposal='review';
+   if(!checks.length&&!unknown){
+    if((bec||phishing)&&!verified.checked)proposal='review_quarantine';
+    else if(!bec&&!phishing&&verified.checked&&!signals.has('payment')&&!signals.has('pressure')&&!signals.has('change'))proposal='review_allowlist';
+   }
+   const suggestions={
+    review:'Mantieni le regole attuali. Riesamina le evidenze prima di decidere.',
+    review_quarantine:'Valuta la quarantena del singolo messaggio dopo aver verificato gli avvisi e i veti non spam.',
+    review_allowlist:'Valuta una sola eccezione per il mittente verificato, limitata a questa casella. Mantieni i controlli antivirus e phishing.'
+   };
+   line('3. Simulazione: '+suggestions[proposal]+' Nessuna azione applicata.');
+   line('4. Bozza per un canale indipendente, da verificare prima dell’uso: '+
+        (signals.has('payment')?'Prima di procedere, confermiamo la richiesta di pagamento attraverso i recapiti già registrati.':
+         phishing?'Per sicurezza userò il portale ufficiale. Non condividerò codici di accesso.':
+         'Grazie per la comunicazione. Verificherò i dettagli prima di confermare.'));
+   audit={schema:1,advisory_only:true,checks,proposal,bec,phishing,independent_check:verified.checked,
+          messages:evidence.map(row=>row.map(t=>t[0]))};
+   download.hidden=false;
+  }
+  text.addEventListener('input',()=>{invalidate();verified.checked=false;expire();});
+  verified.addEventListener('change',()=>{invalidate();expire();});
+  panel.querySelector('[data-analyze]').addEventListener('click',analyze);
+  panel.querySelector('[data-clear]').addEventListener('click',clear);
+  download.addEventListener('click',()=>{
+   if(!audit)return;
+   const url=URL.createObjectURL(new Blob([JSON.stringify(audit,null,2)],{type:'application/json'}));
+   const link=document.createElement('a'); link.href=url; link.download='mailguard-verifica.json';
+   link.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });
+  window.addEventListener('pagehide',clear);
+  window.addEventListener('pageshow',clear);
+  clear(); panel.hidden=false;
  }
 })();
 """
@@ -676,7 +757,7 @@ def bind(_mg_context316):
         if not show_all:view_params['show']='all'
         body+='<p role="status">'+str(hidden449)+' messaggi già trattati nella pagina. '+('Archivio incluso.' if show_all else 'Sono nascosti dalla lista di lavoro.')+' <a class="btn secondary" href="/training?'+_mg_context316.e(_mg_context316.urllib.parse.urlencode(view_params))+'">'+('Solo da trattare' if show_all else 'Mostra anche già trattati')+'</a></p>'
         if not rows:body+='<p>Nessun messaggio da trattare in questa pagina. Usa la navigazione per le altre pagine del provider.</p>'
-        body += '<form id="training-selection" data-bulk="item_" data-max="50" method="post" action="/training">' + _mg_context316.csrf() + '<input type="hidden" name="nonce" value="' + _mg_context316.e(nonce) + '">' 
+        body += '<form id="training-selection" data-bulk="item_" data-max="50" method="post" action="/training">' + _mg_context316.csrf() + '<input type="hidden" name="nonce" value="' + _mg_context316.e(nonce) + '">'
         toolbar_pos=len(body)
         body += '<div class="scroll" tabindex="0" role="region" aria-label="Messaggi della cartella"><table class="qtable training-table"><caption class="sr-only">Messaggi della cartella selezionata</caption><thead><tr><th scope="col">Seleziona</th><th scope="col">Oggetto e mittente</th><th scope="col">Data</th><th scope="col">Dimensione / esito</th></tr></thead><tbody>'
         for _, uid, message_size, title, sender, date in rows:
@@ -1257,7 +1338,7 @@ def bind(_mg_context316):
     _mg_context316.legacy_init_v320 = legacy_init_v320
     _mg_context316.legacy_stamp_v320 = legacy_stamp_v320
     _mg_context316.legacy_review_v320 = legacy_review_v320
-    
+
     def recovery_init_v319(c):
         c.execute("CREATE TABLE IF NOT EXISTS recovery_v319(original INTEGER PRIMARY KEY,replacement INTEGER NOT NULL,created INTEGER NOT NULL,action TEXT NOT NULL)")
         _mg_context316.legacy_init_v320(c)
@@ -1976,4 +2057,3 @@ def bind(_mg_context316):
             done=True
         return done
     _mg_context316.trash_slice_v435 = trash_slice_v435
-

@@ -39,6 +39,7 @@ KNOWN["4.4.11"]=('90a4a4f4cc0500916ea0e428439e146c56b316d218b5171040bf0fb5f7270b
 KNOWN["4.4.12"]=('61b855e55ccf4e30e0c58fae0f4b02e175cb68196a91c55a2c8db5d25685be9b', '22e0bc1c480dbb6d2204e873f0e51d6410f612ff8682127638fc2c81a7a78fb4')
 KNOWN["4.4.13"]=('0c1ca8ac043d0c3a90a44412c79373f164bcde6390af326e9626bfcd5dff7b5f', '338bc2d13455f92a0316a2b8cdcfc271423a2cfe324107164eee26f14987536e')
 KNOWN["4.4.14"]=('5052116f4b5f1a762be192a41556f60d5e9a453431f9150db3b7aab0aff292cc', '2a715d4523615f3b4a1c421f8808aefa4318d8c57ccdd130d831772ec003ace3')
+KNOWN["4.4.15"]=('97fb53771a1770c72eef4d9feb72943b6d811e7cdafeb3c1677c1d5e78b2f565', '22a142b04c53d7b5e7f6292dd486a8087150fbb97e46e80d27ac232fa5f3ec23')
 PATTERN=re.compile(r'mailguard-pre-[0-9]{3}-([0-9]{8}-[0-9]{6}-[0-9]{6})\Z')
 LOCK_PATH=Path('/run/lock/iptm-mailguard-retention.lock')
 SHARED_LOCK_PATH=Path('/run/iptm-software-update.lock')
@@ -452,14 +453,16 @@ def atomic_private(path,data,mode=0o600):
         st=path.lstat()
         need(stat.S_ISREG(st.st_mode) and st.st_uid==0 and st.st_nlink==1 and not st.st_mode&0o022,'Destinazione non sicura')
     m.atom(path,data,type('Meta',(),{'st_mode':mode,'st_uid':0,'st_gid':0})())
-REGISTRY_VERSIONS=('4.4.11','4.4.12','4.4.13','4.4.14','4.4.15')
-def register_4415(payload):
+KNOWN["4.4.16"]=('019c6d47a124a18e6b6a30a9ba4d3ebd3369fb69b575b4cdf5c83bbefd2c60eb', 'e653879a4f5ab4b6737fadf5313dfa4ec0fe81eab2683c9157a3d25a9495d1e4')
+KNOWN["4.4.17"]=('e364daab09b29bd0eaa9e5703fd52d0a74ca80f10e11c8159112450e78947b62', '0e22bc91b19c6ace2621cb4aef710528aef2425a2262af03516eb0385b88a063')
+REGISTRY_VERSIONS=('4.4.11','4.4.12','4.4.13','4.4.14','4.4.15','4.4.16','4.4.17','4.4.18')
+def register_4418(payload):
     # Only the root installer invokes this after deterministic verification.
     code=payload[m.APP.name];mods=payload[m.MOD.name]
     need(version(code)==REGISTRY_VERSIONS[-1],'Versione da registrare non valida')
     KNOWN[REGISTRY_VERSIONS[-1]]=(hash_bytes(code),hash_bytes(mods))
 def persist_registry():
-    need(REGISTRY_VERSIONS[-1] in KNOWN,'Runtime 4.4.15 non verificato')
+    need(REGISTRY_VERSIONS[-1] in KNOWN,'Runtime 4.4.18 non verificato')
     atomic_private(INSTALL_DIR/'known4411.json',json.dumps({v:list(KNOWN[v]) for v in REGISTRY_VERSIONS}).encode())
 def load_registry():
     p=INSTALL_DIR/'known4411.json'
@@ -539,15 +542,19 @@ def check_requests():
              'Richiesta precedente interrotta: verifica da SSH; nessuna ripetizione automatica')
 
 def decode_request(raw,record):
-    # The binary envelope shares the queue's one atomic rename. JSON cannot
-    # supply a local file, file name, command, digest or trust policy.
-    if record and raw.startswith(b'MG-ZIP-1 '):
+    # Keep MG-ZIP-1 strict; MG-ZIP-2 records consent for an unsigned upload.
+    # Neither protocol can supply a file path, a command or a trust anchor.
+    if record and raw.startswith((b'MG-ZIP-1 ',b'MG-ZIP-2 ')):
         header,sep,payload=raw.partition(b'\n')
-        if not (sep and re.fullmatch(rb'MG-ZIP-1 [0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}',header)
+        if not (sep and re.fullmatch(rb'MG-ZIP-[12] [0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}',header)
                 and payload.startswith(b'PK\x03\x04') and len(payload)<=8*1024**2):
             raise ValueError('Pacchetto non valido')
-        return {'action':'file4414','version':header[9:].decode('ascii'),'archive':payload}
+        return {'action':'file4414','version':header[9:].decode('ascii'),'archive':payload,
+                'allow_unsigned':header.startswith(b'MG-ZIP-2 ')}
     if len(raw)>1024:raise ValueError('Richiesta troppo grande')
+    if record:
+        import full_update
+        return full_update.feed_json(raw)
     return json.loads(raw)
 
 def take_request(name='update-request.json',record=True):
@@ -596,12 +603,16 @@ def take_request(name='update-request.json',record=True):
 def dispatch(req):
     need(isinstance(req,dict),'Richiesta non valida')
     action=req.get('action')
-    if action=='file4414' and set(req)=={'action','version','archive'} and type(req['archive']) is bytes:
+    if action=='file4414' and set(req)=={'action','version','archive','allow_unsigned'} and type(req['archive']) is bytes:
         import full_update
-        full_update.schedule(req['version'],upload=req['archive'])
-    elif action=='official430' and set(req)=={'action','version'}:
+        full_update.schedule(req['version'],upload=req['archive'],allow_unsigned=req['allow_unsigned'])
+    elif action=='official430' and set(req)=={'action','version','sha256','allow_unsigned'}:
         import full_update
-        full_update.schedule(req['version'])
+        need(isinstance(req['sha256'],str) and re.fullmatch('[a-f0-9]{64}',req['sha256']),'Digest mancante')
+        full_update.schedule(req['version'],digest=req['sha256'],allow_unsigned=req['allow_unsigned'])
+    elif action=='feed-check' and set(req)=={'action'}:
+        import full_update
+        full_update.refresh_feed(force=True)
     elif action=='rollback410' and set(req)=={'action','copy'}:
         rollback(0,True,req['copy'])
     elif action=='prune410' and set(req)=={'action'}:
@@ -705,6 +716,15 @@ def worker():
     repair=bool(job and job['phase'] not in full_update.ACTIVE and not full_update.projection_current(job))
     if not queued and not repair and not full_update.expired_schedule(job):
         if (m.STATE/'advisor-request-v441.json').exists():advisor_worker()
+        if (not job or job['phase'] not in full_update.ACTIVE) and (
+                os.path.lexists('/etc/mailguard-update-feed.json') or (m.UPDATE/'feed-status.json').exists()):
+            try:
+                with admin_lock(worker_readonly=True):
+                    if not full_update.pending() and not m.conflict() and not (m.STATE/'update-request.json').exists():
+                        load_registry()
+                        full_update.refresh_feed()
+            except (OSError,ValueError,RuntimeError):
+                print('Controllo feed MailGuard rinviato; nessun aggiornamento eseguito.',file=sys.stderr)
         return
     with admin_lock(worker_readonly=True):
         load_registry()

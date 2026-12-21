@@ -8,7 +8,7 @@
 
 **M-14/M-15/M-17, revisione locale.** In `/advisor` la casella con evidenze disponibili offre una simulazione facoltativa su estratti anonimizzati inseriti dall'operatore. `u19_training.py` sintetizza gli argomenti per riga, segnala indizi di frode aziendale e phishing e prepara una risposta prudente da modello fisso. I conflitti e le informazioni mancanti sospendono le proposte. L'export JSON della simulazione è distinto dal CSV storico del Centro Professional. Le indicazioni nel browser sono escluse dagli ingressi del planner, dell'addestramento e delle azioni IMAP. Test: `tests/wave2_thread_test.py`, `tests/wave5_csp_test.py`.
 
-Stato: baseline documentata su commit `602eb4e` (`build/iptm-716-mailguard-4417`). File storici (`mailguard/sources/` con i 615 sorgenti unici di tutte le versioni 3.1.7 → 4.4.17, `tools/build_mailguard_4415_*`, `tools/verify_iptm_712_mailguard_4415_pair.py`) restano preservati e intatti.
+Stato: baseline documentata su commit `602eb4e` (`build/iptm-716-mailguard-4417`). File storici (`mailguard/sources/` con i 623 sorgenti unici di tutte le versioni 3.1.7 → 4.4.17, `tools/build_mailguard_4415_*`, `tools/verify_iptm_712_mailguard_4415_pair.py`) restano preservati e intatti.
 
 | ID | Funzionalità / Flusso | Entrypoint sorgente attuale | Stato baseline | Target Wave 1–5 | Garanzia di parità |
 |---|---|---|---|---|---|

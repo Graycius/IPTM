@@ -51,7 +51,7 @@ def verify_mailguard(p, archives=None):
     # Check the literal bundled source against the canonical shared files;
     # never import a builder just to inspect its data.
     bundled={}
-    if version in ('4.4.12','4.4.14','4.4.15','4.4.16','4.4.17'):
+    if version in ('4.4.12','4.4.14','4.4.15','4.4.16','4.4.17','4.4.18'):
         builder=p/('build_'+version.replace('.','')+'.py')
         need(regular(builder),'Missing canonical builder')
         tree=ast.parse(builder.read_bytes())
@@ -82,7 +82,7 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--lint',action='store_true')
     parser.add_argument('--mailguard-4416-dir',type=Path,help='Also verify 4.4.16 packages produced outside the checkout')
     parser.add_argument('--mailguard-4417-dir',type=Path,help='Also verify 4.4.17 packages produced outside the checkout')
-    parser.add_argument('--mailguard-4415-dir',type=Path,help='Verify historical 4.4.15 packages produced outside the checkout')
+    parser.add_argument('--mailguard-4418-dir',type=Path,help='Also verify 4.4.18 packages produced outside the checkout')
     args=parser.parse_args()
     files=tracked()
     bad=[n for n in files if '__pycache__' in Path(n).parts or n.endswith(('.pyc','.pyo'))]
@@ -102,9 +102,9 @@ def main():
         elif args.lint and (p.suffix=='.sh' or n=='runtime/iptm-helper'):subprocess.run(['bash','-n',str(p)],check=True)
     mg=latest_mailguard()
     archived=version=verify_mailguard(mg,archives_for(mg.name))
-    if args.mailguard_4415_dir:
-        mg=ROOT/'mailguard/4.4.15'
-        version=verify_mailguard(mg,args.mailguard_4415_dir.resolve())
+    if args.mailguard_4418_dir:
+        mg=ROOT/'mailguard/4.4.18'
+        version=verify_mailguard(mg,args.mailguard_4418_dir.resolve())
     if args.mailguard_4416_dir:
         mg=ROOT/'mailguard/4.4.16'
         version=verify_mailguard(mg,args.mailguard_4416_dir.resolve())

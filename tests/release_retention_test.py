@@ -11,7 +11,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build_output"
 IPTM = ("7.1.4", "7.1.5", "7.1.6")
-MAILGUARD = ("4.4.15", "4.4.16", "4.4.17")
+MAILGUARD = ("4.4.16", "4.4.17", "4.4.18")
 
 
 def text_sha(path):

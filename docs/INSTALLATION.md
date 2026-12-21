@@ -59,14 +59,14 @@ sudo /usr/local/sbin/iptm-helper version
 
 La versione deve essere 7.1.4; dopo l'aggiornamento alla 7.1.5 deve essere 7.1.5. Non applicare ancora una nuova policy firewall. Seguire [prima configurazione](../README.md#prima-configurazione-e-collaudo): topologia, DNS, accessi, backup, prova protetta e rollback. Se un'integrazione non è configurata non attivarla.
 
-## 3. MailGuard — setup 4.4.15 (ultimo setup pubblicato) — installazione diretta
-La release 4.4.16 non include il setup. Il [setup autonomo 4.4.15](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.15/MailGuard_Rspamd_4.4.15_SETUP_COMPLETO.zip) include il runtime 4.4.15; dopo l'installazione, aggiornare alla 4.4.16 con lo ZIP ufficiale `AGGIORNAMENTO_COMPLETO` (dal pannello web o da SSH), come descritto nel [README principale](../README.md#mailguard). Rifiuta installazioni MailGuard/Rspamd preesistenti; non usarlo per aggiornare una base funzionante. I pacchetti APT necessari possono essere scaricati durante l'installazione.
+## 3. MailGuard — setup 4.4.18 (ultimo setup pubblicato) — installazione diretta
+Il [setup autonomo 4.4.18](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.18/MailGuard_Rspamd_4.4.18_SETUP_COMPLETO.zip) include il runtime 4.4.18; non serve un aggiornamento successivo. Per una base già installata usa lo ZIP ufficiale `AGGIORNAMENTO_COMPLETO` (dal pannello web o da SSH), come descritto nel [README principale](../README.md#mailguard). Rifiuta installazioni MailGuard/Rspamd preesistenti; non usarlo per aggiornare una base funzionante. I pacchetti APT necessari possono essere scaricati durante l'installazione.
 
 ~~~bash
 cd "$HOME"
 mkdir -p mailguard-installazione && cd mailguard-installazione
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.15/MailGuard_Rspamd_4.4.15_SETUP_COMPLETO.zip' -o MailGuard_Rspamd_4.4.15_SETUP_COMPLETO.zip
-unzip MailGuard_Rspamd_4.4.15_SETUP_COMPLETO.zip -d setup
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.18/MailGuard_Rspamd_4.4.18_SETUP_COMPLETO.zip' -o MailGuard_Rspamd_4.4.18_SETUP_COMPLETO.zip
+unzip MailGuard_Rspamd_4.4.18_SETUP_COMPLETO.zip -d setup
 cd setup
 bash INSTALLA.sh --verify-only
 ~~~
@@ -83,7 +83,7 @@ curl -fsS http://127.0.0.1:8787/health-worker-local
 
 Aggiungere `--rspamd-ui` al comando di installazione se serve anche il proxy Rspamd sulla rete autorizzata. Aprire `http://192.168.1.1:8443`, accedere come admin e impostare le caselle mediante wizard. Il setup non configura caselle reali. Rilevare la cartella Spam del provider, scegliere INBOX, partire in simulazione, addestrare con esempi verificati; solo dopo passare ad Attiva dal cursore attuale. Per Genietto consultare il [manuale MailGuard](../mailguard/README.md). Verificare backup giornaliero e timer di aggiornamento. Se il setup fallisce, conservare log e dati e non ripetere forzatamente l'installazione.
 
-Il setup installa direttamente la 4.4.15; non occorrono aggiornamenti intermedi per il setup. La release 4.4.16 non include il setup: dopo l'installazione, o per aggiornare un'installazione esistente, usa lo ZIP `AGGIORNAMENTO_COMPLETO` 4.4.16 descritto nel README principale.
+Il setup installa direttamente la 4.4.18; non occorrono aggiornamenti intermedi. Per aggiornare un'installazione esistente usa lo ZIP `AGGIORNAMENTO_COMPLETO` 4.4.18 descritto nel README principale.
 
 ## 4. Componenti opzionali
 - [Suricata 8.0.8 Atom3](../suricata-atom/README.md): installare dopo la rete; impostare la reale interfaccia di cattura nel YAML e verificare configurazione/regole con `suricata -T -c /percorso/reale/suricata.yaml`. Solo dopo il test avviare il servizio secondo il suo ExecStart; verificare log e risorse. Non abilitare inline IPS senza rollback e console.
@@ -95,4 +95,4 @@ Verificare accesso LAN a entrambi i pannelli, SSH di emergenza, DNS, Internet, V
 
 ## Evidenze e limiti
 Evidenze storiche delle release 7.1.4 e 4.4.15 (non riferite ai pacchetti 7.1.5/4.4.16): [IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50462703538) · [Modifiche 7.1.4/4.4.15](https://github.com/Graycius/IPTM/pull/80)
-I setup 7.1.4 e 4.4.15 sono collaudati separatamente; non si dichiara collaudo combinato su gateway fisico, né con provider reali, né compatibilità universale. Il server HTTP locale gestito e il pannello IPTM non possono ascoltare sulla medesima porta loopback.
+I setup 7.1.4 e 4.4.15 sono stati collaudati separatamente; il setup 4.4.18 è verificato da build riproducibile e test automatici, non ancora su gateway fisico. Non si dichiara collaudo combinato, né con provider reali, né compatibilità universale. Il server HTTP locale gestito e il pannello IPTM non possono ascoltare sulla medesima porta loopback.

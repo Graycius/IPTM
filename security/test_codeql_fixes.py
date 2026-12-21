@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import Mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-MODULES = "mailguard/4.4.17/src/mailguard_modules316/"
+MODULES = "mailguard/4.4.18/src/mailguard_modules316/"
 
 
 def source(path):
@@ -41,7 +41,7 @@ class CodeQLRemediation(unittest.TestCase):
         for p in (
             MODULES + "u15_http.py",
             MODULES + "u18_oauth_wizard.py",
-            "mailguard/4.4.17/full_update.py",
+            "mailguard/4.4.18/full_update.py",
             "extensions/pihole_credentials.py",
             "extensions/root_privileges.py",
             "discovery/src/relay.py",
@@ -96,7 +96,7 @@ class CodeQLRemediation(unittest.TestCase):
             self.assertNotIn("\n", value)
 
     def test_explicit_tls(self):
-        s = source("mailguard/4.4.17/full_update.py")
+        s = source("mailguard/4.4.18/full_update.py")
         self.assertEqual(s.count("context.minimum_version = ssl.TLSVersion.TLSv1_2"), 1)
         self.assertIn("context = ssl.create_default_context()", s)
         self.assertIn("context.wrap_socket(raw, server_hostname=u.hostname)", s)

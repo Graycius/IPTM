@@ -145,7 +145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1e47acbf615f58aff7ae747f01911f20d0d542de439253f02151f886643c50ed"
+          "content": "0b049b42c17a1165139de2b1efe7812761038c510a71eecbfd1f7cc2f78d6467"
         }
       ],
       "name": "assets/diagnostics.js",
@@ -185,7 +185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "71f258335a3d25830065fb1f2443ca4a3b7afbe082e58efb689ef0334bb8ff3a"
+          "content": "35e6be487a8957ffe7a9f65449d8c581f7bf7cbd070f58d2c7390eceec91a372"
         }
       ],
       "name": "assets/interface.js",
@@ -215,7 +215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3cdb3d71e441824d62aa428633567783070f0b88a55bed7d8508193eed0741f2"
+          "content": "0208f2fbf475fd26eec9ad0f3cb8faeeadbe5afbb1e277753ea3a30586a18201"
         }
       ],
       "name": "assets/rules.js",
@@ -805,30 +805,30 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3e40c0aef20f8bb47e113683321ef782c215743981eba5b8cb4107ff865e5f9b"
+          "content": "5f3b1388351caf0c5b280731cc2fd5cd3e9155c5b189d622625b28ca6f419cf2"
         }
       ],
-      "name": "mailguard/4.4.17/INSTALLA.sh",
+      "name": "mailguard/4.4.18/INSTALLA.sh",
       "type": "file"
     },
     {
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "88c123d4f899b45c8801bac2160c149e39e2d6708fd2f874a4d54c0f59aff486"
+          "content": "cbdac5164258ad58d28814aa233ba5144f59365a8c43743234d3afea77d1fab5"
         }
       ],
-      "name": "mailguard/4.4.17/backup_admin.py",
+      "name": "mailguard/4.4.18/backup_admin.py",
       "type": "file"
     },
     {
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cb7bc1c88a389308593ee759c3cf8fa380ac2b66b51e74819bcacb940e3db901"
+          "content": "1da23c96257b7e5ece1c1119df2450219d4c9830b8ab91d501da8a3460c67a9b"
         }
       ],
-      "name": "mailguard/4.4.17/build_4417.py",
+      "name": "mailguard/4.4.18/build_4418.py",
       "type": "file"
     },
     {
@@ -838,7 +838,7 @@
           "content": "54aaf889f859677466c847dee220f6970c9a189721f2cb833b006528ef9e82d8"
         }
       ],
-      "name": "mailguard/4.4.17/full_update.py",
+      "name": "mailguard/4.4.18/full_update.py",
       "type": "file"
     },
     {
@@ -848,17 +848,17 @@
           "content": "13e197a0871a574eb1b3e2ef0febb0f786444d4feeb4a46b3c0ac7bc9a67e52d"
         }
       ],
-      "name": "mailguard/4.4.17/install_401.py",
+      "name": "mailguard/4.4.18/install_401.py",
       "type": "file"
     },
     {
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4b6c7d3832ff2d72b992d5476b2fbe643e64d10a92b87354b2e38dd8ae085809"
+          "content": "54f9f9bdbcb1181e9c0ae89e1bfe3c208dfd53e61fa438dc9abb07a03dbfda04"
         }
       ],
-      "name": "mailguard/4.4.17/install_4417.py",
+      "name": "mailguard/4.4.18/install_4418.py",
       "type": "file"
     },
     {
@@ -868,17 +868,17 @@
           "content": "cb73281558852be527b87bfa7e143e234115297ec93844618ad0854e8ace4acf"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/__init__.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/__init__.py",
       "type": "file"
     },
     {
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4203062ab01cbd2f737bf0e7170ec1800308489bede5e1bb1afc813753c036fe"
+          "content": "3a3ef3b1598a998c3a4a3d25471d4fb9b5ad0ce42bf33d1c5538d3239bfab046"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u01_runtime.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u01_runtime.py",
       "type": "file"
     },
     {
@@ -888,7 +888,7 @@
           "content": "b742ccee7b89558b5f3e6e474ba874a10218ca8c9a85899c92e403b0338c6b6c"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u02_storage.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u02_storage.py",
       "type": "file"
     },
     {
@@ -898,7 +898,7 @@
           "content": "4adbe8636103a372b393079a14a26a585465997a28df3bf6bf0a30d4db329890"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u03_rspamd.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u03_rspamd.py",
       "type": "file"
     },
     {
@@ -908,7 +908,7 @@
           "content": "bff581b7f7f46040ac968d856beb0fe28eb7d1b1438e2e6882e615a12244ada5"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u04_local_rules.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u04_local_rules.py",
       "type": "file"
     },
     {
@@ -918,7 +918,7 @@
           "content": "140be539bdb3404192ed06f8b159579fe5482a99e13d3e2691c5abf8c439c15c"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u05_antivirus.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u05_antivirus.py",
       "type": "file"
     },
     {
@@ -928,7 +928,7 @@
           "content": "9d20d201c68a1f121c1a202ee72aae610a71acef8fe02dd7f8c775d68cc16a83"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u06_scoring.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u06_scoring.py",
       "type": "file"
     },
     {
@@ -938,7 +938,7 @@
           "content": "46ccfbba80bfc03c93e3257f59b98616c65fb6ac08a2caabcf68e264642e0c34"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u07_oauth_transport.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u07_oauth_transport.py",
       "type": "file"
     },
     {
@@ -948,7 +948,7 @@
           "content": "e1145f61bdded20620b7e6868c59fdaf82fbf996f87a2e498d1a990b4d1ce8c1"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u08_imap_protocol.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u08_imap_protocol.py",
       "type": "file"
     },
     {
@@ -958,7 +958,7 @@
           "content": "39553ed21ba9d171fe2afd8a81a7ed415acc3bf0853258b2b689db9a2ca46b26"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u09_scan_inbox.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u09_scan_inbox.py",
       "type": "file"
     },
     {
@@ -968,7 +968,7 @@
           "content": "4a069e7a198d222eb6707ea82c35557923fb33ba7e07eb59f2c53bf45912d84f"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u10_scan_extra.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u10_scan_extra.py",
       "type": "file"
     },
     {
@@ -978,17 +978,17 @@
           "content": "d468dad739e41a0f9538d49c52cc1b60dd7b50eb165a72cfdd51d91783bf39da"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u11_scheduler.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u11_scheduler.py",
       "type": "file"
     },
     {
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "929fa62c5d496202ae2487de96314fcd0a01d489b4cb231f2f3a5a5642fad0c8"
+          "content": "bef6b0e4b3ed61c689c6795429ee42187806ff3de3d2a4f17bd043684ef5a836"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u12_dashboard.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u12_dashboard.py",
       "type": "file"
     },
     {
@@ -998,7 +998,7 @@
           "content": "053ed0c206c57225612b7aaf36729229927aeb6d3e8f4ddd94ed8b33f2cceee4"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u13_accounts.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u13_accounts.py",
       "type": "file"
     },
     {
@@ -1008,7 +1008,7 @@
           "content": "e07380711486a023ca01321d5faff5ef32d0258d739cb778881f6b7586c7da77"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u14_security_updates.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u14_security_updates.py",
       "type": "file"
     },
     {
@@ -1018,7 +1018,7 @@
           "content": "5526c55986ec73aa9211d1320b39e6338abab48ac9fbaf03e689b9d53f82fbef"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u15_http.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u15_http.py",
       "type": "file"
     },
     {
@@ -1028,7 +1028,7 @@
           "content": "5c4692ae26056b3bdad3f5325a4a7339833001fd855d77e758339263baacda48"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u16_imap_pool.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u16_imap_pool.py",
       "type": "file"
     },
     {
@@ -1038,7 +1038,7 @@
           "content": "98a6b2f65f7d02029d29e72e3c199baf6be57e17d6cf6e89cb6a1fa902e1e726"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u17_quarantine.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u17_quarantine.py",
       "type": "file"
     },
     {
@@ -1048,7 +1048,7 @@
           "content": "cf3c0e1b644dcba0dda9a54d84b45bdc8b277f011564d2f33e29a86a889edc33"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u18_oauth_wizard.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u18_oauth_wizard.py",
       "type": "file"
     },
     {
@@ -1058,7 +1058,7 @@
           "content": "225c009d512072e008bb9d5afa5a94bbc67381fcf46781942d282e574b6914ed"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u19_training.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u19_training.py",
       "type": "file"
     },
     {
@@ -1068,7 +1068,7 @@
           "content": "0a5d8308aa170e222e5ed547a9d7a0e09544c375c814ef856427728508a8fac5"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u20_diagnostics.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u20_diagnostics.py",
       "type": "file"
     },
     {
@@ -1078,7 +1078,7 @@
           "content": "61986a113d609accfe08c71cedd2bd15a93074481760b4f2fd0c3495fb8d18e4"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u21_professional.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u21_professional.py",
       "type": "file"
     },
     {
@@ -1088,7 +1088,7 @@
           "content": "a4026ae2f77743d856fc1b06ec7f1dffee973d8f7ae5b97fc45cd723efe9bef8"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u22_reconciliation.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u22_reconciliation.py",
       "type": "file"
     },
     {
@@ -1098,7 +1098,7 @@
           "content": "50b6aee0324d0f8e4db5705b854cd4310c045c118dc0fb07d816417e627a0be9"
         }
       ],
-      "name": "mailguard/4.4.17/src/mailguard_modules316/u23_entrypoint.py",
+      "name": "mailguard/4.4.18/src/mailguard_modules316/u23_entrypoint.py",
       "type": "file"
     },
     {
@@ -1108,7 +1108,7 @@
           "content": "52728bd864ad0f5ae227cbefbca13a04d007da24d82210a131bcfcee482c09e2"
         }
       ],
-      "name": "mailguard/4.4.17/update_worker.py",
+      "name": "mailguard/4.4.18/update_worker.py",
       "type": "file"
     },
     {
@@ -1195,7 +1195,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1c36ad028f83d1de30fd7817ea3ad4747724570abd12240e8e58d2c09e51a52a"
+          "content": "0eff52aed03c106e9f6fefa60a9301635eeaaa754d83486f0cc102cac205fc5d"
         }
       ],
       "name": "modules/08_alias_ipsets.php",
@@ -1375,7 +1375,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0a329c327034615fca2700e16cde7aa20085e4ad3455aff438abbd7ab0d77202"
+          "content": "f869223bfd6e95210158d24442bb128b29207e796af274fd4bd0a28056f15b5d"
         }
       ],
       "name": "modules/26_health_dns_qos_pages.php",
@@ -1405,7 +1405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "55aa8d51c89e4a69b350e492a048e5ed009900934a7c4ec60404314c85612f5e"
+          "content": "33d6629a4b06b7e9cf7241767e3e64a9c1f3a485f0be4d96b26909dab05ae29f"
         }
       ],
       "name": "modules/29_render_frontend.php",
@@ -1435,7 +1435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d86f16451d86b4d616d1aa3d182641dcb5310e6ab2ed40d3e065749723aa87dd"
+          "content": "18ef9a2f12dc0808b669534aa867fbe586e5cdce4c75c296295b85a55897e97d"
         }
       ],
       "name": "modules/32_diagnostics_pages.php",
@@ -1639,7 +1639,7 @@
     {
       "name": "MailGuard",
       "type": "application",
-      "version": "4.4.17"
+      "version": "4.4.18"
     },
     {
       "licenses": [

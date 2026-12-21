@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULE = ROOT / 'mailguard/4.4.17/full_update.py'
+MODULE = ROOT / 'mailguard/4.4.18/full_update.py'
 
 
 def load_module():

@@ -31,7 +31,7 @@ def inventory():
     files = dict(manifest['sha256'])
     if len(files) != 129:
         raise ValueError('IPTM member count')
-    mg = ROOT / 'mailguard/4.4.17'
+    mg = ROOT / 'mailguard/4.4.18'
     modules = sorted((mg / 'src/mailguard_modules316').glob('*.py'))
     if len(modules) != 24:
         raise ValueError('MailGuard module count')
