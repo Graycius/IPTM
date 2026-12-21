@@ -516,75 +516,21 @@ function iptm_page_update(): void {   // distribuzione nativa modulare
     $ro = ($_SESSION['role'] ?? 'viewer') === 'viewer'; [, $hv] = priv('version'); $hv = trim($hv) ?: '?';
     $bk = glob(DATA_DIR . '/iptables-manager.php.bak-*') ?: []; rsort($bk);
     echo '<div class=card><h2>Aggiornamento completo da web</h2><p>Versione installata: applicazione <code>' . h(APP_VERSION) . '</code> · build <code>' . h(APP_BUILD) . '</code> · helper <code>' . h($hv) . '</code>.</p>';
-    [$fc, $fo] = priv('update-feed', null, ['status']);
-    $feed = ($fc === 0) ? (json_decode($fo, true) ?: []) : [];
-    echo '<section class="card iptm-feed-panel"><h3>Feed ufficiale HTTPS firmato (Ed25519)</h3>';
-    if (empty($feed['configured'])) {
-        echo '<p class="mut">Feed disattivato. Installa la chiave pubblica in <code>/etc/iptm-update-ed25519.pub</code> e configura il dominio HTTPS. Upload e URL diretti restano disponibili.</p>';
-        if (!empty($feed['error'])) echo '<p class="msg err">' . h((string)$feed['error']) . '</p>';
-    } else {
-        $fState = (string)($feed['state'] ?? 'sconosciuto');
-        echo '<p>Stato: <b>' . h($fState) . '</b> · canale: <code>' . h((string)($feed['channel'] ?? 'stable')) . '</code>';
-        if (!empty($feed['version'])) echo ' · ultima versione vista: <code>' . h((string)$feed['version']) . '</code>';
-        if (!empty($feed['signed'])) echo ' · <span class="b b-ACCEPT">firma Ed25519 verificata</span>';
-        echo '</p>';
-        if (!empty($feed['error'])) echo '<p class="msg warn">Controllo offline o non riuscito (non bloccante): ' . h((string)$feed['error']) . '</p>';
-        if (!$ro && !empty($feed['available']) && !empty($feed['version'])) {
-            echo '<p>' . h((string)($feed['summary'] ?? '')) . '</p><p>ZIP: ' . (int)$feed['size'] . ' byte · SHA-256 <code>' . h($feed['sha256']) . '</code></p>'
-                . '<p>Prima di procedere controlla i backup locali qui sotto. Il ripristino resta disponibile da questa pagina.</p>'
-                . '<form method="post" action="?p=update" class="ops">' . fh('p=update')
-                . '<input type="hidden" name="action" value="update_feed_install">'
-                . '<input type="hidden" name="feed_version" value="' . h((string)$feed['version']) . '">'
-                . '<input type="hidden" name="feed_digest" value="' . h($feed['sha256']) . '">'
-                . '<label><input type="checkbox" name="confirm_unsigned" value="1"> Accetto anche uno ZIP privo di firma propria se il digest coincide con il feed firmato.</label>'
-                . '<label><input type="checkbox" name="confirm_feed_install" value="1" required> Confermo download verificato dal feed ufficiale e installazione guidata di <code>' . h((string)$feed['version']) . '</code></label>'
-                . ' <button class="g" type="submit">Installa dal feed ufficiale</button></form>';
-        }
-    }
-    if (!$ro) {
-        echo '<form method="post" action="?p=update" class="ops">' . fh('p=update')
-            . '<input type="hidden" name="action" value="update_feed_check">'
-            . '<button class="s" type="submit">Controlla feed ufficiale ora</button></form>';
-        echo '<details><summary>Configura feed ufficiale HTTPS e chiave pubblica</summary>'
-            . '<form method="post" action="?p=update" class="iptm-classic-form">' . fh('p=update')
-            . '<input type="hidden" name="action" value="update_feed_config_save">'
-            . '<label><input type="checkbox" name="feed_enabled" value="1"' . (!empty($feed['configured']) ? ' checked' : '') . '> Abilita il controllo orario del feed HTTPS. L’installazione richiede sempre conferma.</label>'
-            . '<label class="fl"><span>URL feed HTTPS</span><input name="feed_url" type="url" maxlength="1024" value="' . h((string)($feed['feed_url'] ?? 'https://updates.example.invalid/iptm/feed.json')) . '"></label>'
-            . '<label class="fl"><span>Canale</span><select name="feed_channel"><option value="stable">stable</option><option value="beta"' . (($feed['channel'] ?? '') === 'beta' ? ' selected' : '') . '>beta</option></select></label>'
-            . '<p class="mut">La chiave pubblica Ed25519 deve trovarsi in <code>/etc/iptm-update-ed25519.pub</code> (proprietario root, non scrivibile da altri). Nessuna chiave privata viene salvata.</p>'
-            . '<button class="s" type="submit">Salva configurazione feed</button></form></details>';
-    }
-    echo '</section>';
-    echo '<p class=mut>Scegli lo ZIP <strong>Native Update</strong> del progetto, senza estrarlo. IPTM prepara una copia di sicurezza prima di installarlo. Le firme Ed25519 presenti vengono verificate in modo rigoroso (fail-closed); gli archivi non firmati richiedono conferma esplicita.</p>';
+    echo '<p class=mut>Scegli lo ZIP <strong>Native Update</strong> del progetto, senza estrarlo. IPTM verifica manifest e hash interni e prepara una copia di sicurezza prima di installarlo.</p>';
     if ($ro) echo '<div class="msg err">Account in sola lettura.</div>';
     else echo '<form method=post action="?p=update" enctype="multipart/form-data" class="iptm-classic-form">' . fh('p=update') . '<input type=hidden name=action value=update_apply>'
         . '<label class=fl><span>ZIP installabile: Native Update (max 8 MiB; PHP: ' . h(ini_get('upload_max_filesize')) . ')</span><input type=file name=pkg accept=".zip" required></label>'
+        . '<label class=fl><span>SHA-256 atteso (facoltativo)</span><input name=sha256 maxlength=64 pattern="[a-fA-F0-9]{64}" placeholder="64 caratteri esadecimali"></label>'
         . '<p class=mut><b>Non caricare</b> il Kit completo, Sorgenti e test, README o uno ZIP che contiene altri ZIP. Se hai scaricato il Kit, estrailo sul computer e seleziona soltanto l’archivio Native Update.</p>'
-        . '<label><input type=checkbox name=confirm_unsigned value=1> Ho verificato la provenienza e accetto anche uno ZIP <b>privo di firma Ed25519</b>.</label>'
         . '<label><input type=checkbox name=force value=1> Forza reinstallazione della stessa versione <b>o downgrade</b> a una release precedente (verifica backup e regole attive)</label>'
         . '<p><button class=g type=submit >Installa pacchetto completo</button></p></form>';
-    if (!$ro) echo '<details class=card><summary><b>Scarica aggiornamento via HTTP / HTTPS</b></summary>'
-        . '<p class=mut>Incolla il collegamento diretto allo ZIP. Preferisci HTTPS. L’aggiornamento via HTTP resta temporaneamente supportato per reti locali fidate.</p>'
-        . '<form method=post action="?p=update" class="iptm-classic-form">' . fh('p=update')
-        . '<input type=hidden name=action value=update_url_apply>'
-        . '<label class=fl><span>URL HTTP o HTTPS dello ZIP (max 8 MiB)</span><input name=package_url type=url maxlength=1500 placeholder="http://server.lan/releases/IPTM.zip" required></label>'
-        . '<label><input type=checkbox name=confirm_http_unverified value=1> Se uso HTTP, confermo di conoscere la provenienza e accetto il rischio di modifiche durante il trasferimento.</label>'
-        . '<label><input type=checkbox name=confirm_unsigned value=1> Se lo ZIP è <b>non firmato</b>, confermo esplicitamente l’installazione.</label>'
-        . '<label><input type=checkbox name=force value=1> Forza stessa versione o <b>downgrade</b> (richiede conferma esplicita)</label>'
-        . '<p><button class=g type=submit >Scarica e installa</button></p></form></details>';
         // Local release rollback (keep last three on disk after prune).
     [$rlc, $rlo] = priv('release-list');
     $localReleases = [];
-    $localDetails = [];
     if ($rlc === 0) {
         $decoded = json_decode($rlo, true);
         if (is_array($decoded) && !empty($decoded['releases']) && is_array($decoded['releases'])) {
             $localReleases = array_values(array_filter($decoded['releases'], static fn($v) => is_string($v) && preg_match('/^\d+(?:\.\d+){1,3}$/D', $v)));
-        }
-        if (is_array($decoded) && !empty($decoded['details']) && is_array($decoded['details'])) {
-            foreach ($decoded['details'] as $row) {
-                if (is_array($row) && isset($row['version']) && is_string($row['version'])) $localDetails[$row['version']] = $row;
-            }
         }
     }
     echo '<div class="card"><h3>Archivi locali di ripristino</h3>';
@@ -592,19 +538,15 @@ function iptm_page_update(): void {   // distribuzione nativa modulare
     if (!$localReleases) {
         echo '<p class="mut">Nessuna release locale elencabile.</p>';
     } else {
-        echo '<table class="tbl"><tr><th>Versione</th><th>Firma</th><th></th></tr>';
+        echo '<table class="tbl"><tr><th>Versione</th><th></th></tr>';
         foreach ($localReleases as $ver) {
             $current = ($ver === APP_VERSION);
-            $sig = (string)($localDetails[$ver]['signature'] ?? 'unknown');
-            echo '<tr><td><code>'.h($ver).'</code>'.($current ? ' <span class="b b-ACCEPT">attiva</span>' : '').'</td><td><span class="mut">'.h($sig).'</span></td><td>';
-            if ($sig === 'invalid') {
-                echo '<span class="msg err">Firma non verificabile: controlla la chiave e lo ZIP.</span>';
-            } elseif (!$ro && !$current) {
+            echo '<tr><td><code>'.h($ver).'</code>'.($current ? ' <span class="b b-ACCEPT">attiva</span>' : '').'</td><td>';
+            if (!$ro && !$current) {
                 echo '<form method="post" class="ops" data-iptm-confirm="Ripristinare questa release? Verranno usati force e un journal di recovery.">'
                     . fh('p=update')
                     . '<input type="hidden" name="action" value="release_rollback">'
                     . '<input type="hidden" name="target_version" value="'.h($ver).'">'
-                    . ($sig !== 'verified' ? '<label><input type="checkbox" name="confirm_unsigned" value="1"> Conferma ripristino non firmato</label> ' : '')
                     . '<button class="s" type="submit">Ripristina questa versione</button></form>';
             } elseif ($current) {
                 echo '<span class="mut">in uso</span>';

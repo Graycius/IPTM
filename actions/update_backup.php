@@ -156,62 +156,13 @@ case 'policy_export': {
                 break;
             }
             $web = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) ?: '';
-            $unsigned = (($_POST['confirm_unsigned'] ?? null) === '1') ? 'allow-unsigned' : '-';
-            [$c, $o, $e] = priv('release-rollback', null, [$web, $ver, $unsigned]);
+            [$c, $o, $e] = priv('release-rollback', null, [$web, $ver]);
             if ($c !== 0) {
                 flash('Ripristino release fallito: ' . herr(trim($e ?: $o)), 'err');
             } else {
                 flash("Ripristino completato:\n" . trim($o));
             }
             $back = 'p=update';
-            break;
-        }
-        case 'update_feed_check': {
-            $back = 'p=update';
-            if (($_SESSION['role'] ?? '') !== 'admin') { flash('Solo admin.', 'err'); break; }
-            [$c, $o, $e] = priv('update-feed', null, ['check-force']);
-            $res = json_decode($o, true);
-            if ($c === 0 && is_array($res)) {
-                if (empty($res['ok'])) flash('Controllo non riuscito: ' . herr((string)($res['error'] ?? '')), 'err');
-                elseif (($res['state'] ?? '') === 'unconfigured') flash('Feed ufficiale non configurato (segnaposto sicuro). Imposta URL HTTPS e chiave pubblica Ed25519.', 'err');
-                elseif (!empty($res['rate_limited'])) flash('Controllo feed limitato (rate-limit). Riprova tra ' . (int)($res['retry_after_seconds'] ?? 30) . ' secondi.', 'ok');
-                elseif (!empty($res['available'])) flash('Aggiornamento disponibile dal feed ufficiale: ' . (string)($res['version'] ?? ''), 'ok');
-                else flash('Nessun nuovo aggiornamento disponibile sul feed ufficiale.', 'ok');
-            } else flash('Controllo feed non riuscito: ' . herr($e ?: $o), 'err');
-            break;
-        }
-        case 'update_feed_config_save': {
-            $back = 'p=update';
-            if (($_SESSION['role'] ?? '') !== 'admin') { flash('Solo admin.', 'err'); break; }
-            $cfg = [
-                'enabled' => (($_POST['feed_enabled'] ?? null) === '1'),
-                'feed_url' => is_string($_POST['feed_url'] ?? null) ? trim($_POST['feed_url']) : '',
-                'channel' => $_POST['feed_channel'] ?? 'stable',
-            ];
-            [$c, $o, $e] = priv('update-feed', json_encode($cfg, JSON_THROW_ON_ERROR), ['config-write']);
-            $res = json_decode($o, true);
-            flash($c === 0 && !empty($res['ok']) ? 'Configurazione feed ufficiale salvata.' : 'Configurazione feed rifiutata: ' . herr((string)($res['error'] ?? $e ?: $o)), $c === 0 && !empty($res['ok']) ? 'ok' : 'err');
-            break;
-        }
-        case 'update_feed_install': {
-            $back = 'p=update';
-            if (($_SESSION['role'] ?? '') !== 'admin') { flash('Solo admin.', 'err'); break; }
-            $ver = trim((string)($_POST['feed_version'] ?? ''));
-            $digest = $_POST['feed_digest'] ?? '';
-            if (($_POST['confirm_feed_install'] ?? null) !== '1' || !is_string($digest)
-                || !preg_match('/^[a-f0-9]{64}$/D', $digest) || !preg_match('/^\d+(?:\.\d+){2,3}$/D', $ver)) {
-                flash('Conferma esplicita e versione valida richieste.', 'err'); break;
-            }
-            $web = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) ?: '';
-            $unsigned = (($_POST['confirm_unsigned'] ?? null) === '1') ? 'allow-unsigned' : '-';
-            [$c, $o, $e] = priv('update-feed', null, ['install', $ver, $digest, $web, $unsigned]);
-            $res = json_decode($o, true);
-            if ($c !== 0 || !is_array($res) || empty($res['ok'])) {
-                flash('Installazione dal feed ufficiale fallita: ' . herr((string)($res['error'] ?? $e ?: $o)), 'err'); break;
-            }
-            if (function_exists('opcache_reset')) @opcache_reset();
-            audit('aggiornamento da feed ufficiale: ' . $ver);
-            flash('Aggiornamento verificato completato dal feed ufficiale: ' . $ver, 'ok');
             break;
         }
         case 'lighttpd_https_plan': {
@@ -268,13 +219,10 @@ case 'policy_export': {
             break;
         }
 
-        case 'ui_update_apply': { flash('Aggiornamento UI separato ritirato. Usa il pacchetto completo dalla pagina Aggiornamenti.', 'err'); $back='p=update'; break; }
-        case 'update_apply':
-        case 'update_url_apply': {
+        case 'update_apply': {
             $back = 'p=update';
             if (($_SESSION['role'] ?? '') !== 'admin') { flash('Solo admin.', 'err'); break; }
-            if (($a === 'update_url_apply' && !is_string($_POST['package_url'] ?? null)) ||
-                (isset($_POST['force']) && !is_string($_POST['force']))) {
+            if (isset($_POST['force']) && !is_string($_POST['force'])) {
                 flash('Parametri aggiornamento non validi.', 'err'); break;
             }
             $dir = DATA_DIR . '/update';
@@ -289,24 +237,6 @@ case 'policy_export': {
             }
             $name = 'package-' . bin2hex(random_bytes(16)) . '.zip';
             $path = $dir . '/' . $name;
-            if ($a === 'update_url_apply') {
-                $url = trim((string)($_POST['package_url'] ?? ''));
-                if (strlen($url)>1500) {
-                    flash('URL aggiornamento troppo lungo.', 'err'); break;
-                }
-                // HTTP does not authenticate the publisher. A missing external digest requires explicit acknowledgement.
-                try { $urlScheme = iptm_update_url_parts($url)['scheme']; }
-                catch (InvalidArgumentException $ex) { flash('URL rifiutato: '.$ex->getMessage(),'err'); break; }
-                if ($urlScheme === 'http' && ($_POST['confirm_http_unverified'] ?? null) !== '1') {
-                    flash('Conferma la provenienza fidata per usare HTTP.','err'); break;
-                }
-                [$dlrc, $dlerr] = iptm_update_download_zip($url, $path);
-                if ($dlrc !== 0) {
-                    @unlink($path);
-                    flash('Download ZIP non riuscito: ' . $dlerr . '. Usa un URL diretto attendibile oppure carica il ZIP.', 'err');
-                    break;
-                }
-            } else {
                 $f = $_FILES['pkg'] ?? null;
                 if (!is_array($f) || ($f['error'] ?? 1) !== UPLOAD_ERR_OK || !is_string($f['tmp_name'] ?? null) || !is_uploaded_file($f['tmp_name'])) {
                     flash('Caricamento non riuscito (file mancante o superiore al limite PHP).', 'err'); break;
@@ -317,7 +247,6 @@ case 'policy_export': {
                 if (!move_uploaded_file($f['tmp_name'], $path)) {
                     flash('Impossibile salvare il pacchetto.', 'err'); break;
                 }
-            }
             @chmod($path, 0600);
             // Helpful, optional preflight. The privileged validator STILL verifies every
             // member/CRC/hash; this branch never authorizes an otherwise invalid update.
@@ -355,9 +284,12 @@ case 'policy_export': {
                 realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) ?: '',
                 !empty($_POST['force']) ? 'force' : '-', '--stdin', (string)strlen($zip)
             ];
-            // The original wire format means "require signature". Only a deliberate
-            // operator acknowledgement adds the sixth helper argument.
-            if (($_POST['confirm_unsigned'] ?? null) === '1') $updateArgs[] = 'allow-unsigned';
+            // Optional operator-supplied digest: the helper verifies it if present.
+            $sha = strtolower(trim((string)($_POST['sha256'] ?? '')));
+            if ($sha !== '') {
+                if (!preg_match('/^[a-f0-9]{64}$/D', $sha)) { flash('SHA-256 atteso non valido: 64 caratteri esadecimali.', 'err'); break; }
+                $updateArgs[] = $sha;
+            }
             [$c, $o, $e] = priv('self-update', $zip, $updateArgs);
             unset($zip);
             if ($c !== 0) { flash(herr($o . $e), 'err'); break; }
@@ -365,7 +297,7 @@ case 'policy_export': {
             $vl = ''; foreach (explode("\n", $o) as $ln) {
                 if (str_starts_with($ln, 'versione ')) { $vl = trim($ln); break; }
             }
-            audit('aggiornamento da web (' . ($a === 'update_url_apply' ? 'URL' : 'upload') . '): '
+            audit('aggiornamento da web (upload): '
                 . ($vl !== '' ? $vl : trim(strtok($o, "\n"))));
             flash("Aggiornamento completato:\n" . trim($o)
                 . (str_contains($o, 'FULL') ? "\nEseguire anche update-dietpi.sh --full via SSH." : ''));

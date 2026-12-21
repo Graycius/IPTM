@@ -238,18 +238,13 @@ function iptm_action_registry(): array {
   'lynis_run' => 'security',
   'lynis_mark' => 'security',
   'lynis_safe_apply' => 'security',
-  'ui_update_apply' => 'update_backup',
   'update_apply' => 'update_backup',
-  'update_url_apply' => 'update_backup',
   'dismiss_reset_flag' => 'update_backup',
   'advise_apply' => 'system',
   'settings_rollback' => 'system',
   'backup_prune' => 'update_backup',
   'restore_backup' => 'update_backup',
   'release_rollback' => 'update_backup',
-  'update_feed_check' => 'update_backup',
-  'update_feed_config_save' => 'update_backup',
-  'update_feed_install' => 'update_backup',
   'lighttpd_https_plan' => 'update_backup',
   'lighttpd_https_apply' => 'update_backup',
   'lighttpd_https_rollback' => 'update_backup',
@@ -375,8 +370,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (iptm_stage_journal_pending() && iptm_request_gate_required($a) && $a!=='configuration_recover') {
         flash('Configurazione interrotta: recuperare la transazione prima di modificare lo stato.', 'err');go('p=status');
     }
-    if (in_array($a,['user_add','user_del','user_role','user_reset2fa','chpw','totp_on','totp_off','api_token_save','api_token_gen','factory_reset','configuration_recover','restore_backup','config_bundle_import','notify_save','iot_local_ports_save','update_apply','update_url_apply',
-        'update_feed_config_save','update_feed_install','release_rollback','lighttpd_https_apply','lighttpd_https_rollback','su_install_apply','su_install_rollback'],true) && !audit('intento '.$a)) {
+    if (in_array($a,['user_add','user_del','user_role','user_reset2fa','chpw','totp_on','totp_off','api_token_save','api_token_gen','factory_reset','configuration_recover','restore_backup','config_bundle_import','notify_save','iot_local_ports_save','update_apply',
+        'release_rollback','lighttpd_https_apply','lighttpd_https_rollback','su_install_apply','su_install_rollback'],true) && !audit('intento '.$a)) {
         flash('Operazione sensibile rifiutata: registro audit non disponibile.', 'err'); go($back);
     }
     if ($a==='modules_repair') {

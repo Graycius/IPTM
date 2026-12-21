@@ -105,7 +105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6a9f8cd898678212808df78c13182f9df96c595191525dab680eeb632f587cba"
+          "content": "ca413b30fb4af45644a57bf75610f16cdb2b63a8ee207def4ac61e0b4117685a"
         }
       ],
       "name": "actions/update_backup.php",
@@ -465,7 +465,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3852ab93ccc7d78f9580b410066fc373b3c30d79f79dabdee60d068c165e4bfd"
+          "content": "f17a8ed945e91dcfb00df987b60f2490ef6915d025c28dc0f0eecda6439ed164"
         }
       ],
       "name": "extensions/native_update.py",
@@ -815,7 +815,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cbdac5164258ad58d28814aa233ba5144f59365a8c43743234d3afea77d1fab5"
+          "content": "b6ac86bcc2c5bed0ecce16f709671b4c2e8253b63e901c26e4fdff6fc452ebf9"
         }
       ],
       "name": "mailguard/4.4.18/backup_admin.py",
@@ -835,7 +835,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "54aaf889f859677466c847dee220f6970c9a189721f2cb833b006528ef9e82d8"
+          "content": "c77a868850c900b997feb0731e8fb41e93fba1453541cff0e1dd58e8acc50b68"
         }
       ],
       "name": "mailguard/4.4.18/full_update.py",
@@ -875,7 +875,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3a3ef3b1598a998c3a4a3d25471d4fb9b5ad0ce42bf33d1c5538d3239bfab046"
+          "content": "ec75face5c933ee3b8a13ef7ec65b4c50105ffebf70ece33958a2a31451fd30d"
         }
       ],
       "name": "mailguard/4.4.18/src/mailguard_modules316/u01_runtime.py",
@@ -985,7 +985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bef6b0e4b3ed61c689c6795429ee42187806ff3de3d2a4f17bd043684ef5a836"
+          "content": "c772df4093ba2a094b25e8966b7c0cf6ace677a078257ec2e6eeacdd4489ecf9"
         }
       ],
       "name": "mailguard/4.4.18/src/mailguard_modules316/u12_dashboard.py",
@@ -1005,7 +1005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e07380711486a023ca01321d5faff5ef32d0258d739cb778881f6b7586c7da77"
+          "content": "7d5c0c1d9b5bd0d34fbfe317b93fca13449190ea3f12c93c78eab93ea2b7bb8e"
         }
       ],
       "name": "mailguard/4.4.18/src/mailguard_modules316/u14_security_updates.py",
@@ -1125,7 +1125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4a9fa3f027684ff3f58d9a7e08fd66611cded5a40b426b2c970815eb0814e52e"
+          "content": "8735fbad2eb0f5d5c010a60f7bfd3e91d28c16a8a1c66db6c731c24c2a76d66d"
         }
       ],
       "name": "modules/01_core_utilities.php",
@@ -1285,7 +1285,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f8cb570ee237c24c1d796b60f6b13ca0cd975a288b041bc648f8662eca1c5c0c"
+          "content": "016f26f0a5bc9df5021b521c163f2235a09bce6e888f39db1dbd38e5aac5a30b"
         }
       ],
       "name": "modules/17_common_ui_ops.php",
@@ -1335,7 +1335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8a967830ea61ef635cc6ebc43ba229f4dc630680a86675fe89ee6a4e2d4afa35"
+          "content": "1a89564f243539c601105f4924193e00bca273d6cf23b4e36577311acd5a0d12"
         }
       ],
       "name": "modules/22_actions_controller.php",
@@ -1375,7 +1375,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f869223bfd6e95210158d24442bb128b29207e796af274fd4bd0a28056f15b5d"
+          "content": "b39e373a6c2284a85a63bcb43086c4da3ceb470dd023d77cddf720e55e2631de"
         }
       ],
       "name": "modules/26_health_dns_qos_pages.php",
@@ -1405,7 +1405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ea885a1dea5a9a61ba512e3342768bc5fe5aa24747fb0c58e170112a572f9bd0"
+          "content": "76d774bf94c27bab0bf56084f36146e44de1bc8aba7361b60a7c6d1cca938446"
         }
       ],
       "name": "modules/29_render_frontend.php",
@@ -1565,7 +1565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cbb1baab80a596fc56330622ff33c1630f5c8748d07760010a1a32e8cae2a9b7"
+          "content": "e138cf3deec9fd2255faaf7077127506b7c3d67455727d7a58739bf0521722f2"
         }
       ],
       "name": "runtime/iptm-helper",

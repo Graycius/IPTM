@@ -8,7 +8,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = {
-    'SIGNED FEED': ('extensions/update_feed.py', ('extensions/native_update.py','mailguard/4.4.18/full_update.py')),
     'ADVISORY STEPS': ('genietto/assistant.py', ('extensions/notification_worker.py', 'mailguard/4.4.18/src/mailguard_modules316/u20_diagnostics.py')),
     'IPTM ADVICE': ('genietto/iptm_ai.py', ('extensions/notification_worker.py',)),
     'GENIETTO CHECK': ('extensions/genietto_check.py', ('extensions/notification_worker.py',)),
