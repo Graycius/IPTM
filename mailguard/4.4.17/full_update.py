@@ -350,6 +350,11 @@ import backup_admin as admin
 m=admin.m
 JOB_UNIT='iptm-mailguard-full-update'
 MAX_ARCHIVE=8*1024*1024
+# Hard cap for the feed path: download, signature, extraction, installation
+# and the reserved health check. The systemd unit keeps 1200s as a last-resort
+# guard; this deadline fires first and records a clean failure. Uploads are
+# root-supplied and do not use this feed deadline.
+FEED_UPDATE_TIMEOUT=900
 def need(v,msg):admin.need(v,msg)
 def parse_version(v):
     need(type(v) is str and re.fullmatch(r'(?:[1-9][0-9]{0,2}|0)\.(?:[1-9][0-9]{0,2}|0)\.(?:[1-9][0-9]{0,2}|0)',v),'Versione ufficiale non valida')
@@ -637,9 +642,23 @@ def cancel():
     if 'upload_bytes' in d:clear_upload()
     save(d,'failed','Richiesta interrotta annullata da root. Nessuna ripetizione automatica.')
 
+def _feed_deadline(local):
+    return None if local else time.monotonic() + FEED_UPDATE_TIMEOUT
+
+
+def _remaining(deadline):
+    return None if deadline is None else max(1, int(deadline - time.monotonic()))
+
+
+def _check_feed_deadline(deadline, phase):
+    if deadline is not None and time.monotonic() >= deadline:
+        raise TimeoutError(f'Timeout dell’aggiornamento dal feed superato '
+                           f'({FEED_UPDATE_TIMEOUT} s) durante {phase}')
+
+
 def apply():
     need(os.geteuid()==0,'Eseguire da root')
-    d=None;hold=None;owned=False
+    d=None;hold=None;owned=False;timeout_error=None
     try:
         with admin.admin_lock(wait_seconds=45):
             d=read_job()
@@ -651,12 +670,15 @@ def apply():
             admin.check_requests()
             need(not m.conflict() and not (m.UPDATE/'maintenance').exists() and not (m.STATE/'maintenance-v317').exists(),'Manutenzione concorrente')
             local='upload_bytes' in d
+            deadline=_feed_deadline(local)
             d=save(d,'downloading','Controllo il pacchetto scelto.' if local else 'Scarico e verifico il pacchetto ufficiale.')
             raw=official_archive(d['version'],consume_upload(d) if local else None,source=d['source'],
                                  digest=d.get('feed_sha256'),allow_unsigned=d.get('allow_unsigned',False))
+            _check_feed_deadline(deadline,'download e verifica del pacchetto')
             hold=tempfile.TemporaryDirectory(prefix='apply430-',dir=admin.INSTALL_DIR)
             target=Path(hold.name)
             installer=extract_verified(raw,d['version'],target)
+            _check_feed_deadline(deadline,'estrazione del pacchetto')
             d=save(d,'installing','Provenienza e versione verificate. Installazione e controllo del servizio in corso.')
         # Release lock before calling the cooperative installer. The root
         # journal rejects another web/SSH operation meanwhile.
@@ -664,22 +686,34 @@ def apply():
         while m.active('iptm-mailguard-update.service') and time.monotonic()<end:time.sleep(1)
         need(not m.active('iptm-mailguard-update.service'),'Updater precedente ancora attivo')
         env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin','LANG':'C.UTF-8','MAILGUARD_FULL_JOB_TOKEN':d['token']}
-        subprocess.run(['/usr/bin/python3',str(installer),'--apply'],cwd=target,env=env,check=True)
+        installer_timeout=None if deadline is None else max(1,_remaining(deadline)-35)
+        try:
+            subprocess.run(['/usr/bin/python3',str(installer),'--apply'],cwd=target,env=env,
+                           check=True,timeout=installer_timeout)
+        except subprocess.TimeoutExpired:
+            timeout_error=(f'Timeout dell’aggiornamento dal feed superato '
+                           f'({FEED_UPDATE_TIMEOUT} s) durante l’installazione.')
+            raise
         need(admin.version(m.APP.read_bytes())==d['version'] and m.wait_health(d['version']),'Health check finale non superato')
         save(d,'complete','Aggiornamento completo terminato e servizio verificato.')
-    except BaseException:
+    except BaseException as exc:
         if owned and d and d.get('phase') in ('scheduled','downloading','installing'):
             # No exception details or credentials in web status; transaction
             # recovery is handled by the installer and its persistent journal.
-            msg='Aggiornamento interrotto. Verifica lo stato da console prima di riprovare.'
-            if d['phase']=='downloading':
-                msg='Verifica firma, chiave e versione. Per uno ZIP senza firma servono conferma e digest del feed valido o copia privata di root.'
+            feed_timeout=(timeout_error is not None or
+                          (isinstance(exc, TimeoutError) and 'feed' in str(exc)))
+            if feed_timeout:
+                msg=timeout_error or str(exc)
+            else:
+                msg='Aggiornamento interrotto. Verifica lo stato da console prima di riprovare.'
+                if d['phase']=='downloading':
+                    msg='Verifica firma, chiave e versione. Per uno ZIP senza firma servono conferma e digest del feed valido o copia privata di root.'
+                if d['phase']=='installing':
+                    with contextlib.suppress(Exception):
+                        if admin.version(m.APP.read_bytes())==d['version']:
+                            msg='Versione richiesta presente su disco; verifica servizi e timer da console. Non ripetere automaticamente.'
             if 'upload_bytes' in d:
                 with contextlib.suppress(OSError,RuntimeError):clear_upload()
-            if d['phase']=='installing':
-                with contextlib.suppress(Exception):
-                    if admin.version(m.APP.read_bytes())==d['version']:
-                        msg='Versione richiesta presente su disco; verifica servizi e timer da console. Non ripetere automaticamente.'
             save(d,'failed',msg)
         raise
     finally:
