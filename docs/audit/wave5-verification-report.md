@@ -62,3 +62,18 @@ commit è disponibile nei [check della #96](https://github.com/Graycius/IPTM/pul
 Per l'attivazione del feed servono un dominio HTTPS e una chiave pubblica
 verificata separatamente. Vedere [guida operativa](../UPDATE_FEED.md) e
 [gestione dei dati](../SUPPLY_CHAIN_SBOM.md).
+
+## Integrazione dopo la verifica della #96
+
+Sul merge `ccfcb8c` sono passati [Tests](https://github.com/Graycius/IPTM/actions/runs/50739532313),
+[Integrity](https://github.com/Graycius/IPTM/actions/runs/50739531776),
+[Security](https://github.com/Graycius/IPTM/actions/runs/50739531536) e
+[CodeQL](https://github.com/Graycius/IPTM/actions/runs/50739531595).
+La successiva integrazione M-17 aggiunge la revisione facoltativa nel browser.
+`python -B tests/wave2_thread_test.py` ha verificato in Chrome, con dati
+sintetici, la separazione tra caselle, le contraddizioni, le proposte simulate,
+l'azzeramento e l'assenza del testo originale nel JSON. Il controllo CSP
+è passato e due build indipendenti del runtime 4.4.16 hanno prodotto SHA-256
+`350f9f315934dafe7afbe6153d16d09fc2fb4990acd7b99301ff1d379e970c27`.
+Il test copre il comportamento delle regole. L'accuratezza del rilevamento
+su messaggi reali non è stata misurata.

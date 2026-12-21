@@ -33,4 +33,23 @@ le verifiche delle firme, i test di installazione o il registro degli aggiorname
 | Sessioni e TOTP | Sessione intermedia in memoria per 10 minuti; segreto MailGuard cifrato nel database dopo la conferma | [Attivazione e disattivazione](../SECURITY.md). Escludere QR, password e token da report e ticket. |
 | Backup e log | Retention configurata sul sistema; i backup possono contenere dati sensibili | Limitare accessi e copie, verificare ripristino in isolamento e oscurare indirizzi, messaggi e identificatori prima di condividere diagnostica. |
 
+## Genietto: revisione di una conversazione
+
+1. In MailGuard aprire `/advisor`, scegliere una casella nel **Percorso di
+   apprendimento nativo** e aprire **Riesamina una conversazione in locale**.
+   La funzione richiede JavaScript e una casella con evidenze disponibili.
+2. Inserire fino a 20 estratti anonimizzati in ordine cronologico, uno per riga
+   (8.000 caratteri in tutto). Togliere nomi, indirizzi, dati finanziari, link
+   e credenziali. Usare un browser fidato senza estensioni di scrittura online.
+3. **Sintetizza e simula** indica gli argomenti per messaggio (M1, M2…),
+   i segnali di rischio e le verifiche mancanti. Una richiesta di variazione
+   del pagamento può indicare una frode aziendale (BEC). Verificarla usando
+   un recapito già noto. La ricerca per parole chiave può ignorare rischi o
+   generare falsi allarmi. La bozza è un modello da rivedere manualmente.
+4. Le proposte restano nella scheda. Nessun messaggio viene inviato o spostato.
+   L'export JSON facoltativo contiene categorie, esiti e riferimenti ai controlli.
+   Conservarlo come dato operativo riservato. L'applicazione non invia gli estratti
+   al server e azzera il campo con **Azzera**, all'uscita dalla pagina o tramite
+   un timer di inattività di dieci minuti. Il file scaricato resta sul dispositivo.
+
 Guide: [HTTPS lighttpd](HTTPS_LIGHTTPD_TRIXIE.md) · [Suricata](SURICATA_INSTALL.md).
