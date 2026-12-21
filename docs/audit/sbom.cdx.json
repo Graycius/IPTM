@@ -465,7 +465,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f17a8ed945e91dcfb00df987b60f2490ef6915d025c28dc0f0eecda6439ed164"
+          "content": "7dde94a265e37d4ddf527581c67e7cf6d2fe49897ef05f1b537adb7368d2fcd2"
         }
       ],
       "name": "extensions/native_update.py",
