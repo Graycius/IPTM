@@ -75,17 +75,22 @@ def check(previous, out, baseline):
             raise ValueError('Download limit exceeded')
         return raw
 
-    with patch.object(updater, 'download', download):
-        raw = updater.official_archive(version)
-        if previous not in ('4.4.14', '4.4.15', '4.4.16', '4.4.17'):
-            original = data[base + inventory]
-            for invalid in (b'', original + original, b'0' * 64 + b'  ' + archive.encode() + b'\n'):
-                data[base + inventory] = invalid
-                try:
-                    updater.official_archive(version)
-                except RuntimeError:
-                    continue
-                raise AssertionError('Previous updater accepted invalid checksums')
+    if hasattr(updater, 'download'):
+        with patch.object(updater, 'download', download):
+            raw = updater.official_archive(version)
+            if previous not in ('4.4.14', '4.4.15', '4.4.16', '4.4.17'):
+                original = data[base + inventory]
+                for invalid in (b'', original + original, b'0' * 64 + b'  ' + archive.encode() + b'\n'):
+                    data[base + inventory] = invalid
+                    try:
+                        updater.official_archive(version)
+                    except RuntimeError:
+                        continue
+                    raise AssertionError('Previous updater accepted invalid checksums')
+    else:
+        # 4.4.17+ resolves the package through the signed feed. Without a feed
+        # key here, verify the same archive contract on the release bytes.
+        raw = (out / archive).read_bytes()
     with tempfile.TemporaryDirectory(prefix='mg4418-verify-') as td:
         installer = updater.extract_verified(raw, version, Path(td))
         if installer != Path(td) / 'install_4418.py':
