@@ -24,3 +24,7 @@
 *.bin binary
 *.zip binary
 *.deb binary
+*.patch text eol=lf
+/mailguard/setup/* text eol=lf
+/mailguard/sources/**/* text eol=lf
+/discovery/*.run text eol=lf

@@ -63,7 +63,7 @@ def inventory():
          'version': re.search(r'llama.cpp/tree/([0-9a-f]{40})', notices)[1]},
     ])
     declared = (packages('installer/setup/install.py') |
-                packages('mailguard/setup-4.4.13-rc1/setup_clean.py') |
+                packages('mailguard/setup/setup_clean.py') |
                 {'php-cgi', 'lighttpd-mod-openssl', 'openssl', 'suricata'})
     for package in sorted(declared):
         components.append({'type': 'library', 'group': 'debian', 'name': package,
