@@ -94,6 +94,13 @@ def bind(_mg_context316):
         return '<a href="' + _mg_context316.e(url) + '"' + (' class="needs-action"' if attention and value else '') + '><strong>' + _mg_context316.e(value) + '</strong>' + _mg_context316.e(label) + '</a>'
     _mg_context316.indicator = indicator
 
+    _mg_context316.CSS += '''
+    :root{--radius:8px;--bad:#ad293c;--focus:0 0 0 3px #2454a244}
+    .mg-overview{border:1px solid var(--line);border-radius:var(--radius);padding:.75rem;margin-block:1rem}
+    .mg-overview summary{cursor:pointer;font-weight:650;min-height:44px;line-height:1.55;padding-block:.5rem}
+    .mg-overview summary:focus-visible{box-shadow:var(--focus)}
+    :is(input,textarea,select):user-invalid{border-color:var(--bad)}
+    '''
     def dashboard_attention(c):
         errors = c.execute('SELECT COUNT(*) FROM failed_messages').fetchone()[0]
         moves = c.execute('SELECT COUNT(*) FROM move_intent').fetchone()[0]
@@ -183,7 +190,7 @@ def bind(_mg_context316):
         out.append('<div class="metrics">' + ''.join((f'<div class="metric"><span>{label}</span><strong>{value}</strong></div>' for label, value in [('Caselle', len(accounts)), ('Filtro attivo', sum((a['active'] and a['enabled'] for a in accounts))), ('In simulazione', sum((a['enabled'] and (not a['active']) for a in accounts))), ('Analisi complete*', sum(((progress[a['id']].get('INBOX') or {'checked': 0})['checked'] + sum((f['checked'] for f in folder_counts[a['id']])) for a in accounts))), ('Sospetti*', sum(((progress[a['id']].get('INBOX') or {'suspect': 0})['suspect'] + sum((f['suspect'] for f in folder_counts[a['id']])) for a in accounts)))])) + '</div><p class="muted tiny">* Conteggi delle scansioni correnti per cartella; la stessa email Gmail può appartenere a più etichette. INBOX: contatori persistenti a partire dalla 2.3.1 o dall’ultima nuova scansione.</p>')
         if message:
             out.append('<p role="alert" class="warning">' + _mg_context316.e(message) + '</p>')
-        out.append('<div class="metrics"><div class="metric"><span>Spam spostato automaticamente (dalla 2.8.4)</span><strong>' + str(sum((r['automatic'] for r in moves.values()))) + '</strong></div><div class="metric"><span>Spam spostato manualmente (dalla 2.8.4)</span><strong>' + str(sum((r['manual'] for r in moves.values()))) + '</strong></div></div>')
+        out.append('<details class="mg-overview"><summary>Storico spostamenti spam</summary><div class="metrics"><div class="metric"><span>Spam spostato automaticamente (dalla 2.8.4)</span><strong>' + str(sum((r['automatic'] for r in moves.values()))) + '</strong></div><div class="metric"><span>Spam spostato manualmente (dalla 2.8.4)</span><strong>' + str(sum((r['manual'] for r in moves.values()))) + '</strong></div></div></details>')
         out.append(_mg_context316.ai_protection_panel_v441())
         out.append(_mg_context316.attention_panel(attention))
         out.append('<div class="toolbar"><a class="btn" href="/professional">Centro Professional</a><a class="btn secondary" href="/notifications">Notifiche</a><a class="btn secondary" href="/policies">Politiche per casella</a><a class="btn secondary" href="/antivirus">Antivirus</a></div>')

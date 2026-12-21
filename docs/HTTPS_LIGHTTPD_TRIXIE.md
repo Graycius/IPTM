@@ -7,80 +7,52 @@ HTTPS è facoltativo. Quando attivato, IPTM usa un'istanza separata `iptm-https.
 ## Architettura
 
 - Apache resta il server predefinito
-- lighttpd dedicato per l'istanza HTTPS, su porta 443
+- lighttpd dedicato per l'istanza HTTPS, su porta 443 o 1024–65535
 - PHP CGI o PHP-FPM (socket Debian)
-- Worker `iptm-web` con sudo isolato
+- Worker `iptm-web` con sudo isolato per il nuovo setup lighttpd
 - Certificati gestiti separatamente dal server HTTP esistente
 
-## Unità systemd
+## Configurazione gestita
 
-File: `/etc/systemd/system/iptm-https.service`
-
-```
-[Unit]
-Description=IPTM listener HTTPS separato
-After=network-online.target
-
-[Service]
-Type=simple
-User=iptm-web
-Group=iptm-web
-ExecStart=/usr/sbin/lighttpd -D -f /etc/iptm-lighttpd/lighttpd.conf
-Restart=on-failure
-RestartSec=5
-UMask=0077
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-
-[Install]
-WantedBy=multi-user.target
-```
-
-## Configurazione lighttpd
-
-File: `/etc/iptm-lighttpd/lighttpd.conf` (privato, in `backups/<id>/95-iptm-https.conf`)
-
-```
-server.modules = ( "mod_access", "mod_accesslog", "mod_cgi", "mod_openssl" )
-server.document-root = "/var/www/iptm"
-server.bind = "127.0.0.1"
-server.port = 443
-server.pid-file = "/run/iptm-https/lighttpd.pid"
-
-$SERVER["socket"] == "127.0.0.1:443" {
-    ssl.engine = "enable"
-    ssl.pemfile = "/etc/iptm-https/cert.pem"
-    ssl.ca-file = "/etc/iptm-https/ca.pem"
-}
-
-cgi.assign = ( ".php" => "/usr/bin/php-cgi" )
-```
+L'anteprima richiede lighttpd attivo e `lighttpd-mod-openssl`. IPTM rileva
+`/etc/iptm-lighttpd/lighttpd.conf` oppure `/etc/lighttpd/lighttpd.conf`.
+Il listener TLS usa `/var/lib/iptm-https/backups/<id>/95-iptm-https.conf`
+e `/etc/systemd/system/iptm-https.service`. Lasciare che IPTM generi i file:
+il ripristino controlla la corrispondenza dell'unità prima di intervenire.
 
 ## Installazione nuova
 
-1. Eseguire l'installer IPTM (apache predefinito)
-2. Attivare HTTPS dalla pagina Aggiornamenti o da console
-3. L'installer crea `iptm-https.service`, account `iptm-web`, configurazione lighttpd
-4. Verificare con `systemctl status iptm-https.service`
+1. Nel setup IPTM scegliere `--web-server lighttpd`. L'opzione `--https`
+   richiede questo profilo. Impostare `--https-name` e, se necessario, `--https-port`.
+2. Scegliere un indirizzo IPv4 di gestione esplicito, raggiungibile soltanto
+   dalla rete amministrativa. Il loopback è adatto a un tunnel locale.
+3. Tenere aperta una console di recupero finché PHP e l'accesso HTTPS sono verificati.
 
 ## Aggiornamento esistente
 
-1. Eseguire l'installer in modalità aggiornamento
-2. Le configurazioni Apache esistenti sono preservate
-3. L'istanza HTTPS lighttpd viene aggiunta in parallelo
-4. Altri programmi esistenti non sono modificati
+1. In **Aggiornamenti → HTTPS opzionale su lighttpd** verificare prerequisiti,
+   porta libera e percorso del pannello. Un'installazione solo Apache richiede
+   prima la predisposizione di lighttpd con PHP.
+2. Indicare il nome DNS del certificato. Per certificati esistenti usare file
+   regolari di root in `/etc/ssl/certs/` e `/etc/ssl/private/`, con chiave privata
+   leggibile soltanto da root. Per un certificato autofirmato verificare
+   l'impronta attraverso la console prima di considerarlo attendibile.
+3. Controllare l'anteprima, conservare l'ID del backup e confermare.
+   IPTM verifica la configurazione con `lighttpd -tt` e controlla la risposta via TLS.
 
 ## Rollback
 
 - Da pagina Aggiornamenti (HTTP): disattivare HTTPS
-- Da console: `systemctl disable --now iptm-https.service`
+- Da console amministrativa: `sudo /usr/local/sbin/iptm-helper lighttpd-https rollback ID_BACKUP`
+  sostituendo `ID_BACKUP` con l'identificativo dell'intervento.
 - Il server HTTP esistente continua a funzionare
 
 ## Verifica
 
 ```
 systemctl status iptm-https.service
-curl -k https://127.0.0.1/iptables-manager.php?iptm_health=1
+sudo /usr/local/sbin/iptm-helper lighttpd-https status
 ```
+
+Aprire il pannello al nome DNS configurato con una catena di fiducia verificata
+e ripetere l'accesso: i cookie HTTP e HTTPS sono separati.

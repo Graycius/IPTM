@@ -1,5 +1,9 @@
 # Matrice di Parità Funzionale — IPTM (Fase 0–2 / Baseline 7.1.5)
 
+**I-19, consolidamento Wave 3.** Un solo dialogo `#iptm-command` in `console.js` gestisce pulsante, Ctrl/Cmd+K, frecce, Invio, Esc e ritorno del focus. Le destinazioni provengono dal menu reso per la sessione. «Esci» riusa il POST con CSRF dopo conferma. La seconda palette di `interface.js` intercettava gli eventi del dialogo e proponeva anche indirizzi inesistenti. L'annullamento delle selezioni massive agisce sulle spunte locali; il rollback del firewall resta indipendente.
+
+**I-17/I-18, verifica Wave 2.** Il codice di `extensions/genietto_check.py` e degli adattatori consultivi è incorporato da `tools/sync_wave.py` nel componente già distribuito `extensions/notification_worker.py`. Il comando `genietto-check` ha una sua unità senza rete, separata da `drain` e `enqueue`. Legge le impostazioni salvate, pubblica solo riferimenti e suggerimenti e scade dopo 30 minuti o al cambio della revisione. Simulazioni, prova, conferma e rollback restano nei flussi esistenti. Copertura: `tests/wave2_advice_test.py`, staging dell'installer.
+
 Stato: baseline documentata su commit `cc59874` (`main`). Nessuna funzionalità viene rimossa o depotenziata nelle Wave 1–5; ogni modifica mantiene copertura pari o superiore.
 
 | ID | Funzionalità / Flusso | Entrypoint sorgente attuale | Stato baseline | Target Wave 1–5 | Garanzia di parità |

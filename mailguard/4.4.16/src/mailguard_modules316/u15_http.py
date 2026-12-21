@@ -6,7 +6,7 @@ def bind(_mg_context316):
         if any(ord(ch)<33 or ord(ch)==127 or ch in '\\#' for ch in value):
             raise ValueError('Destinazione HTTP non valida')
         path,sep,query=value.partition('?')
-        if path not in ('/','/folders','/optimization','/operations','/policies','/maintenance','/analyzer','/notifications','/antivirus','/diagnostics','/advisor','/quarantine','/training','/updates','/professional','/threats','/reports','/oauth','/security','/wizard','/activity'):
+        if path not in ('/','/folders','/optimization','/operations','/policies','/maintenance','/analyzer','/notifications','/antivirus','/diagnostics','/advisor','/quarantine','/training','/updates','/professional','/threats','/reports','/oauth','/security','/otp','/wizard','/activity'):
             raise ValueError('Destinazione HTTP non valida')
         # Re-encode the query rather than putting raw request text in a header.
         return path+('?' + _mg_context316.urllib.parse.urlencode(_mg_context316.urllib.parse.parse_qsl(query,keep_blank_values=True,max_num_fields=16)) if sep else '')
@@ -196,6 +196,9 @@ def bind(_mg_context316):
                 _mg_context316.CSRF.set(s['csrf'])
                 self.reply(200, _mg_context316.login_page(), cookie=sid)
                 return
+            if s['stage'] in ('otp','enroll') and self.path == '/otp':
+                self.reply(200, _mg_context316.otp_page(s))
+                return
             if s['stage'] != 'ok':
                 if s['stage'] != 'login':
                     sid, s = self.replace_session(sid, 'login', s)
@@ -290,7 +293,7 @@ def bind(_mg_context316):
                     self.reply(400, _mg_context316.oauth_page(self.server.web, self.headers['Host'], 'Autorizzazione non completata. Verificare client, consenso e URL di ritorno.'))
                 return
             if self.path == '/security':
-                self.reply(200, _mg_context316.console_page('Sicurezza', 'Accesso amministrativo e sessioni.', '<section class="settings-panel"><p>Accesso amministrativo con nome utente e password. Il secondo fattore del pannello è disattivato; i provider di posta possono ancora richiederlo.</p><p>Sessione con scadenza dopo 30 minuti di inattività o 8 ore. Usa HTTP soltanto su una rete amministrativa fidata o tramite WireGuard.</p><p><a href="/">Torna alla dashboard</a></p><form method="post" action="/logout">' + _mg_context316.csrf() + '<button>Esci in sicurezza</button></form></section>'))
+                self.reply(200, _mg_context316.panel_security(self.server.web.get('scheme','https')=='https'))
                 return
             self.reply(404)
 
@@ -360,13 +363,65 @@ def bind(_mg_context316):
                         if self.session_current(sid, s):
                             with _mg_context316.db() as c:
                                 c.execute('DELETE FROM auth_attempts_v310 WHERE token=?', (attempt,))
-                            sid, s = self.replace_session(sid, 'ok', s)
+                            stage = 'otp' if _mg_context316.panel_totp_enabled() else 'ok'
+                            sid, s = self.replace_session(sid, stage, s)
                         else:
                             sid, s = None, None
                     if s is None:
                         self.reply(403, b'Sessione scaduta: ricaricare la pagina')
                         return
-                    self.reply(303, location='/', cookie=sid)
+                    self.reply(303, location='/otp' if stage == 'otp' else '/', cookie=sid)
+                    return
+                if ((self.path == '/otp' and s['stage'] in ('otp','enroll')) or
+                        (self.path == '/security' and s['stage'] == 'ok')):
+                    if _mg_context316.BACKUP_GUARD.exists():
+                        self.reply(503, b'Backup in corso')
+                        return
+                    attempt = self.limited(sid)
+                    if attempt is None:
+                        self.reply(429, b'Troppi tentativi. Riprova tra un minuto.')
+                        return
+                    action = s['stage']
+                    if self.path == '/security':
+                        action = _mg_context316.field(d,'action',12)
+                        if (self.server.web.get('scheme','https')!='https' or action not in ('enroll','disable')
+                                or not _mg_context316.verify_password(_mg_context316.field(d,'password',256),self.server.cfg)):
+                            self.reply(403, b'Verifica non riuscita. Torna a Sicurezza.')
+                            return
+                    with _mg_context316.AUTH_LOCK:
+                        if not self.session_current(sid,s):
+                            status, target = 403, None
+                        elif self.path == '/security' and action == 'enroll':
+                            if _mg_context316.panel_totp_enabled():
+                                status, target = 409, None
+                            else:
+                                candidate = _mg_context316.base64.b32encode(_mg_context316.secrets.token_bytes(20)).decode('ascii')
+                                sid, s = self.replace_session(sid,'enroll',s)
+                                if s is not None:
+                                    s['candidate'] = candidate
+                                status, target = 303, '/otp'
+                        elif not _mg_context316.verify_totp(_mg_context316.field(d,'code',6),
+                                s['candidate'] if action=='enroll' else None, disable=action=='disable'):
+                            status, target = 401, None
+                        else:
+                            if action in ('enroll','disable'):
+                                # One panel administrator: invalidate all pre-change sessions.
+                                _mg_context316.SESSIONS.clear()
+                                sid, s = _mg_context316.new_session('login' if action=='disable' else 'ok')
+                            else:
+                                sid, s = self.replace_session(sid,'ok',s)
+                            status, target = 303, '/security' if action=='enroll' else '/'
+                        if target and s is not None:
+                            with _mg_context316.db() as c:
+                                c.execute('DELETE FROM auth_attempts_v310 WHERE token=?',(attempt,))
+                    if s is None:
+                        self.reply(403, b'Sessione scaduta')
+                    elif target:
+                        self.reply(303, location=target, cookie=sid)
+                    elif status==401 and self.path=='/otp':
+                        self.reply(status, _mg_context316.otp_page(s,'Codice errato o già usato. Attendi il prossimo codice.'))
+                    else:
+                        self.reply(status, b'Verifica non riuscita. Riapri il pannello.')
                     return
                 if s['stage'] != 'ok':
                     self.reply(403, b'Autenticazione richiesta')

@@ -1,6 +1,7 @@
 # The native manifest and reproducible packages cover the bytes shipped to Linux.
 /CHANGELOG.md text eol=lf
 /native-manifest.json text eol=lf
+/docs/audit/sbom.cdx.json text eol=lf
 /actions/*.php text eol=lf
 /modules/*.php text eol=lf
 /loader/*.php text eol=lf

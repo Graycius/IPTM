@@ -257,41 +257,8 @@ function sectionIndex(){
  for(const heading of headings){if(!heading.id)heading.id=uniqueId('iptm-section-');const item=document.createElement('li'),link=document.createElement('a');link.href='#'+encodeURIComponent(heading.id);link.textContent=heading.textContent.trim();link.addEventListener('click',()=>{if(!heading.hasAttribute('tabindex'))heading.tabIndex=-1;heading.focus({preventScroll:true});});item.append(link);list.append(item);}
  nav.append(list);details.append(summary,nav);page.before(details);
 }
-function commandPalette(){
-  const body=document.body;if(body.dataset.iptmPalette==='1')return;body.dataset.iptmPalette='1';
-  const wrapper=document.createElement('div');wrapper.id='iptm-command-palette';wrapper.hidden=true;
-  wrapper.setAttribute('role','dialog');wrapper.setAttribute('aria-modal','true');wrapper.setAttribute('aria-label','Comandi rapidi');
-  const input=document.createElement('input');input.type='search';input.placeholder='Comando o pagina…';
-  input.setAttribute('aria-label','Comando o pagina');input.autocomplete='off';
-  const list=document.createElement('div');list.id='iptm-command-list';
-  const cmds=[
-    {label:'Stato',href:'?p=status'},{label:'Sicurezza',href:'?p=security'},
-    {label:'Regole',href:'?p=rules'},{label:'Applica',href:'?p=apply'},
-    {label:'Diagnostica',href:'?p=diag'},{label:'Advisor',href:'?p=advisor'},
-    {label:'Aggiornamenti',href:'?p=updates'},{label:'Operazioni',href:'?p=operations'},
-    {label:'Amministrazione',href:'?p=admin'},{label:'Setup',href:'?p=setup'},
-    {label:'Logout',href:'?action=logout'}
-  ];
-  function render(){const q=input.value.toLowerCase();list.innerHTML='';
-    cmds.filter(c=>!q||c.label.toLowerCase().includes(q)).forEach(c=>{
-      const item=document.createElement('button');item.type='button';item.textContent=c.label;
-      item.addEventListener('click',()=>{wrapper.hidden=true;body.removeChild(wrapper);body.dataset.iptmPalette='';if(c.href.startsWith('?action=')){const f=document.createElement('form');f.method='post';f.action=location.pathname;const cs=document.createElement('input');cs.type='hidden';cs.name='csrf';cs.value=document.querySelector('input[name=csrf]')?.value||'';f.appendChild(cs);const a=document.createElement('input');a.type='hidden';a.name='action';a.value=c.href.slice(8);f.appendChild(a);document.body.appendChild(f);f.submit();}else{location.href=c.href;}});
-      list.appendChild(item);
-    });
-  }
-  input.addEventListener('input',render);
-  wrapper.appendChild(input,list);
-  wrapper.addEventListener('click',e=>{if(e.target===wrapper){wrapper.hidden=true;body.removeChild(wrapper);body.dataset.iptmPalette='';}});
-  body.appendChild(wrapper);
-  document.addEventListener('keydown',function paletteKeys(e){
-    if((e.ctrlKey||e.metaKey)&&e.key==='k'&&!e.target.matches('input,textarea,select,[contenteditable]')){
-      e.preventDefault();if(wrapper.hidden){wrapper.hidden=false;input.focus();render();}
-    }else if(e.key==='Escape'&&!wrapper.hidden){wrapper.hidden=true;body.removeChild(wrapper);body.dataset.iptmPalette='';}
-    else if(e.key==='Enter'&&!wrapper.hidden){const first=list.querySelector('button');if(first){first.click();}}
-  },true);
-}
 function hydrate(scope=document){
- const tasks=[['field semantics',()=>fieldSemantics(scope)],['section index',sectionIndex],['dependent',dependentSettings],['tables',()=>tables(scope)],['policy',policy],['pihole',pihole],['dns',dnsFlow],['qos',qosCountdown],['apps',applicationSelection],['command palette',commandPalette]];
+ const tasks=[['field semantics',()=>fieldSemantics(scope)],['section index',sectionIndex],['dependent',dependentSettings],['tables',()=>tables(scope)],['policy',policy],['pihole',pihole],['dns',dnsFlow],['qos',qosCountdown],['apps',applicationSelection]];
  for(const [name,task] of tasks){try{task();}catch(error){console.warn('IPTM: componente non disponibile: '+name);}}
 }
 document.addEventListener('change',e=>{

@@ -2581,3 +2581,6 @@ body.iptm-console #iptm-app-selection td:nth-child(5){max-width:52ch}
  body.iptm-console #iptm-app-selection tr[data-app-key] td:is(:first-child,:last-child){flex:1 1 100%;width:100%}
  body.iptm-console #iptm-app-selection .sticky{position:static}
 }
+body.iptm-console .iptm-inline-error{display:block;color:var(--bad);font-weight:600;margin-block:.3rem;overflow-wrap:anywhere}
+body.iptm-console #iptm-command button.iptm-command-result{width:100%;text-align:left;border-radius:var(--radius);color:var(--fg);background:var(--card)}
+body.iptm-console #iptm-command button.iptm-command-result:is(:hover,.is-active){background:var(--code);box-shadow:inset 3px 0 var(--pri)}

@@ -8,15 +8,56 @@
     'manual-on':['.mcb',true,'form'],'manual-off':['.mcb',false,'form'],
     'iot-on':['#dtab .iot-bulk-cb',true,'page'],'iot-off':['#dtab .iot-bulk-cb',false,'page']
   };
+  const undoByRoot=new WeakMap();
   document.addEventListener('click',event=>{
     const button=event.target instanceof Element?event.target.closest('[data-iptm-bulk]'):null;
     if(!button||button.disabled||!Object.hasOwn(bulkActions,button.dataset.iptmBulk))return;
     const [selector,value,scope]=bulkActions[button.dataset.iptmBulk];
     const root=scope==='page'?document.getElementById('iptm-page-body'):button.closest(scope==='card'?'.card':'form');
     if(!root)return;
-    for(const box of root.querySelectorAll(selector))if(!box.disabled && !(box.classList.contains('acb') && box.closest('tr[hidden]')))box.checked=value;
+    const changed=[];
+    for(const box of root.querySelectorAll(selector)){
+      if(box.matches(':disabled')||box.checked===value||(box.classList.contains('acb')&&box.closest('tr[hidden]')))continue;
+      changed.push(box);box.checked=value;
+    }
+    if(changed.length){
+      undoByRoot.get(root)?.remove();
+      const undo=document.createElement('button');
+      undo.type='button';undo.className='s sm';undo.textContent=`Annulla selezione (${changed.length})`;
+      undo.addEventListener('click',()=>{
+        for(const box of changed)if(root.contains(box)&&!box.matches(':disabled')&&box.checked===value)box.checked=!value;
+        undo.remove();undoByRoot.delete(root);button.focus();
+        button.dispatchEvent(new Event('iptm:selection-change',{bubbles:true}));
+      });
+      undoByRoot.set(root,undo);button.after(undo);
+    }
     button.dispatchEvent(new Event('iptm:selection-change',{bubbles:true}));
   });
+  // Keep the browser's own validation and existing descriptions intact.
+  const errors=new WeakMap();
+  let errorId=0;
+  document.addEventListener('invalid',event=>{
+    const field=event.target;
+    if(!field.matches('input:not([type=hidden]),textarea,select')||!field.validationMessage)return;
+    let note=errors.get(field);
+    if(!note){
+      note=document.createElement('span');note.className='iptm-inline-error';
+      note.id='iptm-error-'+(++errorId);note.setAttribute('role','alert');
+      field.after(note);errors.set(field,note);
+      field.setAttribute('aria-describedby',((field.getAttribute('aria-describedby')||'')+' '+note.id).trim());
+    }
+    note.textContent=field.validationMessage;
+  },true);
+  function updateError(event){
+    const field=event.target,note=errors.get(field);
+    if(!note)return;
+    if(!field.validity.valid){note.textContent=field.validationMessage;return;}
+    const ids=(field.getAttribute('aria-describedby')||'').split(/\s+/).filter(id=>id&&id!==note.id);
+    if(ids.length)field.setAttribute('aria-describedby',ids.join(' '));else field.removeAttribute('aria-describedby');
+    note.remove();errors.delete(field);
+  }
+  document.addEventListener('input',updateError);
+  document.addEventListener('change',updateError);
   document.addEventListener('submit',event=>{
     const form=event.target;
     if(!(form instanceof HTMLFormElement)||event.defaultPrevented)return;
