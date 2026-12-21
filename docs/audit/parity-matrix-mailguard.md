@@ -1,5 +1,7 @@
 # Matrice di Parità Funzionale — MailGuard (Fase 0–2 / Baseline 4.4.16)
 
+**M-06, consolidamento Wave 3.** La panoramica mantiene avvisi, accessi alle operazioni e stato caselle in primo piano. «Storico spostamenti spam» espande gli stessi totali manuali e automatici con un controllo HTML nativo. Nessuna modifica agli script autorizzati dalla CSP o allo stato di simulazione.
+
 **M-13/M-14, verifica Wave 2.** `u20_diagnostics.py` incorpora il triage deterministico di `genietto/mailguard_ai.py` e `genietto/assistant.py` sulla stessa lettura per casella già usata dal pannello. Mostra conflitti, coda e copertura con riferimenti interni. Nessuna lettura IMAP aggiuntiva, persistenza condivisa o autorizzazione a spostare messaggi. `CORE_FILES` resta invariato. Le estensioni elencate nella colonna target sono obiettivi; il triage aggregato non analizza il corpo dei messaggi.
 
 Stato: baseline documentata su commit `cc59874` (`main`). File storici (`mailguard/4.4.15/` e precedenti, `tools/build_mailguard_4415_*`, `tools/verify_iptm_712_mailguard_4415_pair.py`) restano preservati e intatti.

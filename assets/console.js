@@ -83,7 +83,11 @@
    group:a.closest('details')?.querySelector('summary>span:nth-child(2)')?.textContent.trim()||'',
    keywords:a.dataset.label||a.textContent,
  })).filter(x=>typeof x.href==='string'&&/^\?p=[a-z0-9_-]+$/.test(x.href));
- targets.forEach(x=>x.searchText=norm(x.label+' '+x.group+' '+x.keywords));
+ // Use the rendered session form, including its CSRF field and submit handlers.
+ const logout=$('form.iptm-logout .iptm-logout-button');
+ if(logout)targets.push({label:'Esci',group:'Sessione',keywords:'logout disconnetti',icon:'↪',
+   activate:()=>{if(window.confirm('Uscire da IPTM?')){close();logout.click();}}});
+ targets.forEach(x=>x.searchText=norm(x.label+' '+x.group+' '+x.keywords+' '+(x.href||'').slice(3)));
  let selected=0, matched=[],opener=null;
  function render(){
    if(!results)return;
@@ -94,7 +98,9 @@
    selected=0;results.replaceChildren();
    if(!matched.length){search?.removeAttribute('aria-activedescendant');const empty=doc.createElement('div');empty.className='iptm-command-empty';empty.textContent='Nessuna funzione corrisponde alla ricerca';results.append(empty);return;}
    matched.forEach((item,i)=>{
-     const a=doc.createElement('a');a.href=item.href;a.className='iptm-command-result'+(i===0?' is-active':'');
+     const a=doc.createElement(item.activate?'button':'a');
+     if(item.activate){a.type='button';a.addEventListener('click',item.activate);}else a.href=item.href;
+     a.className='iptm-command-result'+(i===0?' is-active':'');
      a.tabIndex=-1;a.id='iptm-command-option-'+i;a.setAttribute('role','option');a.setAttribute('aria-selected',i===0?'true':'false');
      const sym=doc.createElement('span');if(typeof item.icon==='string')sym.textContent=item.icon;else sym.append(item.icon.cloneNode(true));sym.setAttribute('aria-hidden','true');
      const detail=doc.createElement('div'),title=doc.createElement('b'),sub=doc.createElement('small');
@@ -132,13 +138,17 @@
    if(e.isComposing)return;
    if(e.key==='Home'&&e.ctrlKey&&matched.length){e.preventDefault();select(0);}
    if(e.key==='End'&&e.ctrlKey&&matched.length){e.preventDefault();select(matched.length-1);}
-   if(e.key==='Enter'&&matched[selected]){e.preventDefault();location.assign(matched[selected].href);}
+   if(e.key==='Enter'&&matched[selected]){
+     e.preventDefault();
+     const item=matched[selected];
+     if(item.activate)item.activate();else location.assign(item.href);
+   }
  });
  dialog?.addEventListener('click',e=>{if(e.target===dialog)close();});
  dialog?.addEventListener('close',()=>{search?.setAttribute('aria-expanded','false');search?.removeAttribute('aria-activedescendant');if(opener?.isConnected&&opener.getClientRects().length)opener.focus();else $('#iptm-open-search')?.focus();opener=null;});
  doc.addEventListener('keydown',e=>{
    if(e.defaultPrevented||e.isComposing||e.altKey)return;
-   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();open();}
+   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&dialog?.showModal){e.preventDefault();open();}
  });
  // Improve large editable forms with coherent visual focus, leaving all submit actions intact.
  doc.addEventListener('change',e=>{
