@@ -108,6 +108,24 @@
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
 
+// Advisor API keys: recognise the provider from the pasted key prefix.
+(function(){
+ const input=document.querySelector('[data-advisor-key]');
+ if(!input)return;
+ const select=input.dataset.advisorKeySelect?document.querySelector(input.dataset.advisorKeySelect):null;
+ const hint=document.getElementById('advisor-key-hint');
+ const prefixes=[['gsk_','groq','Groq'],['AIza','gemini','Google Gemini'],['sk-or-','openrouter','OpenRouter'],['sk-proj-','openai','OpenAI'],['sk-','openai','OpenAI']];
+ const detect=()=>{
+  const value=input.value.trim();
+  const hit=prefixes.find(([prefix])=>value.startsWith(prefix));
+  if(hit&&select&&[...select.options].some(o=>o.value===hit[1]))select.value=hit[1];
+  if(hint)hint.textContent=!value?'Incolla la chiave: il fornitore viene riconosciuto dal prefisso.':hit?'Fornitore riconosciuto: '+hit[2]+'.':'Prefisso non riconosciuto: scegli il fornitore manualmente.';
+ };
+ input.addEventListener('input',detect);
+ input.addEventListener('change',()=>{input.value=input.value.trim();detect();});
+ input.addEventListener('paste',()=>setTimeout(detect,0));
+})();
+
 // Advisor: refresh only while an observation/AI call is active and the page is idle.
 (function(){
  function init(){

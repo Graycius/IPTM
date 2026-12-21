@@ -1,8 +1,27 @@
 <?php
 // ===================== v2: ALIAS, LISTE, GEOIP, IPSET =====================
-const BL_PRESETS = ['spamhaus' => ['Spamhaus DROP (reti dirottate)', 'https://www.spamhaus.org/drop/drop.txt'], 'firehol1' => ['FireHOL Level 1 (attacchi gravi; reti private escluse)', 'https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset'],
-    'etcomp' => ['Emerging Threats: IP compromessi', 'https://rules.emergingthreats.net/blockrules/compromised-ips.txt'], 'blocklistde' => ['blocklist.de (attaccanti recenti)', 'https://lists.blocklist.de/lists/all.txt'],
-    'cins' => ['CINS Army (IP malevoli)', 'https://cinsscore.com/list/ci-badguys.txt'], 'tor' => ['Nodi di uscita Tor (blocca anche gli utenti Tor)', 'https://check.torproject.org/torbulkexitlist'], 'spamhaus_edrop' => ['Spamhaus EDROP (dismessa)', 'https://www.spamhaus.org/drop/edrop.txt'], 'firehol2' => ['FireHOL Level 2', 'https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level2.netset'], 'sshd' => ['blocklist.de SSH', 'https://lists.blocklist.de/lists/ssh.txt'], 'dshield' => ['DShield (SANS top attackers)', 'https://iplists.firehol.org/files/dshield.netset'], 'greensnow' => ['GreenSnow (attaccanti recenti)', 'https://blocklist.greensnow.co/greensnow.txt'], 'ipsum' => ['IPsum level 3 (consolidated)', 'https://raw.githubusercontent.com/stamparm/ipsum/master/levels/3.txt']];
+const BL_PRESETS = [
+    'spamhaus' => ['Spamhaus DROP (reti dirottate)', 'https://www.spamhaus.org/drop/drop.txt'],
+    'firehol1' => ['FireHOL Level 1 (attacchi gravi; reti private escluse)', 'https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset'],
+    'etcomp' => ['Emerging Threats: IP compromessi', 'https://rules.emergingthreats.net/blockrules/compromised-ips.txt'],
+    'blocklistde' => ['blocklist.de (attaccanti recenti)', 'https://lists.blocklist.de/lists/all.txt'],
+    'cins' => ['CINS Army (IP malevoli)', 'https://cinsscore.com/list/ci-badguys.txt'],
+    'tor' => ['Nodi di uscita Tor (blocca anche gli utenti Tor)', 'https://check.torproject.org/torbulkexitlist'],
+    'spamhaus_edrop' => ['Spamhaus EDROP (dismessa)', 'https://www.spamhaus.org/drop/edrop.txt'],
+    'firehol2' => ['FireHOL Level 2', 'https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level2.netset'],
+    'firehol3' => ['FireHOL Level 3 (aggressiva: più falsi positivi)', 'https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level3.netset'],
+    'sshd' => ['blocklist.de SSH', 'https://lists.blocklist.de/lists/ssh.txt'],
+    'dshield' => ['DShield (SANS top attackers)', 'https://iplists.firehol.org/files/dshield.netset'],
+    'greensnow' => ['GreenSnow (attaccanti recenti)', 'https://blocklist.greensnow.co/greensnow.txt'],
+    'ipsum' => ['IPsum level 3 (consolidata)', 'https://raw.githubusercontent.com/stamparm/ipsum/master/levels/3.txt'],
+    'ipsum1' => ['IPsum level 1 (alta confidenza)', 'https://raw.githubusercontent.com/stamparm/ipsum/master/levels/1.txt'],
+    'sslbl' => ['abuse.ch SSLBL (IP di C2 SSL)', 'https://sslbl.abuse.ch/blacklist/sslipblacklist.txt'],
+    'feodo' => ['abuse.ch Feodo Tracker (C2 bancari)', 'https://feodotracker.abuse.ch/downloads/ipblocklist.txt'],
+    'binarydefense' => ['Binary Defense (banlist)', 'https://www.binarydefense.com/banlist.txt'],
+];
+// Suggested starting set: reputable feeds with a good signal/noise ratio.
+// Tor exits and the aggressive FireHOL 3 are deliberately excluded.
+const BL_RECOMMENDED = ['spamhaus', 'firehol1', 'etcomp', 'sshd', 'cins', 'greensnow', 'sslbl', 'feodo'];
 const GEO_NAMES = ['CN' => 'Cina', 'RU' => 'Russia', 'KP' => 'Corea del Nord', 'IR' => 'Iran', 'IN' => 'India', 'BR' => 'Brasile', 'VN' => 'Vietnam', 'ID' => 'Indonesia', 'PK' => 'Pakistan', 'TR' => 'Turchia', 'UA' => 'Ucraina', 'BY' => 'Bielorussia', 'NG' => 'Nigeria', 'KR' => 'Corea del Sud', 'TH' => 'Thailandia', 'EG' => 'Egitto', 'BD' => 'Bangladesh', 'RO' => 'Romania'];
 function alias_map(array $S): array {
     $nets = []; $ports = [];

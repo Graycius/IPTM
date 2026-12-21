@@ -46,7 +46,7 @@ function iptm_page_description(string $page): string {
         'v6'=>'Configura e applica la bozza IPv6 con rollback.',
         'crowdsec'=>'Rilevamento e blocco delle minacce.',
         'ips'=>'Controlli del motore Suricata.',
-        'lists'=>'Liste degli indirizzi da filtrare.',
+        'lists'=>'Scegli quali indirizzi malevoli bloccare: liste pronte o personalizzate.',
         'harden'=>'Parametri di protezione del kernel.',
         'avscan'=>'Strumenti e scansioni antivirus.',
         'traffic'=>'Analisi del traffico cifrato.',

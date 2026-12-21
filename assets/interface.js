@@ -249,8 +249,8 @@ function fieldSemantics(scope){
  }
 }
 function sectionIndex(){
- const page=document.getElementById('iptm-page-body');if(!page||!one(page,'iptmSectionIndex'))return;
- const headings=[...page.querySelectorAll('h2,h3')].filter(h=>h.textContent.trim()&&!h.closest('details,dialog,[hidden],template')&&h.getClientRects().length&& (h.parentElement===page||h.matches('.card > h2,.card > header > h2,.iptm-workspace-header > h2')));
+ const page=document.getElementById('iptm-page-body');if(!page)return;
+ const headings=[...page.querySelectorAll('h2,h3')].filter(h=>h.textContent.trim()&&!h.closest('details,dialog,[hidden],template')&&h.getClientRects().length&&(h.parentElement===page||h.matches('.card > h2,.card > h3,.card > header > h2,.card > header > h3,.iptm-workspace-header > h2')));
  if(headings.length<3||headings.length>60)return;
  const details=document.createElement('details');details.className='iptm-section-index';const summary=document.createElement('summary');summary.textContent='In questa pagina ('+headings.length+' sezioni)';
  const nav=document.createElement('nav');nav.setAttribute('aria-label','Sezioni della pagina');const list=document.createElement('ul');

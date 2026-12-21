@@ -20,6 +20,20 @@ function appendRow(template, target) {
 function adder(btn,tpl,cont){const b=q(btn),t=q(tpl),c=q(cont);if(b&&t&&c)b.addEventListener('click',()=>appendRow(t,c));}
 adder('#fadd','#ftpl','#ftab');adder('#padd','#ptpl','#plist');
 document.querySelectorAll('[data-tpl]').forEach(b=>{b.addEventListener('click',()=>appendRow(q(b.dataset.tpl),q(b.dataset.into)));});
+document.querySelectorAll('[data-check-recommended]').forEach(button=>{
+ button.addEventListener('click',()=>{
+  const ids=(button.dataset.checkRecommended||'').split(',').filter(Boolean);
+  for(const id of ids){
+   const box=document.querySelector('input[type=checkbox][name="bp['+id+']"]');
+   if(!box||box.disabled)continue;
+   box.checked=true;
+   const dirs=[...document.querySelectorAll('input[type=checkbox][name="bd['+id+'][]"]')];
+   if(dirs.length&&!dirs.some(d=>d.checked))dirs[0].checked=true;
+  }
+  const status=button.parentElement?.querySelector('[data-check-recommended-status]');
+  if(status)status.textContent='Liste consigliate selezionate: rivedi le scelte e salva la bozza.';
+ });
+});
 document.querySelectorAll('[data-docker-picker]').forEach(picker=>{
  const button=picker.querySelector('[data-docker-add]'),status=picker.querySelector('[data-docker-status]');
  if(!button||!status)return;
