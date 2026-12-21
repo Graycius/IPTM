@@ -45,7 +45,7 @@ class Fixture(unittest.TestCase):
         self.digest = hashlib.sha256(self.raw).hexdigest()
         self.cfg = dict(enabled=True,channel='stable',feed_url='https://updates.example.org/iptm.json')
         self.doc = {'schema':1,'product':'iptm','issued_at':10000,'expires_at':20000,'channels':{'stable':{
-            'version':'7.1.7','package_url':'https://updates.example.org/test.zip',
+            'version':'7.1.6','package_url':'https://updates.example.org/test.zip',
             'size':len(self.raw),'sha256':self.digest}}}
 
     def sign(self,raw):
@@ -92,18 +92,18 @@ class FeedTests(Fixture):
         def offline(*_):raise TimeoutError()
         self.assertFalse(c.refresh(force=True,now=10401,fetch=offline)['ok'])
         self.assertEqual(c.status(10402)['checked_at'],10100)
-        self.assertEqual(c.download('7.1.7',self.digest,now=10410,fetch=lambda *_:self.raw),self.raw)
-        for version,digest,data,now in [('7.1.7','a'*64,self.raw,10500),('7.1.7',self.digest,self.raw[:-1],10500),
-                ('7.1.7',self.digest,self.raw+b'X',10500),('7.1.7',self.digest,self.raw,13701),
+        self.assertEqual(c.download('7.1.6',self.digest,now=10410,fetch=lambda *_:self.raw),self.raw)
+        for version,digest,data,now in [('7.1.6','a'*64,self.raw,10500),('7.1.6',self.digest,self.raw[:-1],10500),
+                ('7.1.6',self.digest,self.raw+b'X',10500),('7.1.6',self.digest,self.raw,13701),
                 ('7.1.5',self.digest,self.raw,10500),('7.1.7',self.digest,self.raw,10500)]:
             with self.assertRaises(feed.FeedError):c.download(version,digest,now=now,fetch=lambda *_:data)
         cache = json.loads(c.cache.read_bytes())
         cache['document']['channels']['stable']['size'] += 1
         c.write(c.cache,cache)
-        with self.assertRaises(feed.FeedError):c.download('7.1.7',self.digest,now=10500,fetch=lambda *_:self.fail())
+        with self.assertRaises(feed.FeedError):c.download('7.1.6',self.digest,now=10500,fetch=lambda *_:self.fail())
         self.assertFalse(c.status(10500)['available'])
         c.write(c.config_path,dict(self.cfg,enabled=False))
-        with self.assertRaises(feed.FeedError):c.download('7.1.7',self.digest,now=10500,fetch=lambda *_:self.fail())
+        with self.assertRaises(feed.FeedError):c.download('7.1.6',self.digest,now=10500,fetch=lambda *_:self.fail())
 
     @unittest.skipUnless(PROTECTED,'root-owned test fixture')
     def test_wrong_key_bad_signature_replay_and_channel(self):
