@@ -133,7 +133,7 @@ jobs:
             python3 -B "tests/test_genietto_$test.py"
           done
           python3 -B security/test_genietto_planner_v2.py
-          python3 -B security/test_genietto_runtime_adapters.py --package mailguard/4.4.12/MailGuard_Rspamd_4.4.12_UPDATE_SSH.zip
+          python3 -B security/test_genietto_runtime_adapters.py --package build_output/mailguard/4.4.17/MailGuard_Rspamd_4.4.17_UPDATE_SSH.zip
           for test in semantic_grants_7035 semantic_compiler_7035 genietto_full_audit_7035 genietto_simple_7035 genietto_symbolic_global genietto_problem_plan genietto_persistent genietto_stateful_audit; do
             php "security/test_$test.php"
           done
@@ -215,15 +215,20 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Materialize historical 4.4.11/4.0.1 tree
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/legacy"
+          git archive 602eb4e mailguard/4.4.11 mailguard/4.0.1 mailguard/source mailguard/setup-4.4.11 | tar -x -C "$RUNNER_TEMP/legacy"
       - name: Verify published release unchanged; build fresh setup
         run: |
           set -euo pipefail
-          git diff --exit-code 7ff17b4b8757f7af789e3a2db948e99ca87c8e01 HEAD -- mailguard/4.4.11
+          git diff --exit-code 7ff17b4b8757f7af789e3a2db948e99ca87c8e01 602eb4e -- mailguard/4.4.11
           python3 -B tools/check_repository.py
-          (cd mailguard/4.4.11 && sha256sum -c RELEASE_SHA256SUMS.txt)
-          python3 -B mailguard/setup-4.4.11/build_clean.py --out /tmp/mailguard-clean-build
+          (cd "$RUNNER_TEMP/legacy/mailguard/4.4.11" && sha256sum -c RELEASE_SHA256SUMS.txt)
+          python3 -B "$RUNNER_TEMP/legacy/mailguard/setup-4.4.11/build_clean.py" --release-root "$RUNNER_TEMP/legacy" --out /tmp/mailguard-clean-build
           (cd /tmp/mailguard-clean-build && sha256sum -c *.sha256)
-          python3 -B mailguard/setup-4.4.11/test_clean.py
+          python3 -B "$RUNNER_TEMP/legacy/mailguard/setup-4.4.11/test_clean.py"
           mkdir /tmp/mg-verify
           unzip -q /tmp/mailguard-clean-build/*.zip -d /tmp/mg-verify
           (cd /tmp/mg-verify && bash INSTALLA.sh --verify-only)
@@ -240,7 +245,7 @@ jobs:
       - name: Install and verify actual MailGuard, Redis, Rspamd, proxy and root timer
         run: |
           set -euo pipefail
-          docker run -d --name mg-clean --privileged --cgroupns=host --tmpfs /run --tmpfs /run/lock -v /sys/fs/cgroup:/sys/fs/cgroup:rw -v /tmp/mailguard-clean-build:/input:ro -v "$PWD/mailguard/setup-4.4.11/integration.sh:/integration.sh:ro" mailguard-clean-ci
+          docker run -d --name mg-clean --privileged --cgroupns=host --tmpfs /run --tmpfs /run/lock -v /sys/fs/cgroup:/sys/fs/cgroup:rw -v /tmp/mailguard-clean-build:/input:ro -v "$RUNNER_TEMP/legacy/mailguard/setup-4.4.11/integration.sh:/integration.sh:ro" mailguard-clean-ci
           trap 'docker rm -f mg-clean >/dev/null 2>&1 || true' EXIT
           for i in $(seq 1 45); do if docker exec mg-clean test -d /run/systemd/system; then break; fi; sleep 1; done
           if ! docker exec mg-clean bash /integration.sh; then
@@ -262,34 +267,46 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Materialize historical MailGuard tree
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/legacy"
+          git archive 602eb4e mailguard | tar -x -C "$RUNNER_TEMP/legacy"
       - name: Build exact runtime
         run: |
           set -euo pipefail
-          (cd mailguard/4.4.11 && sha256sum -c RELEASE_SHA256SUMS.txt)
-          python3 mailguard/4.4.11/build_4411.py --out /tmp/mg4411
+          (cd "$RUNNER_TEMP/legacy/mailguard/4.4.11" && sha256sum -c RELEASE_SHA256SUMS.txt)
+          python3 mailguard/sources/build_4411.py --source-root "$RUNNER_TEMP/legacy/mailguard/4.4.11/src" --out /tmp/mg4411
           for name in MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip MailGuard_Rspamd_4.4.11_SOURCE.zip; do
-            cmp "/tmp/mg4411/$name" "mailguard/4.4.11/$name"
+            cmp "/tmp/mg4411/$name" "$RUNNER_TEMP/legacy/mailguard/4.4.11/$name"
           done
       - name: Pagination regression
-        run: python3 mailguard/4.4.11/test_pagination_4411.py --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+        run: python3 "$RUNNER_TEMP/legacy/mailguard/4.4.11/test_pagination_4411.py" --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
       - name: Native runtime regression
         run: |
           set -euo pipefail
-          python3 mailguard/4.4.11/test_runtime_4411.py --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+          python3 "$RUNNER_TEMP/legacy/mailguard/4.4.11/test_runtime_4411.py" --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
       - name: Provider spam integration and real HTTP browser flow
-        run: python3 mailguard/4.4.11/test_spam_4411.py --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+        run: python3 "$RUNNER_TEMP/legacy/mailguard/4.4.11/test_spam_4411.py" --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
       - name: IMAP metadata and policy regression
-        run: python3 mailguard/4.4.11/test_hardening_4411.py --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+        run: python3 "$RUNNER_TEMP/legacy/mailguard/4.4.11/test_hardening_4411.py" --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
       - name: Real TLS and IMAP wire protocol
-        run: python3 mailguard/4.4.11/test_wire_4411.py --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+        run: python3 "$RUNNER_TEMP/legacy/mailguard/4.4.11/test_wire_4411.py" --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
       - name: Verify installer and root worker
         run: |
           set -euo pipefail
-          python3 mailguard/4.4.11/install_4411.py --verify-only --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
-          sudo -n python3 mailguard/4.4.11/test_deployment_4411.py mailguard/4.0.1/MailGuard_Rspamd_4.0.1_UPDATE_SSH.zip mailguard/4.0.2/MailGuard_Rspamd_4.0.2_UPDATE_SSH.zip mailguard/4.0.3/MailGuard_Rspamd_4.0.3_UPDATE_SSH.zip mailguard/4.1.0/MailGuard_Rspamd_4.1.0_UPDATE_SSH.zip mailguard/4.1.1/MailGuard_Rspamd_4.1.1_UPDATE_SSH.zip mailguard/4.2.0/MailGuard_Rspamd_4.2.0_UPDATE_SSH.zip mailguard/4.3.0/MailGuard_Rspamd_4.3.0_UPDATE_SSH.zip mailguard/4.3.1/MailGuard_Rspamd_4.3.1_UPDATE_SSH.zip mailguard/4.3.2/MailGuard_Rspamd_4.3.2_UPDATE_SSH.zip mailguard/4.3.3/MailGuard_Rspamd_4.3.3_UPDATE_SSH.zip mailguard/4.3.4/MailGuard_Rspamd_4.3.4_UPDATE_SSH.zip mailguard/4.3.5/MailGuard_Rspamd_4.3.5_UPDATE_SSH.zip mailguard/4.3.6/MailGuard_Rspamd_4.3.6_UPDATE_SSH.zip mailguard/4.3.7/MailGuard_Rspamd_4.3.7_UPDATE_SSH.zip mailguard/4.3.8/MailGuard_Rspamd_4.3.8_UPDATE_SSH.zip mailguard/4.4.0/MailGuard_Rspamd_4.4.0_UPDATE_SSH.zip mailguard/4.4.1/MailGuard_Rspamd_4.4.1_UPDATE_SSH.zip mailguard/4.4.2/MailGuard_Rspamd_4.4.2_UPDATE_SSH.zip mailguard/4.4.3/MailGuard_Rspamd_4.4.3_UPDATE_SSH.zip mailguard/4.4.4/MailGuard_Rspamd_4.4.4_UPDATE_SSH.zip mailguard/4.4.5/MailGuard_Rspamd_4.4.5_UPDATE_SSH.zip mailguard/4.4.6/MailGuard_Rspamd_4.4.6_UPDATE_SSH.zip mailguard/4.4.7/MailGuard_Rspamd_4.4.7_UPDATE_SSH.zip mailguard/4.4.8/MailGuard_Rspamd_4.4.8_UPDATE_SSH.zip mailguard/4.4.9/MailGuard_Rspamd_4.4.9_UPDATE_SSH.zip mailguard/4.4.10/MailGuard_Rspamd_4.4.10_UPDATE_SSH.zip /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+          python3 "$RUNNER_TEMP/legacy/mailguard/4.4.11/install_4411.py" --verify-only --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip
+          versions='4.0.1 4.0.2 4.0.3 4.1.0 4.1.1 4.2.0 4.3.0 4.3.1 4.3.2 4.3.3 4.3.4 4.3.5 4.3.6 4.3.7 4.3.8 4.4.0 4.4.1 4.4.2 4.4.3 4.4.4 4.4.5 4.4.6 4.4.7 4.4.8 4.4.9 4.4.10'
+          packages=()
+          for v in $versions; do
+            packages+=("$RUNNER_TEMP/legacy/mailguard/$v/MailGuard_Rspamd_${v}_UPDATE_SSH.zip")
+          done
+          packages+=('/tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip')
+          sudo -n python3 "$RUNNER_TEMP/legacy/mailguard/4.4.11/test_deployment_4411.py" "${packages[@]}"
       - name: Official full update trust and orchestration
-        run: sudo -n python3 mailguard/4.4.11/test_full_update_4411.py
+        run: sudo -n python3 "$RUNNER_TEMP/legacy/mailguard/4.4.11/test_full_update_4411.py"
       - name: Real browser and accessibility checks
         run: |
           set -euo pipefail
@@ -301,7 +318,7 @@ jobs:
           npm pack axe-core@4.10.3 --silent
           tar -xzf axe-core-4.10.3.tgz
           cd "$GITHUB_WORKSPACE"
-          /tmp/mg4411-qa/bin/python mailguard/4.4.11/test_browser_4411.py --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip --axe /tmp/mg4411-axe/package/axe.min.js
+          /tmp/mg4411-qa/bin/python "$RUNNER_TEMP/legacy/mailguard/4.4.11/test_browser_4411.py" --package /tmp/mg4411/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip --axe /tmp/mg4411-axe/package/axe.min.js
       - name: Verify that testing did not rewrite tracked files
         run: git diff --exit-code
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -318,6 +335,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Install test-only Python dependency
         run: |
@@ -326,8 +344,13 @@ jobs:
           /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/mg-ui-venv"
           "$RUNNER_TEMP/mg-ui-venv/bin/python" -m pip install playwright==1.57.0 beautifulsoup4==4.14.3
           PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/mg-chromium" "$RUNNER_TEMP/mg-ui-venv/bin/python" -m playwright install --with-deps chromium
+      - name: Materialize historical 4.4.13/4.4.12 trees
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/legacy"
+          git archive 602eb4e mailguard/4.4.13 mailguard/4.4.12 | tar -x -C "$RUNNER_TEMP/legacy"
       - name: Reproduce reviewed runtime and verify previous web updater
-        run: /usr/bin/python3 -B tools/build_mailguard_4413_qa.py --out "$RUNNER_TEMP/mailguard-4413"
+        run: /usr/bin/python3 -B tools/build_mailguard_4413_qa.py --stage "$RUNNER_TEMP/legacy/mailguard/4.4.13" --base "$RUNNER_TEMP/legacy/mailguard/4.4.12" --out "$RUNNER_TEMP/mailguard-4413"
       - name: SQLite and real loopback HTTP regression
         run: /usr/bin/python3 -B tests/test_mailguard_4413.py --package "$RUNNER_TEMP/mailguard-4413/MailGuard_Rspamd_4.4.13_UPDATE_SSH.zip"
       - name: Authenticated HTTP, semantic HTML and Chromium desktop/mobile

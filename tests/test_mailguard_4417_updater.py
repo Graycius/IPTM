@@ -1,4 +1,5 @@
 """Use the previous web updater against a local, exact release layout."""
+import json
 from pathlib import Path
 import hashlib
 import io
@@ -9,22 +10,48 @@ import tempfile
 from unittest.mock import patch
 
 
+def materialize_sources(version, baseline):
+    """Rebuild a retired version tree from the consolidated source index."""
+    root = Path(__file__).resolve().parents[1]
+    index = json.loads((root / 'mailguard/sources/INDEX.json').read_text())['versions']
+    if version in ('4.4.11', '4.4.12', '4.4.13'):
+        # backup_admin.py resolves the 4.0.1 installer from its parent
+        # directory, exactly like the historical layout under mailguard/.
+        root_dir = baseline / 'mailguard'
+        for legacy in ('4.0.1', version):
+            for entry in index[legacy]:
+                data = (root / 'mailguard/sources' / entry['dest']).read_bytes()
+                dest = root_dir / legacy / entry['source']
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(data)
+        return root_dir / version
+    for entry in index[version]:
+        data = (root / 'mailguard/sources' / entry['dest']).read_bytes()
+        dest = baseline / entry['source']
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+    return baseline
+
+
 def check(previous, out, baseline):
-    if previous not in ('4.4.12', '4.4.13', '4.4.14', '4.4.15', '4.4.16'):
+    if previous not in ('4.4.11', '4.4.12', '4.4.13', '4.4.14', '4.4.15', '4.4.16'):
         raise ValueError('Unexpected updater version')
     root = Path(__file__).resolve().parents[1]
     prior = root / 'mailguard' / previous
-    if previous == '4.4.16':
-        # The published release predates the Wave changes in the 4.4.16 directory.
-        revision = 'cc598745616efe482fb86a41f958ddba6d1a7e4a'
-        prefix = 'mailguard/4.4.16/'
-        paths = subprocess.check_output(['git', 'ls-tree', '-r', '--name-only', revision, prefix],
-                                        cwd=root, text=True).splitlines()
-        for name in paths:
-            path = baseline / Path(name).relative_to(prefix)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(subprocess.check_output(['git','show',revision+':'+name], cwd=root))
-        prior = baseline
+    if previous in ('4.4.11', '4.4.12', '4.4.13', '4.4.16') or not prior.is_dir():
+        if previous == '4.4.16':
+            # The published release predates the Wave changes in the 4.4.16 directory.
+            revision = 'cc598745616efe482fb86a41f958ddba6d1a7e4a'
+            prefix = 'mailguard/4.4.16/'
+            paths = subprocess.check_output(['git', 'ls-tree', '-r', '--name-only', revision, prefix],
+                                            cwd=root, text=True).splitlines()
+            for name in paths:
+                path = baseline / Path(name).relative_to(prefix)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(subprocess.check_output(['git','show',revision+':'+name], cwd=root))
+            prior = baseline
+        else:
+            prior = materialize_sources(previous, baseline)
     sys.path.insert(0, str(prior))
     import full_update as updater
     if previous == '4.4.16':

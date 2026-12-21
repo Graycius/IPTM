@@ -5,6 +5,7 @@ Only temporary fixture database and synthetic rules; no provider/network or
 gateway commands. The historical runtime files are not changed.
 """
 import argparse
+import atexit
 import importlib.util
 import json
 import pathlib
@@ -15,8 +16,25 @@ import zipfile
 from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "extensions"),
-                str(ROOT / "mailguard/4.4.11")]
+
+
+def materialize_legacy():
+    """Rebuild the retired 4.0.1/4.4.11 layout from the consolidated index."""
+    index = json.loads((ROOT / 'mailguard/sources/INDEX.json').read_text())['versions']
+    holder = tempfile.TemporaryDirectory(prefix='genietto-legacy-')
+    atexit.register(holder.cleanup)
+    base = pathlib.Path(holder.name) / 'mailguard'
+    for version, relative in (('4.0.1', '4.0.1'), ('4.4.11', '4.4.11')):
+        for entry in index[version]:
+            data = (ROOT / 'mailguard/sources' / entry['dest']).read_bytes()
+            target = base / relative / entry['source']
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+    return base
+
+
+LEGACY = materialize_legacy()
+sys.path[:0] = [str(LEGACY / '4.4.11'), str(ROOT), str(ROOT / "extensions")]
 from genietto.iptm_runtime_adapters import iptm_comparison, ComparisonSession
 from genietto.runtime_adapters import mailguard_account_review
 from genietto.advisory_checkpoint import AdvisoryCheckpoint
@@ -171,8 +189,8 @@ def mail_tests(package):
         # Historical test fixture hard-codes its own runtime version. Keep the
         # exact version assertion while exercising a supported candidate package.
         fixture = types.ModuleType("genietto_candidate_fixture")
-        fixture.__file__ = str(ROOT/"mailguard/4.0.1/test_runtime_401.py")
-        source = pathlib.Path(fixture.__file__).read_text()
+        fixture.__file__ = str(LEGACY / "4.0.1" / "test_runtime_401.py")
+        source = pathlib.Path(fixture.__file__).read_text(encoding='utf-8')
         anchor = "require(m.VERSION=='4.0.1','Runtime version')"
         check(source.count(anchor)==1, "fixture version anchor")
         source = source.replace(anchor, "require(m.VERSION=="+repr(version)+",'Runtime version')")

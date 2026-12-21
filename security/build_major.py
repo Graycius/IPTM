@@ -111,6 +111,24 @@ def docs():
     text+='\n\n### MailGuard 4.0.0 — consolidamento candidato\n\n[Installer SSH, pacchetti e documentazione](mailguard/4.0.0/README.md). Cumulativo fino alla 3.2.4, preserva le protezioni e aggiunge il profilo risorse. Non è un setup MailGuard autonomo da zero.\n'
     write('README.md',text)
 def main():
+    global ROOT,read,write
+    import argparse
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source-root',type=P,default=ROOT,
+                        help='albero sorgente storico 7.0.0/RC50.12 (default: root del repository)')
+    a=parser.parse_args()
+    ROOT=a.source_root.resolve()
+    previous.ROOT=ROOT
+    read=previous.read;write=previous.write
+    missing=[p for p in ('native-manifest.json','releases/'+RELAY,'releases/'+MGCOMPLETE,
+                        'mailguard/3.1.7/MailGuard_Rspamd_3.1.7_UPDATE_SSH.zip',
+                        'mailguard/4.0.0/install_400.py',
+                        'mailguard/4.0.0/test_runtime_400.py',
+                        'mailguard/4.0.0/test_deployment_400.py',
+                        'installer/setup/install.py','docs/releases/7.0.0.md')
+             if not (ROOT/p).exists()]
+    if missing:raise SystemExit('Source root storico incompleto; manca: '+', '.join(missing)
+                               +'\nUsare un albero 7.0.0/RC50.12 che includa mailguard/3.1.7 e mailguard/4.0.0.')
     data,raw=native()
     mailguard()
     # Discovery 1.0.2 is unchanged: verify its released self-contained installer.
