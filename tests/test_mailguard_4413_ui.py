@@ -94,7 +94,7 @@ def run(package, browser=False, output=None, expected_version='4.4.13'):
                 if path=='/':require(label in soup.get_text() and 'Simulazione' in soup.get_text(),'literal label and simulation')
                 if path=='/advisor':require('Genietto condiviso' in soup.get_text() and 'Nessuna azione autorizzata' in soup.get_text(),'advisory only')
                 print('PASS HTTP/HTML',path,flush=True)
-            if expected_version in ('4.4.14','4.4.15','4.4.16'):
+            if expected_version in ('4.4.14','4.4.15','4.4.16','4.4.17'):
                 status,home,_=request('/')
                 routes={a['href'] for a in home.select('header nav a[href^="/"]') if '#' not in a['href']}
                 require(len(routes)>=20,'all navigation groups present')
@@ -133,7 +133,7 @@ def run(package, browser=False, output=None, expected_version='4.4.13'):
                             if output:
                                 output.mkdir(parents=True,exist_ok=True)
                                 page.screenshot(path=str(output/f'advisor-{width}.png'),full_page=False)
-                            if expected_version in ('4.4.14','4.4.15','4.4.16'):
+                            if expected_version in ('4.4.14','4.4.15','4.4.16','4.4.17'):
                                 for path in sorted(routes):
                                     page.goto(base+path,wait_until='domcontentloaded')
                                     require(page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'page overflow '+path+' '+str(width))
@@ -171,7 +171,7 @@ def run(package, browser=False, output=None, expected_version='4.4.13'):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--package',type=Path,required=True)
-    parser.add_argument('--expected-version',choices=('4.4.13','4.4.14','4.4.15','4.4.16'),default='4.4.13')
+    parser.add_argument('--expected-version',choices=('4.4.13','4.4.14','4.4.15','4.4.16','4.4.17'),default='4.4.13')
     parser.add_argument('--browser',action='store_true')
     parser.add_argument('--output',type=Path)
     args=parser.parse_args();run(args.package,args.browser,args.output,args.expected_version)
