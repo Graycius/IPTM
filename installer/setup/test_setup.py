@@ -130,7 +130,7 @@ class RC5010(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir='/root') as d, tempfile.TemporaryDirectory() as code:
             base=P(d); raw=I.verified_archive(); nu,data=I.package(raw,P(code))
             root=base/'lib'; web=base/'www'; release=root/'web/releases'/I.VERSION
-            values={'ROOT':root,'WEB':web,'RELEASE':release,'DATA':base/'data','STATE':base/'recovery','INSTALL':base/'installed','SITE':base/'apache/site.conf','ENABLED':base/'apache/enabled.conf','SUDO':base/'sudo/iptm','RECOVER':root/'iptm-update-rescue.py','UNIT':base/'units/recovery.service','DROP':base/'units/apache2.service.d/iptm-recovery.conf','QUNIT':base/'units/qos.service','GUARD':base/'units/guard.service','NUNIT':base/'units/iptm-notification.service','NTIMER':base/'units/iptm-notification.timer','CONF':base/'etc/web.json','HCONF':base/'etc/iptm.conf','DDIR':base/'etc/iptm.d','VAR':base/'var','QSTATE':base/'qos','HELPER':base/'sbin/iptm-helper','CREATED':[]}
+            values={'ROOT':root,'WEB':web,'RELEASE':release,'DATA':base/'data','STATE':base/'recovery','INSTALL':base/'installed','SITE':base/'apache/site.conf','ENABLED':base/'apache/enabled.conf','SUDO':base/'sudo/iptm','RECOVER':root/'iptm-update-rescue.py','UNIT':base/'units/recovery.service','DROP':base/'units/apache2.service.d/iptm-recovery.conf','QUNIT':base/'units/qos.service','GUARD':base/'units/guard.service','NUNIT':base/'units/iptm-notification.service','NTIMER':base/'units/iptm-notification.timer','GENIETTO_UNIT':base/'units/iptm-genietto.service','GENIETTO_TIMER':base/'units/iptm-genietto.timer','CONF':base/'etc/web.json','HCONF':base/'etc/iptm.conf','DDIR':base/'etc/iptm.d','VAR':base/'var','QSTATE':base/'qos','HELPER':base/'sbin/iptm-helper','CREATED':[]}
             values['RUNTIME']={k:(values['HELPER'] if k=='runtime/iptm-helper' else root/v.name) for k,v in I.RUNTIME.items()}
             calls=[]
             def fake_run(args,*a,**kw):
@@ -156,7 +156,7 @@ class RC5010(unittest.TestCase):
                     self.assertEqual((meta.st_uid,meta.st_gid,stat.S_IMODE(meta.st_mode)), (0,0,mode))
                 self.assertEqual(stat.S_IMODE(values['DATA'].stat().st_mode),0o700)
                 self.assertEqual(json.loads((values['INSTALL']/'installed.json').read_text())['version'],I.VERSION)
-                self.assertTrue(any(c[-1]=='driver-check' for c in calls));self.assertTrue(any(c[-1]=='iptm-notification.timer' and '--now' in c for c in calls))
+                self.assertTrue(any(c[-1]=='driver-check' for c in calls));self.assertTrue(any(c[-1]=='iptm-notification.timer' and '--now' in c for c in calls));self.assertTrue(any(c[-1]=='iptm-genietto.timer' and '--now' in c for c in calls))
                 self.assertFalse(any(c[-1]=='ensure-units' or c[0] in ('apt-get','iptables','iptables-restore','tc') for c in calls))
 
 if __name__=='__main__':unittest.main(verbosity=2)
