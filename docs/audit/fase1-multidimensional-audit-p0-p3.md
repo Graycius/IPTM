@@ -20,12 +20,12 @@
 
 | ID | Asse | Severità | Finding | Stato | Bloccante |
 | --- | --- | --- | --- | --- | --- |
-| F-01 | 7 — Verifica | P1 | Workflow CI referenziano `mailguard/4.0.1`, `4.4.11`, `4.4.12`, `4.4.13` rimossi | Open | Sì |
-| F-02 | 7 — Verifica | P1 | `tools/check_repository.py` non trova alcun archivio completo: manca `RELEASE_SHA256SUMS.txt` in tutte le versioni mantenute | Open | Sì |
-| F-03 | 6 — Documentazione/verifica | P2 | `security/test_genietto_common.py`: marker `BEGIN GENIETTO CORE` corrotto in `operator_insights.py` e path `4.4.11` rimosso | Open | No (locale) |
-| F-04 | 7 — Verifica | P2 | Test/builder storici puntano a versioni rimosse (`test_genietto_runtime_adapters.py`, `setup-4.4.10/4.4.11`, `build_major.py`, `capture_docs_7034_4411.py`) | Open | No |
-| F-05 | 6 — Documentazione | P3 | Link rotti in `README.md` e `docs/SCREENSHOTS.md` verso `4.4.10`/`4.4.11` | Open | No |
-| F-06 | 6 — Documentazione | P3 | Baseline degli audit documentali non allineati a `1c6a6f5` (`cc59874`) e matrici a `602eb4e` | Open | No |
+| F-01 | 7 — Verifica | P1 | Workflow CI referenziano `mailguard/4.0.1`, `4.4.11`, `4.4.12`, `4.4.13` rimossi | Risolto: workflow su artifact 4.4.17 e materializzazione da 602eb4e | Sì |
+| F-02 | 7 — Verifica | P1 | `tools/check_repository.py` non trova alcun archivio completo: manca `RELEASE_SHA256SUMS.txt` in tutte le versioni mantenute | Risolto: `RELEASE_SHA256SUMS.txt` in `build_output` + `archives_for()` | Sì |
+| F-03 | 6 — Documentazione/verifica | P2 | `security/test_genietto_common.py`: marker `BEGIN GENIETTO CORE` corrotto in `operator_insights.py` e path `4.4.11` rimosso | Risolto: test su `mailguard/sources` 4.4.11 | No (locale) |
+| F-04 | 7 — Verifica | P2 | Test/builder storici puntano a versioni rimosse (`test_genietto_runtime_adapters.py`, `setup-4.4.10/4.4.11`, `build_major.py`, `capture_docs_7034_4411.py`) | Risolto: path correnti o `--source-root` storico esplicito | No |
+| F-05 | 6 — Documentazione | P3 | Link rotti in `README.md` e `docs/SCREENSHOTS.md` verso `4.4.10`/`4.4.11` | Risolto: link ai blob `602eb4e` | No |
+| F-06 | 6 — Documentazione | P3 | Baseline degli audit documentali non allineati a `1c6a6f5` (`cc59874`) e matrici a `602eb4e` | Parziale: le baseline restano documenti storici | No |
 | F-07 | 2/7 — Distribuzione | P2 | `build_output/` (16 ZIP, 65,6 MB) non tracciato: il messaggio di commit lo dichiara ma non lo contiene | Chiuso per la delivery in `e2a9fd0` | No |
 
 **Legenda:** P0 = blocco sicurezza/funzionalità attiva; P1 = verifica/CI o delivery compromessa; P2 = test/tooling rotti o non eseguibili; P3 = documentazione/igiene.
@@ -209,3 +209,9 @@ Tutte le azioni sono non distruttive: usano file preservati in `mailguard/source
 - `security/build_major.py`: 55-63, 92-94; `tools/capture_docs_7034_4411.py`: 127, 134.
 - `README.md`: 253, 257, 378; `docs/SCREENSHOTS.md`: 35.
 - `mailguard/4.4.17/full_update.py`: 64-82, 237-294; `extensions/native_update.py`: 616-700, 1843-1860; `actions/update_backup.php`: 300-302, 358-361; `u15_http.py`: 366-413; `installer/setup/install.py`: 249-260, 298-303, 414-419; `modules/01_core_utilities.php`: 51-126.
+
+---
+
+## 9. Follow-up retention (21/12/2026)
+
+Applicata la finestra delle ultime tre versioni: IPTM 7.1.4-7.1.6, MailGuard 4.4.15-4.4.17, Genietto corrente, IoT Discovery 1.0.1/1.0.2, Suricata Atom3/Atom2. Rimossi `mailguard/4.4.14`, `setup-4.4.9/10/11/13-rc1`, `source/`, i 50 file sciolti 1.x-3.x e i residui del setup 4.4.6; le versioni precedenti restano ricostruibili da `mailguard/sources/INDEX.json` e dalla cronologia Git. Setup 4.4.17 ricostruito con fine riga LF da `mailguard/setup/`. Verifiche sul host: `tools/check_repository.py` passa (`tracked 1143`), `tests/release_retention_test.py` 4/4, `security/test_genietto_common.py` 4/4, `security/test_codeql_fixes.py` 7/7, `tests/mailguard_feed_timeout_test.py` 5/5. I test POSIX-only restano demandati a Linux CI.

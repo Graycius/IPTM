@@ -250,11 +250,11 @@ La seconda opinione è facoltativa. Per Ollama (11434) o server compatibile (800
 
 ### Genietto 1.1.0 (MailGuard 4.4.11)
 
-Evidenze distinte per firma e digest, rifiuto delle etichette discordanti e dei campioni fuori validità, veto ham preservato. Nessun cambiamento alle autorizzazioni antispam. [Note della versione](mailguard/4.4.11/README.md).
+Evidenze distinte per firma e digest, rifiuto delle etichette discordanti e dei campioni fuori validità, veto ham preservato. Nessun cambiamento alle autorizzazioni antispam. [Note della versione](https://github.com/Graycius/IPTM/blob/602eb4e/mailguard/4.4.11/README.md).
 
 ### Priorità operazioni manuali (4.4.10)
 
-La scansione automatica cede il turno alla coda manuale idonea della stessa casella tra messaggi, senza interrompere MOVE o transazioni già avviate. Le altre caselle proseguono; cursori, pausa, veti AI e gestione degli esiti incerti rimangono invariati. [Note della versione](mailguard/4.4.10/README.md).
+La scansione automatica cede il turno alla coda manuale idonea della stessa casella tra messaggi, senza interrompere MOVE o transazioni già avviate. Le altre caselle proseguono; cursori, pausa, veti AI e gestione degli esiti incerti rimangono invariati. [Note della versione](https://github.com/Graycius/IPTM/blob/602eb4e/mailguard/4.4.10/README.md).
 
 ### Liste da trattare e pulizia esiti (4.4.9)
 
@@ -323,11 +323,11 @@ Conservare copie di configurazione e dati su supporto separato e protetto, contr
 | `tools/build_iptm_712_qa.py` | Generazione del ZIP setup e update nativo IPTM 7.1.6 |
 | `build_output/` | ZIP di installazione e aggiornamento per le ultime 3 versioni di IPTM (7.1.6, 7.1.5, 7.1.4) e MailGuard (4.4.17, 4.4.16, 4.4.15) con SHA256SUMS |
 | `tests/` | Regressioni recuperate dalla PR #3, incluso kernel in namespace |
-| `discovery/`, `suricata-atom/` | Add-on e test dedicati |
-| `releases/` | Pacchetti e basi storiche per compatibilità e rollback (versioni mantenute: ultime 3) |
+| `discovery/`, `suricata-atom/` | Add-on e test dedicati: IoT Discovery 1.0.1/1.0.2, Suricata Atom3 con rollback Atom2 |
+| `releases/` | Directory per asset di release locali; gli archivi supportati sono in `build_output/` |
 | `docs/`, `.github/workflows/` | Guide, audit e pipeline |
 
-La struttura mantiene versioni storiche intenzionalmente: gli installer e la CI verificano il passaggio da basi esatte. Non rimuovere file coperti da manifest o usati da test senza creare e collaudare una nuova release. La pulizia del repository archivia pipeline e materializzatori superati, preservando tutti i pacchetti, sorgenti di migrazione e i test necessari. [Revisione e pulizia](docs/audit/repository-hygiene-2026-12-16.md) · [Snapshot precedente](https://github.com/Graycius/IPTM/tree/7ff17b4b8757f7af789e3a2db948e99ca87c8e01). I candidati 7.1.0 e 4.4.12 sono stati integrati e pubblicati come prerelease con verifiche automatiche superate.
+La struttura mantiene solo le ultime tre versioni per prodotto: IPTM 7.1.4–7.1.6, MailGuard 4.4.15–4.4.17, Genietto corrente, IoT Discovery 1.0.1/1.0.2 e Suricata Atom3/Atom2. Gli ZIP sono in `build_output/`; le versioni precedenti restano ricostruibili da `mailguard/sources/INDEX.json` e recuperabili dalla cronologia Git. Non rimuovere file coperti da manifest o usati da test senza creare e collaudare una nuova release. [Revisione e pulizia](docs/audit/repository-hygiene-2026-12-16.md) · [Snapshot precedente](https://github.com/Graycius/IPTM/tree/7ff17b4b8757f7af789e3a2db948e99ca87c8e01).
 
 Esempi su una macchina di sviluppo, **non sul gateway operativo**:
 
@@ -375,7 +375,7 @@ Per pubblicare, avvia **Release** con `publish` attivo oppure, dopo esplicita au
 - [Setup MailGuard 4.4.11 su Debian 13](https://github.com/Graycius/IPTM/actions/runs/49790728199): installazione effettiva, login, pagine operative, Rspamd/Redis, backup e riavvio.
 - [Regressioni IPTM RC37 recuperate](https://github.com/Graycius/IPTM/actions/runs/49765197269): 56 casi Python, 2 suite PHP e 4 laboratori kernel; nessun runtime storico reintrodotto.
 - [Schermate correnti](https://github.com/Graycius/IPTM/actions/runs/49789866453): cattura reale Chromium con dati sintetici.
-- [Report accessibilità MailGuard](mailguard/4.4.11/ACCESSIBILITY_4411.json): controlli axe-core sulle schermate campionate, non certificazione WCAG.
+- [Report accessibilità MailGuard](https://github.com/Graycius/IPTM/blob/602eb4e/mailguard/4.4.11/ACCESSIBILITY_4411.json): controlli axe-core sulle schermate campionate, non certificazione WCAG.
 
 Non è stata effettuata un penetration test indipendente, una prova di carico prolungata sul gateway fisico o un collaudo con tutti i provider. Gli alert CodeQL devono essere verificati separatamente. Le immagini CI non sono evidenza di un'installazione di produzione. Nessuna garanzia di prestazioni o compatibilità universale.
 

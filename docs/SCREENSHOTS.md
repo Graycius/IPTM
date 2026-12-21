@@ -32,4 +32,4 @@ Riproduzione su runner effimero GitHub-hosted: `python3 -B tools/capture_docs_70
 [Collaudo e cattura della versione corrente](https://github.com/Graycius/IPTM/actions/runs/49789866453).
 
 
-[Report axe-core IPTM](images/screenshots/IPTM_ACCESSIBILITY_7034.json) (4 pagine × 2 dimensioni) · [Report MailGuard](../mailguard/4.4.11/ACCESSIBILITY_4411.json) (13 stati). Nessuna violazione automatizzata nei campioni finali; non equivale a conformità WCAG integrale.
+[Report axe-core IPTM](images/screenshots/IPTM_ACCESSIBILITY_7034.json) (4 pagine × 2 dimensioni) · [Report MailGuard](https://github.com/Graycius/IPTM/blob/602eb4e/mailguard/4.4.11/ACCESSIBILITY_4411.json) (13 stati). Nessuna violazione automatizzata nei campioni finali; non equivale a conformità WCAG integrale.
