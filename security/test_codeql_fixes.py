@@ -96,10 +96,10 @@ class CodeQLRemediation(unittest.TestCase):
             self.assertNotIn("\n", value)
 
     def test_explicit_tls(self):
-        s = source("mailguard/4.4.18/full_update.py")
+        s = source("extensions/security_stack.py")
         self.assertEqual(s.count("context.minimum_version = ssl.TLSVersion.TLSv1_2"), 1)
         self.assertIn("context = ssl.create_default_context()", s)
-        self.assertIn("context.wrap_socket(raw, server_hostname=u.hostname)", s)
+        self.assertIn("context.wrap_socket(sock, server_hostname=host)", s)
         c = ssl.create_default_context()
         c.minimum_version = ssl.TLSVersion.TLSv1_2
         self.assertEqual(c.minimum_version, ssl.TLSVersion.TLSv1_2)
