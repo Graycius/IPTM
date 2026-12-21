@@ -46,8 +46,6 @@ def bind(_mg_context316):
     .mg-update .mg-confirm{display:flex;gap:9px;align-items:baseline;font-weight:500;max-width:72ch}
     .mg-confirm input[type=checkbox]{flex:0 0 auto;width:18px;height:18px;accent-color:#096d68}
     #mg-file-note{color:#355669}#mg-file-note[data-error]{color:#972d20}
-    .mg-feed-notice{margin:0 auto;padding:10px 24px;max-width:1120px;background:#d9f6ec;color:#104938}
-    .mg-feed-notice a{color:inherit;text-decoration:underline;font-weight:650}
     .mg-online code{overflow-wrap:anywhere}
     main :is(input,textarea,select,form,section,article,.toolbar,.section-head){min-width:0;max-width:100%}
     main :is(h1,h2,h3){text-wrap:balance;line-height:1.25}main :is(h2,h3,section,article){scroll-margin-top:14px}
@@ -87,7 +85,7 @@ def bind(_mg_context316):
         toggle='Impostazioni e strumenti'+(' · '+active if active else '')
         more=''.join('<div class="nav-group"><strong>'+group+'</strong>'+links(items)+'</div>' for group,items in groups)
         nav=links(primary)+'<details class="nav-more"><summary>'+toggle+'</summary><div class="nav-extra">'+more+'</div></details>'
-        return '<a class="skip" href="#main">Salta al contenuto</a><header><div class="nav"><div class="nav-top"><div class="brand"><span class="mark" aria-hidden="true">✓</span><div><a href="/">MailGuard</a><small>Protezione posta · ' + _mg_context316.e(_mg_context316.VERSION) + '</small></div></div><form method="post" action="/logout">' + _mg_context316.csrf() + '<button>Esci</button></form></div><nav aria-label="Navigazione principale">' + nav + '</nav></div></header>' + ('' if current=='/updates' else _mg_context316.update_notice())
+        return '<a class="skip" href="#main">Salta al contenuto</a><header><div class="nav"><div class="nav-top"><div class="brand"><span class="mark" aria-hidden="true">✓</span><div><a href="/">MailGuard</a><small>Protezione posta · ' + _mg_context316.e(_mg_context316.VERSION) + '</small></div></div><form method="post" action="/logout">' + _mg_context316.csrf() + '<button>Esci</button></form></div><nav aria-label="Navigazione principale">' + nav + '</nav></div></header>'
     _mg_context316.console_nav = console_nav
 
     def indicator(label, value, url, attention=False):

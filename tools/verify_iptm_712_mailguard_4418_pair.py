@@ -109,7 +109,7 @@ def verify(iptm_dir, mailguard_dir, root=ROOT):
     with zipfile.ZipFile(mg_setup) as z:
         setup_files = {'SETUP_SHA256.json', 'setup_clean.py', 'INSTALLA.sh', 'README.md',
                        'backup_admin.py', 'install_401.py', 'full_update.py', 'update_worker.py',
-                       'scheduled_backup.py', 'update_format.py', 'imap-policy.lua', 'rspamd-probe.py',
+                       'scheduled_backup.py', 'imap-policy.lua', 'rspamd-probe.py',
                        mg_runtime.name}
         members(z, setup_files)
         sums = json.loads(z.read('SETUP_SHA256.json'))

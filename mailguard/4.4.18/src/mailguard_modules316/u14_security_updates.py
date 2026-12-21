@@ -80,57 +80,6 @@ def bind(_mg_context316):
         return data
     _mg_context316.full_status430=full_status430
 
-    def update_feed_status():
-        """Local display only. Root rechecks the signed private cache on install."""
-        p=_mg_context316.UPDATE_ROOT/'feed-status.json'
-        try:
-            st=p.lstat()
-            if (not _mg_context316.stat.S_ISREG(st.st_mode) or st.st_uid!=0 or st.st_nlink!=1
-                    or st.st_mode&0o022 or not 1<=st.st_size<=8192):return {}
-            data=_mg_context316.json.loads(p.read_bytes())
-            if type(data) is not dict or data.get('current')!=_mg_context316.VERSION:return {}
-            if (data.get('available') is True and data.get('signed') is True
-                    and _mg_context316.re.fullmatch(version_rx,data.get('version',''))
-                    and _mg_context316.re.fullmatch('[a-f0-9]{64}',data.get('sha256',''))
-                    and tuple(map(int,data['version'].split('.')))>tuple(map(int,_mg_context316.VERSION.split('.')))
-                    and type(data.get('size')) is int and 100<=data['size']<=_mg_context316.MAX_FULL_UPLOAD
-                    and type(data.get('checked_at')) is int and type(data.get('expires_at')) is int
-                    and data['checked_at']<=_mg_context316.time.time()<data['expires_at']<=data['checked_at']+3600):
-                return data
-            return dict(available=False,state=data.get('state','') if data.get('available') is not True else 'stale')
-        except (OSError,ValueError,TypeError,KeyError,RecursionError):return {}
-    _mg_context316.update_feed_status=update_feed_status
-
-    def update_notice():
-        info=update_feed_status()
-        if not info.get('available'):return ''
-        return ('<aside class="mg-feed-notice" role="status">MailGuard '+_mg_context316.e(info['version'])+
-                ' disponibile · feed firmato. <a href="/updates">Esamina aggiornamento</a></aside>')
-    _mg_context316.update_notice=update_notice
-
-    def feed_panel():
-        info=update_feed_status()
-        body='<section class="mg-online"><h2>Feed ufficiale firmato</h2>'
-        states={'unconfigured':'Feed disattivato. Per abilitarlo configura URL HTTPS e chiave pubblica da console.',
-                'up-to-date':'Versione aggiornata.','stale':'Controllo scaduto. Aggiorna lo stato prima di installare.',
-                'offline-or-error':'Feed non raggiungibile o verifica fallita. Puoi usare uno ZIP locale.',
-                'invalid-cache':'Firma o dati del feed non validi. Verifica chiave e orologio.',
-                'invalid-config':'Verifica la configurazione da console.'}
-        body+='<form method="post" action="/updates">'+_mg_context316.csrf()+'<input type="hidden" name="confirm" value="1"><button name="action" value="feed-check">Controlla aggiornamenti</button></form>'
-        if info.get('available'):
-            version=_mg_context316.e(info['version'])
-            digest=_mg_context316.e(info['sha256'])
-            body+=('<p><strong>MailGuard '+version+'</strong> · '+str(info['size'])+' byte · firma Ed25519 del feed verificata.</p>'
-                   '<p>'+_mg_context316.e(str(info.get('summary',''))[:300])+'</p><p>SHA-256: <code>'+digest+'</code></p>'
-                   '<form method="post" action="/updates">'+_mg_context316.csrf()+
-                   '<input type="hidden" name="version" value="'+version+'"><input type="hidden" name="sha256" value="'+digest+'">'
-                   '<label class="mg-confirm"><input type="checkbox" name="confirm_unsigned" value="1"> Accetto uno ZIP senza firma propria se il digest coincide con il feed firmato.</label>'
-                   '<label class="mg-confirm"><input type="checkbox" name="confirm" value="1" required> Backup verificato e coda in pausa. Confermo l’installazione.</label>'
-                   '<button name="action" value="official430">Scarica, verifica e installa '+version+'</button></form>')
-        else:
-            body+='<p role="status">'+states.get(str(info.get('state','')),'Nessun controllo disponibile. Verifica la configurazione del feed da console.')+'</p>'
-        return body+'</section>'
-
     def update_page(message=''):
         body='<details class="mg-history"><summary>Copie precedenti e ripristino</summary><p>Puoi tornare a una delle ultime tre versioni disponibili. Il ripristino del programma conserva i dati attuali e non annulla le operazioni sulle caselle. Il backup dei dati è separato.</p>'
         try:
@@ -171,13 +120,11 @@ def bind(_mg_context316):
                 body+='<p>Operazione in corso. Controlla lo stato prima di inviare altre richieste.</p>'
             else:
                 body+='<p>Prima di iniziare verifica il backup e metti in pausa la coda in <a href="/operations">Operazioni</a>. Durante il riavvio MailGuard sarà brevemente irraggiungibile.</p>'
-                body+=feed_panel()
                 body+=('<form id="mg-file-update" method="post" enctype="multipart/form-data" action="/updates">'+_mg_context316.csrf()+
                        '<h2>Aggiorna da file</h2><p id="mg-file-hint">Scegli lo ZIP <strong>AGGIORNAMENTO_COMPLETO</strong> di una versione più recente. Mantieni il nome originale e lascialo compresso. Dimensione massima 8 MiB.</p>'
                        '<input type="hidden" name="action" value="file4414"><label for="mg-zip">Pacchetto MailGuard (.zip)</label>'
                        '<input id="mg-zip" name="package" type="file" accept=".zip,application/zip" required aria-describedby="mg-file-hint mg-file-note" data-installed="'+_mg_context316.e(_mg_context316.VERSION)+'">'
-                       '<p id="mg-file-note" role="status">Il server verifica la firma Ed25519. Una firma non valida interrompe sempre la procedura.</p>'
-                       '<label class="mg-confirm"><input type="checkbox" name="confirm_unsigned" value="1"> Accetto un archivio senza firma solo se coincide con il digest del feed firmato o con la copia privata predisposta da root.</label>'
+                       '<p id="mg-file-note" role="status">Il server verifica struttura, versione e integrità dell’archivio prima di installarlo.</p>'
                        '<label class="mg-confirm"><input type="checkbox" name="confirm" value="1" required> Ho verificato il backup e messo in pausa la coda. Confermo l’installazione.</label>'
                        '<button type="submit">Verifica e installa il file</button></form>')
         except (OSError,ValueError,TypeError):
@@ -197,8 +144,8 @@ def bind(_mg_context316):
                 or not _mg_context316.re.fullmatch(r"[a-zA-Z0-9_.+/'=()-]{1,70}",boundary)):
             raise ValueError('Modulo di caricamento non valido')
         delimiter=b'--'+boundary.encode('ascii')
-        parts=raw.split(b'\r\n'+delimiter,6)
-        if len(parts) not in (5,6) or parts[-1] not in (b'--',b'--\r\n') or not parts[0].startswith(delimiter+b'\r\n'):
+        parts=raw.split(b'\r\n'+delimiter,5)
+        if len(parts)!=5 or parts[-1] not in (b'--',b'--\r\n') or not parts[0].startswith(delimiter+b'\r\n'):
             raise ValueError('Seleziona un solo archivio completo e conferma')
         parts[0]=parts[0][len(delimiter):]
         fields={}
@@ -210,7 +157,7 @@ def bind(_mg_context316):
             part=_mg_context316.email.parser.BytesHeaderParser(policy=_mg_context316.email.policy.default).parsebytes(head+b'\r\n\r\n')
             name=part.get_param('name',header='content-disposition')
             if (part.defects or part.get_content_disposition()!='form-data' or len(part.get_all('Content-Disposition',[]))!=1
-                    or name not in ('csrf','action','confirm','confirm_unsigned','package') or name in fields or part.get('Content-Transfer-Encoding')):
+                    or name not in ('csrf','action','confirm','package') or name in fields or part.get('Content-Transfer-Encoding')):
                 raise ValueError('Campo del modulo non valido')
             if name=='package':
                 match=_mg_context316.re.fullmatch(r'MailGuard_Rspamd_('+version_rx+r')_AGGIORNAMENTO_COMPLETO\.zip',part.get_filename() or '')
@@ -227,31 +174,21 @@ def bind(_mg_context316):
     _mg_context316.multipart = multipart
 
     def enqueue_update(d, package=None):
-        if set(d)-{'csrf','action','copy','confirm','version','sha256','confirm_unsigned'} or d.get('confirm')!=['1']:
+        if set(d)-{'csrf','action','copy','confirm','version'} or d.get('confirm')!=['1']:
             raise ValueError('Conferma l’operazione prima di continuare')
         action=_mg_context316.field(d,'action',20)
         if (action=='file4414') != (package is not None):
             raise ValueError('Il file è richiesto solo per l’aggiornamento da ZIP')
         if package is not None and (type(package) is not bytes or not package.startswith(b'PK\x03\x04') or len(package)>_mg_context316.MAX_FULL_UPLOAD):
             raise ValueError('File non valido o troppo grande')
-        if action not in ('rollback410','prune410','install410','official430','file4414','feed-check'):
+        if action not in ('rollback410','prune410','install410','file4414'):
             raise ValueError('Azione non disponibile: usa INSTALLA.sh da SSH')
-        if ('confirm_unsigned' in d and (action not in ('file4414','official430') or d['confirm_unsigned']!=['1'])
-                or 'sha256' in d and action!='official430'):
-            raise ValueError('Parametri di firma inattesi')
-        allow_unsigned=d.get('confirm_unsigned')==['1']
         request={'action':action}
-        if action in ('official430','file4414'):
+        if action=='file4414':
             version=_mg_context316.field(d,'version',11)
             if 'copy' in d or not _mg_context316.re.fullmatch(version_rx,version) or tuple(map(int,version.split('.')))<=tuple(map(int,_mg_context316.VERSION.split('.'))):
                 raise ValueError('Versione ufficiale non valida o non successiva')
             request['version']=version
-            if action=='official430':
-                digest=_mg_context316.field(d,'sha256',64)
-                info=update_feed_status()
-                if not info.get('available') or info['version']!=version or info['sha256']!=digest:
-                    raise ValueError('Anteprima non valida o scaduta: controlla di nuovo il feed')
-                request.update(sha256=digest,allow_unsigned=allow_unsigned)
         elif 'version' in d:raise ValueError('Campo inatteso')
         elif action=='rollback410':
             ident=_mg_context316.field(d,'copy',100)
@@ -268,7 +205,7 @@ def bind(_mg_context316):
                 with _mg_context316.os.fdopen(fd,'wb') as f:
                     if package is None:f.write(_mg_context316.json.dumps(request).encode())
                     else:
-                        f.write((b'MG-ZIP-2 ' if allow_unsigned else b'MG-ZIP-1 ')+version.encode('ascii')+b'\n')
+                        f.write(b'MG-ZIP-1 '+version.encode('ascii')+b'\n')
                         f.write(package)
                     f.flush();_mg_context316.os.fsync(f.fileno())
                 # Atomic rename under AUTH_LOCK; the root worker checks the request identity.

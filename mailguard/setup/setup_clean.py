@@ -5,7 +5,7 @@ P=pathlib.Path
 HERE=P(__file__).resolve().parent
 VERSION='4.4.18'
 PACKAGE='MailGuard_Rspamd_4.4.18_UPDATE_SSH.zip'
-RUNTIME_SHA='9ee5706bbf4bad3c11739655db61dbc3a93eed60846c3a0fef882ea0e9fb7bf8'
+RUNTIME_SHA='9ef352ff0c6e8849a3c302ae381b76ebb1b033098b7817632822b5595150c763'
 APP=P('/opt/iptm-mailguard')
 CFG=P('/etc/iptm-mailguard')
 STATE=P('/var/lib/iptm-mailguard')
@@ -18,7 +18,7 @@ IO='iptm-rspamd-io'
 USER='iptm-mailguard'
 UNITS=('iptm-rspamd-redis.service','iptm-rspamd.service','iptm-mailguard.service','iptm-mailguard-web.service','iptm-mailguard-update.service','iptm-mailguard-update.timer','iptm-mailguard-backup.service','iptm-mailguard-backup.timer')
 PACKAGES=('rspamd','redis-server','lighttpd','python3-cryptography','ca-certificates','iproute2','curl','util-linux')
-FILES={'SETUP_SHA256.json','setup_clean.py','INSTALLA.sh','README.md',PACKAGE,'backup_admin.py','install_401.py','full_update.py','update_worker.py','update_format.py','scheduled_backup.py','imap-policy.lua','rspamd-probe.py'}
+FILES={'SETUP_SHA256.json','setup_clean.py','INSTALLA.sh','README.md',PACKAGE,'backup_admin.py','install_401.py','full_update.py','update_worker.py','scheduled_backup.py','imap-policy.lua','rspamd-probe.py'}
 RFC1918=tuple(ipaddress.IPv4Network(x) for x in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16'))
 def need(ok,msg):
     if not ok:raise RuntimeError(msg)
@@ -192,7 +192,7 @@ def configure(data,payload,bind,nets,port,ui):
     mkdir(APP,0o755);mkdir(APP/'web-empty',0o755);mkdir(CFG,0o750,0,u.pw_gid)
     mkdir(STATE,0o700,u.pw_uid,u.pw_gid);mkdir(UPDATE,0o755)
     for n,b in payload.items():put(APP/n,b)
-    for n in ('update_worker.py','update_format.py','scheduled_backup.py','rspamd-probe.py'):put(APP/n,data[n])
+    for n in ('update_worker.py','scheduled_backup.py','rspamd-probe.py'):put(APP/n,data[n])
     pw=secrets.token_urlsafe(24);salt=secrets.token_bytes(16);rp=secrets.token_urlsafe(32)
     # Write credentials once; access.txt is root only and never in logs.
     put(CFG/'admin.json',json.dumps({'salt':salt.hex(),'hash':hashlib.scrypt(pw.encode(),salt=salt,n=16384,r=8,p=1).hex()}),0o640,0,u.pw_gid)

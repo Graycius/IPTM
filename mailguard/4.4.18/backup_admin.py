@@ -542,19 +542,15 @@ def check_requests():
              'Richiesta precedente interrotta: verifica da SSH; nessuna ripetizione automatica')
 
 def decode_request(raw,record):
-    # Keep MG-ZIP-1 strict; MG-ZIP-2 records consent for an unsigned upload.
-    # Neither protocol can supply a file path, a command or a trust anchor.
-    if record and raw.startswith((b'MG-ZIP-1 ',b'MG-ZIP-2 ')):
+    # Keep MG-ZIP-1 strict: a version and ZIP bytes. The protocol cannot
+    # supply a file path, a command or a trust anchor.
+    if record and raw.startswith(b'MG-ZIP-1 '):
         header,sep,payload=raw.partition(b'\n')
-        if not (sep and re.fullmatch(rb'MG-ZIP-[12] [0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}',header)
+        if not (sep and re.fullmatch(rb'MG-ZIP-1 [0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}',header)
                 and payload.startswith(b'PK\x03\x04') and len(payload)<=8*1024**2):
             raise ValueError('Pacchetto non valido')
-        return {'action':'file4414','version':header[9:].decode('ascii'),'archive':payload,
-                'allow_unsigned':header.startswith(b'MG-ZIP-2 ')}
+        return {'action':'file4414','version':header[9:].decode('ascii'),'archive':payload}
     if len(raw)>1024:raise ValueError('Richiesta troppo grande')
-    if record:
-        import full_update
-        return full_update.feed_json(raw)
     return json.loads(raw)
 
 def take_request(name='update-request.json',record=True):
@@ -603,16 +599,9 @@ def take_request(name='update-request.json',record=True):
 def dispatch(req):
     need(isinstance(req,dict),'Richiesta non valida')
     action=req.get('action')
-    if action=='file4414' and set(req)=={'action','version','archive','allow_unsigned'} and type(req['archive']) is bytes:
+    if action=='file4414' and set(req)=={'action','version','archive'} and type(req['archive']) is bytes:
         import full_update
-        full_update.schedule(req['version'],upload=req['archive'],allow_unsigned=req['allow_unsigned'])
-    elif action=='official430' and set(req)=={'action','version','sha256','allow_unsigned'}:
-        import full_update
-        need(isinstance(req['sha256'],str) and re.fullmatch('[a-f0-9]{64}',req['sha256']),'Digest mancante')
-        full_update.schedule(req['version'],digest=req['sha256'],allow_unsigned=req['allow_unsigned'])
-    elif action=='feed-check' and set(req)=={'action'}:
-        import full_update
-        full_update.refresh_feed(force=True)
+        full_update.schedule(req['version'],upload=req['archive'])
     elif action=='rollback410' and set(req)=={'action','copy'}:
         rollback(0,True,req['copy'])
     elif action=='prune410' and set(req)=={'action'}:
@@ -716,15 +705,6 @@ def worker():
     repair=bool(job and job['phase'] not in full_update.ACTIVE and not full_update.projection_current(job))
     if not queued and not repair and not full_update.expired_schedule(job):
         if (m.STATE/'advisor-request-v441.json').exists():advisor_worker()
-        if (not job or job['phase'] not in full_update.ACTIVE) and (
-                os.path.lexists('/etc/mailguard-update-feed.json') or (m.UPDATE/'feed-status.json').exists()):
-            try:
-                with admin_lock(worker_readonly=True):
-                    if not full_update.pending() and not m.conflict() and not (m.STATE/'update-request.json').exists():
-                        load_registry()
-                        full_update.refresh_feed()
-            except (OSError,ValueError,RuntimeError):
-                print('Controllo feed MailGuard rinviato; nessun aggiornamento eseguito.',file=sys.stderr)
         return
     with admin_lock(worker_readonly=True):
         load_registry()
