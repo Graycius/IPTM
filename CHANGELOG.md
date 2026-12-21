@@ -1,3 +1,8 @@
+# IPTM 7.1.8
+
+- Aggiornamenti solo da file: rimossi il feed firmato e la verifica della firma Ed25519. Resta l'upload dello ZIP con SHA-256 atteso facoltativo.
+- Rimossi anche il download da URL e le chiavi pubbliche di aggiornamento.
+
 # IPTM 7.1.7
 
 - Interfaccia più semplice: liste di blocco consigliate preselezionate, preset ampliati, chiave API IA incollabile con riconoscimento del fornitore, indice della pagina riparato e testi più chiari.
