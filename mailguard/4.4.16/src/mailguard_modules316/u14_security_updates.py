@@ -13,28 +13,59 @@ def bind(_mg_context316):
 
     def security_value(c, key):
         row = c.execute('SELECT value FROM security WHERE key=?', (key,)).fetchone()
-        return (_mg_context316.decrypt(row[0]) if key == 'totp' else row[0]) if row else None
+        return (_mg_context316.decrypt(row[0]) if key in ('totp','panel_totp_v1') else row[0]) if row else None
     _mg_context316.security_value = security_value
 
-    def verify_totp(code, candidate=None, now=None):
+    def panel_totp_enabled():
+        # A legacy, dormant secret is not consent to enable the panel factor.
+        with _mg_context316.db() as c:
+            return c.execute("SELECT 1 FROM security WHERE key='panel_totp_v1'").fetchone() is not None
+    _mg_context316.panel_totp_enabled = panel_totp_enabled
+
+    def verify_totp(code, candidate=None, now=None, *, disable=False):
         if not _mg_context316.re.fullmatch('[0-9]{6}', code):
             return False
         with _mg_context316.AUTH_LOCK, _mg_context316.db() as c:
-            secret = _mg_context316.security_value(c, 'totp')
-            if candidate is not None and secret is not None:
+            c.execute('BEGIN IMMEDIATE')
+            secret = _mg_context316.security_value(c, 'panel_totp_v1')
+            if candidate is not None and (disable or secret is not None):
                 return False
             secret = secret or candidate
             if not secret:
                 return False
-            last = int(_mg_context316.security_value(c, 'last_counter') or '-1')
+            last = int(_mg_context316.security_value(c, 'panel_last_counter') or '-1')
             counter = int((_mg_context316.time.time() if now is None else now) // 30)
             for step in (counter, counter - 1, counter + 1):
                 if step > last and _mg_context316.hmac.compare_digest(_mg_context316.totp(secret, step), code):
-                    c.execute('INSERT OR REPLACE INTO security VALUES(?,?)', ('totp', _mg_context316.encrypt(secret)))
-                    c.execute('INSERT OR REPLACE INTO security VALUES(?,?)', ('last_counter', str(step)))
+                    if disable:
+                        c.execute("DELETE FROM security WHERE key IN ('panel_totp_v1','panel_last_counter')")
+                        return True
+                    if candidate is not None:
+                        c.execute('INSERT INTO security VALUES(?,?)', ('panel_totp_v1', _mg_context316.encrypt(secret)))
+                    c.execute('INSERT OR REPLACE INTO security VALUES(?,?)', ('panel_last_counter', str(step)))
                     return True
         return False
     _mg_context316.verify_totp = verify_totp
+
+    def panel_security(secure):
+        enabled = panel_totp_enabled()
+        body = '<section class="settings-panel"><h2>Secondo fattore del pannello</h2>'
+        body += '<p>TOTP: '+('attivo' if enabled else 'disattivato')+'. Sessione: 30 minuti di inattività, massimo 8 ore.</p>'
+        if secure:
+            body += '<form method="post" action="/security">'+_mg_context316.csrf()
+            body += '<label>Password corrente<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>'
+            if enabled:
+                body += '<label>Nuovo codice TOTP<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>'
+                body += '<button name="action" value="disable">Disattiva TOTP e chiudi le sessioni</button>'
+            else:
+                body += '<p>Prepara l’app Authenticator e una copia di recupero protetta. Conferma entro 10 minuti. Le altre sessioni verranno chiuse.</p>'
+                body += '<button name="action" value="enroll">Configura TOTP</button>'
+            body += '</form>'
+        else:
+            body += '<p>Per configurare il secondo fattore usa HTTPS. Usa HTTP soltanto su una rete amministrativa fidata o tramite WireGuard.</p>'
+        body += '<p><a href="/">Torna alla dashboard</a></p><form method="post" action="/logout">'+_mg_context316.csrf()+'<button>Esci in sicurezza</button></form></section>'
+        return _mg_context316.console_page('Sicurezza', 'Accesso amministrativo e sessioni.', body)
+    _mg_context316.panel_security = panel_security
 
     def full_status430():
         path=_mg_context316.UPDATE_ROOT/'full-status430.json'
