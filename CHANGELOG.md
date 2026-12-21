@@ -1,3 +1,7 @@
+# IPTM 7.1.6
+
+Aggiornamenti verificati, HTTPS lighttpd opzionale, Suricata, Genietto e interfaccia aggiornata.
+
 # IPTM 7.1.5 · Azioni pronte dall’analisi dell’Advisor
 
 - Nella pagina Analisi intelligente la sezione **Azioni pronte** collega i risultati rilevati (DNS, VPN, IDS, Docker, traffico bloccato) alle protezioni già previste da IPTM, quando risultano applicabili e non ancora attive. Nulla è preselezionato né eseguito da solo.
