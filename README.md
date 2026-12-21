@@ -321,13 +321,13 @@ Conservare copie di configurazione e dati su supporto separato e protetto, contr
 | `mailguard/sources/` | Sorgenti unici consolidati di tutte le versioni MailGuard (3.1.7 → 4.4.18) con `INDEX.json` per ricostruzione |
 | `tools/build_mailguard_4418_qa.py` | Generazione del setup autonomo e dello ZIP di aggiornamento MailGuard 4.4.18 |
 | `tools/build_iptm_712_qa.py` | Generazione del ZIP setup e update nativo IPTM 7.1.8 |
-| `build_output/` | ZIP di installazione e aggiornamento per le ultime 3 versioni di IPTM (7.1.8, 7.1.6, 7.1.5) e MailGuard (4.4.18, 4.4.17, 4.4.16) con SHA256SUMS |
+| `build_output/` | ZIP di installazione e aggiornamento per le ultime 3 versioni di IPTM (7.1.8, 7.1.7, 7.1.6) e MailGuard (4.4.19, 4.4.18, 4.4.17) con SHA256SUMS |
 | `tests/` | Regressioni recuperate dalla PR #3, incluso kernel in namespace |
 | `discovery/`, `suricata-atom/` | Add-on e test dedicati: IoT Discovery 1.0.1/1.0.2, Suricata Atom3 con rollback Atom2 |
 | `releases/` | Directory per asset di release locali; gli archivi supportati sono in `build_output/` |
 | `docs/`, `.github/workflows/` | Guide, audit e pipeline |
 
-La struttura mantiene solo le ultime tre versioni per prodotto: IPTM 7.1.5–7.1.8, MailGuard 4.4.16–4.4.18, Genietto corrente, IoT Discovery 1.0.1/1.0.2 e Suricata Atom3/Atom2. Gli ZIP sono in `build_output/`; le versioni precedenti restano ricostruibili da `mailguard/sources/INDEX.json` e recuperabili dalla cronologia Git. Non rimuovere file coperti da manifest o usati da test senza creare e collaudare una nuova release. [Revisione e pulizia](docs/audit/repository-hygiene-2026-12-16.md) · [Snapshot precedente](https://github.com/Graycius/IPTM/tree/7ff17b4b8757f7af789e3a2db948e99ca87c8e01).
+La struttura mantiene solo le ultime tre versioni per prodotto: IPTM 7.1.6–7.1.8, MailGuard 4.4.17–4.4.19, Genietto corrente, IoT Discovery 1.0.1/1.0.2 e Suricata Atom3/Atom2. Gli ZIP sono in `build_output/`; le versioni precedenti restano ricostruibili da `mailguard/sources/INDEX.json` e recuperabili dalla cronologia Git. Non rimuovere file coperti da manifest o usati da test senza creare e collaudare una nuova release. [Revisione e pulizia](docs/audit/repository-hygiene-2026-12-16.md) · [Snapshot precedente](https://github.com/Graycius/IPTM/tree/7ff17b4b8757f7af789e3a2db948e99ca87c8e01).
 
 Esempi su una macchina di sviluppo, **non sul gateway operativo**:
 
