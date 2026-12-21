@@ -17,7 +17,7 @@ def main():
         for name in ('modules','actions','assets'):shutil.copytree(ROOT/name,release/name)
         # The app code remains unchanged except the two paths redirected to
         # this temporary fixture. Root helper is a deny-by-default stub.
-        loader=(ROOT/'loader/iptables-manager.php').read_text();old="define('IPTM_RELEASE_DIR', '/usr/local/lib/iptables-manager/web/releases/7.1.6');";assert loader.count(old)==1
+        loader=(ROOT/'loader/iptables-manager.php').read_text();old="define('IPTM_RELEASE_DIR', '/usr/local/lib/iptables-manager/web/releases/7.1.7');";assert loader.count(old)==1
         (web/'iptables-manager.php').write_text(loader.replace(old,f"define('IPTM_RELEASE_DIR', '{release}');"))
         conf=d/'web.json';bootstrap=release/'modules/00_bootstrap.php';s=bootstrap.read_text();old="const WEB_CONF = '/etc/iptables-manager.web.json';";assert s.count(old)==1;bootstrap.write_text(s.replace(old,f"const WEB_CONF = '{conf}';"))
         rules=d/'rules.v4';rules.write_text(t.LIVE);before=rules.read_bytes()
@@ -46,7 +46,7 @@ elif args[:3]==['-n','/usr/bin/false','self-update'] and len(args)==7 and args[4
     (root/'received-update.zip').write_bytes(data)
     sys.exit(1) # The fixture never installs or executes the package.
 elif args==['-n','/usr/bin/false','version']:
-    print('7.1.6')
+    print('7.1.7')
 else:sys.exit(1)
 ''');fixture.chmod(0o755)
         conf.write_text(json.dumps({'DATA_DIR':str(data),'RULES_FILE':str(rules),'ALLOWED_NETS':['127.0.0.0/8'],'BIN_SUDO':str(fixture),'HELPER':'/usr/bin/false','BIN_IP':'/usr/bin/false'}))
@@ -58,7 +58,7 @@ else:sys.exit(1)
             try:
                 for _ in range(50):
                     try:
-                        if urllib.request.urlopen(url+'?iptm_health=1',timeout=.5).read()==b'IPTM_HEALTH 7.1.6':break
+                        if urllib.request.urlopen(url+'?iptm_health=1',timeout=.5).read()==b'IPTM_HEALTH 7.1.7':break
                     except OSError:time.sleep(.1)
                 else:raise RuntimeError('server not ready')
                 with sync_playwright() as pw:
