@@ -5,9 +5,9 @@ ip="$RUNNER_TEMP/iptm-qa"
 mg="$RUNNER_TEMP/mailguard-qa"
 out="$RUNNER_TEMP/packages"
 python3 -B tools/build_iptm_712_qa.py --out "$ip"
-/usr/bin/python3 -B tools/build_mailguard_4418_qa.py --out "$mg"
-python3 -B tools/check_repository.py --mailguard-4418-dir "$mg"
-/usr/bin/python3 -B tools/verify_iptm_712_mailguard_4418_pair.py \
+/usr/bin/python3 -B tools/build_mailguard_4419_qa.py --out "$mg"
+python3 -B tools/check_repository.py
+/usr/bin/python3 -B tools/verify_iptm_712_mailguard_4419_pair.py \
     --iptm-dir "$ip" --mailguard-dir "$mg" | tee "$RUNNER_TEMP/paired-integrity.json"
 python3 -B security/test_genietto_runtime_adapters.py --package "$mg"/MailGuard_Rspamd_*_UPDATE_SSH.zip
 
