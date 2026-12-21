@@ -13,7 +13,7 @@ def main():
         for name in ('modules','actions','assets'):shutil.copytree(ROOT/name,release/name)
         # The app code remains unchanged except the two paths redirected to
         # this temporary fixture. Root helper is a deny-by-default stub.
-        loader=(ROOT/'loader/iptables-manager.php').read_text();old="define('IPTM_RELEASE_DIR', '/usr/local/lib/iptables-manager/web/releases/7.1.7');";assert loader.count(old)==1
+        loader=(ROOT/'loader/iptables-manager.php').read_text();old="define('IPTM_RELEASE_DIR', '/usr/local/lib/iptables-manager/web/releases/7.1.8');";assert loader.count(old)==1
         (web/'iptables-manager.php').write_text(loader.replace(old,f"define('IPTM_RELEASE_DIR', '{release}');"))
         conf=d/'web.json';bootstrap=release/'modules/00_bootstrap.php';s=bootstrap.read_text();old="const WEB_CONF = '/etc/iptables-manager.web.json';";assert s.count(old)==1;bootstrap.write_text(s.replace(old,f"const WEB_CONF = '{conf}';"))
         rules=d/'rules.v4'
@@ -29,7 +29,7 @@ if args==['-n','/usr/bin/false','save']:sys.stdout.write((root/'rules.v4').read_
 elif args==['-n','/usr/bin/false','test']:
     raw=sys.stdin.read();(root/'data'/'tested-fixture.txt').write_text(raw)
     if 'COMMIT' not in raw or '8001 -j ACCEPT' in raw or '8002 -j ACCEPT' not in raw:sys.exit(1)
-elif args==['-n','/usr/bin/false','version']:print('7.1.7')
+elif args==['-n','/usr/bin/false','version']:print('7.1.8')
 else:sys.exit(1)
 ''');fixture.chmod(0o755)
         conf.write_text(json.dumps({'DATA_DIR':str(data),'RULES_FILE':str(rules),'ALLOWED_NETS':['127.0.0.0/8'],'BIN_SUDO':str(fixture),'HELPER':'/usr/bin/false','BIN_IP':'/usr/bin/false'}))
@@ -41,7 +41,7 @@ else:sys.exit(1)
             try:
                 for _ in range(50):
                     try:
-                        if urllib.request.urlopen(url+'?iptm_health=1',timeout=.5).read()==b'IPTM_HEALTH 7.1.7':break
+                        if urllib.request.urlopen(url+'?iptm_health=1',timeout=.5).read()==b'IPTM_HEALTH 7.1.8':break
                     except OSError:time.sleep(.1)
                 else:raise RuntimeError('server not ready')
                 import requests

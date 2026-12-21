@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(prefix='iptm-pages-',dir='/tmp') as td:
  for name in ('modules','actions','assets'):shutil.copytree(root/name,release/name)
  def replace(path,old,new):
   s=path.read_text();assert s.count(old)==1,old;path.write_text(s.replace(old,new))
- loader=web/'iptables-manager.php';shutil.copyfile(root/'loader/iptables-manager.php',loader);replace(loader,"define('IPTM_RELEASE_DIR', '/usr/local/lib/iptables-manager/web/releases/7.1.7');",f"define('IPTM_RELEASE_DIR', '{release}');")
+ loader=web/'iptables-manager.php';shutil.copyfile(root/'loader/iptables-manager.php',loader);replace(loader,"define('IPTM_RELEASE_DIR', '/usr/local/lib/iptables-manager/web/releases/7.1.8');",f"define('IPTM_RELEASE_DIR', '{release}');")
  conf=d/'web.json';replace(release/'modules/00_bootstrap.php',"const WEB_CONF = '/etc/iptables-manager.web.json';",f"const WEB_CONF = '{conf}';")
  # Only a fixture adaptation; all process requests are explicitly unavailable.
  replace(release/'modules/01_core_utilities.php','function run(array $cmd, ?string $in = null, float $timeout = 30.0, int $maxOutput = 8388608): array {','function run(array $cmd, ?string $in = null, float $timeout = 30.0, int $maxOutput = 8388608): array {\n    return [127, "", "Fixture: external operation unavailable"];')
@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix='iptm-pages-',dir='/tmp') as td:
    s=requests.Session();s.trust_env=False
    for _ in range(50):
     try:
-     if s.get(base+'?iptm_health=1',timeout=.5).text=='IPTM_HEALTH 7.1.7':break
+     if s.get(base+'?iptm_health=1',timeout=.5).text=='IPTM_HEALTH 7.1.8':break
     except requests.RequestException:time.sleep(.1)
    else:raise RuntimeError('fixture server not ready')
    def form_submit(form,values):
