@@ -139,7 +139,7 @@ class NativeTests(Fixture):
         self.assertLessEqual(len(self.native),nu.WEB_ARCHIVE_LIMIT)
         self.assertEqual(len(nu.parse_archive(self.native)[1]),129)
         with self.assertRaises(nu.UpdateError):nu.parse_archive(self.native,True)
-        self.assertEqual(nu.parse_archive(self.native,True,allow_unsigned=True)[0],'7.1.5')
+        self.assertEqual(nu.parse_archive(self.native,True,allow_unsigned=True)[0],'7.1.6')
         for bad in (b'unrecognized',b'IPTM-ED25519:00',b'IPTM-ED25519:'+b'0'*128):
             with self.assertRaises(nu.UpdateError):
                 nu.parse_archive(self.commented(bad),True,allow_unsigned=True,key=self.folder/'absent')
