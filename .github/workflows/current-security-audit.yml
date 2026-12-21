@@ -117,7 +117,9 @@ jobs:
           # The consolidated mailguard/sources tree keeps byte-identical copies
           # of previously reviewed files under new names. Accept a relocated
           # finding only when INDEX.json binds the copy to a reviewed origin by
-          # SHA-256 and the same rule/line exists at that origin.
+          # SHA-256 and the same rule/line exists at that origin. INDEX hashes
+          # may be recorded from a CRLF checkout, so compare the raw, LF and
+          # CRLF variants of the same bytes.
           index=json.loads(pathlib.Path('mailguard/sources/INDEX.json').read_text())
           origins=[(v,e['source'],e['dest'],e['sha256']) for v,items in index['versions'].items() for e in items]
           reviewed_keys={key(r) for r in reviewed}
@@ -126,8 +128,10 @@ jobs:
               if not r['path'].startswith('mailguard/sources/'):
                   continue
               rel=r['path'].removeprefix('mailguard/sources/')
-              digest=hashlib.sha256(pathlib.Path(r['path']).read_bytes()).hexdigest()
-              matches=[(v,s) for v,s,d,h in origins if d==rel and h==digest]
+              data=pathlib.Path(r['path']).read_bytes()
+              lf=data.replace(b'\r\n',b'\n')
+              digests={hashlib.sha256(x).hexdigest() for x in (data,lf,lf.replace(b'\n',b'\r\n'))}
+              matches=[(v,s) for v,s,d,h in origins if d==rel and h in digests]
               assert matches,('unmapped consolidated source',r)
               assert any((r['rule'],f'mailguard/{v}/{s}',r['line']) in reviewed_keys for v,s in matches),('unreviewed origin',r,matches)
               relocated.append(r)
