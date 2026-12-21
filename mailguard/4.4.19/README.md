@@ -1,4 +1,6 @@
-# MailGuard 4.4.16
+# MailGuard 4.4.19
+
+Aggiornamento locale da 4.4.16 ufficiale: verifica con `sudo bash INSTALLA.sh --verify-only` prima di applicare. Nessuna pubblicazione online richiesta per questa procedura SSH.
 
 Per aggiornare una versione compatibile estrai lo ZIP completo in una directory privata vuota. Conserva un backup, sospendi la coda e attendi la fine delle operazioni. Esegui `sudo bash INSTALLA.sh --apply` dalla directory estratta. Controlla la versione e riprendi la coda se era attiva.
 
@@ -29,20 +31,11 @@ Conservare il nome originale. Controllare il backup e mettere in pausa la
 coda prima della conferma. La conferma mette in coda i dati. Per conoscere
 l’esito usare Aggiorna stato e verificare la versione installata.
 
-Il worker controlla la firma Ed25519 dello ZIP completo con la chiave pubblica
-`/etc/mailguard-update-ed25519.pub`. Se la firma è presente e non verificabile
-l’installazione si interrompe. Per un archivio senza firma occorre spuntare
-la relativa conferma. Serve inoltre il digest autenticato del feed oppure
-una copia verificata da root, con nome originale e permessi 0600, in
-`/usr/local/lib/iptm-mailguard-backup/`. Il servizio web può trasportare lo ZIP;
-solo il worker di sistema ne verifica la provenienza prima di estrarlo.
-Il selettore accetta soltanto l'aggiornamento completo.
-
-Il controllo del feed è facoltativo. Predisporre la chiave pubblica e il file
-`/etc/mailguard-update-feed.json` con `enabled`, `channel` (`stable` o `beta`)
-e `feed_url` HTTPS diretta, entrambi di root e non scrivibili da altri. Il timer
-controlla la scadenza della cache; dalla pagina Aggiornamenti si può richiedere
-un controllo anticipato. La pagina utilizza solo lo stato locale.
+Il worker verifica che lo ZIP sia il pacchetto ufficiale della versione
+dichiarata e che i file attesi siano completi e coerenti. Facoltativamente si
+può indicare il digest SHA-256 atteso: se presente, il worker rifiuta un
+archivio diverso. Il servizio web può trasportare lo ZIP; solo il worker di
+sistema lo estrae. Il selettore accetta soltanto l'aggiornamento completo.
 
 ### Correzione del coordinamento aggiornamenti
 

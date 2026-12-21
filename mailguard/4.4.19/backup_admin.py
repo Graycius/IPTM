@@ -453,19 +453,22 @@ def atomic_private(path,data,mode=0o600):
         st=path.lstat()
         need(stat.S_ISREG(st.st_mode) and st.st_uid==0 and st.st_nlink==1 and not st.st_mode&0o022,'Destinazione non sicura')
     m.atom(path,data,type('Meta',(),{'st_mode':mode,'st_uid':0,'st_gid':0})())
-REGISTRY_VERSIONS=('4.4.11','4.4.12','4.4.13','4.4.14','4.4.15','4.4.16')
-def register_4416(payload):
+KNOWN["4.4.16"]=('019c6d47a124a18e6b6a30a9ba4d3ebd3369fb69b575b4cdf5c83bbefd2c60eb', 'e653879a4f5ab4b6737fadf5313dfa4ec0fe81eab2683c9157a3d25a9495d1e4')
+KNOWN["4.4.17"]=('e364daab09b29bd0eaa9e5703fd52d0a74ca80f10e11c8159112450e78947b62', '0e22bc91b19c6ace2621cb4aef710528aef2425a2262af03516eb0385b88a063')
+KNOWN["4.4.18"]=('9ae6d3c0f9ccf1968b1bda526545cdc0697aa7ea2a91b6fbdefb136c8196b950', '6b1ab458182349c1e03a435faab8ed2229ba43a632450670148b3a1e9c78813a')
+REGISTRY_VERSIONS=('4.4.11','4.4.12','4.4.13','4.4.14','4.4.15','4.4.16','4.4.17','4.4.18','4.4.19')
+def register_4419(payload):
     # Only the root installer invokes this after deterministic verification.
     code=payload[m.APP.name];mods=payload[m.MOD.name]
     need(version(code)==REGISTRY_VERSIONS[-1],'Versione da registrare non valida')
     KNOWN[REGISTRY_VERSIONS[-1]]=(hash_bytes(code),hash_bytes(mods))
 def persist_registry():
-    need(REGISTRY_VERSIONS[-1] in KNOWN,'Runtime 4.4.16 non verificato')
+    need(REGISTRY_VERSIONS[-1] in KNOWN,'Runtime 4.4.19 non verificato')
     atomic_private(INSTALL_DIR/'known4411.json',json.dumps({v:list(KNOWN[v]) for v in REGISTRY_VERSIONS}).encode())
 def load_registry():
     p=INSTALL_DIR/'known4411.json'
     private(INSTALL_DIR,True);private(p)
-    need(p.stat().st_size<=1024,'Registro non valido')
+    need(p.stat().st_size<=65536,'Registro non valido')
     d=json.loads(p.read_text())
     need(type(d) is dict and set(d) in [set(REGISTRY_VERSIONS[:i]) for i in range(1,len(REGISTRY_VERSIONS)+1)],'Registro non valido')
     for v,hashes in d.items():
@@ -540,19 +543,15 @@ def check_requests():
              'Richiesta precedente interrotta: verifica da SSH; nessuna ripetizione automatica')
 
 def decode_request(raw,record):
-    # Keep MG-ZIP-1 strict; MG-ZIP-2 records consent for an unsigned upload.
-    # Neither protocol can supply a file path, a command or a trust anchor.
-    if record and raw.startswith((b'MG-ZIP-1 ',b'MG-ZIP-2 ')):
+    # Keep MG-ZIP-1 strict: a version and ZIP bytes. The protocol cannot
+    # supply a file path, a command or a trust anchor.
+    if record and raw.startswith(b'MG-ZIP-1 '):
         header,sep,payload=raw.partition(b'\n')
-        if not (sep and re.fullmatch(rb'MG-ZIP-[12] [0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}',header)
+        if not (sep and re.fullmatch(rb'MG-ZIP-1 [0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}',header)
                 and payload.startswith(b'PK\x03\x04') and len(payload)<=8*1024**2):
             raise ValueError('Pacchetto non valido')
-        return {'action':'file4414','version':header[9:].decode('ascii'),'archive':payload,
-                'allow_unsigned':header.startswith(b'MG-ZIP-2 ')}
+        return {'action':'file4414','version':header[9:].decode('ascii'),'archive':payload}
     if len(raw)>1024:raise ValueError('Richiesta troppo grande')
-    if record:
-        import full_update
-        return full_update.feed_json(raw)
     return json.loads(raw)
 
 def take_request(name='update-request.json',record=True):
@@ -601,16 +600,9 @@ def take_request(name='update-request.json',record=True):
 def dispatch(req):
     need(isinstance(req,dict),'Richiesta non valida')
     action=req.get('action')
-    if action=='file4414' and set(req)=={'action','version','archive','allow_unsigned'} and type(req['archive']) is bytes:
+    if action=='file4414' and set(req)=={'action','version','archive'} and type(req['archive']) is bytes:
         import full_update
-        full_update.schedule(req['version'],upload=req['archive'],allow_unsigned=req['allow_unsigned'])
-    elif action=='official430' and set(req)=={'action','version','sha256','allow_unsigned'}:
-        import full_update
-        need(isinstance(req['sha256'],str) and re.fullmatch('[a-f0-9]{64}',req['sha256']),'Digest mancante')
-        full_update.schedule(req['version'],digest=req['sha256'],allow_unsigned=req['allow_unsigned'])
-    elif action=='feed-check' and set(req)=={'action'}:
-        import full_update
-        full_update.refresh_feed(force=True)
+        full_update.schedule(req['version'],upload=req['archive'])
     elif action=='rollback410' and set(req)=={'action','copy'}:
         rollback(0,True,req['copy'])
     elif action=='prune410' and set(req)=={'action'}:
@@ -714,15 +706,6 @@ def worker():
     repair=bool(job and job['phase'] not in full_update.ACTIVE and not full_update.projection_current(job))
     if not queued and not repair and not full_update.expired_schedule(job):
         if (m.STATE/'advisor-request-v441.json').exists():advisor_worker()
-        if (not job or job['phase'] not in full_update.ACTIVE) and (
-                os.path.lexists('/etc/mailguard-update-feed.json') or (m.UPDATE/'feed-status.json').exists()):
-            try:
-                with admin_lock(worker_readonly=True):
-                    if not full_update.pending() and not m.conflict() and not (m.STATE/'update-request.json').exists():
-                        load_registry()
-                        full_update.refresh_feed()
-            except (OSError,ValueError,RuntimeError):
-                print('Controllo feed MailGuard rinviato; nessun aggiornamento eseguito.',file=sys.stderr)
         return
     with admin_lock(worker_readonly=True):
         load_registry()

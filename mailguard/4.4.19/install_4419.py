@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Verified cumulative MailGuard 4.4.16 installer for exact 4.0.1/2/3/4.1.0/4.1.1/4.2.0/4.3.0/4.3.1/4.3.2/4.3.3/4.3.4/4.3.5/4.3.6/4.3.7/4.3.8/4.4.0/4.4.1/4.4.2/4.4.3/4.4.4/4.4.5/4.4.6/4.4.7/4.4.8/4.4.9/4.4.10/4.4.11/4.4.12/4.4.13/4.4.14 runtimes."""
+"""Verified cumulative MailGuard 4.4.19 installer for exact 4.0.1/2/3/4.1.0/4.1.1/4.2.0/4.3.0/4.3.1/4.3.2/4.3.3/4.3.4/4.3.5/4.3.6/4.3.7/4.3.8/4.4.0/4.4.1/4.4.2/4.4.3/4.4.4/4.4.5/4.4.6/4.4.7/4.4.8/4.4.9/4.4.10/4.4.11/4.4.12/4.4.13/4.4.14/4.4.15/4.4.17/4.4.18 runtimes."""
 import argparse, io, json, os, signal, subprocess, sys, tempfile, time, zipfile, stat
 from pathlib import Path
 import backup_admin as admin
-import build_4416 as builder
+import build_4419 as builder
 import full_update
 HERE=Path(__file__).resolve().parent
 m=admin.m
@@ -38,7 +38,7 @@ def prepare(source_root,package):
         n=namespace['regression']([v.decode('utf-8') for v in modules.values()],Path(td),'native')
         print('Native source compile, CRC and synthetic checks:',n,flush=True)
     payload={k:outer[k] for k in ('mailguard.py','mailguard_modules316.zip')}
-    admin.register_4416(payload)
+    admin.register_4419(payload)
     return payload
 def worker_file():
     path=m.APP.parent/'update_worker.py'
@@ -122,7 +122,7 @@ def apply(payload,package):
             m.atom(path,(HERE/'update_worker.py').read_bytes(),meta)
             admin.deploy(version,payload)
             finish_admin(txn,entries);txn=None
-            print('MailGuard 4.4.16: Spam e addestramento; Impostazioni e strumenti → Aggiornamenti.',flush=True)
+            print('MailGuard 4.4.19: Spam e addestramento; Impostazioni e strumenti → Aggiornamenti.',flush=True)
         except BaseException:
             if txn is not None:
                 try:
@@ -142,9 +142,9 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     modes=p.add_mutually_exclusive_group(required=True);modes.add_argument('--apply',action='store_true');modes.add_argument('--verify-only',action='store_true')
     p.add_argument('--source-root',type=Path,default=HERE/'src')
-    p.add_argument('--package',type=Path,default=HERE/'MailGuard_Rspamd_4.4.16_UPDATE_SSH.zip')
+    p.add_argument('--package',type=Path,default=HERE/'MailGuard_Rspamd_4.4.19_UPDATE_SSH.zip')
     a=p.parse_args();payload=prepare(a.source_root,a.package)
-    if a.verify_only:print('Pacchetto 4.4.16 verificato; nessuna modifica.');return
+    if a.verify_only:print('Pacchetto 4.4.19 verificato; nessuna modifica.');return
     apply(payload,a.package)
 if __name__=='__main__':
     os.umask(0o077)

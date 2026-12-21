@@ -46,8 +46,6 @@ def bind(_mg_context316):
     .mg-update .mg-confirm{display:flex;gap:9px;align-items:baseline;font-weight:500;max-width:72ch}
     .mg-confirm input[type=checkbox]{flex:0 0 auto;width:18px;height:18px;accent-color:#096d68}
     #mg-file-note{color:#355669}#mg-file-note[data-error]{color:#972d20}
-    .mg-feed-notice{margin:0 auto;padding:10px 24px;max-width:1120px;background:#d9f6ec;color:#104938}
-    .mg-feed-notice a{color:inherit;text-decoration:underline;font-weight:650}
     .mg-online code{overflow-wrap:anywhere}
     main :is(input,textarea,select,form,section,article,.toolbar,.section-head){min-width:0;max-width:100%}
     main :is(h1,h2,h3){text-wrap:balance;line-height:1.25}main :is(h2,h3,section,article){scroll-margin-top:14px}
@@ -87,7 +85,7 @@ def bind(_mg_context316):
         toggle='Impostazioni e strumenti'+(' · '+active if active else '')
         more=''.join('<div class="nav-group"><strong>'+group+'</strong>'+links(items)+'</div>' for group,items in groups)
         nav=links(primary)+'<details class="nav-more"><summary>'+toggle+'</summary><div class="nav-extra">'+more+'</div></details>'
-        return '<a class="skip" href="#main">Salta al contenuto</a><header><div class="nav"><div class="nav-top"><div class="brand"><span class="mark" aria-hidden="true">✓</span><div><a href="/">MailGuard</a><small>Protezione posta · ' + _mg_context316.e(_mg_context316.VERSION) + '</small></div></div><form method="post" action="/logout">' + _mg_context316.csrf() + '<button>Esci</button></form></div><nav aria-label="Navigazione principale">' + nav + '</nav></div></header>' + ('' if current=='/updates' else _mg_context316.update_notice())
+        return '<a class="skip" href="#main">Salta al contenuto</a><header><div class="nav"><div class="nav-top"><div class="brand"><span class="mark" aria-hidden="true">✓</span><div><a href="/">MailGuard</a><small>Protezione posta · ' + _mg_context316.e(_mg_context316.VERSION) + '</small></div></div><form method="post" action="/logout">' + _mg_context316.csrf() + '<button>Esci</button></form></div><nav aria-label="Navigazione principale">' + nav + '</nav></div></header>'
     _mg_context316.console_nav = console_nav
 
     def indicator(label, value, url, attention=False):
@@ -112,7 +110,7 @@ def bind(_mg_context316):
 
     def attention_panel(counts):
         errors, moves, learns, jobs, suspect = counts
-        return '<div class="section-head"><h2>Da controllare</h2><a href="/diagnostics">Apri diagnostica</a></div><div class="status-strip">' + _mg_context316.indicator('Sospetti INBOX registrati', suspect, '/quarantine?kind=suspect', True) + _mg_context316.indicator('Analisi da riesaminare', errors, '/diagnostics', True) + _mg_context316.indicator('Spostamenti incerti', moves, '/diagnostics', True) + _mg_context316.indicator('Apprendimenti incerti', learns, '/diagnostics', True) + _mg_context316.indicator('Operazioni in coda o in corso', jobs, '/operations') + '</div>'
+        return '<div class="section-head"><h2>Da controllare</h2><a href="/diagnostics">Apri diagnostica</a></div><div class="status-strip">' + _mg_context316.indicator('Sospetti da rivedere', suspect, '/quarantine?kind=suspect', True) + _mg_context316.indicator('Errori di analisi da riesaminare', errors, '/diagnostics', True) + _mg_context316.indicator('Spostamenti da verificare', moves, '/diagnostics', True) + _mg_context316.indicator('Apprendimenti da verificare', learns, '/diagnostics', True) + _mg_context316.indicator('Operazioni in corso', jobs, '/operations') + '</div>'
     _mg_context316.attention_panel = attention_panel
 
     def rspamd_ui_link():
@@ -186,7 +184,7 @@ def bind(_mg_context316):
             events = c.execute("SELECT events.*,COALESCE(accounts.label,'Account rimosso') AS label FROM events LEFT JOIN accounts ON accounts.id=events.account ORDER BY events.id DESC LIMIT 15").fetchall()
         out = ['<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Panoramica · MailGuard</title><style>' + _mg_context316.CSS + '</style></head><body>' + _mg_context316.console_nav('/') + '<main id="main" tabindex="-1"><div class="hero"><div><h1>Panoramica sicurezza</h1><p>Controlla le caselle. In simulazione puoi esaminare le decisioni del filtro prima di attivare gli spostamenti.</p></div><div class="toolbar"><a class="btn" href="/wizard">Aggiungi casella</a><a class="btn secondary" href="/">Aggiorna</a></div></div>']
         if not accounts:
-            out.append('<section><h2>Inizia con una casella</h2><p>Collega una casella di prova, scegli le cartelle e controlla i risultati in simulazione prima di attivare il filtro.</p><a href="/wizard">Configura la prima casella</a></section>')
+            out.append('<section><h2>Inizia con una casella</h2><p>Collega una casella di prova, scegli le cartelle e controlla i risultati in simulazione prima di attivare il filtro.</p><a class="btn" href="/wizard">Configura la prima casella</a></section>')
         out.append('<div class="metrics">' + ''.join((f'<div class="metric"><span>{label}</span><strong>{value}</strong></div>' for label, value in [('Caselle', len(accounts)), ('Filtro attivo', sum((a['active'] and a['enabled'] for a in accounts))), ('In simulazione', sum((a['enabled'] and (not a['active']) for a in accounts))), ('Analisi complete*', sum(((progress[a['id']].get('INBOX') or {'checked': 0})['checked'] + sum((f['checked'] for f in folder_counts[a['id']])) for a in accounts))), ('Sospetti*', sum(((progress[a['id']].get('INBOX') or {'suspect': 0})['suspect'] + sum((f['suspect'] for f in folder_counts[a['id']])) for a in accounts)))])) + '</div><p class="muted tiny">* Conteggi delle scansioni correnti per cartella; la stessa email Gmail può appartenere a più etichette. INBOX: contatori persistenti a partire dalla 2.3.1 o dall’ultima nuova scansione.</p>')
         if message:
             out.append('<p role="alert" class="warning">' + _mg_context316.e(message) + '</p>')
@@ -194,9 +192,9 @@ def bind(_mg_context316):
         out.append(_mg_context316.ai_protection_panel_v441())
         out.append(_mg_context316.attention_panel(attention))
         out.append('<div class="toolbar"><a class="btn" href="/professional">Centro Professional</a><a class="btn secondary" href="/notifications">Notifiche</a><a class="btn secondary" href="/policies">Politiche per casella</a><a class="btn secondary" href="/antivirus">Antivirus</a></div>')
-        out.append('<section id="accounts"><h2>Caselle configurate</h2><p class="muted">Scegli le cartelle da controllare per ogni account. Solo INBOX può spostare spam automaticamente; le cartelle aggiuntive sono analizzate in sola lettura (anche con filtro attivo). Per i sospetti già analizzati in simulazione usa il riesame attivo o le azioni manuali in Quarantena. Il totale presente è rilevato dal server IMAP; le email ancora da analizzare sono mostrate quando l’intervallo è stato cercato completamente. I totali non sono una somma di email uniche. Nuova posta INBOX prioritaria alternata allo storico; quando le due code sono in corso il residuo esatto può non essere disponibile.</p>' + ('<p class="warning">Aggiornamento software in corso: scansione sospesa.</p>' if _mg_context316.maintenance() else '') + '<p><a class="btn" href="/">Aggiorna contatori</a> <span class="muted tiny">Analizza adesso anticipa il prossimo ciclo, senza interrompere la scansione in corso.</span></p>')
+        out.append('<section id="accounts"><h2>Caselle configurate</h2><details class="mg-help"><summary>Come leggere questa sezione</summary><p class="muted">Scegli le cartelle da controllare per ogni account. Solo INBOX può spostare spam automaticamente; le cartelle aggiuntive sono analizzate in sola lettura (anche con filtro attivo). Per i sospetti già analizzati in simulazione usa il riesame attivo o le azioni manuali in Quarantena. Il totale presente è rilevato dal server IMAP; le email ancora da analizzare sono mostrate quando l’intervallo è stato cercato completamente. I totali non sono una somma di email uniche. Nuova posta INBOX prioritaria alternata allo storico; quando le due code sono in corso il residuo esatto può non essere disponibile.</p></details>' + ('<p class="warning">Aggiornamento software in corso: scansione sospesa.</p>' if _mg_context316.maintenance() else '') + '<p><a class="btn" href="/">Aggiorna contatori</a> <span class="muted tiny">Analizza adesso anticipa il prossimo ciclo, senza interrompere la scansione in corso.</span></p>')
         if not accounts:
-            out.append('<p>Nessuna casella configurata. Usa Aggiungi casella per iniziare.</p>')
+            out.append('<p>Nessuna casella configurata.</p>')
         if accounts and session is not None:
             nonce = _mg_context316.secrets.token_urlsafe(24)
             session['account_view'] = {'nonce': nonce, 'expires': _mg_context316.time.monotonic() + 900, 'rows': {a['id']: a['rev'] for a in accounts}}

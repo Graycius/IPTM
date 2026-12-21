@@ -3,9 +3,9 @@
 import argparse, contextlib, fcntl, grp, hashlib, http.client, ipaddress, json, os, pathlib, pwd, re, secrets, shutil, socket, stat, subprocess, sys, tempfile, time, zipfile
 P=pathlib.Path
 HERE=P(__file__).resolve().parent
-VERSION='4.4.18'
-PACKAGE='MailGuard_Rspamd_4.4.18_UPDATE_SSH.zip'
-RUNTIME_SHA='9ef352ff0c6e8849a3c302ae381b76ebb1b033098b7817632822b5595150c763'
+VERSION='4.4.19'
+PACKAGE='MailGuard_Rspamd_4.4.19_UPDATE_SSH.zip'
+RUNTIME_SHA='7e0a2e308e5113456779cc2e1256aadb8c50a44105eb350ffa0778799c69c907'
 APP=P('/opt/iptm-mailguard')
 CFG=P('/etc/iptm-mailguard')
 STATE=P('/var/lib/iptm-mailguard')
@@ -36,7 +36,7 @@ def verify(root):
     need(set(manifest)==FILES-{'SETUP_SHA256.json'},'Manifest setup incompleto')
     data={n:ordinary(root/n) for n in manifest}
     need(all(sha(b)==manifest[n] for n,b in data.items()),'Impronta setup non valida')
-    need(sha(data[PACKAGE])==RUNTIME_SHA,'Runtime 4.4.18 non corrispondente al candidato verificato')
+    need(sha(data[PACKAGE])==RUNTIME_SHA,'Runtime 4.4.19 non corrispondente al candidato verificato')
     import io
     with zipfile.ZipFile(io.BytesIO(data[PACKAGE])) as z:
         need(len(z.infolist())==3 and set(z.namelist())=={'manifest.json','mailguard.py','mailguard_modules316.zip'} and all(i.file_size<2*1024*1024 and not i.is_dir() for i in z.infolist()) and z.testzip() is None,'Runtime ZIP non valido')

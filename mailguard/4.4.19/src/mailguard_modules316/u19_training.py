@@ -757,7 +757,7 @@ def bind(_mg_context316):
         if not show_all:view_params['show']='all'
         body+='<p role="status">'+str(hidden449)+' messaggi già trattati nella pagina. '+('Archivio incluso.' if show_all else 'Sono nascosti dalla lista di lavoro.')+' <a class="btn secondary" href="/training?'+_mg_context316.e(_mg_context316.urllib.parse.urlencode(view_params))+'">'+('Solo da trattare' if show_all else 'Mostra anche già trattati')+'</a></p>'
         if not rows:body+='<p>Nessun messaggio da trattare in questa pagina. Usa la navigazione per le altre pagine del provider.</p>'
-        body += '<form id="training-selection" data-bulk="item_" data-max="50" method="post" action="/training">' + _mg_context316.csrf() + '<input type="hidden" name="nonce" value="' + _mg_context316.e(nonce) + '">' 
+        body += '<form id="training-selection" data-bulk="item_" data-max="50" method="post" action="/training">' + _mg_context316.csrf() + '<input type="hidden" name="nonce" value="' + _mg_context316.e(nonce) + '">'
         toolbar_pos=len(body)
         body += '<div class="scroll" tabindex="0" role="region" aria-label="Messaggi della cartella"><table class="qtable training-table"><caption class="sr-only">Messaggi della cartella selezionata</caption><thead><tr><th scope="col">Seleziona</th><th scope="col">Oggetto e mittente</th><th scope="col">Data</th><th scope="col">Dimensione / esito</th></tr></thead><tbody>'
         for _, uid, message_size, title, sender, date in rows:
@@ -1338,7 +1338,7 @@ def bind(_mg_context316):
     _mg_context316.legacy_init_v320 = legacy_init_v320
     _mg_context316.legacy_stamp_v320 = legacy_stamp_v320
     _mg_context316.legacy_review_v320 = legacy_review_v320
-    
+
     def recovery_init_v319(c):
         c.execute("CREATE TABLE IF NOT EXISTS recovery_v319(original INTEGER PRIMARY KEY,replacement INTEGER NOT NULL,created INTEGER NOT NULL,action TEXT NOT NULL)")
         _mg_context316.legacy_init_v320(c)
@@ -2057,4 +2057,3 @@ def bind(_mg_context316):
             done=True
         return done
     _mg_context316.trash_slice_v435 = trash_slice_v435
-

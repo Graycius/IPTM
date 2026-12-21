@@ -13,11 +13,7 @@ def bind(_mg_context316):
     _mg_context316.zipfile = zipfile
     from cryptography.fernet import Fernet
     _mg_context316.Fernet = Fernet
-    from update_format import parse as parse_update, MAX_ZIP, version as update_version
-    _mg_context316.parse_update = parse_update
-    _mg_context316.MAX_ZIP = MAX_ZIP
-    _mg_context316.update_version = update_version
-    _mg_context316.VERSION = '4.4.16'
+    _mg_context316.VERSION = '4.4.19'
     import csv, shutil, errno, functools
     _mg_context316.csv = csv
     _mg_context316.shutil = shutil
