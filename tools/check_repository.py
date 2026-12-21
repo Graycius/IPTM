@@ -45,7 +45,7 @@ def verify_mailguard(p, archives=None):
     # Check the literal bundled source against the canonical shared files;
     # never import a builder just to inspect its data.
     bundled={}
-    if version in ('4.4.12','4.4.14','4.4.15','4.4.16'):
+    if version in ('4.4.12','4.4.14','4.4.15','4.4.16','4.4.17'):
         builder=p/('build_'+version.replace('.','')+'.py')
         need(regular(builder),'Missing canonical builder')
         tree=ast.parse(builder.read_bytes())
@@ -75,6 +75,7 @@ def verify_mailguard(p, archives=None):
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--lint',action='store_true')
     parser.add_argument('--mailguard-4416-dir',type=Path,help='Also verify 4.4.16 packages produced outside the checkout')
+    parser.add_argument('--mailguard-4417-dir',type=Path,help='Also verify 4.4.17 packages produced outside the checkout')
     parser.add_argument('--mailguard-4415-dir',type=Path,help='Verify historical 4.4.15 packages produced outside the checkout')
     parser.add_argument('--mailguard-4414-dir',type=Path,help='Verify historical 4.4.14 packages')
     args=parser.parse_args()
@@ -105,6 +106,9 @@ def main():
     if args.mailguard_4416_dir:
         mg=ROOT/'mailguard/4.4.16'
         version=verify_mailguard(mg,args.mailguard_4416_dir.resolve())
+    if args.mailguard_4417_dir:
+        mg=ROOT/'mailguard/4.4.17'
+        version=verify_mailguard(mg,args.mailguard_4417_dir.resolve())
     core=(ROOT/'genietto/core.py').read_text(encoding='utf-8').rstrip()+'\n';compile(core,'genietto/core.py','exec')
     for p in (ROOT/'extensions/operator_insights.py',mg/'src/mailguard_modules316/u06_scoring.py'):
         s=p.read_text(encoding='utf-8')

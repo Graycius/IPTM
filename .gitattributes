@@ -18,6 +18,9 @@
 /mailguard/4.4.16/**/*.py text eol=lf
 /mailguard/4.4.16/*.sh text eol=lf
 /mailguard/4.4.16/*.md text eol=lf
+/mailguard/4.4.17/**/*.py text eol=lf
+/mailguard/4.4.17/*.sh text eol=lf
+/mailguard/4.4.17/*.md text eol=lf
 *.bin binary
 *.zip binary
 *.deb binary
