@@ -27,7 +27,7 @@ le verifiche delle firme, i test di installazione o il registro degli aggiorname
 
 | Dato | Ambito e conservazione | Regola operativa |
 |---|---|---|
-| Feed | Cache privata e stato ridotto per pannello; validità massima locale 1 ora | [Configurazione e scadenza](UPDATE_FEED.md). Distribuire la chiave pubblica separatamente. |
+| Aggiornamenti | Solo upload locale dello ZIP; SHA-256 atteso facoltativo | Verifica di versione, struttura e integrità nel worker; nessuna chiave o feed da distribuire. Vedi [Aggiornamenti](UPDATE_FEED.md). |
 | Genietto IPTM | Ultimo report locale, sostituito a ogni ciclo; la UI lo scarta dopo 30 minuti o se cambiano le impostazioni | `iptm-genietto.timer` nelle nuove installazioni; controllare `systemctl status iptm-genietto.timer`. Il report descrive le impostazioni salvate. Per le regole attive usare simulazione e prova con rollback. |
 | Advisor MailGuard | Triage per casella sulla lettura del pannello; nessuna copia aggiuntiva del messaggio | Verificare evidenze mancanti, conflitti e simulazione prima di autorizzare azioni. Nessun contenuto inviato a un modello dal triage. |
 | Sessioni e TOTP | Sessione intermedia in memoria per 10 minuti; segreto MailGuard cifrato nel database dopo la conferma | [Attivazione e disattivazione](../SECURITY.md). Escludere QR, password e token da report e ticket. |
