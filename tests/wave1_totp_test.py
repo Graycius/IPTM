@@ -20,7 +20,7 @@ from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 
-MODULES = Path(__file__).resolve().parents[1] / 'mailguard/4.4.16/src/mailguard_modules316'
+MODULES = Path(__file__).resolve().parents[1] / 'mailguard/4.4.19/src/mailguard_modules316'
 
 
 class PanelTest(unittest.TestCase):

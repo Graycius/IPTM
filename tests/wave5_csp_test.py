@@ -10,7 +10,7 @@ import subprocess
 from types import SimpleNamespace
 
 root = Path(__file__).resolve().parents[1]
-modules = root / 'mailguard/4.4.16/src/mailguard_modules316'
+modules = root / 'mailguard/4.4.19/src/mailguard_modules316'
 ctx = SimpleNamespace(BaseHTTPRequestHandler=http.server.BaseHTTPRequestHandler,
                       ThreadingHTTPServer=http.server.ThreadingHTTPServer,
                       hashlib=hashlib, base64=base64)

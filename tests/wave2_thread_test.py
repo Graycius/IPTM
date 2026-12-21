@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import tempfile
 
-MODULES = Path(__file__).resolve().parents[1] / 'mailguard/4.4.16/src/mailguard_modules316'
+MODULES = Path(__file__).resolve().parents[1] / 'mailguard/4.4.19/src/mailguard_modules316'
 
 
 def fixture():

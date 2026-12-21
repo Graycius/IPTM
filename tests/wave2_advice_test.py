@@ -11,7 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKER = ROOT / 'extensions/notification_worker.py'
-PANEL = ROOT / 'mailguard/4.4.16/src/mailguard_modules316/u20_diagnostics.py'
+PANEL = ROOT / 'mailguard/4.4.19/src/mailguard_modules316/u20_diagnostics.py'
 
 
 class AdviceTest(unittest.TestCase):
