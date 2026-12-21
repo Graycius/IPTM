@@ -16,7 +16,6 @@ import sys
 import tempfile
 import time
 import urllib.request
-from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/'docs/images/screenshots'
@@ -73,6 +72,7 @@ fi
                             if r.read()==b'IPTM_HEALTH 7.0.34':break
                     except OSError:time.sleep(.2)
                 else:raise RuntimeError('PHP server not ready')
+                from playwright.sync_api import sync_playwright
                 with sync_playwright() as pw:
                     browser=pw.chromium.launch(headless=True)
                     page=browser.new_page(viewport={'width':1440,'height':1000},device_scale_factor=1)
@@ -140,9 +140,25 @@ def mailguard(axe):
         exec(compile(s,str(src),'exec'),{'__file__':str(src),'__name__':'__main__'})
 
 if __name__=='__main__':
+    import argparse
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('axe',type=Path)
+    parser.add_argument('--source-root',type=Path,default=ROOT,
+                        help='albero storico IPTM 7.0.34 + MailGuard 4.4.11 (default: root del repository)')
+    a=parser.parse_args()
+    ROOT=a.source_root.resolve()
+    OUT=ROOT/'docs/images/screenshots'
+    required=(ROOT/'mailguard/4.4.11/test_browser_4411.py',
+              ROOT/'mailguard/4.4.11/MailGuard_Rspamd_4.4.11_UPDATE_SSH.zip',
+              ROOT/'loader/iptables-manager.php')
+    missing=[str(p) for p in required if not p.exists()]
+    if missing:raise SystemExit('Source root storico incompleto; manca: '+' '.join(missing))
+    loader=(ROOT/'loader/iptables-manager.php').read_text(errors='replace')
+    if 'IPTM_HEALTH 7.0.34' not in loader:
+        raise SystemExit("Source root non IPTM 7.0.34 (health diverso); usare --source-root con l'albero storico.")
     OUT.mkdir(parents=True,exist_ok=True)
     iptm()
-    mailguard(Path(sys.argv[1]).resolve())
+    mailguard(a.axe.resolve())
     for name in ('iptm-setup','iptm-login','iptm-rules','iptm-advisor','mailguard-dashboard-desktop','mailguard-spam-desktop','mailguard-advisor-autonomous-desktop','mailguard-quarantine-desktop','mailguard-operations-selected-desktop','mailguard-operations-archive-desktop'):
         p=OUT/(name+'.png')
         assert p.is_file() and p.stat().st_size>10000 and p.read_bytes()[:8]==b'\x89PNG\r\n\x1a\n',name

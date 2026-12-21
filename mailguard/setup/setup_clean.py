@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Fresh MailGuard 4.4.6 install; never migrate or modify an existing instance."""
+"""Fresh MailGuard 4.4.17 install; never migrate or modify an existing instance."""
 import argparse, contextlib, fcntl, grp, hashlib, http.client, ipaddress, json, os, pathlib, pwd, re, secrets, shutil, socket, stat, subprocess, sys, tempfile, time, zipfile
 P=pathlib.Path
 HERE=P(__file__).resolve().parent
-VERSION='4.4.6'
-PACKAGE='MailGuard_Rspamd_4.4.6_UPDATE_SSH.zip'
-RUNTIME_SHA='dba792a1886847ce34f1b425c74d4f9b6edb0826b1536857b0f7f70c65759dae'
+VERSION='4.4.17'
+PACKAGE='MailGuard_Rspamd_4.4.17_UPDATE_SSH.zip'
+RUNTIME_SHA='2c20b0b2398862eb9302a419d7fa9f7cc8229741adc0bf534a04fc7a53fc962e'
 APP=P('/opt/iptm-mailguard')
 CFG=P('/etc/iptm-mailguard')
 STATE=P('/var/lib/iptm-mailguard')
@@ -36,7 +36,7 @@ def verify(root):
     need(set(manifest)==FILES-{'SETUP_SHA256.json'},'Manifest setup incompleto')
     data={n:ordinary(root/n) for n in manifest}
     need(all(sha(b)==manifest[n] for n,b in data.items()),'Impronta setup non valida')
-    need(sha(data[PACKAGE])==RUNTIME_SHA,'Runtime 4.4.6 non corrispondente alla release ufficiale')
+    need(sha(data[PACKAGE])==RUNTIME_SHA,'Runtime 4.4.17 non corrispondente al candidato verificato')
     import io
     with zipfile.ZipFile(io.BytesIO(data[PACKAGE])) as z:
         need(len(z.infolist())==3 and set(z.namelist())=={'manifest.json','mailguard.py','mailguard_modules316.zip'} and all(i.file_size<2*1024*1024 and not i.is_dir() for i in z.infolist()) and z.testzip() is None,'Runtime ZIP non valido')
@@ -66,7 +66,7 @@ def absent(p):return not os.path.lexists(p)
 def preflight(bind,port,ui):
     need(os.geteuid()==0,'Eseguire da root')
     osrel=dict(line.split('=',1) for line in P('/etc/os-release').read_text().splitlines() if '=' in line)
-    need(osrel.get('ID','').strip('"')=='debian' and osrel.get('VERSION_ID','').strip('"')=='13' and os.uname().machine=='x86_64','Setup candidato solo Debian 13 / DietPi Trixie amd64')
+    need(osrel.get('ID','').strip('"')=='debian' and osrel.get('VERSION_ID','').strip('"')=='13' and os.uname().machine=='x86_64','Setup solo Debian 13 / DietPi Trixie amd64')
     need(P('/run/systemd/system').is_dir(),'systemd attivo richiesto')
     for p in (APP,CFG,STATE,UPDATE,ADMIN,REDIS,RSP,P('/var/lib/iptm-rspamd-redis'),P('/usr/local/sbin/mailguard-backup'),P('/usr/local/sbin/mailguardctl'),P('/var/backups/iptm-mailguard'),*(SYSTEM/u for u in UNITS)):
         need(absent(p),'Installazione/configurazione preesistente: '+str(p)+'; non sovrascrivo')
@@ -226,12 +226,12 @@ def configure(data,payload,bind,nets,port,ui):
         UNITS[7]:'[Unit]\nDescription=Backup giornaliero MailGuard\n[Timer]\nOnCalendar=daily\nPersistent=true\nRandomizedDelaySec=300\nUnit='+UNITS[6]+'\n[Install]\nWantedBy=timers.target\n'}
     # Web daemon must be able to read its own config but not credentials.
     # Place public proxy config outside the private credentials directory.
-    put(APP/'lighttpd.conf',proxy_config(bind,nets,port,ui))
+    put(APP/'lighttpd.conf',proxy_config(bind,nets,port,ui),0o640,0,grp.getgrnam('www-data').gr_gid)
     services[UNITS[3]]=services[UNITS[3]].replace(str(CFG/'lighttpd.conf'),str(APP/'lighttpd.conf'))
     for n,s in services.items():put(SYSTEM/n,s)
     # Existing verified root administration tooling, no legacy migration.
     import backup_admin as admin
-    admin.register_446(payload);admin.install_tools();admin.persist_registry()
+    admin.register_4417(payload);admin.install_tools();admin.persist_registry()
     admin.atomic_private(ADMIN/'staged.zip',data[PACKAGE])
     put(P('/usr/local/sbin/mailguardctl'),'#!/bin/sh\ncase "${1:-status}" in\nstatus) exec systemctl status iptm-mailguard.service iptm-mailguard-web.service iptm-rspamd.service iptm-rspamd-redis.service --no-pager;;\nlogs) exec journalctl -u iptm-mailguard.service -n 100 --no-pager;;\npassword) [ "$(id -u)" = 0 ] || exit 1; exec cat /etc/iptm-mailguard/access.txt;;\nbackup) [ "$(id -u)" = 0 ] || exit 1; exec systemctl start iptm-mailguard-backup.service;;\n*) echo "Uso: mailguardctl {status|logs|password|backup}"; exit 2;;\nesac\n',0o755)
     run('systemctl','daemon-reload')
@@ -268,7 +268,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);mode=p.add_mutually_exclusive_group(required=True);mode.add_argument('--verify-only',action='store_true');mode.add_argument('--apply',action='store_true')
     p.add_argument('--bind',default='127.0.0.1');p.add_argument('--allow',action='append',default=[]);p.add_argument('--port',type=int,default=8443);p.add_argument('--rspamd-ui',action='store_true')
     a=p.parse_args();bind,nets=network(a.bind,a.allow,a.port);data,payload=verify(HERE)
-    if a.verify_only:print('Setup e runtime ufficiale verificati; nessuna modifica.');return
+    if a.verify_only:print('Setup e runtime candidato verificati; nessuna modifica.');return
     # Do not import root administration code from a user-writable directory:
     # copy the already validated bytes to a private, root-owned staging area.
     preflight(bind,a.port,a.rspamd_ui)

@@ -19,8 +19,14 @@ def archived_source_matches(path, expected):
         return False
     name=path.relative_to(ROOT).as_posix()
     return subprocess.check_output(['git','cat-file','blob',':'+name],cwd=ROOT)==expected
+def archives_for(version):
+    """Published archives live in build_output; the checkout keeps sources."""
+    packaged=ROOT/'build_output/mailguard'/version
+    if (packaged/'RELEASE_SHA256SUMS.txt').is_file():
+        return packaged
+    return ROOT/'mailguard'/version
 def latest_mailguard():
-    candidates=[p for p in (ROOT/'mailguard').iterdir() if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+',p.name) and p.is_dir() and (p/'RELEASE_SHA256SUMS.txt').is_file() and (p/'src/mailguard_modules316/u06_scoring.py').is_file()]
+    candidates=[p for p in (ROOT/'mailguard').iterdir() if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+',p.name) and p.is_dir() and (p/'src/mailguard_modules316/u06_scoring.py').is_file() and (archives_for(p.name)/'RELEASE_SHA256SUMS.txt').is_file()]
     need(candidates,'No complete native MailGuard release')
     return max(candidates,key=lambda p:tuple(map(int,p.name.split('.'))))
 def verify_mailguard(p, archives=None):
@@ -69,7 +75,7 @@ def verify_mailguard(p, archives=None):
             compile(data,n,'exec')
         for n in sorted(names):
             f=source/Path(n).name
-            need(regular(f) and (archived_source_matches(f,z.read(n)) if archives==p else f.read_bytes()==z.read(n)),'Runtime source drift: '+n)
+            need(regular(f) and archived_source_matches(f,z.read(n)),'Runtime source drift: '+n)
             compile(z.read(n),n,'exec')
     return version
 def main():
@@ -77,7 +83,6 @@ def main():
     parser.add_argument('--mailguard-4416-dir',type=Path,help='Also verify 4.4.16 packages produced outside the checkout')
     parser.add_argument('--mailguard-4417-dir',type=Path,help='Also verify 4.4.17 packages produced outside the checkout')
     parser.add_argument('--mailguard-4415-dir',type=Path,help='Verify historical 4.4.15 packages produced outside the checkout')
-    parser.add_argument('--mailguard-4414-dir',type=Path,help='Verify historical 4.4.14 packages')
     args=parser.parse_args()
     files=tracked()
     bad=[n for n in files if '__pycache__' in Path(n).parts or n.endswith(('.pyc','.pyo'))]
@@ -96,10 +101,7 @@ def main():
         elif args.lint and p.suffix=='.js':subprocess.run(['node','--check',str(p)],check=True,stdout=subprocess.DEVNULL)
         elif args.lint and (p.suffix=='.sh' or n=='runtime/iptm-helper'):subprocess.run(['bash','-n',str(p)],check=True)
     mg=latest_mailguard()
-    archived=version=verify_mailguard(mg)
-    if args.mailguard_4414_dir:
-        mg=ROOT/'mailguard/4.4.14'
-        version=verify_mailguard(mg,args.mailguard_4414_dir.resolve())
+    archived=version=verify_mailguard(mg,archives_for(mg.name))
     if args.mailguard_4415_dir:
         mg=ROOT/'mailguard/4.4.15'
         version=verify_mailguard(mg,args.mailguard_4415_dir.resolve())

@@ -30,8 +30,10 @@ class Boundaries(unittest.TestCase):
             if isinstance(node,ast.Name):
                 self.assertNotIn(node.id,{'open','exec','eval','compile','__import__','getattr','setattr','globals','locals','breakpoint'})
     def test_mailguard_setup_permissions(self):
-        releases=[p for p in (ROOT/'mailguard').glob('setup-*') if re.fullmatch(r'setup-\d+\.\d+\.\d+',p.name) and (p/'setup_clean.py').is_file()]
-        p=max(releases,key=lambda x:tuple(map(int,x.name.removeprefix('setup-').split('.'))))/'setup_clean.py'
+        # Only the current setup sources are kept; older setup trees live in
+        # Git history and are reconstructed from mailguard/sources when needed.
+        p=ROOT/'mailguard/setup/setup_clean.py'
+        self.assertTrue(p.is_file())
         spec=importlib.util.spec_from_file_location('setup_under_test',p)
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         # Test exact creation modes on scratch data and verify no overwrite or

@@ -1,9 +1,0 @@
-[Unit]
-Description=MailGuard controllo periodico motore antispam
-[Timer]
-OnBootSec=4min
-OnUnitInactiveSec=5min
-AccuracySec=30s
-Unit=iptm-mailguard-watchdog.service
-[Install]
-WantedBy=timers.target
