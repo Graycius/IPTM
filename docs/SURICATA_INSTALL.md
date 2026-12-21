@@ -16,21 +16,27 @@ Suricata può essere installata in due modi:
 
 ## Installazione da pannello IPTM
 
-1. Aprire la pagina Aggiornamenti o Sicurezza
-2. Selezionare "Installa Suricata dai repository Debian" oppure "Carica build custom Atom3"
-3. Confermare l'operazione con il checkbox di conferma
-4. Il setup predispone le unità systemd e verifica il DPKG digest
+1. Aprire la pagina Suricata (`?p=ips`) e la sezione **Installa o cambia sorgente Suricata**.
+2. Selezionare i repository Debian oppure la build Atom3. Per la build personalizzata
+   caricare il DEB verificato o usare la copia locale predisposta da root.
+3. Controllare versione, sorgente precedente, simulazione APT e possibilità di ripristino.
+   Per un cambio sorgente pianificare prima una finestra di manutenzione: il servizio
+   deve essere fermo e disabilitato. Non procedere su un IPS inline in produzione.
+4. Confermare il piano verificato. Il servizio rimane fermo fino alla configurazione
+   di interfaccia, HOME_NET e regole. Il rollback può lasciare dipendenze aggiuntive.
 
 ## Installazione da console
 
 ```
-# Dal repository Debian
-apt install suricata
-
-# Dalla build custom Atom3 (con verifica digest)
-dpkg --verify suricata-atom-amd64.deb
-dpkg -i suricata-atom-amd64.deb
+# Dalla radice del repository, verifica offline dei file distribuiti
+cd suricata-atom/dist
+sha256sum -c SHA256SUMS.txt
+dpkg-deb --field suricata-atom-amd64.deb Package Version Architecture
 ```
+
+Confrontare il digest con una fonte attendibile indipendente. La versione
+prevista è `1:8.0.8-1~bpo13+2+atom3` per amd64. Per la procedura assistita
+da console consultare `suricata-atom/setup/INSTALLA.sh` e la guida del pacchetto.
 
 ## Migrazioni
 
@@ -40,6 +46,6 @@ dpkg -i suricata-atom-amd64.deb
 
 ## Sicurezza
 
-- Digest incorporato nel DEB Atom3
-- Verifica DPKG obbligatoria prima dell'installazione
+- Digest atteso fissato in `extensions/security_stack.py`, costante `ATOM_SHA`
+- Repository Debian autenticati e controllo della versione installata
 - Nessuna installazione automatica: richiede conferma esplicita
