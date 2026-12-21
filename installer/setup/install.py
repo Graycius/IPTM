@@ -364,7 +364,24 @@ def notification_timer():
     return b'[Unit]\nDescription=IPTM managed notification queue\n[Timer]\nOnBootSec=45s\nOnUnitInactiveSec=60s\nUnit=iptm-notification.service\n[Install]\nWantedBy=timers.target\n'
 
 def genietto_service():
-    return (b'[Unit]\nDescription=IPTM Genietto verifica ricorrente\nAfter=network-online.target\n[Service]\nType=oneshot\nUser=www-data\nGroup=www-data\nExecStart=/usr/bin/python3 -I -B ' + str(RELEASE).encode() + b'/extensions/genietto_check.py\nTimeoutStartSec=120\nUMask=0077\nNoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=strict\nProtectHome=true\nReadWritePaths=' + str(DATA).encode() + b'\nRestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\nCapabilityBoundingSet=\n')
+    return f'''[Unit]
+Description=IPTM Genietto verifica ricorrente
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+ExecStart=/usr/bin/python3 -I -B {RELEASE}/extensions/notification_worker.py genietto-check {DATA}
+TimeoutStartSec=120
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths={DATA}
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+'''.encode()
 
 def genietto_timer():
     return b'[Unit]\nDescription=IPTM Genietto verifica ricorrente\n[Timer]\nOnBootSec=60s\nOnUnitInactiveSec=900s\nUnit=iptm-genietto.service\n[Install]\nWantedBy=timers.target\n'

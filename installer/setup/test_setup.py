@@ -144,6 +144,9 @@ class RC5010(unittest.TestCase):
                 st.enter_context(patch.object(nu,'cli_loader_health'));st.enter_context(patch.object(nu,'check_http_health'))
                 I.install(SimpleNamespace(bind='127.0.0.1',allow=[],port=8080,no_apt=True,enable_firewall_boot=False),nu,data,raw)
                 self.assertTrue(nu.release_matches(release,data,I.VERSION))
+                worker=release/'extensions/notification_worker.py'
+                self.assertIn(f" {worker} genietto-check {values['DATA']}\n",values['GENIETTO_UNIT'].read_text())
+                self.assertIn(b'def genietto_check(',worker.read_bytes())
                 self.assertEqual((web/'iptables-manager.php').read_bytes(),data['loader/iptables-manager.php'])
                 self.assertEqual((root/'packages'/f'{I.VERSION}.zip').read_bytes(),raw)
                 token=values['DATA']/'setup-token.txt';self.assertEqual(token.stat().st_uid,pwd.getpwnam('www-data').pw_uid);self.assertEqual(stat.S_IMODE(token.stat().st_mode),0o600)
