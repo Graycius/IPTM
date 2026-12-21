@@ -1,0 +1,1895 @@
+{
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cfd325f11ce08a3d5f95924887cb69c88e4632b8beea2ef3fd439a52e0f07b10"
+        }
+      ],
+      "name": "CHANGELOG.md",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2d5c955376c378f2cb295ce99be2829bc97251d66f956554d7aa7f7128141e74"
+        }
+      ],
+      "name": "actions/diagnostics.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a1e8f3e3cf3a0475f406ee6b17f3ff7c5f0dce5ae19990b421dfc58548a9cbf6"
+        }
+      ],
+      "name": "actions/dns.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2b1792b74f19b93a3940e2aba928f3b24f1985540c0d4caf8c128ddc89dbbcec"
+        }
+      ],
+      "name": "actions/firewall.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "964ac7cfc55bf0d47c0c3d16ae132a360b067bcf89c569f1ee834ee8a70dd65b"
+        }
+      ],
+      "name": "actions/identity.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7cced1a407562356ddf9297b24104b8298ad81f4e64915752e9b5ab78644c6f4"
+        }
+      ],
+      "name": "actions/iot.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5465e96605fe66667ac1df13abfa1720614191886a473b336e22099512bc1fe0"
+        }
+      ],
+      "name": "actions/network.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "312353114f0cc32f812c9724db0718e8db760340a8e4af743c54b317f45c4136"
+        }
+      ],
+      "name": "actions/qos.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e27f012113a0ca215b421454aecf433b9a1d52e27edd796aa55a1d4a9db37440"
+        }
+      ],
+      "name": "actions/security.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "391654b0667ec5926c7ddd95d8b185ddff5286a211b634ce75b4bd602752ecd8"
+        }
+      ],
+      "name": "actions/system.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6a9f8cd898678212808df78c13182f9df96c595191525dab680eeb632f587cba"
+        }
+      ],
+      "name": "actions/update_backup.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3314f9c17d359c098878e144c5092bff609612d23bfb58bd30537d75711aae3d"
+        }
+      ],
+      "name": "assets/app.css",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1e13c0dc7c41478fe78b5baee1a7eeea8b24c58c3c41fbe95723991163b94a07"
+        }
+      ],
+      "name": "assets/charts.js",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3c0f4566dc104f22d4a1472a4d4f4dcbb801457aa5f4ed88bcc5c8221ef4b259"
+        }
+      ],
+      "name": "assets/console.js",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1e47acbf615f58aff7ae747f01911f20d0d542de439253f02151f886643c50ed"
+        }
+      ],
+      "name": "assets/diagnostics.js",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7217827c5ad6de685d3ec72737183c202121e9fafbc22670ff9367b3f9f87ab9"
+        }
+      ],
+      "name": "assets/domains.js",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ff320e546bdf96dd4d6f45db0af8b4184b5f7d47880f12672dbe814af828cc78"
+        }
+      ],
+      "name": "assets/firewall.js",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b7fc2f2fa4b4e304eb3c7f62813149f0e428f8155222f5941481161984e0a13f"
+        }
+      ],
+      "name": "assets/forms.js",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "71f258335a3d25830065fb1f2443ca4a3b7afbe082e58efb689ef0334bb8ff3a"
+        }
+      ],
+      "name": "assets/interface.js",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c7fea1a04cb5e72c201668a5daebae3407424dfeaa4285d43a03c187f2aba112"
+        }
+      ],
+      "name": "assets/networkui.js",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e5d96727493d8ead795e3731b8850fa492057d2f680e3aa82c9d97f1e4adaf7c"
+        }
+      ],
+      "name": "assets/preferences.js",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3cdb3d71e441824d62aa428633567783070f0b88a55bed7d8508193eed0741f2"
+        }
+      ],
+      "name": "assets/rules.js",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bed0587e3e4a6569f3bbb2fa1a4a5221653ecff9e2575eee3f992878f20336f3"
+        }
+      ],
+      "name": "assets/topology.js",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "822a1c1c76afacb0b55b876eca5fe6f0fede33347e5e2733fb0b118b7d4013ae"
+        }
+      ],
+      "name": "assets/wizard.js",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c7a752d456b258b7ed207c7c63f7d6889e514fdb40afcf7a60f58a8c372d5929"
+        }
+      ],
+      "name": "extensions/aggregate_observer.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c2fb8283d8b943a104a0e709bec6d90a2013bc497fa4d0b7332f3f4f7061d9a7"
+        }
+      ],
+      "name": "extensions/antidpi_live.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9df316ae42e3d5d28c3e091c88f85787dda64217b59865860b69dbb91b115732"
+        }
+      ],
+      "name": "extensions/antidpi_sources.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "37ac2e2e5cdae6779f36ca24a06cb9dcaac9d60ccfbbb62aca43e1a30ed9eed9"
+        }
+      ],
+      "name": "extensions/command_transport.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "44ed11eda70a98c8fefcadeb5e29039097185d2ed0863a0ebe5a7f89f8c9bc93"
+        }
+      ],
+      "name": "extensions/compat6_readiness.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a5793d5d6650e1137e120ae347a63a3dfccc2b7702ca0beffe37d8f2726d8b32"
+        }
+      ],
+      "name": "extensions/counter_observer.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a8d0fe8b98fb678519a2a00b17d56fd4abb69f723021967ddf32244e52ef2fcb"
+        }
+      ],
+      "name": "extensions/device_insights.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8d557827e2f711e7532cec1a95f97d8562676f27d8f940b2fdb3e01eb0b04ba0"
+        }
+      ],
+      "name": "extensions/dns_policy.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3a81f31c89a12a9807ac401600b1520d29eb03e08b6bb62e2ab9fce640acbfba"
+        }
+      ],
+      "name": "extensions/dns_tls_guard.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7b7d1a6c2be44278f074baa9d16f907d599ee18d6f4da579c649cc4115499ff1"
+        }
+      ],
+      "name": "extensions/fabric_manager.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "72900c59bcba21fb4bbdae9ef934669f8f60d3ae722e6ab6db84a337b1985206"
+        }
+      ],
+      "name": "extensions/fabric_runtime.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8d8203ce227e2dbac6890451946532bad8151bd8e62b23e0ba5ce937449efdc2"
+        }
+      ],
+      "name": "extensions/firewall_recovery.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "40c0d8e7b9f0ed5b6ae56ba06681ecafee37446b967dada49d7ce727c4a1a3d8"
+        }
+      ],
+      "name": "extensions/flow_interop.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b2d485873344d0ea96757683b7af7b3c6d2f10a8e72045dcb8934e40c981f461"
+        }
+      ],
+      "name": "extensions/host_config_backup.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a6e43fd4fe2b762b1727ae4010a70c1b6ccc6c3bed71b04f9e36e7a3f68456e4"
+        }
+      ],
+      "name": "extensions/ipfix_exporter.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b6fd72510243f7bf909d7b29fd8ee5aa6413fc4986eec4b917f0e0efaf5307a4"
+        }
+      ],
+      "name": "extensions/ipfix_receiver.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "05b2e717081dd07ecba9833e66ae4d261799b558c2e796f0ab120606c0552af5"
+        }
+      ],
+      "name": "extensions/ipset_optimization.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "30310d36174e4671c78fbe9a689ac9799d40e95436470c0c81231002ab106dd7"
+        }
+      ],
+      "name": "extensions/live_rule_cleanup.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "062cd28de5654abc55960cffb97e24f37bf82bdd1d2e948e33e1e0a329253dd8"
+        }
+      ],
+      "name": "extensions/llama_notices.txt",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9e82ad45828321baa850cc571de05b6c5e5f43d692d1632f399d5347de39ba87"
+        }
+      ],
+      "name": "extensions/llama_server.bin",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bdcd56f9442e8f476834c56ada5b33f74a3d2f980fa1b2e24505e5d6f2920d14"
+        }
+      ],
+      "name": "extensions/maintenance_diagnostics.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3faf2a783203e6c11e972a8fbe2e45a80aab278e4777f8573058ff1d6062df06"
+        }
+      ],
+      "name": "extensions/multinic_manager.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3852ab93ccc7d78f9580b410066fc373b3c30d79f79dabdee60d068c165e4bfd"
+        }
+      ],
+      "name": "extensions/native_update.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "354dbe552db32085fca2b0349961c68fde6ea5584de1d41caf7408010dc81aa4"
+        }
+      ],
+      "name": "extensions/network_alias_trial.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b3c0df8045b4a685c4f9231c028514f538d7db45eeb58015043348c14a3458d8"
+        }
+      ],
+      "name": "extensions/network_audit.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a916c765f3a98e50e4afb288b3b814a954f30d23114fc19105b09e66ca1f093f"
+        }
+      ],
+      "name": "extensions/network_guard.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f844f86c2e6a2a1b217e7a625584e76e63f5f892179d1c68fd5ec61f7a0c0a5d"
+        }
+      ],
+      "name": "extensions/network_runtime.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "795277e6412a16e8ab35dedf2df789412da69aa2a409284ea00799e9aa1b6ce7"
+        }
+      ],
+      "name": "extensions/nm_control.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6a530fead9a32398c43f3d907f76d15adabb1750d0627f3deed36417e980d873"
+        }
+      ],
+      "name": "extensions/notification_worker.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3b17596f5aa1f4a8ceccd32ba9e65f603f06ef8004ead7fc7bb6aa6469e68c34"
+        }
+      ],
+      "name": "extensions/observation_units.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a6e3cbe1d2260a1fd6180b2d69ce6b39ad92c02507c3f2c31366b82296feafa2"
+        }
+      ],
+      "name": "extensions/observer_recovery.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "28a78a52f555ea5114c6c34d84b1a61c6eb7ad0d1d8f5e22eae6aeb7830afc5b"
+        }
+      ],
+      "name": "extensions/operator_insights.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5b473e979cf398ffea6b37f22cb15d45217d79d0c48c4774fe47cf7b17dddb4d"
+        }
+      ],
+      "name": "extensions/pihole_credentials.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2991e5800e8a61dca314222cb78b699bff0186cfb6a07a15f7a0b04206a5b20e"
+        }
+      ],
+      "name": "extensions/portable_backup.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a236ec8e63dca94059781379c73d1f4d2e64846940e906f8e9e8704e0d0a2ead"
+        }
+      ],
+      "name": "extensions/postinstall.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9335267f20cd2a85c69f610468ee9e9944c9a576a50b39e9a599ed4b94ec0449"
+        }
+      ],
+      "name": "extensions/qos_engine.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b6eda8d09e7d722726aa936bfb63ae1e7d8ca631ebc4e2a46c2bf09011c8e468"
+        }
+      ],
+      "name": "extensions/qos_equivalence.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b318dae7918cda128c4bcb45e2a80836ffb5be084638ce8169ad0309035d3631"
+        }
+      ],
+      "name": "extensions/qos_policy.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bb1a6339f298210e7b7fc0f9054d0eb3d99552e0ca5a2b264ff5135a2d51b015"
+        }
+      ],
+      "name": "extensions/retention_manager.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0bbdacc3041cae22fad5761fc934ddde2b4cfc7db843da73a6eeee99731e83bb"
+        }
+      ],
+      "name": "extensions/rethink_catalog.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "013679302fdcb936584a39a2246a5ad7da10ca59f2b44bddb303bd90566454be"
+        }
+      ],
+      "name": "extensions/retire_legacy_proxy.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d633d6d280af4938733501180bddb7e4957411396b70dfcd6615629a4fec1751"
+        }
+      ],
+      "name": "extensions/root_privileges.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "09b92fca646053ab396793bb67c63ea282b1498e834c19c8d4751679be9021c7"
+        }
+      ],
+      "name": "extensions/rules_optimizer.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4a331f90f1ed758c4cdda581be07e8fcc3bd703fdb12510ac830a4399461c911"
+        }
+      ],
+      "name": "extensions/rules_performance.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2614554cd3e02564409d7a2947f8f19f48219f2fd1db48b71386c59e6f4da671"
+        }
+      ],
+      "name": "extensions/security_stack.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5cedea03d858dcf46fbc04be41005145a8bbc6f6b68d64d1dcf801aa6f1b6002"
+        }
+      ],
+      "name": "extensions/sqm_measure.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "157561389d133d53b1553f6cd2498aef30e774f2cf3d838ff4002db4a4610967"
+        }
+      ],
+      "name": "extensions/sqm_uplink.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "49bee29a848ec7a85d3f25ff110c426ffa05249c0280a82a5a5553e6085632e3"
+        }
+      ],
+      "name": "extensions/ssh_continuity.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6ef1542140e1d4b389bf87bf5dd36dd7c6347d2d3d67fc086e35cde7b1fa2e9f"
+        }
+      ],
+      "name": "extensions/traffic_fabric.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "857e39744ac0cb440ffa959e3db25932109efffe94ed4bc2c1240e4b42333ed1"
+        }
+      ],
+      "name": "extensions/traffic_observer.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a92a3b18bb2f513404ecb20a4199d47a098c3390461b87d683cf44bba3de0d67"
+        }
+      ],
+      "name": "extensions/traffic_policy.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0f5648bb32165a23034a9502736f1198d2c2f04f38280415867c81bae49b44db"
+        }
+      ],
+      "name": "extensions/upgrade_cleanup.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f0aca0cc134ebb289fea35d49cc2d20984af9cf415cfdfa5ce319a0b8d564193"
+        }
+      ],
+      "name": "extensions/zapret2_manager.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "99cd8ccc49814b7cff7dbf7f4c0f38f4129e13c2f42d80b7596a88b74c5db06f"
+        }
+      ],
+      "name": "extensions/zapret_manager.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6bc4b984172553ba0d41a0ec21b38fc0898ef3ca32a660d9dd2d6a73d7d62849"
+        }
+      ],
+      "name": "installer/setup/install.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "76cbe71a6787da3a42baff735eddba8a263d2635eb15a1473e68d717e9c5a983"
+        }
+      ],
+      "name": "loader/iptables-manager.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "05fbf103975a8333f3a45cb7bd50b6013bc9ec822a441e803f536840772bc71c"
+        }
+      ],
+      "name": "mailguard/4.4.16/INSTALLA.sh",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "aadb6c668d97b0f2170dc983db25d7b53d705e4c7eff217a8890a03a82fa4d8f"
+        }
+      ],
+      "name": "mailguard/4.4.16/backup_admin.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3b8cfe284015c9f31aee4d60ecfb7130da59bf68e94fc4124147e4358d5d9aef"
+        }
+      ],
+      "name": "mailguard/4.4.16/build_4416.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5ac025e74ac705d8ffb14abb7371c5f6c4cd1b2f6cc2d0f8ed167186ba03e0df"
+        }
+      ],
+      "name": "mailguard/4.4.16/full_update.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "13e197a0871a574eb1b3e2ef0febb0f786444d4feeb4a46b3c0ac7bc9a67e52d"
+        }
+      ],
+      "name": "mailguard/4.4.16/install_401.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "59247bf19c64454c012171fe8cdf80baff73bb37ee9632023ea6b51aa1c8a029"
+        }
+      ],
+      "name": "mailguard/4.4.16/install_4416.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cb73281558852be527b87bfa7e143e234115297ec93844618ad0854e8ace4acf"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/__init__.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2ccb8a9e0afcf984d185baf6ba48ab47b4ed4dbad7c6d0820774f14805bd538d"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u01_runtime.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b742ccee7b89558b5f3e6e474ba874a10218ca8c9a85899c92e403b0338c6b6c"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u02_storage.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4adbe8636103a372b393079a14a26a585465997a28df3bf6bf0a30d4db329890"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u03_rspamd.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bff581b7f7f46040ac968d856beb0fe28eb7d1b1438e2e6882e615a12244ada5"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u04_local_rules.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "140be539bdb3404192ed06f8b159579fe5482a99e13d3e2691c5abf8c439c15c"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u05_antivirus.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9d20d201c68a1f121c1a202ee72aae610a71acef8fe02dd7f8c775d68cc16a83"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u06_scoring.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "46ccfbba80bfc03c93e3257f59b98616c65fb6ac08a2caabcf68e264642e0c34"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u07_oauth_transport.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e1145f61bdded20620b7e6868c59fdaf82fbf996f87a2e498d1a990b4d1ce8c1"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u08_imap_protocol.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "39553ed21ba9d171fe2afd8a81a7ed415acc3bf0853258b2b689db9a2ca46b26"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u09_scan_inbox.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4a069e7a198d222eb6707ea82c35557923fb33ba7e07eb59f2c53bf45912d84f"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u10_scan_extra.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d468dad739e41a0f9538d49c52cc1b60dd7b50eb165a72cfdd51d91783bf39da"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u11_scheduler.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "929fa62c5d496202ae2487de96314fcd0a01d489b4cb231f2f3a5a5642fad0c8"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u12_dashboard.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "053ed0c206c57225612b7aaf36729229927aeb6d3e8f4ddd94ed8b33f2cceee4"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u13_accounts.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e07380711486a023ca01321d5faff5ef32d0258d739cb778881f6b7586c7da77"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u14_security_updates.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5526c55986ec73aa9211d1320b39e6338abab48ac9fbaf03e689b9d53f82fbef"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u15_http.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5c4692ae26056b3bdad3f5325a4a7339833001fd855d77e758339263baacda48"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u16_imap_pool.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "98a6b2f65f7d02029d29e72e3c199baf6be57e17d6cf6e89cb6a1fa902e1e726"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u17_quarantine.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cf3c0e1b644dcba0dda9a54d84b45bdc8b277f011564d2f33e29a86a889edc33"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u18_oauth_wizard.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "60b6ebc5d492a9dd0c4eec6e9a04fc9d96ed6471cc7a4b7ba55bb9bba86df44b"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u19_training.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b8d2a83d4a8ee035e6c8b941e034cbe754ed165edb856f89caf6267d64bc8e89"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u20_diagnostics.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "61986a113d609accfe08c71cedd2bd15a93074481760b4f2fd0c3495fb8d18e4"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u21_professional.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a4026ae2f77743d856fc1b06ec7f1dffee973d8f7ae5b97fc45cd723efe9bef8"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u22_reconciliation.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "50b6aee0324d0f8e4db5705b854cd4310c045c118dc0fb07d816417e627a0be9"
+        }
+      ],
+      "name": "mailguard/4.4.16/src/mailguard_modules316/u23_entrypoint.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "52728bd864ad0f5ae227cbefbca13a04d007da24d82210a131bcfcee482c09e2"
+        }
+      ],
+      "name": "mailguard/4.4.16/update_worker.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b65051192da9ea05dec500bbd7a78edbe5c7706d95d7a92d545fe5be99910034"
+        }
+      ],
+      "name": "modules/00_bootstrap.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4a9fa3f027684ff3f58d9a7e08fd66611cded5a40b426b2c970815eb0814e52e"
+        }
+      ],
+      "name": "modules/01_core_utilities.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "077f56f578a4a485243b6253ef2f6f221202cc2a20c9b996d02c1b4a792bd467"
+        }
+      ],
+      "name": "modules/02_rule_model.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "15603c58ec452767537780d278f4b176407ea9d83cc47572794209a5f32be692"
+        }
+      ],
+      "name": "modules/03_rule_generation.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a11e93afec145fa3f5b1291d0409b24077053aa980e6490826bdd0785a29cef3"
+        }
+      ],
+      "name": "modules/04_system_probes.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "baf81d8511a7901760d4b677a962a658a69d5b61fbb358969da810474d65862c"
+        }
+      ],
+      "name": "modules/05_rule_import.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d0892c97438ac9353d90844a828675bf46a44b27971b5426a63ba946bbc374dd"
+        }
+      ],
+      "name": "modules/06_manual_rules.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7fdf89d9a4bf7a4d7cafbc58f180093091b6cb112593681835d3fcf78f61a05f"
+        }
+      ],
+      "name": "modules/07_identity_audit.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1c36ad028f83d1de30fd7817ea3ad4747724570abd12240e8e58d2c09e51a52a"
+        }
+      ],
+      "name": "modules/08_alias_ipsets.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bfe5f7428356737399f841e37ef54002e417e9280ee1a4e45131273bc50ef177"
+        }
+      ],
+      "name": "modules/09_packet_tracer.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2caa82dd4a78ea10350673049d90a04a9a4d1d30b8ddad49a66cc9dad58fc3c0"
+        }
+      ],
+      "name": "modules/10_net_devices_ips.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fa76da06c52e73d55aedef5daec424a6afc76c60541b9b2a0674feaca9cc554a"
+        }
+      ],
+      "name": "modules/11_firewall_transaction.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d8492636fe3e9b49e254b8388c4ca1ecd3c9bed1e8b86ada4c250ef330ef5131"
+        }
+      ],
+      "name": "modules/12_policy_analysis.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c31237c1742b6bc92327ed239df4e0c1f08ae4cde39ed2c4f9c2991f4682f5e3"
+        }
+      ],
+      "name": "modules/13_runtime_diagnostics.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "06089e084cba469e2547047f71fd907c31da5701788b917cf7aac7f3cf2dcc21"
+        }
+      ],
+      "name": "modules/14_system_advice.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4ffb9d8a2a5282dc81258cb2718b72e39dbca07282efaf681a5ad70209f184e8"
+        }
+      ],
+      "name": "modules/15_apps_services.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "922ff1f4d789a103d862b48041421257af54f7a70b7cda60e485dcfeaec8c736"
+        }
+      ],
+      "name": "modules/16_statistics.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f8cb570ee237c24c1d796b60f6b13ca0cd975a288b041bc648f8662eca1c5c0c"
+        }
+      ],
+      "name": "modules/17_common_ui_ops.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "35b54042d54f87aa8ed1d9bb2a82a0562fc15325ae745e9b51a1703306d786ea"
+        }
+      ],
+      "name": "modules/18_integrations.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "71674f3987b338852e04f5c8662e8dfc12f30b7417cd76fea96baed17937cc7b"
+        }
+      ],
+      "name": "modules/19_http_boot_auth.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1b2ded1e9e8ad26dc8948eeba6101a185bad3256959efce745122637cfbbea0d"
+        }
+      ],
+      "name": "modules/20_download_backup.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1e4f6d8dac50c54595a257c8d08c1c146eb9dc76e292c3eb7bba113d506a7683"
+        }
+      ],
+      "name": "modules/21_application_state.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8a967830ea61ef635cc6ebc43ba229f4dc630680a86675fe89ee6a4e2d4afa35"
+        }
+      ],
+      "name": "modules/22_actions_controller.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "509c411066e3925a746654f0f7e5aad5c630cdf3f6e324badcc187a2aeb1ae48"
+        }
+      ],
+      "name": "modules/23_firewall_pages.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f4ec07c54bb7c924b1991ab8fe182a15c10e52742fcec24aa18aeaf99b4cbadf"
+        }
+      ],
+      "name": "modules/24_network_pages.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0d9707e772088ec45c232f5aa3e04e566184907ca35338a232233111ce85071f"
+        }
+      ],
+      "name": "modules/25_antivirus_pages.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0a329c327034615fca2700e16cde7aa20085e4ad3455aff438abbd7ab0d77202"
+        }
+      ],
+      "name": "modules/26_health_dns_qos_pages.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "040a5d4461423b57698bec2c49292b25de3bf9270f65217c70ce94ce14e33d3a"
+        }
+      ],
+      "name": "modules/27_more_system_pages.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "70a52017f39cec53344a3d2a75762af16774d91465f23432d1f5f87c4e50c844"
+        }
+      ],
+      "name": "modules/28_system_monitoring.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "88abd795169a701ae824e16171320cef97c52d063e5bc0c707d10303d6680e4c"
+        }
+      ],
+      "name": "modules/29_render_frontend.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "131dd456fd43db8a0b396534df1660826fa5620b74bc28a4bbdfd922a1cb5a19"
+        }
+      ],
+      "name": "modules/30_features_core.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5dec84a4948b09f71cdeb83422c132bbb599b20f0a175fabfb574b5c589b5cdb"
+        }
+      ],
+      "name": "modules/31_features_pages.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d86f16451d86b4d616d1aa3d182641dcb5310e6ab2ed40d3e065749723aa87dd"
+        }
+      ],
+      "name": "modules/32_diagnostics_pages.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ee134f605ffcea496a1d30b6dce8fb7aed40592cb12cf8cb8b4ff3943184f242"
+        }
+      ],
+      "name": "modules/33_dns_wizard.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1e713784e4a205510f79e22fb0b03979b6c419bdb5d4b4898c7c030933495c6e"
+        }
+      ],
+      "name": "modules/34_qos_pages.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b47bbc3952386d32ebeb3f417ce0ad2c457deaf54a5c2c83838b31fc3f136081"
+        }
+      ],
+      "name": "modules/35_iot_zones_pages.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "205e46b65c73d03a6849ef15db383348cf1acd50b11fdd7b1da90b6a4b123419"
+        }
+      ],
+      "name": "modules/36_health_pages.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "10f88c0858f8baf3832900ca7304aec59311c50f31240ac29a2a8db142b235cb"
+        }
+      ],
+      "name": "modules/37_topology_page.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "efe4429330eac2c763c9abc72a701710a37565842c5f84b0e99090d216d411d6"
+        }
+      ],
+      "name": "modules/38_visual_engine.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f794d3b8c7b4957800534c046cae81e90f347193d7f5bd31fbf39e225bcd5814"
+        }
+      ],
+      "name": "modules/39_retention_pages.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3ae792077d5cef0a0b6a0c718fc26e0632d9471cec93a13f938ebeca28454aec"
+        }
+      ],
+      "name": "modules/40_multinic_pages.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "348b5340f1807ac5c0cee06e9befb5b755f26cfeb7f7cc2c9b35190f882fbcda"
+        }
+      ],
+      "name": "modules/41_performance_pages.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0bc86ea2cf6a2e254881e10ccdf0516a891fc231f57b0e78a53e8b65d320e0bf"
+        }
+      ],
+      "name": "modules/42_policy_review.php",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "df6ee57d9b15bdd8283153c94e979235a70dd512b6368adcb446069a05c4c63d"
+        }
+      ],
+      "name": "runtime/iptm-crowdsec-audit.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fbc0908f8e8cb402118c6367c6c307d8dcdc6da6195bb1c4af816b3fafd42ca6"
+        }
+      ],
+      "name": "runtime/iptm-dns-bundle.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "89c770a14cd9fc4dd9e0cfbc0f8141f86e2cdb8fb88719dc91700a9a0486a9dd"
+        }
+      ],
+      "name": "runtime/iptm-helper",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "49ca30567e156dbeec76bb95389a421b2a5c4689b6fcebfe99e3e1cf709b2640"
+        }
+      ],
+      "name": "runtime/iptm-iot-warden.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "de057d89f79ff966beb5571ae0299baf816f11ccde7356f2ba95b5b1a22c6467"
+        }
+      ],
+      "name": "runtime/iptm-maintenance.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "227a6ec01a612b71147128e19b0f1a2421a30044ce5aa3fb7fc1b68187d606a0"
+        }
+      ],
+      "name": "runtime/iptm-security.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8e899a9d1d4604c25037f69ebd1685bfde0bbb084a1105616d2405959d58591c"
+        }
+      ],
+      "name": "runtime/iptm-traffic-av.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "de46a6f0eab4efccd420ef574bc042e03a0204de3ed160d6c9404e5262eeae41"
+        }
+      ],
+      "name": "suricata-atom/dist/suricata-atom-amd64.deb",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7d33e139431313786c0f832229d0a74986fb5b4856811e72c8c17304f7217e86"
+        }
+      ],
+      "name": "suricata-atom/dist/suricata-atom2-rollback-amd64.deb",
+      "type": "file"
+    },
+    {
+      "name": "IPTM",
+      "type": "application",
+      "version": "7.1.5"
+    },
+    {
+      "name": "MailGuard",
+      "type": "application",
+      "version": "4.4.16"
+    },
+    {
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "Bootstrap CSS",
+      "type": "library",
+      "version": "5.3.6"
+    },
+    {
+      "name": "llama.cpp",
+      "type": "application",
+      "version": "ca09e073df9866eed711ddaa029a3d1dd7ca34d0"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "apache2",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "ca-certificates",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "conntrack",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "curl",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "dnsutils",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "ethtool",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "gnupg",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "iproute2",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "ipset",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "iptables",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "iputils-ping",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "kmod",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "libapache2-mod-php",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "lighttpd",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "lighttpd-mod-openssl",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "netcat-openbsd",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "openssl",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "php-cgi",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "php-cli",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "php-curl",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "php-mbstring",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "php-xml",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "procps",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "python3",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "python3-cryptography",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "redis-server",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "rspamd",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "rsync",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "sudo",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "suricata",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "tcpdump",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "unzip",
+      "scope": "optional",
+      "type": "library"
+    },
+    {
+      "description": "Prerequisito esterno in base al profilo di installazione.",
+      "group": "debian",
+      "name": "util-linux",
+      "scope": "optional",
+      "type": "library"
+    }
+  ],
+  "specVersion": "1.5",
+  "version": 1
+}
