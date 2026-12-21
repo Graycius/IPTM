@@ -1,3 +1,8 @@
+# IPTM 7.1.7
+
+- Interfaccia più semplice: liste di blocco consigliate preselezionate, preset ampliati, chiave API IA incollabile con riconoscimento del fornitore, indice della pagina riparato e testi più chiari.
+- Aggiornamento e setup condividono la stessa build. MailGuard resta alla versione 4.4.18.
+
 # IPTM 7.1.6
 
 Aggiornamenti verificati, HTTPS lighttpd opzionale, Suricata, Genietto e interfaccia aggiornata.

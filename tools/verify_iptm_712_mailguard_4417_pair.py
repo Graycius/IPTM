@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BEGIN = b'# BEGIN GENIETTO CORE \xe2\x80\x94 generated, do not edit\n'
 END = b'# END GENIETTO CORE\n'
 CORE = ('domain_plans.py', 'mailguard_panel.py', 'planner.py', 'runtime_adapters.py')
-IPTM = 'IPTM_7.1.6_'
+IPTM = 'IPTM_7.1.7_'
 MG = 'MailGuard_Rspamd_4.4.17_'
 
 
@@ -51,7 +51,7 @@ def verify(iptm_dir, mailguard_dir, root=ROOT):
          'IPTM and MailGuard were built from different commits')
     manifest_raw = (root / 'native-manifest.json').read_bytes()
     manifest = json.loads(manifest_raw)
-    need(manifest['version'] == '7.1.6' and len(manifest['sha256']) == 129,
+    need(manifest['version'] == '7.1.7' and len(manifest['sha256']) == 129,
          'Unexpected IPTM candidate')
     with zipfile.ZipFile(setup) as z:
         sums = json.loads(z.read('SETUP_SHA256.json'))
@@ -123,7 +123,7 @@ def verify(iptm_dir, mailguard_dir, root=ROOT):
                             for p in sorted((mg_runtime, mg_source, mg_complete)))
     need((mailguard_dir / 'RELEASE_SHA256SUMS.txt').read_text() == expected_sums,
          'MailGuard release inventory mismatch')
-    return {'status': 'QA integrity only', 'source_commit': source_commit, 'iptm': '7.1.6', 'mailguard': '4.4.17',
+    return {'status': 'QA integrity only', 'source_commit': source_commit, 'iptm': '7.1.7', 'mailguard': '4.4.17',
             'native_members': len(manifest['sha256']), 'mailguard_modules': len(expected),
             'core_identical': True, 'core_sha256': sha(canonical),
             'archives': {p.name: sha(p.read_bytes()) for p in (update, setup, mg_runtime, mg_source, mg_complete, mg_setup)}}
