@@ -27,21 +27,32 @@ riscontro entro 7 giorni lavorativi.
 
 ### Secondo fattore (TOTP 2FA)
 
-- Disponibile dalla pagina **Sicurezza** (`?p=security`), sezione "Verifica in due passaggi".
+- Disponibile in **Amministrazione** (`?p=admin`), sezione "Autenticazione a due fattori (TOTP)".
 - L'attivazione genera una chiave segreta Base32 e un URI `otpauth://` da inserire
   nell'app Authenticator (6 cifre, periodo 30 s).
 - Disattivazione richiede password corrente + codice TOTP valido.
 - Un amministratore può azzerare la 2FA di un altro account da **Amministrazione → Utenti**.
 
+### Secondo fattore del pannello MailGuard 4.4.16
+
+L'amministratore può attivarlo da `/security` su HTTPS con la password corrente.
+Acquisire il QR in privato e confermare con un codice a sei cifre entro dieci
+minuti su `/otp`. Conservare una copia di recupero in un gestore cifrato prima
+di confermare. Evitare schermate, log o ticket contenenti il QR o il segreto.
+I dati TOTP dormienti di versioni precedenti non attivano questa opzione.
+
+Dopo l'attivazione, la sola password apre esclusivamente la verifica TOTP.
+Un codice già consumato non è riutilizzabile; attendere il periodo successivo
+(30 secondi). Per disattivare servono HTTPS, password e un nuovo codice.
+Il cambio del fattore invalida le precedenti sessioni del pannello.
+
 ### API read-only
 
 - Il token API si imposta da **Amministrazione → Token API** o da console.
-- Il token viene memorizzato come digest SHA-256 (`sha256:v1:...`); non viene mai
-  scritto in chiaro né restituito alle pagine UI.
-- L'autenticazione avviene esclusivamente via header:
-  `Authorization: Bearer <token>`.
-- Il parametro query `?token=...` è ignorato dal backend (compatibilità storica
-  solo per valori già noti, mai per nuovi token).
+- Il nuovo token viene mostrato una sola volta e memorizzato come digest
+  SHA-256 (`sha256:v1:...`).
+- Usare `Authorization: Bearer <token>`; è supportato anche l'header storico
+  `X-API-Token`. Il parametro query `?token=...` è ignorato.
 - Esempio Home Assistant:
   ```yaml
   - resource: https://ROUTER/iptables-manager.php?api=status

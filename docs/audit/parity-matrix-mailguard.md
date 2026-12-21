@@ -1,5 +1,7 @@
 # Matrice di Parità Funzionale — MailGuard (Fase 0–2 / Baseline 4.4.16)
 
+**M-04/M-05, verifica Wave 1C.** `/security` attiva e disattiva il fattore del pannello su HTTPS con verifica della password. `/otp` completa l'iscrizione o l'accesso; le sessioni intermedie restano prive di privilegi. Il campo cifrato `panel_totp_v1` e il contatore `panel_last_counter` sono separati dai dati dormienti delle versioni precedenti. Test: `tests/wave1_totp_test.py`.
+
 **M-06, consolidamento Wave 3.** La panoramica mantiene avvisi, accessi alle operazioni e stato caselle in primo piano. «Storico spostamenti spam» espande gli stessi totali manuali e automatici con un controllo HTML nativo. Nessuna modifica agli script autorizzati dalla CSP o allo stato di simulazione.
 
 **M-13/M-14, verifica Wave 2.** `u20_diagnostics.py` incorpora il triage deterministico di `genietto/mailguard_ai.py` e `genietto/assistant.py` sulla stessa lettura per casella già usata dal pannello. Mostra conflitti, coda e copertura con riferimenti interni. Nessuna lettura IMAP aggiuntiva, persistenza condivisa o autorizzazione a spostare messaggi. `CORE_FILES` resta invariato. Le estensioni elencate nella colonna target sono obiettivi; il triage aggregato non analizza il corpo dei messaggi.
