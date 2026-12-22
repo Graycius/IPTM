@@ -1,3 +1,11 @@
+# IPTM 7.1.9
+
+- Gestore della lista bianca IP nella vista CrowdSec Allowlist (IPTM + decisioni allow separate).
+- SNI: resolver DoH noti, alert JA3/JA4, modalità DROP con eccezioni e metadata per CrowdSec.
+- Riepilogo TLS/SNI per client e tabella delle regole IPTM scattate; limite ai metadata EVE.
+- Installazione e rimozione degli asset IPTM per CrowdSec da UI e helper.
+- Pagina Genietto: configurazione dei componenti e guida d'uso.
+
 # IPTM 7.1.8
 
 - Aggiornamenti solo da file: rimossi il feed firmato e la verifica della firma Ed25519. Resta l'upload dello ZIP con SHA-256 atteso facoltativo.
