@@ -120,7 +120,7 @@ case 'antidpi_live': {
         case 'dns_sni_activate':
         case 'dns_sni_disable': {
             $back='p=dnsguard';
-            $disable=$a==='dns_sni_disable';
+            $disable=$a==='dns_sni_disable';$mode='alert';
             // Read current rules before changing anything. Refuse unknown output.
             [$oldRc,$oldOut,$oldErr]=run([BIN_SUDO,'-n',HELPER,'su-local-get'],null,20.0,250000);
             if($oldRc!==0 || !preg_match('/^### path [^\r\n]+\n/', $oldOut,$header)) {
@@ -140,14 +140,28 @@ case 'antidpi_live': {
                 if(strlen($raw)>8192){flash('Elenco SNI troppo grande.','err');break;}
                 $names=array_values(array_unique(array_filter(array_map('trim',preg_split('/\R/',strtolower($raw))),static fn($v)=>$v!=='')));
                 if(!$names || count($names)>40){flash('Inserisci da 1 a 40 domini SNI validi.','err');break;}
-                $rules=[];
-                foreach($names as $idx=>$name) {
+                $exraw=(string)($_POST['sni_live_except']??'');
+                if(strlen($exraw)>4096){flash('Elenco eccezioni SNI troppo grande.','err');break;}
+                $excepts=array_values(array_unique(array_filter(array_map('trim',preg_split('/\R/',strtolower($exraw))),static fn($v)=>$v!=='')));
+                if(count($excepts)>20){flash('Massimo 20 eccezioni SNI.','err');break;}
+                if(($_POST['sni_live_mode']??'alert')==='drop')$mode='drop';
+                if($mode==='drop'&&($_POST['confirm_sni_drop']??'')!=='1'){flash('Conferma esplicitamente il blocco SNI (DROP).','err');break;}
+                foreach(array_merge($names,$excepts) as $name) {
                     if(!preg_match('/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/D',$name)) {
                         flash('Dominio SNI non valido.','err');break 2;
                     }
-                    $rules[]='alert tls any any -> any any (msg:"IPTM SNI '.($idx+1).'"; flow:established,to_server; tls.sni; content:"'.$name.'"; nocase; bsize:'.strlen($name).'; sid:9911900'.($idx+1).'; rev:1;)';
                 }
-                $prepared.="# IPTM_SNI_MONITOR_BEGIN\n".implode("\n",$rules)."\n# IPTM_SNI_MONITOR_END\n";
+                $rules=[];$idx=0;
+                foreach($names as $name) {
+                    if(in_array($name,$excepts,true))continue;
+                    $idx++;
+                    $rules[]=$mode.' tls any any -> any any (msg:"IPTM SNI '.$idx.'"; flow:established,to_server; tls.sni; content:"'.$name.'"; nocase; bsize:'.strlen($name).'; sid:9911900'.($idx).'; rev:1;)';
+                }
+                foreach($excepts as $ix=>$name) {
+                    $rules[]='alert tls any any -> any any (msg:"IPTM SNI eccezione '.($ix+1).'"; flow:established,to_server; tls.sni; content:"'.$name.'"; nocase; bsize:'.strlen($name).'; sid:991200'.($ix+1).'; rev:1;)';
+                }
+                if(!$rules){flash('Nessuna regola SNI da installare.','err');break;}
+                $prepared.="# IPTM_SNI_MONITOR_BEGIN mode=".$mode."\n".implode("\n",$rules)."\n# IPTM_SNI_MONITOR_END\n";
             }
             if(strlen($prepared)>190000){flash('Regole locali Suricata troppo grandi.','err');break;}
             if($prepared===$original){flash('Monitoraggio SNI già nello stato richiesto.');break;}
@@ -160,7 +174,7 @@ case 'antidpi_live': {
                       ($rrc===0?' Ripristino local.rules riuscito.':' ATTENZIONE: verificare e ripristinare manualmente Suricata.'),'err');
             } else {
                 audit('Suricata TLS/SNI monitoring '.$a);
-                flash($disable?'Regole SNI IPTM rimosse.':'Regole SNI reali installate e ricaricate; verificare eventi EVE. Solo IDS alert, nessun DROP.','ok');
+                flash($disable?'Regole SNI IPTM rimosse.':('Regole SNI reali installate e ricaricate ('.$mode.'); verificare eventi EVE.'.($mode==='drop'?' Il DROP è effettivo solo con Suricata IPS inline; le eccezioni restano alert.':'')),'ok');
             }
             break;
         }

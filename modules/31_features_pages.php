@@ -93,11 +93,14 @@ function pg_dns_guard(): void {
     }
     echo '<p class=mut>Questa tabella legge soltanto i metadati TLS già registrati. Con ECH l’SNI visibile può essere un nome pubblico, non il dominio effettivo.</p></div></details>';
     echo '<details class="card iptm-dns-fold" id="dns-sni-live"><summary><b>TLS/SNI reale · Suricata IDS</b> · attiva regole di osservazione</summary><div class="iptm-dns-fold-content">';
-    echo '<p>Genera regole <code>alert tls</code> reali in <code>local.rules</code>, verifica con <code>suricata -T</code> e ricarica Suricata. Non installa CA, non intercetta il contenuto TLS e non blocca i pacchetti. Con ECH il nome effettivo può non essere visibile.</p>';
+    echo '<p>Genera regole <code>tls</code> reali in <code>local.rules</code>, verifica con <code>suricata -T</code> e ricarica Suricata. Non installa CA e non intercetta il contenuto TLS. In modalità <code>alert</code> osserva soltanto; in modalità <code>drop</code> blocca le connessioni solo se Suricata è in IPS inline. Con ECH il nome effettivo può non essere visibile.</p>';
     if($admin) {
         echo '<form method="post">'.fh('p=dnsguard').'<input type="hidden" name="action" value="dns_sni_activate">';
         echo '<label class="fl">Domini TLS/SNI da osservare (uno per riga, max 40)<textarea name="sni_live_domains" rows="3" maxlength="8192" required>'.h(implode("\n",(array)($initial['sni_domains']??[]))).'</textarea></label>';
-        echo '<button class="g">Attiva monitoraggio SNI reale</button></form>';
+        echo '<label class="fl">Politica<select name="sni_live_mode"><option value="alert">Segnala (nessun blocco)</option><option value="drop">Blocca (DROP, solo con IPS inline)</option></select></label>';
+        echo '<label class="fl">Eccezioni da non bloccare (uno per riga, max 20)<textarea name="sni_live_except" rows="2" maxlength="4096"></textarea></label>';
+        echo '<label><input type="checkbox" name="confirm_sni_drop" value="1"> Confermo che in modalità DROP le connessioni TLS verso i domini elencati verranno scartate quando l\'IPS è inline.</label>';
+        echo '<button class="g">Attiva regole SNI reali</button></form>';
         echo '<form method="post">'.fh('p=dnsguard').'<input type="hidden" name="action" value="dns_sni_disable"><button class="s">Rimuovi regole SNI IPTM</button></form>';
     }
     echo '<p class="mut">Gli alert diventano visibili dopo traffico TLS effettivamente osservato dalla tua interfaccia Suricata. Una regola valida non dimostra che il traffico attraversi questo host.</p></div></details>';
