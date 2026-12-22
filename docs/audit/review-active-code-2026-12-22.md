@@ -53,7 +53,8 @@ e le righe `mailguard/4.4.16` di `.gitattributes`.
 - MailGuard `full_update.py`, `install_4419.py`, `backup_admin.py`: journal
   root-only, letture con `O_NOFOLLOW` e limiti, backup prima della sostituzione,
   transazione amministrativa con ripristino, registro versioni compattato a 64 KiB.
-- `genietto/planner.py`: funzione pura, validazione di tipo e limiti, nessun I/O.
+- `genietto/*.py` (`planner`, `core`, `filter_trace`, `feedback`, `advisory_checkpoint`, `assistant`, `domain_plans`, `iptm_ai`, `iptm_runtime_adapters`, `mailguard_ai`, `mailguard_panel`, `runtime_adapters`): funzioni pure con validazione di tipo e limiti; il solo checkpoint fa I/O, con `O_NOFOLLOW`, `dir_fd`, HMAC e replace atomico.
+- MailGuard `u19_training.py` e `u21_professional.py`: parsing IMAP difensivo, transazioni SQLite parametrizzate, escaping sistematico, CSV protetto dalle formule, limiti e journal di intenzione.
 
 ## Rilievi
 
@@ -84,6 +85,6 @@ e le righe `mailguard/4.4.16` di `.gitattributes`.
 
 - MailGuard: aggiungere alla prossima release la retention a 30 giorni per le copie
   di aggiornamento (oggi conserva già le ultime tre versioni) e il fix del punto 1.
-- Completare la revisione di: `modules/26_health_dns_qos_pages.php`,
-  `mailguard/4.4.19/src/mailguard_modules316/u19_training.py` e `u21_professional.py`,
-  i restanti file `genietto/*.py`, `installer/setup/install.py` (parte restante).
+- Completare la revisione di: `modules/26_health_dns_qos_pages.php`, coda di
+  `u19_training.py`, `installer/setup/install.py` (parte restante) e delle restanti
+  parti di `runtime/iptm-helper`.
