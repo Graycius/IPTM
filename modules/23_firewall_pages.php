@@ -382,15 +382,16 @@ function pg_rulesaudit() {
     }
     // Decision-oriented views first (what needs a choice), then the full
     // technical audit. Each function keeps its own read-only guarantees.
-    echo iptm_genietto_semantic_ui(get_draft(),S_get());
-    echo iptm_policy_review_ui(ser($M), S_get());
-    echo iptm_genietto_full_audit_ui(get_draft(),S_get());
+    echo '<nav class="ops" aria-label="Sezioni Genietto"><a class="btn s" href="#genietto-advice">Consigli</a> <a class="btn s" href="#genietto-review">Revisione</a> <a class="btn s" href="#genietto-audit">Verifica completa</a></nav>';
+    echo '<div id="genietto-advice">'.iptm_genietto_semantic_ui(get_draft(),S_get()).'</div>';
+    echo '<div id="genietto-review">'.iptm_policy_review_ui(ser($M), S_get()).'</div>';
+    echo '<div id="genietto-audit">'.iptm_genietto_full_audit_ui(get_draft(),S_get()).'</div>';
     $admin = (($_SESSION['role'] ?? 'viewer') === 'admin');
     echo '<div class="iptm-task-intro"><div><h2>Analizza e ottimizza rules.v4</h2>'
         . '<p>Individua possibili aperture e conflitti. Le correzioni automatiche riguardano solo DROP terminali incondizionati consecutivi identici; le altre richiedono revisione. Nessuna modifica al firewall attivo.</p>'
         . '</div><a class="btn s" href="?p=rules">Regole</a></div>';
     if ($admin) {
-        echo '<section class="card"><h3>Analisi e bozza conservativa</h3><form method="post" enctype="multipart/form-data">'
+        echo '<section class="card" id="genietto-import"><h3>Analisi e bozza conservativa</h3><form method="post" enctype="multipart/form-data">'
             . fh('p=rulesaudit') . '<input type="hidden" name="action" value="rules_audit_import">'
             . '<label class="fl" for="iptm_rules_audit_file"><span>File rules.v4 (opzionale)</span>'
             . '<input id="iptm_rules_audit_file" type="file" name="rules_file" accept=".v4,.txt,text/plain" />'
