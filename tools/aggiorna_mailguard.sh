@@ -13,8 +13,11 @@
 # Uso:
 #   sudo bash tools/aggiorna_mailguard.sh [--version X.Y.Z] [--yes]
 #        [--fix-registry] [--fix-markers] [--dry-run] [--keep]
+#        [--resolve HOST:IP]
 #
 # Senza --version usa l'ultima release mailguard-v* pubblicata su GitHub.
+# --resolve forza l'IP di un host (es. github.com o objects.githubusercontent.com)
+# quando il DNS risolve un indirizzo che non risponde; ripetibile.
 set -Eeuo pipefail
 umask 077
 
@@ -25,6 +28,7 @@ FIX_REGISTRY=0
 FIX_MARKERS=0
 DRY_RUN=0
 KEEP=0
+RESOLVE=()
 
 APP_DIR=/opt/iptm-mailguard
 CONFIG_DIR=/etc/iptm-mailguard
@@ -50,6 +54,7 @@ while [ "$#" -gt 0 ]; do
         --fix-markers) FIX_MARKERS=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         --keep) KEEP=1; shift ;;
+        --resolve) [ "$#" -ge 2 ] || die "--resolve richiede HOST:IP"; RESOLVE+=("$2"); shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) die "Argomento non riconosciuto: $1 (usa --help)" ;;
     esac
@@ -58,6 +63,18 @@ done
 [ "$(id -u)" -eq 0 ] || die "Esegui come root: sudo bash $0"
 for tool in curl unzip sha256sum flock python3 systemctl; do
     command -v "$tool" >/dev/null 2>&1 || die "Strumento richiesto non trovato: $tool"
+done
+
+CURL_ARGS=(--connect-timeout 15 --retry 5 --retry-delay 3)
+if curl --help all 2>/dev/null | grep -q -- '--retry-all-errors'; then
+    CURL_ARGS+=(--retry-all-errors)
+fi
+for entry in "${RESOLVE[@]}"; do
+    host=${entry%%:*}
+    ip=${entry#*:}
+    [ -n "$host" ] && [ -n "$ip" ] && [ "$host" != "$entry" ] ||
+        die "--resolve attende HOST:IP, ricevuto: $entry"
+    CURL_ARGS+=(--resolve "$host:443:$ip")
 done
 
 WORK=$(mktemp -d /var/tmp/mailguard-update.XXXXXX)
@@ -75,7 +92,7 @@ resolve_version() {
     [ -n "$VERSION" ] && return 0
     local json
     say "Cerco l'ultima release MailGuard pubblicata su GitHub..."
-    json=$(curl -fsS --connect-timeout 15 --max-time 30 \
+    json=$(curl -fsS "${CURL_ARGS[@]}" --max-time 30 \
         -H 'Accept: application/vnd.github+json' -H 'User-Agent: mailguard-updater' \
         "https://api.github.com/repos/$REPO/releases?per_page=100") ||
         die "Release GitHub non raggiungibili: indica --version X.Y.Z"
@@ -102,9 +119,10 @@ download() {
     local base="https://github.com/$REPO/releases/download/mailguard-v$VERSION"
     ZIP="MailGuard_Rspamd_${VERSION}_AGGIORNAMENTO_COMPLETO.zip"
     say "Scarico $ZIP dalla release mailguard-v$VERSION..."
-    curl -fL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 900 \
-        -o "$WORK/$ZIP" "$base/$ZIP" || die "Download del pacchetto fallito"
-    curl -fL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 60 \
+    curl -fL "${CURL_ARGS[@]}" --max-time 900 \
+        -o "$WORK/$ZIP" "$base/$ZIP" ||
+        die "Download del pacchetto fallito: controlla rete/DNS verso github.com e objects.githubusercontent.com; con un IP raggiungibile ripeti con --resolve github.com:443:IP"
+    curl -fL "${CURL_ARGS[@]}" --max-time 120 \
         -o "$WORK/RELEASE_SHA256SUMS.txt" "$base/RELEASE_SHA256SUMS.txt" ||
         die "Download dell'elenco checksum fallito"
 }
