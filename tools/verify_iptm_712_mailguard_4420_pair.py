@@ -98,8 +98,8 @@ def verify(iptm_dir, mailguard_dir, root=ROOT):
         for name, data in expected.items():
             need(z.read(name) == data, 'MailGuard source archive drift: ' + name)
     complete_files = {p.relative_to(stage).as_posix(): p.read_bytes() for p in (
-        [stage / n for n in ('INSTALLA.sh', 'README.md', 'backup_admin.py', 'build_4419.py',
-                              'full_update.py', 'install_401.py', 'install_4419.py', 'update_worker.py')]
+        [stage / n for n in ('INSTALLA.sh', 'README.md', 'backup_admin.py', 'build_4420.py',
+                              'full_update.py', 'install_401.py', 'install_4420.py', 'update_worker.py')]
         + sorted(source.glob('*.py')))}
     complete_files[mg_runtime.name] = mg_runtime.read_bytes()
     with zipfile.ZipFile(mg_complete) as z:
