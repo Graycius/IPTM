@@ -17,7 +17,11 @@ import urllib.request
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
-from bs4 import BeautifulSoup
+try:
+    from bs4 import BeautifulSoup
+except ImportError:  # optional QA dependency, installed in CI
+    print('SKIP: bs4 non installato (pip install beautifulsoup4)')
+    raise SystemExit(0)
 
 
 def require(value, message):

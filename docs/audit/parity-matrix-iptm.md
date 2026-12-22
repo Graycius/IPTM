@@ -1,4 +1,4 @@
-# Matrice di Parità Funzionale — IPTM (Fase 0–2 / Baseline 7.1.8)
+# Matrice di Parità Funzionale — IPTM (Fase 0–2 / Baseline 7.1.9)
 
 **I-19, consolidamento Wave 3.** Un solo dialogo `#iptm-command` in `console.js` gestisce pulsante, Ctrl/Cmd+K, frecce, Invio, Esc e ritorno del focus. Le destinazioni provengono dal menu reso per la sessione. «Esci» riusa il POST con CSRF dopo conferma. La seconda palette di `interface.js` intercettava gli eventi del dialogo e proponeva anche indirizzi inesistenti. L'annullamento delle selezioni massive agisce sulle spunte locali; il rollback del firewall resta indipendente.
 

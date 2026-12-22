@@ -10,7 +10,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build_output"
-IPTM = ("7.1.6", "7.1.7", "7.1.8")
+IPTM = ("7.1.7", "7.1.8", "7.1.9")
 MAILGUARD = ("4.4.18", "4.4.19", "4.4.20")
 
 
