@@ -121,6 +121,7 @@ case 'antidpi_live': {
         case 'dns_sni_disable': {
             $back='p=dnsguard';
             $disable=$a==='dns_sni_disable';$mode='alert';
+            $dohPresets=['dns.google','dns.google.com','cloudflare-dns.com','mozilla.cloudflare-dns.com','dns.quad9.net','dns.nextdns.io','doh.opendns.com','dns.adguard-dns.com','doh.cleanbrowsing.org','dns.controld.com','doh.mullvad.net','dns.mullvad.net','doh.surfshark.com','dns.sb','doh.dns.sb','doh.li','dns.hostinger.com','doh.xfinity.com','doh.pub','dns.alidns.com','doh.360.cn','common.dot.dns.yandex.net','dns.yandex.com'];
             // Read current rules before changing anything. Refuse unknown output.
             [$oldRc,$oldOut,$oldErr]=run([BIN_SUDO,'-n',HELPER,'su-local-get'],null,20.0,250000);
             if($oldRc!==0 || !preg_match('/^### path [^\r\n]+\n/', $oldOut,$header)) {
@@ -139,7 +140,8 @@ case 'antidpi_live': {
                 $raw=(string)($_POST['sni_live_domains']??'');
                 if(strlen($raw)>8192){flash('Elenco SNI troppo grande.','err');break;}
                 $names=array_values(array_unique(array_filter(array_map('trim',preg_split('/\R/',strtolower($raw))),static fn($v)=>$v!=='')));
-                if(!$names || count($names)>40){flash('Inserisci da 1 a 40 domini SNI validi.','err');break;}
+                if(!empty($_POST['sni_live_doh']))$names=array_values(array_unique(array_merge($names,$dohPresets)));
+                if(!$names || count($names)>80){flash('Inserisci da 1 a 80 domini SNI validi.','err');break;}
                 $exraw=(string)($_POST['sni_live_except']??'');
                 if(strlen($exraw)>4096){flash('Elenco eccezioni SNI troppo grande.','err');break;}
                 $excepts=array_values(array_unique(array_filter(array_map('trim',preg_split('/\R/',strtolower($exraw))),static fn($v)=>$v!=='')));
@@ -155,12 +157,21 @@ case 'antidpi_live': {
                 foreach($names as $name) {
                     if(in_array($name,$excepts,true))continue;
                     $idx++;
-                    $rules[]=$mode.' tls any any -> any any (msg:"IPTM SNI '.$idx.'"; flow:established,to_server; tls.sni; content:"'.$name.'"; nocase; bsize:'.strlen($name).'; classtype:policy-violation; metadata:iptm_role sni_block, iptm_domain '.$name.'; sid:9911900'.($idx).'; rev:1;)';
+                    $role=in_array($name,$dohPresets,true)?'doh_block':'sni_block';
+                    $rules[]=$mode.' tls any any -> any any (msg:"IPTM SNI '.$idx.'"; flow:established,to_server; tls.sni; content:"'.$name.'"; nocase; bsize:'.strlen($name).'; classtype:policy-violation; metadata:iptm_role '.$role.', iptm_domain '.$name.'; sid:9911900'.($idx).'; rev:1;)';
                 }
                 foreach($excepts as $ix=>$name) {
                     $rules[]='alert tls any any -> any any (msg:"IPTM SNI eccezione '.($ix+1).'"; flow:established,to_server; tls.sni; content:"'.$name.'"; nocase; bsize:'.strlen($name).'; classtype:policy-violation; metadata:iptm_role sni_exception, iptm_domain '.$name.'; sid:991200'.($ix+1).'; rev:1;)';
                 }
-                if(!$rules){flash('Nessuna regola SNI da installare.','err');break;}
+                $jraw=(string)($_POST['sni_live_ja3']??'');
+                if(strlen($jraw)>4096){flash('Elenco JA3 troppo grande.','err');break;}
+                $ja3=array_values(array_unique(array_filter(array_map('trim',preg_split('/\R/',strtolower($jraw))),static fn($v)=>$v!=='')));
+                if(count($ja3)>20){flash('Massimo 20 fingerprint JA3.','err');break;}
+                foreach($ja3 as $ix=>$hash) {
+                    if(!preg_match('/^[a-f0-9]{32}$/D',$hash)){flash('Fingerprint JA3 non valido (attesi 32 caratteri esadecimali).','err');break 2;}
+                    $rules[]='alert tls any any -> any any (msg:"IPTM JA3 '.($ix+1).'"; flow:established,to_server; ja3.hash; content:"'.$hash.'"; classtype:policy-violation; metadata:iptm_role ja3_alert, iptm_ja3 '.$hash.'; sid:991210'.($ix+1).'; rev:1;)';
+                }
+                if(!$rules){flash('Nessuna regola SNI/JA3 da installare.','err');break;}
                 $prepared.="# IPTM_SNI_MONITOR_BEGIN mode=".$mode."\n".implode("\n",$rules)."\n# IPTM_SNI_MONITOR_END\n";
             }
             if(strlen($prepared)>190000){flash('Regole locali Suricata troppo grandi.','err');break;}

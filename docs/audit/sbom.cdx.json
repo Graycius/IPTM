@@ -25,7 +25,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b3282792f0e86498fe5c131ce0a26aab890125c688ba001a64823b63bee57413"
+          "content": "b983c19cc8b765b880b8a487086a4300c734dfe162a886eca50851817f30111a"
         }
       ],
       "name": "actions/dns.php",
@@ -1425,7 +1425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ac23eeb50dd953106b502f160e3bc3466d8082d580ceccaceac04511209802b7"
+          "content": "cb27958efe4deb1f964e09144c23d85f348df93285473331a8e70b50fa85e7fc"
         }
       ],
       "name": "modules/31_features_pages.php",
