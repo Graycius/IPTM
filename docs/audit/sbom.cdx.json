@@ -1405,7 +1405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "573a491ffc36e59870265b913ee8b437d7c4580a94682f37e08c500033c8cd45"
+          "content": "ffb7c125fc8859b8849d60ae8ecb61b867e5fcbea7163abec806bb749ba9874a"
         }
       ],
       "name": "modules/29_render_frontend.php",
