@@ -73,17 +73,29 @@ trap cleanup EXIT
 
 resolve_version() {
     [ -n "$VERSION" ] && return 0
-    local json tag
+    local json
     say "Cerco l'ultima release MailGuard pubblicata su GitHub..."
     json=$(curl -fsS --connect-timeout 15 --max-time 30 \
         -H 'Accept: application/vnd.github+json' -H 'User-Agent: mailguard-updater' \
-        "https://api.github.com/repos/$REPO/releases?per_page=50") ||
+        "https://api.github.com/repos/$REPO/releases?per_page=100") ||
         die "Release GitHub non raggiungibili: indica --version X.Y.Z"
-    tag=$(printf '%s\n' "$json" |
-        sed -n 's/.*"tag_name": *"mailguard-v\([0-9][0-9.]*\)".*/\1/p' |
-        sort -V | tail -n 1)
-    [ -n "$tag" ] || die "Nessuna release mailguard-v* trovata: indica --version X.Y.Z"
-    VERSION=$tag
+    VERSION=$(printf '%s' "$json" | python3 -c '
+import json, sys
+best = None
+for item in json.load(sys.stdin):
+    tag = item.get("tag_name", "")
+    if not tag.startswith("mailguard-v"):
+        continue
+    value = tag[len("mailguard-v"):]
+    parts = value.split(".")
+    if parts and all(part.isdigit() for part in parts):
+        key = tuple(int(part) for part in parts)
+        if best is None or key > best[0]:
+            best = (key, value)
+print(best[1] if best else "")
+')
+    [ -n "$VERSION" ] || die "Nessuna release mailguard-v* trovata: indica --version X.Y.Z"
+    say "Ultima release MailGuard: $VERSION"
 }
 
 download() {
