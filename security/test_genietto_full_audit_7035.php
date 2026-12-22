@@ -7,6 +7,7 @@ function fh($v):string{return '';}
 require __DIR__.'/../modules/03_rule_generation.php';
 require __DIR__.'/../modules/42_policy_review.php';
 require __DIR__.'/../modules/26_health_dns_qos_pages.php';
+$GLOBALS['_Sc']=[];  // settings cache provided by the web bootstrap
 function verify($ok,$msg){if(!$ok)throw new RuntimeException($msg);}
 $catalog=iptm_genietto_compaction_catalog();$keys=array_keys($catalog);verify(count($keys)===8,'eight independent optimization groups');
 $header="*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n:GUARD - [0:0]\n-A FORWARD -i wg9 -j GUARD\n";
