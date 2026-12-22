@@ -5416,6 +5416,93 @@ PY_LAN
               echo
             done
             exit 0 ;;
+  cs-iptm-assets)  # asset IPTM per CrowdSec. Uso: cs-iptm-assets status|install|remove
+            act="${2:-status}"
+            AQ=/etc/crowdsec/acquis.d/iptm-suricata.yaml
+            SC=/etc/crowdsec/scenarios/iptm-sni-block.yaml
+            case "$act" in
+              status)
+                for f in "$AQ" "$SC"; do
+                  if [ -f "$f" ] && [ ! -L "$f" ]; then echo "$f $(sha256sum "$f" | cut -d' ' -f1)"; else echo "$f -"; fi
+                done
+                command -v cscli >/dev/null && cscli scenarios list 2>/dev/null | grep -i iptm || true
+                exit 0 ;;
+              install|remove)
+                [ "$(id -u)" -eq 0 ] || { echo 'serve root' >&2; exit 1; }
+                [ -d /etc/crowdsec ] && [ ! -L /etc/crowdsec ] || { echo 'CrowdSec non installato' >&2; exit 1; }
+                command -v crowdsec >/dev/null || { echo 'binario crowdsec assente: impossibile validare' >&2; exit 1; }
+                BK=$(mktemp -d) || exit 1
+                trap 'rm -rf "$BK"' EXIT
+                for f in "$AQ" "$SC"; do [ -f "$f" ] && [ ! -L "$f" ] && cp -a "$f" "$BK/$(basename "$f")"; done
+                if [ "$act" = install ]; then
+                  install -d -m 0755 /etc/crowdsec/acquis.d /etc/crowdsec/scenarios || exit 1
+                  cat > "$AQ.new" <<'IPTM_YAML'
+# IPTM - acquisizione EVE JSON di Suricata per CrowdSec.
+#
+# Suricata resta IDS: non applica blocchi. CrowdSec legge gli eventi,
+# applica parser e scenari e crea decisioni (ban IP); il bouncer CrowdSec
+# le applica alle catene iptables/nftables/ipset di IPTM.
+#
+# Prerequisito: collezione crowdsecurity/suricata installata
+# (da IPTM: CrowdSec -> Collezioni, oppure `cscli collections install crowdsecurity/suricata`).
+source: file
+filenames:
+  - /var/log/suricata/eve.json
+labels:
+  type: suricata
+IPTM_YAML
+                  cat > "$SC.new" <<'IPTM_YAML'
+# IPTM - ban IP per ripetuti alert SNI verso domini della lista IPTM.
+#
+# Modello: Suricata resta IDS e genera gli alert "IPTM SNI <n>" (con
+# classtype e metadata iptm_role/iptm_domain); CrowdSec li legge da EVE JSON
+# e decide il ban dell'IP sorgente; il bouncer di IPTM applica la decisione.
+#
+# Le regole con "IPTM SNI eccezione <n>" sono escluse da questo scenario.
+#
+# ATTENZIONE: con le regole in modalita alert la lista SNI e solo osservata,
+# ma questo scenario rende comunque bannabile chi la raggiunge ripetutamente.
+# Attivalo solo se la lista e quella che vuoi davvero far rispettare.
+#
+# Da verificare sul gateway (i nomi dei campi dipendono dal parser Suricata):
+#   cscli explain --type suricata --log '<una riga EVE di alert>'
+type: leaky
+name: iptm/sni-block
+description: "IPTM SNI: connessioni TLS ripetute verso domini elencati"
+filter: >
+  evt.Meta.log_type == 'suricata' &&
+  evt.Meta.event_type == 'alert' &&
+  evt.Meta.signature contains 'IPTM SNI ' &&
+  !(evt.Meta.signature contains 'eccezione')
+groupby: evt.Meta.source_ip
+leakspeed: 30s
+capacity: 3
+blackhole: 15m
+labels:
+  service: iptm
+  confidence: 3
+IPTM_YAML
+                  chmod 0644 "$AQ.new" "$SC.new" || exit 1
+                  mv -f "$AQ.new" "$AQ"; mv -f "$SC.new" "$SC"
+                else
+                  mv -f "$AQ" "$BK/removed-acquis.yaml" 2>/dev/null || true
+                  mv -f "$SC" "$BK/removed-scenario.yaml" 2>/dev/null || true
+                fi
+                if ! timeout 60 crowdsec -t >/dev/null 2>&1; then
+                  for f in "$AQ" "$SC"; do
+                    b="$BK/$(basename "$f")"
+                    if [ -f "$b" ]; then cp -a "$b" "$f"; else rm -f "$f"; fi
+                  done
+                  echo 'crowdsec -t ha rifiutato la configurazione: modifiche annullate' >&2
+                  exit 1
+                fi
+                if ! systemctl reload crowdsec 2>/dev/null && ! systemctl restart crowdsec 2>/dev/null; then
+                  echo 'asset aggiornati ma reload/restart CrowdSec fallito' >&2; exit 1
+                fi
+                echo "Asset IPTM CrowdSec: $act completato ($AQ, $SC)"
+                exit 0 ;;
+              *) echo 'uso: cs-iptm-assets status|install|remove' >&2; exit 2 ;;
+            esac ;;
   cs-scenario-enable|cs-scenario-disable)
             n="${2:-}"; [[ "$n" =~ ^[A-Za-z0-9_./-]{3,100}$ ]] || { echo "nome scenario non valido" >&2; exit 2; }
             need cscli

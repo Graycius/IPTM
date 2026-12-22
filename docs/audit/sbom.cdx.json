@@ -85,7 +85,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e27f012113a0ca215b421454aecf433b9a1d52e27edd796aa55a1d4a9db37440"
+          "content": "52a3b3a6b6066cd935923e5efdfebc8420e27adf67ce53c030defc5813d9fb52"
         }
       ],
       "name": "actions/security.php",
@@ -1335,7 +1335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9e2b207fb0e6fc600a4cfa09dbd0eb4cdeabe5d4025a74367ba23e7a1f8296fc"
+          "content": "f98f4ea3596ff30f8611cc56deef5198412365a8fac7ccbd55a8028ac1b2138a"
         }
       ],
       "name": "modules/22_actions_controller.php",
@@ -1385,7 +1385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "040a5d4461423b57698bec2c49292b25de3bf9270f65217c70ce94ce14e33d3a"
+          "content": "6ea7f8fa26e792b34cba8eff99b6346bbcaf76bc44b7dd9231a7a64b07a22eaf"
         }
       ],
       "name": "modules/27_more_system_pages.php",
@@ -1565,7 +1565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "475b7004b5b32f90d174e7a84db82df4bf312406114f9e6bb7802ff5bb6500fa"
+          "content": "3460be41a1c62d2a38335e44c08d93672ae72a3419fca310abe17171ffd2fa59"
         }
       ],
       "name": "runtime/iptm-helper",

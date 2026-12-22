@@ -87,6 +87,14 @@ function pg_crowdsec() {
             echo '</section>';
         }
 
+        [$astRc, $astOut] = priv('cs-iptm-assets', null, ['status']);
+        echo '<section class="card"><h3>Asset IPTM per CrowdSec</h3><p class="mut">Installa l\'acquisizione EVE di Suricata e lo scenario <code>iptm/sni-block</code>. Prima dell\'installazione viene eseguito <code>crowdsec -t</code>; in caso di errore le modifiche sono annullate.</p>';
+        echo '<pre>' . h(trim($astOut) !== '' ? $astOut : 'Stato non disponibile') . '</pre>';
+        if (!$ro) {
+            echo '<form method=post class=ops>' . fh('p=crowdsec&t=ecosistema') . '<input type=hidden name=action value=cs_iptm_assets><input type=hidden name=op value=install><button class=g>Installa asset IPTM</button></form>';
+            echo '<form method=post class=ops>' . fh('p=crowdsec&t=ecosistema') . '<input type=hidden name=action value=cs_iptm_assets><input type=hidden name=op value=remove><button class=d>Rimuovi asset IPTM</button></form>';
+        }
+        echo '</section>';
         [$intRc, $intOut] = priv('security-integrations');
         $int = $intRc === 0 ? json_decode($intOut, true) : null;
         if (is_array($int) && isset($int['capabilities'])) {

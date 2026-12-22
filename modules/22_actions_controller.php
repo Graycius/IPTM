@@ -85,6 +85,7 @@ function iptm_action_registry(): array {
   'cs_collection_remove' => 'security',
   'cs_hub_update' => 'security',
   'cs_svc' => 'security',
+  'cs_iptm_assets' => 'security',
   'su_svc' => 'security',
   'su_update' => 'security',
   'su_source_enable' => 'security',
