@@ -35,7 +35,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2b1792b74f19b93a3940e2aba928f3b24f1985540c0d4caf8c128ddc89dbbcec"
+          "content": "fc388f697a65a38030fb3622e6d9790ba586642d9f98af50ecdf2a9fe65add5f"
         }
       ],
       "name": "actions/firewall.php",
@@ -525,7 +525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6a530fead9a32398c43f3d907f76d15adabb1750d0627f3deed36417e980d873"
+          "content": "33c45352e9092a83fe886461609b8b99df34f29d75a82caf3864a9d00de24063"
         }
       ],
       "name": "extensions/notification_worker.py",
@@ -1435,7 +1435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "18ef9a2f12dc0808b669534aa867fbe586e5cdce4c75c296295b85a55897e97d"
+          "content": "2abb710568e977eadc272668046645f3dbba39dc307dbe249a57e6ab86cf2b78"
         }
       ],
       "name": "modules/32_diagnostics_pages.php",
@@ -1535,7 +1535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0bc86ea2cf6a2e254881e10ccdf0516a891fc231f57b0e78a53e8b65d320e0bf"
+          "content": "7ae46c7e5aae8e6570d27199cc1d7edf90d1a649f5d6c1ace9427c6e537cfaf8"
         }
       ],
       "name": "modules/42_policy_review.php",

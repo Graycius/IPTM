@@ -177,6 +177,17 @@ function pg_advisor(): void {
         }
         echo '<p><strong>Ultima verifica Genietto:</strong> '.h(date('Y-m-d H:i:s',$gs['checked_at'])).' · impostazioni salvate IPTM</p>';
         echo $items!==''?'<ol>'.$items.'</ol>':'<p>Nessuna segnalazione nei controlli sulle impostazioni.</p>';
+        if(isset($gs['coverage'])){
+            $counts=[];
+            if(!is_array($gs['coverage']))throw new RuntimeException();
+            foreach(['evidence','clear','review','unknown'] as $key){$value=$gs['coverage'][$key]??null;if(!is_int($value)||$value<0||$value>16)throw new RuntimeException();$counts[$key]=$value;}
+            echo '<p>Copertura: '.$counts['clear'].' controlli superati su '.$counts['evidence'].' ('.$counts['review'].' da rivedere, '.$counts['unknown'].' senza dati).</p>';
+        }
+        $regressions=$gs['regressions']??[];$resolved=$gs['resolved']??[];
+        if(!is_array($regressions)||!is_array($resolved)||count($regressions)>16||count($resolved)>16)throw new RuntimeException();
+        foreach([$regressions,$resolved] as $list)foreach($list as $source)if(!is_string($source)||!preg_match('/^[A-Za-z0-9_.+-]{1,80}$/D',$source))throw new RuntimeException();
+        if($regressions)echo '<p>Nuove segnalazioni rispetto al controllo precedente: <code>'.implode('</code>, <code>',array_map('h',$regressions)).'</code></p>';
+        if($resolved)echo '<p>Segnalazioni risolte: <code>'.implode('</code>, <code>',array_map('h',$resolved)).'</code></p>';
     }catch(RuntimeException|JsonException $error){
         echo '<p>Report assente, scaduto o non verificabile. Verifica iptm-genietto.timer e attendi il prossimo controllo.</p>';
     }

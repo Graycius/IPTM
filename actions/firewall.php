@@ -222,6 +222,17 @@ case 'rule_op': {
                    !is_string($_POST['settings_sha']??null)||!hash_equals(hash('sha256',serialize($settings)),$_POST['settings_sha'])){
                     flash('Bozza o impostazioni cambiate: ripeti audit Genietto.','err');break;
                 }
+                $reason=trim((string)($_POST['manual_reason']??''));
+                if(!preg_match('/^[^\p{C}]{0,200}$/u',$reason)){flash('Motivo non valido: massimo 200 caratteri, senza caratteri di controllo.','err');break;}
+                $decision=$_POST['manual_decision']??'approve';
+                if(!in_array($decision,['approve','reject'],true)){flash('Decisione non valida.','err');break;}
+                if($decision==='reject'){
+                    $plan=iptm_genietto_manual_plans($current,$settings);
+                    $n=is_array($plan['rows']??null)?count($plan['rows']):0;
+                    if(!audit('genietto_manual_reject n='.$n.' motivo='.$reason)){flash('Registro audit non disponibile: rifiuto non registrato.','err');break;}
+                    flash('Consigli rifiutati: '.$n.' proposte scartate, nessuna modifica.');
+                    break;
+                }
                 $proposal=iptm_genietto_manual_candidate($current,$settings,$_POST['manual_ids']??[],$_POST['manual_groups']??[]);
                 $candidate=$proposal['candidate'];
                 if(iptm_reject_unsafe_rules($candidate)!==''){flash('Bozza bloccata dal controllo di sicurezza.','err');break;}
@@ -234,7 +245,7 @@ case 'rule_op': {
                 if(!audit('intento genietto_manual_draft n='.$proposal['removed'].' sha256='.hash('sha256',$candidate))){flash('Registro audit non disponibile: bozza invariata.','err');break;}
                 if(!put_draft($candidate)){flash('Bozza non salvata.','err');break;}
                 $rev=hash('sha256',$candidate);unset($_SESSION['health_policy_preview'],$_SESSION['rules_cleanup']);
-                audit('genietto_manual_draft n='.$proposal['removed']);
+                audit('genietto_manual_draft n='.$proposal['removed'].' motivo='.$reason);
                 flash('Bozza verificata: '.$proposal['removed'].' regole manuali rimosse; backup disponibile. Nessuna regola attiva modificata. Usa Applica con rollback.');
                 break;
             }

@@ -1565,6 +1565,7 @@ function iptm_genietto_manual_ui(string $draft,array $S,?array $plan=null):strin
     if(!$plan['valid']||!$plan['rows'])return $out.'<p>Nessuna rimozione manuale dimostrata nel perimetro verificato.</p>'.($plan['limited']?'<p>Limite di analisi raggiunto.</p>':'').'</section>';
     if(($_SESSION['role']??'viewer')!=='admin')return $out.'</section>';
     $out.='<form method="post">'.fh('p=rulesaudit').'<input type="hidden" name="action" value="rules_cleanup_apply"><input type="hidden" name="genietto_manual" value="1"><input type="hidden" name="semantic_sha" value="'.h(hash('sha256',$draft)).'"><input type="hidden" name="settings_sha" value="'.h(hash('sha256',serialize($S))).'">';
+    $out.='<p><label>Motivo della decisione (facoltativo, massimo 200 caratteri)<input type="text" name="manual_reason" maxlength="200" autocomplete="off"></label></p>';
     $by=[];foreach($plan['rows'] as $id=>$row)$by[$row['chain']][$id]=$row;
     foreach($by as $chain=>$rows){
         $out.='<fieldset><legend>'.h($chain).' · '.count($rows).' regole</legend><p><label><input type="checkbox" name="manual_groups[]" value="'.h($chain).'"> Seleziona tutte le proposte di questo gruppo</label></p>';
@@ -1576,7 +1577,7 @@ function iptm_genietto_manual_ui(string $draft,array $S,?array $plan=null):strin
         $out.='</fieldset>';
     }
     if($plan['limited'])$out.='<p class="msg warn">Perimetro limitato: altre regole non analizzate.</p>';
-    return $out.'<p>La bozza viene salvata solo dopo verifica, con backup della precedente. Il normale flusso Applica esegue il trial con rollback; nessuna modifica al kernel qui.</p><button class="g" type="submit">Prepara bozza delle regole manuali selezionate</button></form></section>';
+    return $out.'<p>Approva: la bozza viene salvata solo dopo verifica, con backup della precedente; il normale flusso Applica esegue il trial con rollback e nessuna modifica al kernel avviene qui. Rifiuta: nessuna modifica e il motivo resta nel registro audit.</p><button class="g" type="submit" name="manual_decision" value="approve">Approva selezionate e prepara la bozza</button> <button class="g" type="submit" name="manual_decision" value="reject" formnovalidate>Rifiuta tutte le proposte</button></form></section>';
 }
 
 /** Compact typed view of system evidence from the existing advisor status.
