@@ -91,9 +91,9 @@ def check(previous, out, baseline):
         # 4.4.17+ resolves the package through the signed feed. Without a feed
         # key here, verify the same archive contract on the release bytes.
         raw = (out / archive).read_bytes()
-    with tempfile.TemporaryDirectory(prefix='mg4419-verify-') as td:
+    with tempfile.TemporaryDirectory(prefix='mg4420-verify-') as td:
         installer = updater.extract_verified(raw, version, Path(td))
-        if installer != Path(td) / 'install_4419.py':
+        if installer != Path(td) / 'install_4420.py':
             raise ValueError('Unexpected installer')
         subprocess.run([sys.executable, '-B', installer, '--verify-only'],
                        cwd=td, check=True, timeout=120)
