@@ -91,6 +91,15 @@ function pg_dns_guard(): void {
        foreach ((array)$sniState['events'] as $event)echo '<tr><td>'.h($event['timestamp']??'').'</td><td>'.h($event['source']??'').'</td><td>'.h($event['destination']??'').'</td><td>'.h($event['sni_visible']??'').'</td></tr>';
        echo '</tbody></table></div>';
     }
+    if (!empty($sniState['summary'])) {
+        echo '<h3>Riepilogo per client</h3><div class=iptm-table-scroll><table><thead><tr><th>Client</th><th>Handshake</th><th>SNI più visti</th></tr></thead><tbody>';
+        foreach ((array)$sniState['summary'] as $row) {
+            $names=[];
+            foreach ((array)($row['snis']??[]) as $item) $names[]=($item['sni']??'').' ('.(int)($item['count']??0).')';
+            echo '<tr><td>'.h($row['source']??'').'</td><td>'.(int)($row['count']??0).'</td><td>'.h(implode(', ',$names)).'</td></tr>';
+        }
+        echo '</tbody></table></div>';
+    }
     echo '<p class=mut>Questa tabella legge soltanto i metadati TLS già registrati. Con ECH l’SNI visibile può essere un nome pubblico, non il dominio effettivo.</p></div></details>';
     echo '<details class="card iptm-dns-fold" id="dns-sni-live"><summary><b>TLS/SNI reale · Suricata IDS</b> · attiva regole di osservazione</summary><div class="iptm-dns-fold-content">';
     echo '<p>Genera regole <code>tls</code> reali in <code>local.rules</code>, verifica con <code>suricata -T</code> e ricarica Suricata. Non installa CA e non intercetta il contenuto TLS. In modalità <code>alert</code> osserva soltanto; in modalità <code>drop</code> blocca le connessioni solo se Suricata è in IPS inline. Con ECH il nome effettivo può non essere visibile.</p>';

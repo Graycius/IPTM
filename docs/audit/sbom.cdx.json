@@ -325,7 +325,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8a87d4e6559b26e6f4c2088f43bb705ac130d9c0db2bb1cfb884a56678035d30"
+          "content": "8c0aabe602daa480885a1e3449262f53502045a8bbd0031c16f0dcf746df63a4"
         }
       ],
       "name": "extensions/dns_tls_guard.py",
@@ -1425,7 +1425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ed945616670e28834fb1d03929705361d93e9743262434d0e6c734313efed229"
+          "content": "11c282c2b58cb48ba7172e354e564b35c2f20b1d86f9022f414a3615617c431b"
         }
       ],
       "name": "modules/31_features_pages.php",

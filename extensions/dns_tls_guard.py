@@ -474,10 +474,10 @@ def status():
 def sni_events(path=EVE):
     """Observe TLS metadata already recorded by Suricata; no packet capture."""
     if path.is_symlink() or not path.is_file():
-        return {'available':False,'events':[],'note':'Registro Suricata EVE non disponibile'}
+        return {'available':False,'events':[],'summary':[],'note':'Registro Suricata EVE non disponibile'}
     st=path.stat()
     if st.st_size>512*1024*1024 or not stat.S_ISREG(st.st_mode):
-        return {'available':False,'events':[],'note':'Registro troppo grande/non regolare'}
+        return {'available':False,'events':[],'summary':[],'note':'Registro troppo grande/non regolare'}
     with path.open('rb') as file:
         file.seek(max(0,st.st_size-512*1024))
         if file.tell():file.readline() # discard partial first JSON row
@@ -493,7 +493,16 @@ def sni_events(path=EVE):
         events.append({'timestamp':str(item.get('timestamp',''))[:40],
             'source':str(item.get('src_ip',''))[:45],'destination':str(item.get('dest_ip',''))[:45],
             'sni_visible':name,'confidence':'outer-only: ECH can conceal actual hostname'})
-    return {'available':True,'events':events[-40:],
+    counts={}
+    for item in events:
+        entry=counts.setdefault(item['source'],{'source':item['source'],'count':0,'snis':{}})
+        entry['count']+=1
+        entry['snis'][item['sni_visible']]=entry['snis'].get(item['sni_visible'],0)+1
+    summary=[]
+    for entry in sorted(counts.values(),key=lambda value:(-value['count'],value['source']))[:10]:
+        summary.append({'source':entry['source'],'count':entry['count'],
+            'snis':[{'sni':name,'count':count} for name,count in sorted(entry['snis'].items(),key=lambda pair:(-pair[1],pair[0]))[:5]]})
+    return {'available':True,'events':events[-40:],'summary':summary,
       'note':'Dati già acquisiti da Suricata EVE; nessuna nuova cattura o modifica di regole'}
 
 def main():
