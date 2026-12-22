@@ -83,6 +83,24 @@ class BackupRetention(unittest.TestCase):
         with zipfile.ZipFile(destination) as zf:
             self.assertEqual(zf.namelist(), ["src/app.py"])
 
+    def test_failed_archive_leaves_no_partial_zip(self):
+        source = self.root / "tree"
+        source.mkdir()
+        (source / "app.py").write_text("x")
+        destination = self.root / "partial.zip"
+        original = backups.open_regular
+
+        def failing(path):
+            raise OSError("simulated read failure")
+
+        backups.open_regular = failing
+        try:
+            with self.assertRaises(OSError):
+                backups.archive(source, destination)
+        finally:
+            backups.open_regular = original
+        self.assertFalse(destination.exists())
+
     def test_create_rejects_bad_version(self):
         with self.assertRaises(ValueError):
             backups.create("iptm", "../../etc", self.root, root=self.root / "store")

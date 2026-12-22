@@ -5,8 +5,7 @@ Backups live under ``backups/<product>/`` at the repository root by default
 (ignored by Git). Every successful backup prunes the store: the newest
 ``--keep`` archives per product are always preserved, and anything else
 older than ``--days`` is removed. Only regular files with the exact
-generated name are ever deleted; foreign files, symlinks and directories
-are reported and left untouched.
+generated name are ever deleted; foreign names and symlinks are ignored.
 """
 
 from __future__ import annotations
@@ -15,6 +14,8 @@ import argparse
 import datetime as dt
 import os
 import re
+import shutil
+import stat
 import sys
 import zipfile
 from pathlib import Path
@@ -41,10 +42,37 @@ def product_dir(root, product):
     return Path(root) / product
 
 
+def private_folder(folder, create=False):
+    """Return the product folder, refusing a link or a shared-writable tree."""
+    folder = Path(folder)
+    if create:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError("directory backup non regolare: " + str(folder))
+    info = folder.stat()
+    if os.name == "posix" and (info.st_mode & 0o022 or info.st_uid != os.geteuid()):
+        raise ValueError("directory backup non privata: " + str(folder))
+    return folder
+
+
+def open_regular(path):
+    """Open a regular, single-link file without following a final symlink."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(path, flags)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("file non regolare: " + str(path))
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd, info
+
+
 def archive(directory, destination):
     """Write a ZIP of a directory; never follow links, skip caches."""
     directory = Path(directory)
-    if not directory.is_dir() or directory.is_symlink():
+    if directory.is_symlink() or not directory.is_dir():
         raise ValueError("sorgente non valida: " + str(directory))
     members = []
     for path in sorted(directory.rglob("*")):
@@ -58,32 +86,43 @@ def archive(directory, destination):
         if not path.is_file():
             raise ValueError("file non regolare nella sorgente: " + str(relative))
         members.append((path, relative.as_posix()))
-    with zipfile.ZipFile(destination, "x", compression=zipfile.ZIP_DEFLATED) as zf:
-        for path, name in members:
-            zf.write(path, name)
-    return len(members)
+    try:
+        with zipfile.ZipFile(destination, "x", compression=zipfile.ZIP_DEFLATED) as zf:
+            for path, name in members:
+                fd, _ = open_regular(path)
+                info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                info.external_attr = (stat.S_IFREG | 0o600) << 16
+                info.compress_type = zipfile.ZIP_DEFLATED
+                with os.fdopen(fd, "rb") as src, zf.open(info, "w") as out:
+                    shutil.copyfileobj(src, out, 1 << 20)
+        return len(members)
+    except BaseException:
+        try:
+            destination.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def entries(root, product):
-    """Matching regular archives, newest first; never follow a symlink."""
+    """Matching regular archives, newest first, with their inode identity."""
     folder = product_dir(root, product)
     if not folder.exists():
         return []
-    if folder.is_symlink() or not folder.is_dir():
-        raise ValueError("directory backup non regolare: " + str(folder))
+    folder = private_folder(folder)
     found = []
     for item in folder.iterdir():
         match = NAME.fullmatch(item.name)
         if not match or match["product"] != product:
             continue
-        st = item.lstat()
+        info = item.lstat()
         if (
             item.is_symlink()
-            or not os.path.isfile(item)
-            or (os.name == "posix" and st.st_mode & 0o022)
+            or not stat.S_ISREG(info.st_mode)
+            or (os.name == "posix" and info.st_mode & 0o022)
         ):
             continue
-        found.append((match["stamp"], item))
+        found.append((match["stamp"], item, (info.st_dev, info.st_ino)))
     found.sort(key=lambda row: (row[0], row[1].name), reverse=True)
     return found
 
@@ -96,7 +135,7 @@ def prune(root=DEFAULT_ROOT, days=DEFAULT_DAYS, keep=DEFAULT_KEEP, dry_run=False
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=int(days))
     report = {"removed": [], "kept": [], "skipped": []}
     for product in PRODUCTS:
-        for rank, (stamp, path) in enumerate(entries(root, product)):
+        for rank, (stamp, path, identity) in enumerate(entries(root, product)):
             when = dt.datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(
                 tzinfo=dt.timezone.utc
             )
@@ -105,9 +144,13 @@ def prune(root=DEFAULT_ROOT, days=DEFAULT_DAYS, keep=DEFAULT_KEEP, dry_run=False
             elif when < cutoff:
                 if dry_run:
                     report["removed"].append(str(path))
-                else:
-                    path.unlink()
-                    report["removed"].append(str(path))
+                    continue
+                current = path.lstat()
+                if (current.st_dev, current.st_ino) != identity or path.is_symlink():
+                    report["skipped"].append(str(path))
+                    continue
+                path.unlink()
+                report["removed"].append(str(path))
             else:
                 report["skipped"].append(str(path))
     return report
@@ -126,10 +169,7 @@ def create(
         raise ValueError("versione non valida: " + str(version))
     if source is None:
         raise ValueError("specificare --from o --file")
-    folder = product_dir(root, product)
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if folder.is_symlink() or not folder.is_dir():
-        raise ValueError("directory backup non regolare: " + str(folder))
+    folder = private_folder(product_dir(root, product), create=True)
     suffix = ("-" + label) if label else ""
     if label and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", label):
         raise ValueError("etichetta non valida")
@@ -138,16 +178,21 @@ def create(
         raise ValueError("destinazione già esistente: " + str(destination))
     source = Path(source)
     if source.is_dir() and not source.is_symlink():
-        count = archive(source, destination)
-        detail = f"{count} file"
+        detail = f"{archive(source, destination)} file"
     elif source.is_file() and not source.is_symlink():
-        with source.open("rb") as src, destination.open("xb") as dst:
-            while True:
-                chunk = src.read(1 << 20)
-                if not chunk:
-                    break
-                dst.write(chunk)
-        detail = f"{source.stat().st_size} byte"
+        fd, info = open_regular(source)
+        try:
+            with os.fdopen(fd, "rb") as src, destination.open("xb") as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
+                dst.flush()
+                os.fsync(dst.fileno())
+            detail = f"{info.st_size} byte"
+        except BaseException:
+            try:
+                destination.unlink()
+            except OSError:
+                pass
+            raise
     else:
         raise ValueError("sorgente non valida: " + str(source))
     report = prune(root, days=days, keep=keep)
@@ -168,10 +213,11 @@ def main(argv=None):
     make = commands.add_parser("create", help="crea un backup e applica la retention")
     make.add_argument("--product", required=True, choices=PRODUCTS)
     make.add_argument("--version", required=True)
-    make.add_argument(
+    origin = make.add_mutually_exclusive_group()
+    origin.add_argument(
         "--from", dest="source", type=Path, help="directory da archiviare"
     )
-    make.add_argument(
+    origin.add_argument(
         "--file", dest="archive_file", type=Path, help="ZIP esistente da conservare"
     )
     make.add_argument("--label")
@@ -185,7 +231,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "list":
         for product in PRODUCTS:
-            for stamp, path in entries(args.root, product):
+            for stamp, path, _ in entries(args.root, product):
                 print(f"{stamp}  {path}")
         return 0
     if args.command == "prune":
