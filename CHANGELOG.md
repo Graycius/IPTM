@@ -1,3 +1,8 @@
+# IPTM 7.1.10
+
+- `raw_invalid` ora aggiunge davvero il DROP dei pacchetti INVALID nella tabella raw prima del tracking, invece di limitarsi a un avviso; il DROP in filter resta come difesa in profondità.
+- Aggiornate le descrizioni dell'opzione nella UI e nell'import delle regole.
+
 # IPTM 7.1.9
 
 - Gestore della lista bianca IP nella vista CrowdSec Allowlist (IPTM + decisioni allow separate).

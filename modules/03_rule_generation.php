@@ -2908,6 +2908,10 @@ function gen_sections(array $S): array {
         }
     }
     // ---------- raw
+    if ($S['raw_invalid']) {
+        $add('raw-invalid', 'Scarta pacchetti INVALID prima del tracking', 'raw', 'PREROUTING', 'top', 19,
+            ['-A PREROUTING -m conntrack --ctstate INVALID -j DROP']);
+    }
     if ($S['raw_drop'] && $S['wan_if'] !== '') {
         $wanMatch = '-i ' . $S['wan_if'];
         $r = [];
@@ -3013,7 +3017,6 @@ function gen_sections(array $S): array {
         foreach (iptm_filter_core($c,4) as $phase=>$rules)
             $add($phase.'-'.strtolower($c), 'Filtro base '.$phase.' ('.$c.')','filter',$c,'top',0,$rules);
     }
-    if ($S['raw_invalid']) $warn[]='raw_invalid: INVALID viene valutato in filter dopo conntrack.';
     if ($S['icmp_limit'] && $needw('Limite ping WAN')) $W('icmp', 'ICMP echo dal WAN: limite per sorgente', 'filter', 'INPUT', 'est', 15, [
         "-A INPUT {W} -p icmp --icmp-type echo-request -m hashlimit --hashlimit-name icmp-echo --hashlimit-mode srcip --hashlimit-upto {$S['icmp_echo_rate']} --hashlimit-burst {$S['icmp_echo_burst']} -j ACCEPT", '-A INPUT {W} -p icmp --icmp-type echo-request -j DROP']);
     if ($S['icmp_limit']) foreach ($lan as $n)

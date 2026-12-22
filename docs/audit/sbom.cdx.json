@@ -5,7 +5,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f9db39d949fc1824f2b53a5f86cb6d6a75ae415b7339d53aafd5448147134c26"
+          "content": "c1f65a7eb6fe60bfe47857ee4b25fa777e84931e48e2f308d1a611c2b838f07c"
         }
       ],
       "name": "CHANGELOG.md",
@@ -285,7 +285,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "165f63f1eb4b469eaf39daeaef06568556d3ece75ef6ceb84418bd4be92d5fd4"
+          "content": "3fdf267886a7859fb016115170a42db8fb547c870676e35342b59b42fc4dc162"
         }
       ],
       "name": "extensions/compat6_readiness.py",
@@ -325,7 +325,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f67533b32d4bb7402283a74d09b040ba8eb77c4dfd552e81bad57ef01909d57a"
+          "content": "8bc9ac4a49216d5a2e02f3dc01f84639174cfc39ab6e219143c16f29e7d52590"
         }
       ],
       "name": "extensions/dns_tls_guard.py",
@@ -345,7 +345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "feb541e73745470018f7a8b92cc648084a9ca7e7a4589ae770793c91077f2e35"
+          "content": "29bab4add0308f802542fc2645de38967cd91be83b1a245f4661907dccdecc20"
         }
       ],
       "name": "extensions/fabric_runtime.py",
@@ -455,7 +455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "39d7e5e7b80caf77a4e9b49dbc05632d23848c8167f78e7cd4e25fe1473462e1"
+          "content": "26563ce178b667e07d1dead00acc7e4596763b2803dbc2c85c13a67f27b81c30"
         }
       ],
       "name": "extensions/multinic_manager.py",
@@ -475,7 +475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "820d4e3068ab72e97345c73da35b78e09fd6603f63baf667cfa0ca182560a803"
+          "content": "c8a560d50ca3498a29b3d5c4a98a4577f58d1eccd066bc54d1468047f672af5e"
         }
       ],
       "name": "extensions/network_alias_trial.py",
@@ -485,7 +485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b831962c466254ad8055efd6b8f8cb570c1e58e7319a31de1dd6cbf99361e31f"
+          "content": "6db7c2ff44d61227c5ab215b25909b661c51405852c6a7d7a1fcab77bd5ccef9"
         }
       ],
       "name": "extensions/network_audit.py",
@@ -495,7 +495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a4a15003a69ea4fe5e0faaea74957c2120fa9a90c1748f4cbcdf0ae0887de1a7"
+          "content": "f91886c5049067f10a1bffccd00925d41835c94b3d7ff7c1902d37ccfc615da7"
         }
       ],
       "name": "extensions/network_guard.py",
@@ -505,7 +505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ed6b4e854d6a9819a2dcb57965187bfca71f3b2ae96a4bd7cf29f6816c078514"
+          "content": "a12a4ebd86b494fe8c8e449e61eb30ea41da02dd9c5863a66db7ab44a93b2a48"
         }
       ],
       "name": "extensions/network_runtime.py",
@@ -515,7 +515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "60099e6969b66fbdd0bd8f2804367c4df078446fb372550349674921ebe518a3"
+          "content": "d37d99bf3d9af2f583fbb5d0064e721e90e4392756af5a9c8b1277ab643a615e"
         }
       ],
       "name": "extensions/nm_control.py",
@@ -585,7 +585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2e6abb6dc98f0dec9803ef22fc23d242d763e09cf12aeaa241214c7aba0decfe"
+          "content": "921c908ebf22d4ff418ddfd9729394726626629a4065936673e2712e726b8c86"
         }
       ],
       "name": "extensions/postinstall.py",
@@ -595,7 +595,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "32a9febb597237338bcaadfd97b218845b44e1f7ef4ef380c1c84d0c59a08d1d"
+          "content": "9ff41a6964e392e5ea2d9b9e1cd0b2164fa25a93d44b47ad33cd1898f81fc7a5"
         }
       ],
       "name": "extensions/qos_engine.py",
@@ -615,7 +615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b75cf891cf569598b8fed2f56f1b78dca15535840cf53a039a9787fdc63e3eb9"
+          "content": "cb3712c2bc65a6616683312c019f19cad60ed81359ebd1908e1a2af4dc766195"
         }
       ],
       "name": "extensions/qos_policy.py",
@@ -625,7 +625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cdec381783f5a391273c432676ac8723e5c84fb49f47f45b18c69cd2affb3478"
+          "content": "31d4aebbcafc60bfb71aadb38e46693c8d5aa05907f21b72de9d65ea9210f743"
         }
       ],
       "name": "extensions/retention_manager.py",
@@ -635,7 +635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "23f5513a6a515c51a8c4eedfb9a515e82b8fbee0456c7db1f0ac84dba7825ebc"
+          "content": "016920208fdef291353c8a4ba86b3aba8695279095d3a94ded0e3fd635c5f05c"
         }
       ],
       "name": "extensions/rethink_catalog.py",
@@ -705,7 +705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a5809e881c529488dde45614bd1c6cf06251bc992625b72a4a03c77a27a2c529"
+          "content": "1336b82bf3b6b244105228f7560169de54d3e28b351391416155ecd950197aa8"
         }
       ],
       "name": "extensions/sqm_uplink.py",
@@ -795,7 +795,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "77596711208801a9dd8f7094011a650197646767f41bced459916b879e73e43c"
+          "content": "b68142db4a4f7edc841b1b0a673c585ac98e3365c0b8d0a7c129599aca282009"
         }
       ],
       "name": "loader/iptables-manager.php",
@@ -1115,7 +1115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d0b44a576e9487448ef124fa7287d59a7e572b97b032226d234d9bcebaf27bd0"
+          "content": "8a98c35b1f9481a09bc4b1ae2d3a8dd48d97bd76737f5cc444644d9d45714082"
         }
       ],
       "name": "modules/00_bootstrap.php",
@@ -1145,7 +1145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "912849b88c717c2bc3a42fa825a7de636def18f87dc859aa53920ea557695152"
+          "content": "983e835d9ec2847eb8801914cbe3844ed7b563a980f7075ea7f1062b74493d06"
         }
       ],
       "name": "modules/03_rule_generation.php",
@@ -1165,7 +1165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "baf81d8511a7901760d4b677a962a658a69d5b61fbb358969da810474d65862c"
+          "content": "f230027bbfa63c73cf6edff14ee5a784b8ff0673512ca2c26b9b8a5d0604b542"
         }
       ],
       "name": "modules/05_rule_import.php",
@@ -1355,7 +1355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f4ec07c54bb7c924b1991ab8fe182a15c10e52742fcec24aa18aeaf99b4cbadf"
+          "content": "5b72d24872ebe66a52bc7b3b14fc9e7c06adc358f5a43502617010736f22ac9b"
         }
       ],
       "name": "modules/24_network_pages.php",
@@ -1405,7 +1405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8d46ccea74cee41f82204af2db859951c35236a71f1b57158cf8e0faa1f0a287"
+          "content": "f07bebf2eef8b06e676afc096f681582bc7fc1ab724b5736936575ad1535f5ba"
         }
       ],
       "name": "modules/29_render_frontend.php",
@@ -1545,7 +1545,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c2f1cb7c237228ce43de1e5a533235ca9c0c69dfe5f638c9f69dfb537f40b61e"
+          "content": "6fdff7da5351b776fc0daf7fecf1a0fdf017834e1d2a79fc21b86e2abe95b666"
         }
       ],
       "name": "runtime/iptm-crowdsec-audit.py",
@@ -1555,7 +1555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d2096e388f4c3bc9000c184aaa32e3925f14502ef559b7c3658e6cfbdfce7b81"
+          "content": "32f682c010a952dfe5507526efe8dc0edbe18fca2e4307723ffaa17ca214c91a"
         }
       ],
       "name": "runtime/iptm-dns-bundle.py",
@@ -1565,7 +1565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "07b033b450b9e2c57421586ab5b17cfb11ddaf49768dfb4c915af09c62b65b59"
+          "content": "308f2b4566240a9f4f071a75b0cfd5f18ce6e1ccbda8fc95988a54f75eeb35bf"
         }
       ],
       "name": "runtime/iptm-helper",
@@ -1575,7 +1575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b6210ff532bbc27bff141fed9c75b8d38cede1de6e5927c799f8030b4b5f33d7"
+          "content": "16c1c8836fda492b8388bb7d82aa7d09b6b6d4c2032dddeec4f50c6cfae3653f"
         }
       ],
       "name": "runtime/iptm-iot-warden.py",
@@ -1585,7 +1585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "921ff5e3d83d73299b6c61e4c8978d37c4433b374c802e2a09341a99d261bcea"
+          "content": "b255fecfd4199619d21e232d991c1add2b467fd3d87b887cba272a0629226b1e"
         }
       ],
       "name": "runtime/iptm-maintenance.py",
@@ -1595,7 +1595,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9053f56bea49307a8e668fb9413cffac3a5528cf950ca16d8392231138ce145c"
+          "content": "c43e5fa43c75564283cca27c4f40a6136b04263b8f9c349eb25bb768616514bb"
         }
       ],
       "name": "runtime/iptm-security.py",
@@ -1634,7 +1634,7 @@
     {
       "name": "IPTM",
       "type": "application",
-      "version": "7.1.9"
+      "version": "7.1.10"
     },
     {
       "name": "MailGuard",
