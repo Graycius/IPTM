@@ -86,6 +86,7 @@ function iptm_action_registry(): array {
   'cs_hub_update' => 'security',
   'cs_svc' => 'security',
   'cs_iptm_assets' => 'security',
+  'wl_save' => 'security',
   'su_svc' => 'security',
   'su_update' => 'security',
   'su_source_enable' => 'security',

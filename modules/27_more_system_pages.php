@@ -214,6 +214,12 @@ function pg_crowdsec() {
             echo '<input name=ip placeholder="IP o CIDR da non bannare mai" required data-iptm-layout="mw220"> <input name=dur value="8760h" data-iptm-layout="mw80" pattern="[0-9]{1,5}[smhd]"> <button class=g>Aggiungi allow</button></form>';
             echo '<p class=mut>Durata predefinita 8760h ≈ 1 anno. Utile per la tua WAN/VPN o scanner di monitoraggio.</p>';
         }
+        $WS = S_get();
+        echo '<h3>Lista bianca IPTM</h3><p class=mut>IP/reti esclusi dalle liste sorgente e dal set <code>iptm_allow</code>. Non autorizza servizi e non scavalca blocchi manuali, CrowdSec diretto o isolamento. Per le esenzioni CrowdSec usa le decisioni allow.</p>';
+        if (!$ro) {
+            echo '<form method=post>' . fh('p=crowdsec&t=allowlist') . '<input type=hidden name=action value=wl_save>';
+            echo '<label class=fl>IP o reti, separati da spazio/virgola<textarea name=ips rows=3 maxlength=4096 placeholder="192.0.2.10 198.51.100.0/24">' . h((string)($WS['manual_allow'] ?? '')) . '</textarea></label><button class=g>Salva lista bianca IPTM</button></form>';
+        } else echo '<pre>' . h((string)($WS['manual_allow'] ?? '') ?: '(vuota)') . '</pre>';
         echo '<h3>Allowlist / decisioni allow</h3><pre>' . h(trim($al) !== '' ? $al : '(vuota)') . '</pre>';
         if (!$ro) {
             echo '<form method=post class=ops>' . fh('p=crowdsec&t=allowlist') . '<input type=hidden name=action value=cs_allow_del>';

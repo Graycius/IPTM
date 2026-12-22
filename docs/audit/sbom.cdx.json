@@ -85,7 +85,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "52a3b3a6b6066cd935923e5efdfebc8420e27adf67ce53c030defc5813d9fb52"
+          "content": "56f28e022be4a8437c4d09ff0bd1d1414bb70108726305b51c11bb00899ed171"
         }
       ],
       "name": "actions/security.php",
@@ -1335,7 +1335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f98f4ea3596ff30f8611cc56deef5198412365a8fac7ccbd55a8028ac1b2138a"
+          "content": "05fdd857bb22559fb7af8da17ab89d56ac550f0b100171d790897d9615020db8"
         }
       ],
       "name": "modules/22_actions_controller.php",
@@ -1385,7 +1385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6ea7f8fa26e792b34cba8eff99b6346bbcaf76bc44b7dd9231a7a64b07a22eaf"
+          "content": "aa09483e2d5d3ddae2e902c13c2705176691485aa64ec4bec79dd4009780077b"
         }
       ],
       "name": "modules/27_more_system_pages.php",
