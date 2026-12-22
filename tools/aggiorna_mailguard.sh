@@ -45,6 +45,12 @@ RETENTION_LOCK=/run/lock/iptm-mailguard-retention.lock
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'ERRORE: %s\n' "$*" >&2; exit 1; }
+on_error() {
+    local rc=$?
+    printf 'ERRORE (exit %s) al comando: %s\n' "$rc" "$BASH_COMMAND" >&2
+    exit "$rc"
+}
+trap on_error ERR
 
 usage() {
     sed -n '2,/^set /p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
@@ -328,16 +334,27 @@ say "Installazione: $APP_DIR (versione attuale: $(installed_version || echo '?')
 confirm
 [ "$DRY_RUN" -eq 1 ] && { say "Dry run: nessuna installazione eseguita."; exit 0; }
 
-mkdir -p "$WORK/pkg"
-unzip -q "$WORK/$ZIP" -d "$WORK/pkg"
-( cd "$WORK/pkg" && bash INSTALLA.sh --apply ) || die "Installazione fallita: consulta 'mailguardctl logs'"
+FAILED=0
+mkdir -p "$WORK/pkg" || { say "ERRORE: impossibile creare $WORK/pkg"; FAILED=1; }
+if [ "$FAILED" -eq 0 ] && ! unzip -q "$WORK/$ZIP" -d "$WORK/pkg"; then
+    say "ERRORE: estrazione del pacchetto fallita"
+    FAILED=1
+fi
+if [ "$FAILED" -eq 0 ] && ! ( cd "$WORK/pkg" && bash INSTALLA.sh --apply ); then
+    say "ERRORE: installazione fallita; consulta 'mailguardctl logs'"
+    FAILED=1
+fi
 
 [ "$TIMER_WAS_ACTIVE" = active ] && systemctl start iptm-mailguard-update.timer 2>/dev/null || true
 say ""
 say "Versione installata: $(installed_version || echo '?')"
 if [ "$(installed_version)" != "$VERSION" ]; then
     say "ATTENZIONE: la versione installata non coincide con $VERSION; controlla 'mailguardctl status'."
-    exit 1
+    FAILED=1
 fi
 systemctl is-active --quiet iptm-mailguard.service || say "ATTENZIONE: iptm-mailguard.service non attivo; esegui 'mailguardctl status'."
+if [ "$FAILED" -ne 0 ]; then
+    say "Aggiornamento NON completato."
+    exit 1
+fi
 say "Aggiornamento completato."
