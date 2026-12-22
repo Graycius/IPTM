@@ -1577,7 +1577,7 @@ function iptm_genietto_manual_ui(string $draft,array $S,?array $plan=null):strin
         $out.='</fieldset>';
     }
     if($plan['limited'])$out.='<p class="msg warn">Perimetro limitato: altre regole non analizzate.</p>';
-    return $out.'<p>Approva: la bozza viene salvata solo dopo verifica, con backup della precedente; il normale flusso Applica esegue il trial con rollback e nessuna modifica al kernel avviene qui. Rifiuta: nessuna modifica e il motivo resta nel registro audit.</p><button class="g" type="submit" name="manual_decision" value="approve">Approva selezionate e prepara la bozza</button> <button class="g" type="submit" name="manual_decision" value="reject" formnovalidate>Rifiuta tutte le proposte</button></form></section>';
+    return $out.'<p>Approva: la bozza viene salvata solo dopo verifica, con backup della precedente; il normale flusso Applica esegue il trial con rollback e nessuna modifica al kernel avviene qui. Rifiuta: nessuna modifica e il motivo resta nel registro audit.</p><button class="g" type="submit" name="manual_decision" value="approve">Approva selezionate e prepara la bozza</button> <button class="g" type="submit" name="manual_decision" value="reject" formnovalidate>Rifiuta tutte le proposte</button></form><p><a class="btn s" href="?p=apply">Applica la bozza con rollback</a></p></section>';
 }
 
 /** Compact typed view of system evidence from the existing advisor status.
