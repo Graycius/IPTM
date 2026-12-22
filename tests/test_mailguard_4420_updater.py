@@ -34,7 +34,7 @@ def materialize_sources(version, baseline):
 
 
 def check(previous, out, baseline):
-    if previous not in ('4.4.13', '4.4.14', '4.4.15', '4.4.16', '4.4.17', '4.4.18'):
+    if previous not in ('4.4.13', '4.4.14', '4.4.15', '4.4.16', '4.4.17', '4.4.18', '4.4.19'):
         raise ValueError('Unexpected updater version')
     root = Path(__file__).resolve().parents[1]
     prior = root / 'mailguard' / previous
