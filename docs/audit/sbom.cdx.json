@@ -1345,7 +1345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "509c411066e3925a746654f0f7e5aad5c630cdf3f6e324badcc187a2aeb1ae48"
+          "content": "b2ee7ebc18b5bc99223443d05f9bbed3d1929fea67daedb83e1f2dca0e0b1f3b"
         }
       ],
       "name": "modules/23_firewall_pages.php",

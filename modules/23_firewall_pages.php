@@ -380,9 +380,11 @@ function pg_rulesaudit() {
         echo iptm_genietto_full_audit_ui(get_draft(),S_get());
         return;
     }
-    echo iptm_genietto_full_audit_ui(get_draft(),S_get());
+    // Decision-oriented views first (what needs a choice), then the full
+    // technical audit. Each function keeps its own read-only guarantees.
     echo iptm_genietto_semantic_ui(get_draft(),S_get());
     echo iptm_policy_review_ui(ser($M), S_get());
+    echo iptm_genietto_full_audit_ui(get_draft(),S_get());
     $admin = (($_SESSION['role'] ?? 'viewer') === 'admin');
     echo '<div class="iptm-task-intro"><div><h2>Analizza e ottimizza rules.v4</h2>'
         . '<p>Individua possibili aperture e conflitti. Le correzioni automatiche riguardano solo DROP terminali incondizionati consecutivi identici; le altre richiedono revisione. Nessuna modifica al firewall attivo.</p>'

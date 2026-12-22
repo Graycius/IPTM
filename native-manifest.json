@@ -104,7 +104,7 @@
     "modules/20_download_backup.php": "1b2ded1e9e8ad26dc8948eeba6101a185bad3256959efce745122637cfbbea0d",
     "modules/21_application_state.php": "1e4f6d8dac50c54595a257c8d08c1c146eb9dc76e292c3eb7bba113d506a7683",
     "modules/22_actions_controller.php": "1a89564f243539c601105f4924193e00bca273d6cf23b4e36577311acd5a0d12",
-    "modules/23_firewall_pages.php": "509c411066e3925a746654f0f7e5aad5c630cdf3f6e324badcc187a2aeb1ae48",
+    "modules/23_firewall_pages.php": "b2ee7ebc18b5bc99223443d05f9bbed3d1929fea67daedb83e1f2dca0e0b1f3b",
     "modules/24_network_pages.php": "f4ec07c54bb7c924b1991ab8fe182a15c10e52742fcec24aa18aeaf99b4cbadf",
     "modules/25_antivirus_pages.php": "0d9707e772088ec45c232f5aa3e04e566184907ca35338a232233111ce85071f",
     "modules/26_health_dns_qos_pages.php": "b39e373a6c2284a85a63bcb43086c4da3ceb470dd023d77cddf720e55e2631de",
