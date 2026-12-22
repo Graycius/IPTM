@@ -3,17 +3,18 @@
 # AGGIORNAMENTO_COMPLETO dalla release GitHub, con i controlli che bloccavano
 # l'aggiornamento 4.4.17 -> 4.4.18:
 #   - registro known4411.json oltre il limite (1024 byte nei pacchetti vecchi;
-#     4.4.19+ usa 64 KiB). Con --fix-registry viene ricompattato, con backup.
+#     4.4.19+ usa 64 KiB). Se supera il limite viene ricompattato, con backup.
 #   - lock rimasti dopo un'operazione interrotta (/run/iptm-software-update.lock,
 #     /run/lock/iptm-mailguard-retention.lock);
 #   - unita' systemd in stato failed;
-#   - marker di manutenzione, richieste pendenti o guard di backup orfani
-#     (solo con --fix-markers, con backup).
+#   - marker di manutenzione, richieste pendenti o guard di backup orfani.
+# Le riparazioni possibili sono attive per default, con backup; --no-fix-registry
+# e --no-fix-markers le disattivano.
 # Prima dell'installazione crea un backup di stato, configurazione e registro.
 #
 # Uso:
 #   sudo bash tools/aggiorna_mailguard.sh [--version X.Y.Z] [--yes]
-#        [--fix-registry] [--fix-markers] [--dry-run] [--keep]
+#        [--no-fix-registry] [--no-fix-markers] [--dry-run] [--keep]
 #        [--resolve HOST:IP]
 #
 # Senza --version usa l'ultima release mailguard-v* pubblicata su GitHub.
@@ -27,8 +28,8 @@ umask 077
 REPO=Graycius/IPTM
 VERSION=
 ASSUME_YES=0
-FIX_REGISTRY=0
-FIX_MARKERS=0
+FIX_REGISTRY=1
+FIX_MARKERS=1
 DRY_RUN=0
 KEEP=0
 RESOLVE=()
@@ -63,7 +64,9 @@ while [ "$#" -gt 0 ]; do
         --version) [ "$#" -ge 2 ] || die "--version richiede un valore"; VERSION=$2; shift 2 ;;
         --yes) ASSUME_YES=1; shift ;;
         --fix-registry) FIX_REGISTRY=1; shift ;;
+        --no-fix-registry) FIX_REGISTRY=0; shift ;;
         --fix-markers) FIX_MARKERS=1; shift ;;
+        --no-fix-markers) FIX_MARKERS=0; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         --keep) KEEP=1; shift ;;
         --resolve) [ "$#" -ge 2 ] || die "--resolve richiede HOST:IP"; RESOLVE+=("$2"); shift 2 ;;
