@@ -4,7 +4,7 @@
   "sha256": {
     "CHANGELOG.md": "cb0764ee97a6b7f185a2428920db66c101eaa9aafd8e5cce3dc7761ce514bc97",
     "actions/diagnostics.php": "2d5c955376c378f2cb295ce99be2829bc97251d66f956554d7aa7f7128141e74",
-    "actions/dns.php": "b3282792f0e86498fe5c131ce0a26aab890125c688ba001a64823b63bee57413",
+    "actions/dns.php": "d177ce2c429f8a017ee6d2b96af0e16aa669ae9ea9778e25e335b3e31e3e8df4",
     "actions/firewall.php": "fc388f697a65a38030fb3622e6d9790ba586642d9f98af50ecdf2a9fe65add5f",
     "actions/identity.php": "964ac7cfc55bf0d47c0c3d16ae132a360b067bcf89c569f1ee834ee8a70dd65b",
     "actions/iot.php": "7cced1a407562356ddf9297b24104b8298ad81f4e64915752e9b5ab78644c6f4",

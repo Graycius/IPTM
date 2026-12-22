@@ -155,10 +155,10 @@ case 'antidpi_live': {
                 foreach($names as $name) {
                     if(in_array($name,$excepts,true))continue;
                     $idx++;
-                    $rules[]=$mode.' tls any any -> any any (msg:"IPTM SNI '.$idx.'"; flow:established,to_server; tls.sni; content:"'.$name.'"; nocase; bsize:'.strlen($name).'; sid:9911900'.($idx).'; rev:1;)';
+                    $rules[]=$mode.' tls any any -> any any (msg:"IPTM SNI '.$idx.'"; flow:established,to_server; tls.sni; content:"'.$name.'"; nocase; bsize:'.strlen($name).'; classtype:policy-violation; metadata:iptm_role sni_block, iptm_domain '.$name.'; sid:9911900'.($idx).'; rev:1;)';
                 }
                 foreach($excepts as $ix=>$name) {
-                    $rules[]='alert tls any any -> any any (msg:"IPTM SNI eccezione '.($ix+1).'"; flow:established,to_server; tls.sni; content:"'.$name.'"; nocase; bsize:'.strlen($name).'; sid:991200'.($ix+1).'; rev:1;)';
+                    $rules[]='alert tls any any -> any any (msg:"IPTM SNI eccezione '.($ix+1).'"; flow:established,to_server; tls.sni; content:"'.$name.'"; nocase; bsize:'.strlen($name).'; classtype:policy-violation; metadata:iptm_role sni_exception, iptm_domain '.$name.'; sid:991200'.($ix+1).'; rev:1;)';
                 }
                 if(!$rules){flash('Nessuna regola SNI da installare.','err');break;}
                 $prepared.="# IPTM_SNI_MONITOR_BEGIN mode=".$mode."\n".implode("\n",$rules)."\n# IPTM_SNI_MONITOR_END\n";
