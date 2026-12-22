@@ -3,6 +3,7 @@
  * audit coverage. No privileged operations, network or real account data. */
 require __DIR__.'/../modules/01_core_utilities.php';
 require __DIR__.'/../modules/03_rule_generation.php';
+$GLOBALS['_Sc']=[];  // settings cache provided by the web bootstrap
 require __DIR__.'/../modules/42_policy_review.php';
 function need($ok,string $why):void{if(!$ok)throw new RuntimeException($why);}
 $now=1000000;

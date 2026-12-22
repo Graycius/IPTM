@@ -1,6 +1,7 @@
 <?php
 /** Offline workspace/preview regression. No live firewall calls or private data. */
 require __DIR__.'/../modules/03_rule_generation.php';
+$GLOBALS['_Sc']=[];  // settings cache provided by the web bootstrap
 require __DIR__.'/../modules/42_policy_review.php';
 require __DIR__.'/../modules/26_health_dns_qos_pages.php';
 function h($v){return htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}

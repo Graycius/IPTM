@@ -2,6 +2,7 @@
 /** Exercise the real WireGuard compiler with a synthetic topology, no host commands. */
 function sys_ifaces():array{return ['bond9'=>['192.168.50.1/24'],'wg9'=>['10.77.0.1/24']];}
 require __DIR__.'/../modules/03_rule_generation.php';
+$GLOBALS['_Sc']=[];  // settings cache provided by the web bootstrap
 require __DIR__.'/../modules/42_policy_review.php';
 function check($x,$msg){if(!$x)throw new RuntimeException($msg);}
 $s=['wg_on'=>1,'wg_profiles_enabled'=>1,'wg_profiles_direct'=>1,'wg_if'=>'wg9','wg_net'=>'10.77.0.0/24','spi'=>1,'invalid'=>1,

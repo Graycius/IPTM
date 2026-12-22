@@ -1,5 +1,6 @@
 <?php
 require __DIR__."/../modules/03_rule_generation.php";
+$GLOBALS['_Sc']=[];  // settings cache provided by the web bootstrap
 require __DIR__.'/../modules/42_policy_review.php';
 function need($x,$m){if(!$x)throw new RuntimeException($m);}
 $before="*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -m conntrack --ctstate ESTABLISHED -j ACCEPT\nCOMMIT\n";
