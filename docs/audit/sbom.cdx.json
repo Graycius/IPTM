@@ -95,7 +95,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "391654b0667ec5926c7ddd95d8b185ddff5286a211b634ce75b4bd602752ecd8"
+          "content": "6fc20879f32871254e2ca0679cdc3ab867b32e7d9f410a15ef734ab1e30d532a"
         }
       ],
       "name": "actions/system.php",
@@ -1145,7 +1145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "15603c58ec452767537780d278f4b176407ea9d83cc47572794209a5f32be692"
+          "content": "912849b88c717c2bc3a42fa825a7de636def18f87dc859aa53920ea557695152"
         }
       ],
       "name": "modules/03_rule_generation.php",
@@ -1335,7 +1335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1a89564f243539c601105f4924193e00bca273d6cf23b4e36577311acd5a0d12"
+          "content": "9e2b207fb0e6fc600a4cfa09dbd0eb4cdeabe5d4025a74367ba23e7a1f8296fc"
         }
       ],
       "name": "modules/22_actions_controller.php",
@@ -1345,7 +1345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "050a70ab4d7b2dc90a8b75a9e63fe46936915c102e3afb38f6b9f9a57ee6cd35"
+          "content": "6e3c557c3eee5c18d4eca314bf5e85f112fd413a280679676754b00c201b8960"
         }
       ],
       "name": "modules/23_firewall_pages.php",
@@ -1405,7 +1405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "19b29a623d57fb66a33d2ee324edb29cc86a3d257ea4eeb21e91ff8c29d975fc"
+          "content": "573a491ffc36e59870265b913ee8b437d7c4580a94682f37e08c500033c8cd45"
         }
       ],
       "name": "modules/29_render_frontend.php",
@@ -1535,7 +1535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f49fe833c57608f89807ec494d2374b1f86acddb268772e34a064340f0c3ff87"
+          "content": "ffe42e1d81f8799244e0f7cbf3f790043336b0c6eca681b5b384c8455191901e"
         }
       ],
       "name": "modules/42_policy_review.php",

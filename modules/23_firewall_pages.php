@@ -382,10 +382,12 @@ function pg_rulesaudit() {
     }
     // Decision-oriented views first (what needs a choice), then the full
     // technical audit. Each function keeps its own read-only guarantees.
-    echo '<nav class="ops" aria-label="Sezioni Genietto"><a class="btn s" href="#genietto-advice">Consigli</a> <a class="btn s" href="#genietto-review">Revisione</a> <a class="btn s" href="#genietto-audit">Verifica completa</a></nav>';
-    echo '<div id="genietto-advice">'.iptm_genietto_semantic_ui(get_draft(),S_get()).'</div>';
-    echo '<div id="genietto-review">'.iptm_policy_review_ui(ser($M), S_get()).'</div>';
-    echo '<div id="genietto-audit">'.iptm_genietto_full_audit_ui(get_draft(),S_get()).'</div>';
+    $GC=iptm_genietto_config();$links=[];
+    foreach(['advice'=>['Consigli','genietto-advice'],'review'=>['Revisione','genietto-review'],'audit'=>['Verifica completa','genietto-audit']] as $flag=>[$label,$anchor])if($GC[$flag])$links[]='<a class="btn s" href="#'.$anchor.'">'.$label.'</a>';
+    echo $links?'<nav class="ops" aria-label="Sezioni Genietto">'.implode(' ',$links).'</nav>':'<p>Viste Genietto disattivate. <a href="?p=genietto">Configura</a>.</p>';
+    if($GC['advice'])echo '<div id="genietto-advice">'.iptm_genietto_semantic_ui(get_draft(),S_get()).'</div>';
+    if($GC['review'])echo '<div id="genietto-review">'.iptm_policy_review_ui(ser($M), S_get()).'</div>';
+    if($GC['audit'])echo '<div id="genietto-audit">'.iptm_genietto_full_audit_ui(get_draft(),S_get()).'</div>';
     $admin = (($_SESSION['role'] ?? 'viewer') === 'admin');
     echo '<div class="iptm-task-intro"><div><h2>Analizza e ottimizza rules.v4</h2>'
         . '<p>Individua possibili aperture e conflitti. Le correzioni automatiche riguardano solo DROP terminali incondizionati consecutivi identici; le altre richiedono revisione. Nessuna modifica al firewall attivo.</p>'

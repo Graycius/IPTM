@@ -152,6 +152,7 @@ function iptm_action_registry(): array {
   'dns_pihole_export' => 'dns',
   'dns_pihole_import' => 'dns',
   'harden_apply' => 'system',
+  'genietto_config_save' => 'system',
   'health_policy_preview' => 'security',
   'health_policy_trial' => 'security',
   'health_policy_confirm' => 'security',

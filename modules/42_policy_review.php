@@ -691,7 +691,7 @@ function iptm_genietto_semantic_ui(string $draft,array $S,?array $plans=null):st
         foreach($plan['proofs'] as $p)$out.='<p>Rimuovere <code>'.h($p['removed']).'</code><br>Coperta da <code>'.h($p['covered_by']).'</code></p>';
         $out.='<p><b>Motivazione:</b> ogni predicato rimosso è incluso in una regola ACCEPT conservata nello stesso blocco, senza attraversare altre azioni. <b>Risultato atteso:</b> '.count($plan['proofs']).' regole in meno; nessuna variazione prevista dei verdetti, contatori redistribuiti. Il risparmio CPU non è garantito.</p></details>';
     }
-    return $out.iptm_genietto_cache_optin_ui().'<p>La verifica non applica regole. Il trial e la conferma sono passaggi separati.</p><button class="g" type="submit">Prepara bozza verificata</button></form></section>';
+    return $out.(iptm_genietto_config()['cache']?iptm_genietto_cache_optin_ui():'').'<p>La verifica non applica regole. Il trial e la conferma sono passaggi separati.</p><button class="g" type="submit">Prepara bozza verificata</button></form></section>';
 }
 
 /** Proof-based plans for compiler-owned, contiguous, side-effect-free rules.
@@ -1074,7 +1074,7 @@ function iptm_genietto_review_ui(string $draft,array $S):string{
         foreach($choices as $id=>$r)$out.='<article><p><label><input type="checkbox" name="review_groups[]" value="'.h($id).'"> <b>'.h($r['label']).'</b></label></p><details><summary>Motivazione, risultato atteso e rischi</summary><p>'.h($r['why']).'<br><b>Risultato atteso:</b> '.h($r['expected']).'<br><b>Vincoli:</b> '.h($r['risk']).'<br>Opzioni: '.h(implode(', ',$r['flags'])).'</p></details></article>';
         $out.='</fieldset>';
     }
-    return $out.iptm_genietto_cache_optin_ui().'<button class="g" type="submit">Verifica le modifiche selezionate</button></form></section>';
+    return $out.(iptm_genietto_config()['cache']?iptm_genietto_cache_optin_ui():'').'<button class="g" type="submit">Verifica le modifiche selezionate</button></form></section>';
 }
 function iptm_genietto_review_diff_ui(array $diff):string{
     if(empty($diff['available']))return '<p>Diff non disponibile: preflight bloccato.</p>';
@@ -1819,6 +1819,37 @@ function iptm_genietto_cache_save(string $context,?array $cp,int $expires,int $n
         $env['mac']=hash_hmac('sha256',json_encode($env,JSON_THROW_ON_ERROR),$key);
         $raw=json_encode($env,JSON_THROW_ON_ERROR);return strlen($raw)<=524288&&atomic_data_write(DATA_DIR.'/genietto-symbolic.json',$raw,0600);
     }catch(Throwable $e){return false;}
+}
+/** Explicit user choices for the Genietto sections; defaults keep the old page. */
+function iptm_genietto_config(): array {
+    $out=['advice'=>1,'review'=>1,'audit'=>1,'cache'=>1];
+    $raw=S_get()['genietto']??null;
+    if(!is_array($raw))return $out;
+    foreach($out as $key=>$default)$out[$key]=in_array($raw[$key]??$default,[1,'1',true],true)?1:0;
+    return $out;
+}
+function pg_genietto_config(): void {
+    $c=iptm_genietto_config();
+    echo '<div class="iptm-task-intro"><div><h2>Genietto · hardening e configurazione</h2><p>Scegli quali componenti mostrare nella pagina Genietto. Sono preferenze di visualizzazione: non cambiano regole, autorizzazioni o l\'analisi periodica in sola lettura.</p></div><a class="btn s" href="?p=rulesaudit">Apri Genietto</a></div>';
+    if(($_SESSION['role']??'viewer')==='admin'){
+        echo '<section class="card"><h3>Componenti</h3><form method="post">'.fh('p=genietto').'<input type="hidden" name="action" value="genietto_config_save">';
+        foreach(['advice'=>['Consigli semantici','Ridondanze IPv4 dimostrate con prova di copertura; prepara la bozza verificata.'],'review'=>['Revisione della policy','Analisi statica IPv4 della bozza: conflitti, ombre, catene e riscontri.'],'audit'=>['Verifica completa','Audit esteso: copertura effettiva, limiti, dipendenze operative e proposte per gruppo.'],'cache'=>['Checkpoint del confronto simbolico','Riprende una verifica cifrata già eseguita invece di ripeterla.']] as $k=>[$l,$d])
+            echo '<p><label><input type="checkbox" name="genietto[]" value="'.$k.'"'.($c[$k]?' checked':'').'> <b>'.h($l).'</b></label><br><small>'.h($d).'</small></p>';
+        echo '<button class="g" type="submit">Salva configurazione</button></form><p class="mut">Disattivare una vista non ferma il controllo periodico <code>iptm-genietto</code>, che resta consultivo e in sola lettura.</p></section>';
+    } else echo '<p>Configurazione riservata agli amministratori.</p>';
+    echo '<section class="card"><h3>Riconoscere spam, phishing e frodi</h3><ul>'
+        .'<li>Controlla mittente reale, Reply-To e dominio del link: un nome visualizzato familiare non prova nulla.</li>'
+        .'<li>Urgenza, pagamenti, credenziali o allegati inattesi sono segnali forti; verifica da un canale indipendente.</li>'
+        .'<li>SPF, DKIM e DMARC aiutano a smascherare un mittente falsificato, ma non decidono da soli.</li>'
+        .'<li>Un link nuovo o un dominio appena registrato merita diffidenza; in MailGuard puoi vedere i simboli Rspamd del messaggio.</li>'
+        .'</ul><p class="mut">Genietto usa questi segnali come evidenze consultive: non sposta, cancella o risponde mai da solo.</p></section>';
+    echo '<section class="card"><h3>Ottimizzare il firewall</h3><ul>'
+        .'<li>Prima le regole specifiche e frequenti, poi le generiche: meno valutazioni e meno ombre.</li>'
+        .'<li>Evita duplicati e regole coperte da una precedente più ampia; la vista Ridondanze propone solo ciò che è dimostrato.</li>'
+        .'<li>Default DROP in ingresso, NAT solo dove serve, log mirato per non saturare disco e CPU.</li>'
+        .'<li>Verifica con Simula connessione e applica sempre con trial e rollback.</li>'
+        .'</ul></section>';
+    echo '<section class="card"><h3>MailGuard</h3><p>MailGuard esegue il proprio Genietto nel runtime impacchettato: le sue opzioni si aggiornano con le release MailGuard, non da questa pagina.</p></section>';
 }
 function iptm_genietto_cache_optin_ui():string{
     return '<p><label><input type="checkbox" name="symbolic_persist" value="1"> Conserva il checkpoint FILTER incompleto sul disco (riuso entro 24 ore dopo nuovo preflight identico, anche dopo riavvio).</label> Un solo slot locale protetto; può contenere indirizzi della bozza fino a cancellazione o sostituzione. Nessun ripristino automatico della prova.</p>';

@@ -326,6 +326,17 @@ case 'sec_preset': {
             if ($conflicts) { flash(implode(' ', $conflicts), 'err'); break; }
             [$c, $o, $e] = sysctl_maintenance_apply_text(harden_lines($H)); if ($c === 0) { $S['harden'] = $H; S_put($S); flash('Hardening del kernel applicato.'); } else flash(herr($o . $e), 'err'); break;
         }
+        case 'genietto_config_save': {
+            if (($_SESSION['role'] ?? 'viewer') !== 'admin') { flash('Solo amministratore.', 'err'); break; }
+            $posted = $_POST['genietto'] ?? [];
+            if (!is_array($posted)) { flash('Configurazione non valida.', 'err'); break; }
+            $S = S_get(); $cfg = ['advice' => 0, 'review' => 0, 'audit' => 0, 'cache' => 0];
+            foreach (array_keys($cfg) as $k) $cfg[$k] = in_array($k, $posted, true) ? 1 : 0;
+            $S['genietto'] = $cfg; S_put($S);
+            audit('genietto_config ' . implode(',', array_keys(array_filter($cfg))));
+            flash('Configurazione Genietto salvata.');
+            $back = 'p=genietto'; break;
+        }
         case 'profile_home': case 'profile_office': case 'profile_hard': {
             $S = S_get();
             // baseline comune (SPI, anti-spoof leggero)

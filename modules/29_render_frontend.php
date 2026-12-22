@@ -143,7 +143,7 @@ $MENU = [
     'firewall' => ['Firewall', ['security'=>'Protezione firewall','rules'=>'Regole','rule'=>'Nuova regola','chains'=>'Catene','rulesaudit'=>'Analizza rules.v4','raw'=>'Editor regole','manual'=>'Conversione manuale','v6convert'=>'Conversione IPv6','tracer'=>'Analisi pacchetti','impact'=>'Impatto regole','search'=>'Ricerca regole','import'=>'Importa regole']],
     'vpn' => ['VPN', ['vpn'=>'VPN e tunnel']],
     'qos' => ['QoS', ['sqm'=>'Qualità del traffico','performance'=>'Prestazioni firewall']],
-    'protection' => ['Sicurezza', ['crowdsec'=>'CrowdSec','ips'=>'Suricata','lists'=>'Liste e GeoIP','harden'=>'Hardening','avscan'=>'Antivirus','traffic'=>'Analisi HTTPS','attacks'=>'Attacchi','advise'=>'Consigli']],
+    'protection' => ['Sicurezza', ['crowdsec'=>'CrowdSec','ips'=>'Suricata','lists'=>'Liste e GeoIP','harden'=>'Hardening','avscan'=>'Antivirus','traffic'=>'Analisi HTTPS','attacks'=>'Attacchi','advise'=>'Consigli','genietto'=>'Configurazione Genietto']],
     'clients' => ['Dispositivi', ['devices'=>'Dispositivi','zones'=>'Zone e isolamento','access'=>'Permessi di accesso']],
     'services' => ['Servizi', ['router'=>'Routing e servizi','apps'=>'Servizi e porte','system'=>'Servizi di sistema','progs'=>'Programmi']],
     'system' => ['Sistema', ['update'=>'Aggiornamenti','config'=>'Backup e ripristino','history'=>'Versioni e backup','retention'=>'Pulizia','admin'=>'Account e utenti','operations'=>'Operazioni','diag'=>'Diagnostica','advisor'=>'Analisi intelligente','health'=>'Salute sistema','guide'=>'Guida']],
@@ -272,7 +272,7 @@ $IPTM_NAV_ICONS = [
     'dnsguard'=>'lock','piholehealth'=>'pulse','unbound'=>'dns','dnsaudit'=>'check','security'=>'shield',
     'rules'=>'rule','rule'=>'rule','chains'=>'layers','crowdsec'=>'shield',
     'ips'=>'shield','apply'=>'check','operations'=>'settings','diag'=>'pulse','update'=>'download',
-    'config'=>'download','log'=>'rule','health'=>'pulse','retention'=>'tools','admin'=>'access',
+    'config'=>'download','log'=>'rule','genietto'=>'pulse','health'=>'pulse','retention'=>'tools','admin'=>'access',
 ];
 foreach($MENU as $menuGroup)foreach($menuGroup[1] as $menuRoute=>$originalLabel)$MENU_ALIASES[$menuRoute]=trim(($MENU_ALIASES[$menuRoute]??'').' '.$originalLabel);
 $menu_link = static function (string $route, string $label, bool $active=false, bool $parent=false) use (&$MENU_ALIASES, $IPTM_NAV_ICONS): string {
@@ -316,6 +316,7 @@ $IPTM_PAGE_HANDLERS = [
     'sqm' => 'pg_sqm', 'performance' => 'pg_performance',
     'v6' => 'pg_v6', 'v6convert' => 'pg_v6convert',
     'harden' => 'pg_harden',
+    'genietto' => 'pg_genietto_config',
     'advise' => 'pg_advise',
     'system' => 'pg_system',
     'progs' => 'pg_progs',
