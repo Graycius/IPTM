@@ -325,7 +325,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7ee95f2d3fe2e9c4d1e96b5c12f5d7ac0267ebaf890a77b186bcfa65a2cd31d1"
+          "content": "95c0f92260bfa33b0671153c1309b7fc30c349f740008b8bf328b3dd9e795c67"
         }
       ],
       "name": "extensions/dns_tls_guard.py",

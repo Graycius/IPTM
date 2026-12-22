@@ -492,7 +492,7 @@ def sni_events(path=EVE):
             alert=item['alert'];meta=alert.get('metadata') or [];pairs={}
             if isinstance(meta,dict):pairs=meta
             elif isinstance(meta,list):
-                for entry in meta:
+                for entry in meta[:64]:
                     if isinstance(entry,dict) and 'key' in entry:pairs[str(entry['key'])]=entry.get('value')
             role=str(pairs.get('iptm_role') or '')[:40]
             if not role.startswith(('sni_','doh_','ja3_','ja4_')):continue
