@@ -171,7 +171,15 @@ case 'antidpi_live': {
                     if(!preg_match('/^[a-f0-9]{32}$/D',$hash)){flash('Fingerprint JA3 non valido (attesi 32 caratteri esadecimali).','err');break 2;}
                     $rules[]='alert tls any any -> any any (msg:"IPTM JA3 '.($ix+1).'"; flow:established,to_server; ja3.hash; content:"'.$hash.'"; classtype:policy-violation; metadata:iptm_role ja3_alert, iptm_ja3 '.$hash.'; sid:991210'.($ix+1).'; rev:1;)';
                 }
-                if(!$rules){flash('Nessuna regola SNI/JA3 da installare.','err');break;}
+                $j4raw=(string)($_POST['sni_live_ja4']??'');
+                if(strlen($j4raw)>4096){flash('Elenco JA4 troppo grande.','err');break;}
+                $ja4=array_values(array_unique(array_filter(array_map('trim',preg_split('/\R/',strtolower($j4raw))),static fn($v)=>$v!=='')));
+                if(count($ja4)>20){flash('Massimo 20 fingerprint JA4.','err');break;}
+                foreach($ja4 as $ix=>$hash) {
+                    if(!preg_match('/^[a-z0-9]{8,16}_[a-f0-9]{12}_[a-f0-9]{12}$/D',$hash)){flash('Fingerprint JA4 non valido.','err');break 2;}
+                    $rules[]='alert tls any any -> any any (msg:"IPTM JA4 '.($ix+1).'"; flow:established,to_server; ja4.hash; content:"'.$hash.'"; classtype:policy-violation; metadata:iptm_role ja4_alert, iptm_ja4 '.$hash.'; sid:991220'.($ix+1).'; rev:1;)';
+                }
+                if(!$rules){flash('Nessuna regola SNI/JA3/JA4 da installare.','err');break;}
                 $prepared.="# IPTM_SNI_MONITOR_BEGIN mode=".$mode."\n".implode("\n",$rules)."\n# IPTM_SNI_MONITOR_END\n";
             }
             if(strlen($prepared)>190000){flash('Regole locali Suricata troppo grandi.','err');break;}

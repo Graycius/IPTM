@@ -4,7 +4,7 @@
   "sha256": {
     "CHANGELOG.md": "cb0764ee97a6b7f185a2428920db66c101eaa9aafd8e5cce3dc7761ce514bc97",
     "actions/diagnostics.php": "2d5c955376c378f2cb295ce99be2829bc97251d66f956554d7aa7f7128141e74",
-    "actions/dns.php": "b983c19cc8b765b880b8a487086a4300c734dfe162a886eca50851817f30111a",
+    "actions/dns.php": "5553a86b7ac17324a1b7a84f18ffced6f1d4cbf7372944cdc1defedcd6bc37d7",
     "actions/firewall.php": "fc388f697a65a38030fb3622e6d9790ba586642d9f98af50ecdf2a9fe65add5f",
     "actions/identity.php": "964ac7cfc55bf0d47c0c3d16ae132a360b067bcf89c569f1ee834ee8a70dd65b",
     "actions/iot.php": "7cced1a407562356ddf9297b24104b8298ad81f4e64915752e9b5ab78644c6f4",
@@ -112,7 +112,7 @@
     "modules/28_system_monitoring.php": "70a52017f39cec53344a3d2a75762af16774d91465f23432d1f5f87c4e50c844",
     "modules/29_render_frontend.php": "573a491ffc36e59870265b913ee8b437d7c4580a94682f37e08c500033c8cd45",
     "modules/30_features_core.php": "131dd456fd43db8a0b396534df1660826fa5620b74bc28a4bbdfd922a1cb5a19",
-    "modules/31_features_pages.php": "cb27958efe4deb1f964e09144c23d85f348df93285473331a8e70b50fa85e7fc",
+    "modules/31_features_pages.php": "ed945616670e28834fb1d03929705361d93e9743262434d0e6c734313efed229",
     "modules/32_diagnostics_pages.php": "2abb710568e977eadc272668046645f3dbba39dc307dbe249a57e6ab86cf2b78",
     "modules/33_dns_wizard.php": "ee134f605ffcea496a1d30b6dce8fb7aed40592cb12cf8cb8b4ff3943184f242",
     "modules/34_qos_pages.php": "1e713784e4a205510f79e22fb0b03979b6c419bdb5d4b4898c7c030933495c6e",

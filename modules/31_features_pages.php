@@ -101,6 +101,7 @@ function pg_dns_guard(): void {
         echo '<label class="fl">Eccezioni da non bloccare (uno per riga, max 20)<textarea name="sni_live_except" rows="2" maxlength="4096"></textarea></label>';
         echo '<label><input type="checkbox" name="sni_live_doh" value="1"> Aggiungi i resolver cifrati noti (DoH) alla lista</label>';
         echo '<label class="fl">Fingerprint JA3 da segnalare (uno per riga, 32 caratteri esadecimali, max 20)<textarea name="sni_live_ja3" rows="2" maxlength="4096"></textarea></label>';
+        echo '<label class="fl">Fingerprint JA4 da segnalare (uno per riga, formato t13d1516h2_..., max 20)<textarea name="sni_live_ja4" rows="2" maxlength="4096"></textarea></label>';
         echo '<label><input type="checkbox" name="confirm_sni_drop" value="1"> Confermo che in modalità DROP le connessioni TLS verso i domini elencati verranno scartate quando l\'IPS è inline.</label>';
         echo '<button class="g">Attiva regole SNI reali</button></form>';
         echo '<form method="post">'.fh('p=dnsguard').'<input type="hidden" name="action" value="dns_sni_disable"><button class="s">Rimuovi regole SNI IPTM</button></form>';
