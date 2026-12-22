@@ -1,0 +1,257 @@
+#!/usr/bin/env bash
+# Aggiorna MailGuard scaricando da shell il pacchetto ufficiale
+# AGGIORNAMENTO_COMPLETO dalla release GitHub, con i controlli che bloccavano
+# l'aggiornamento 4.4.17 -> 4.4.18:
+#   - registro known4411.json oltre il limite (1024 byte nei pacchetti vecchi;
+#     4.4.19+ usa 64 KiB). Con --fix-registry viene ricompattato, con backup.
+#   - lock rimasti dopo un'operazione interrotta (/run/iptm-software-update.lock,
+#     /run/lock/iptm-mailguard-retention.lock);
+#   - unita' systemd in stato failed;
+#   - marker di manutenzione orfani (solo con --fix-markers, con backup).
+# Prima dell'installazione crea un backup di stato, configurazione e registro.
+#
+# Uso:
+#   sudo bash tools/aggiorna_mailguard.sh [--version X.Y.Z] [--yes]
+#        [--fix-registry] [--fix-markers] [--dry-run] [--keep]
+#
+# Senza --version usa l'ultima release mailguard-v* pubblicata su GitHub.
+set -Eeuo pipefail
+umask 077
+
+REPO=Graycius/IPTM
+VERSION=
+ASSUME_YES=0
+FIX_REGISTRY=0
+FIX_MARKERS=0
+DRY_RUN=0
+KEEP=0
+
+APP_DIR=/opt/iptm-mailguard
+CONFIG_DIR=/etc/iptm-mailguard
+STATE=/var/lib/iptm-mailguard
+UPDATE_ROOT=/var/lib/iptm-mailguard-update
+INSTALL_DIR=/usr/local/lib/iptm-mailguard-backup
+BACKUP_ROOT=/var/backups/iptm-mailguard
+SHARED_LOCK=/run/iptm-software-update.lock
+RETENTION_LOCK=/run/lock/iptm-mailguard-retention.lock
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'ERRORE: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+    sed -n '2,/^set /p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+}
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --version) [ "$#" -ge 2 ] || die "--version richiede un valore"; VERSION=$2; shift 2 ;;
+        --yes) ASSUME_YES=1; shift ;;
+        --fix-registry) FIX_REGISTRY=1; shift ;;
+        --fix-markers) FIX_MARKERS=1; shift ;;
+        --dry-run) DRY_RUN=1; shift ;;
+        --keep) KEEP=1; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) die "Argomento non riconosciuto: $1 (usa --help)" ;;
+    esac
+done
+
+[ "$(id -u)" -eq 0 ] || die "Esegui come root: sudo bash $0"
+for tool in curl unzip sha256sum flock python3 systemctl; do
+    command -v "$tool" >/dev/null 2>&1 || die "Strumento richiesto non trovato: $tool"
+done
+
+WORK=$(mktemp -d /var/tmp/mailguard-update.XXXXXX)
+cleanup() {
+    local rc=$?
+    if [ "$KEEP" -eq 0 ] && [ "$rc" -eq 0 ]; then
+        rm -rf -- "$WORK"
+    else
+        say "Directory di lavoro conservata: $WORK"
+    fi
+}
+trap cleanup EXIT
+
+resolve_version() {
+    [ -n "$VERSION" ] && return 0
+    local json tag
+    say "Cerco l'ultima release MailGuard pubblicata su GitHub..."
+    json=$(curl -fsS --connect-timeout 15 --max-time 30 \
+        -H 'Accept: application/vnd.github+json' -H 'User-Agent: mailguard-updater' \
+        "https://api.github.com/repos/$REPO/releases?per_page=50") ||
+        die "Release GitHub non raggiungibili: indica --version X.Y.Z"
+    tag=$(printf '%s\n' "$json" |
+        sed -n 's/.*"tag_name": *"mailguard-v\([0-9][0-9.]*\)".*/\1/p' |
+        sort -V | tail -n 1)
+    [ -n "$tag" ] || die "Nessuna release mailguard-v* trovata: indica --version X.Y.Z"
+    VERSION=$tag
+}
+
+download() {
+    local base="https://github.com/$REPO/releases/download/mailguard-v$VERSION"
+    ZIP="MailGuard_Rspamd_${VERSION}_AGGIORNAMENTO_COMPLETO.zip"
+    say "Scarico $ZIP dalla release mailguard-v$VERSION..."
+    curl -fL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 900 \
+        -o "$WORK/$ZIP" "$base/$ZIP" || die "Download del pacchetto fallito"
+    curl -fL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 60 \
+        -o "$WORK/RELEASE_SHA256SUMS.txt" "$base/RELEASE_SHA256SUMS.txt" ||
+        die "Download dell'elenco checksum fallito"
+}
+
+verify() {
+    local expected actual
+    expected=$(awk -v name="$ZIP" '$2 == name { print $1 }' "$WORK/RELEASE_SHA256SUMS.txt")
+    [ "${#expected}" -eq 64 ] || die "Checksum ufficiale assente per $ZIP"
+    actual=$(sha256sum "$WORK/$ZIP" | awk '{ print $1 }')
+    [ "$expected" = "$actual" ] || die "Checksum non corrispondente: atteso $expected, ottenuto $actual"
+    unzip -tq "$WORK/$ZIP" >/dev/null || die "Archivio ZIP danneggiato"
+    say "Checksum e archivio verificati: $actual"
+}
+
+preflight() {
+    local available processes
+
+    available=$(df -Pk /var/tmp | awk 'NR == 2 { print $4 }')
+    [ "${available:-0}" -ge 300000 ] || die "Spazio libero insufficiente in /var/tmp (${available} KB, servono 300 MB)"
+
+    processes=$(pgrep -af 'full_update|install_44|mailguard-backup' || true)
+    if [ -n "$processes" ]; then
+        say "Attendo la fine delle operazioni MailGuard in corso..."
+        local waited=0
+        while [ "$waited" -lt 120 ] && pgrep -f 'full_update|install_44|mailguard-backup' >/dev/null; do
+            sleep 5
+            waited=$((waited + 5))
+        done
+        pgrep -f 'full_update|install_44|mailguard-backup' >/dev/null &&
+            die "Operazione MailGuard ancora in corso dopo 120 s: riprova piu' tardi"
+    fi
+
+    TIMER_WAS_ACTIVE=$(systemctl is-active iptm-mailguard-update.timer 2>/dev/null || true)
+    systemctl stop iptm-mailguard-update.timer 2>/dev/null || true
+    systemctl reset-failed iptm-mailguard-update.service 2>/dev/null || true
+
+    free_lock "$SHARED_LOCK"
+    free_lock "$RETENTION_LOCK"
+
+    local registry="$INSTALL_DIR/known4411.json" limit=1024 size
+    unzip -p "$WORK/$ZIP" backup_admin.py > "$WORK/backup_admin.py" ||
+        die "backup_admin.py assente nel pacchetto"
+    if grep -q 'st_size<=65536' "$WORK/backup_admin.py"; then
+        limit=65536
+        say "Il pacchetto contiene il limite registro corretto (64 KiB)."
+    else
+        say "Il pacchetto usa ancora il limite registro di 1024 byte."
+    fi
+    if [ -f "$registry" ]; then
+        size=$(stat -c %s "$registry")
+        if [ "$size" -gt "$limit" ]; then
+            [ "$FIX_REGISTRY" -eq 1 ] ||
+                die "Registro $registry di $size byte oltre il limite $limit: usa la 4.4.19 o ripeti con --fix-registry"
+            cp -a "$registry" "$WORK/known4411.json.bak"
+            python3 - "$registry" <<'PY'
+import json
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as stream:
+    data = json.load(stream)
+with open(path, "w", encoding="utf-8", newline="") as stream:
+    stream.write(json.dumps(data, separators=(",", ":")))
+PY
+            size=$(stat -c %s "$registry")
+            [ "$size" -le "$limit" ] ||
+                die "Registro ancora $size byte dopo la compattazione (limite $limit): aggiorna alla 4.4.19"
+            say "Registro compattato: $size byte (backup in $WORK/known4411.json.bak)."
+        else
+            say "Registro known4411.json: $size byte (limite $limit)."
+        fi
+    fi
+
+    local markers
+    markers=$(find "$STATE" "$UPDATE_ROOT" "$INSTALL_DIR" -maxdepth 2 -name 'maintenance*' -print 2>/dev/null || true)
+    if [ -n "$markers" ]; then
+        if [ "$FIX_MARKERS" -eq 1 ]; then
+            mkdir -p "$WORK/markers"
+            while IFS= read -r marker; do
+                [ -n "$marker" ] || continue
+                cp -a "$marker" "$WORK/markers/"
+                rm -rf -- "$marker"
+                say "Rimosso marker di manutenzione: $marker"
+            done <<<"$markers"
+        else
+            say "ATTENZIONE: marker di manutenzione presenti:"
+            printf '%s\n' "$markers" | sed 's/^/  /'
+            say "  Ripeti con --fix-markers se nessun aggiornamento e' in corso."
+        fi
+    fi
+    if compgen -G "$INSTALL_DIR/admin-txn*" >/dev/null; then
+        say "ATTENZIONE: transazione amministrativa interrotta in $INSTALL_DIR:"
+        say "  controlla 'mailguard-backup stato' prima di procedere."
+    fi
+    systemctl list-units --failed 'iptm-*' --no-legend 2>/dev/null || true
+}
+
+free_lock() {
+    local lock=$1
+    [ -e "$lock" ] || return 0
+    if flock -n "$lock" true 2>/dev/null; then
+        say "Rimuovo lock inattivo: $lock"
+        rm -f -- "$lock"
+    else
+        die "Lock attivo: $lock (attendere la fine dell'operazione)"
+    fi
+}
+
+backup() {
+    local stamp backup existing=() path
+    stamp=$(date +%Y%m%d-%H%M%S)
+    backup="$BACKUP_ROOT/pre-update-$stamp-$VERSION.tar.gz"
+    mkdir -p -m 0700 "$BACKUP_ROOT"
+    for path in "$STATE" "$CONFIG_DIR" "$UPDATE_ROOT" "$INSTALL_DIR" "$APP_DIR"; do
+        [ -e "$path" ] && existing+=("${path#/}")
+    done
+    [ "${#existing[@]}" -gt 0 ] || die "Nessun dato MailGuard da salvare"
+    tar -C / -czf "$backup" --ignore-failed-read "${existing[@]}" 2>/dev/null || true
+    [ -s "$backup" ] || die "Backup non creato"
+    say "Backup creato: $backup"
+}
+
+confirm() {
+    [ "$ASSUME_YES" -eq 1 ] && return 0
+    [ -t 0 ] || die "Conferma richiesta: usa --yes in esecuzione non interattiva"
+    local answer
+    read -r -p "Procedo con l'aggiornamento a MailGuard $VERSION? [s/N] " answer
+    case "$answer" in
+        s|S|si|Si|SI) ;;
+        *) die "Annullato." ;;
+    esac
+}
+
+installed_version() {
+    grep -oE 'VERSION *= *"[0-9]+\.[0-9]+\.[0-9]+"' "$APP_DIR/mailguard.py" 2>/dev/null |
+        head -n 1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true
+}
+
+resolve_version
+download
+verify
+preflight
+backup
+say ""
+say "Pacchetto: $WORK/$ZIP"
+say "Installazione: $APP_DIR (versione attuale: $(installed_version || echo '?'))"
+confirm
+[ "$DRY_RUN" -eq 1 ] && { say "Dry run: nessuna installazione eseguita."; exit 0; }
+
+mkdir -p "$WORK/pkg"
+unzip -q "$WORK/$ZIP" -d "$WORK/pkg"
+( cd "$WORK/pkg" && bash INSTALLA.sh --apply ) || die "Installazione fallita: consulta 'mailguardctl logs'"
+
+[ "$TIMER_WAS_ACTIVE" = active ] && systemctl start iptm-mailguard-update.timer 2>/dev/null || true
+say ""
+say "Versione installata: $(installed_version || echo '?')"
+if [ "$(installed_version)" != "$VERSION" ]; then
+    say "ATTENZIONE: la versione installata non coincide con $VERSION; controlla 'mailguardctl status'."
+    exit 1
+fi
+systemctl is-active --quiet iptm-mailguard.service || say "ATTENZIONE: iptm-mailguard.service non attivo; esegui 'mailguardctl status'."
+say "Aggiornamento completato."
