@@ -127,6 +127,7 @@ function iptm_page_help(string $page, array $pages):string {
         'guide'=>['Parti dalla rete locale. Salva una copia prima di regolare i permessi e prova ogni modifica separatamente.','setup','Verifica la rete'],
         'rules'=>['Leggi le regole in ordine. Una regola precedente può decidere il risultato prima che venga raggiunta quella selezionata.','tracer','Simula una connessione'],
         'rulesaudit'=>['Verifica se le regole segnalate coprono davvero lo stesso traffico. Salva una copia prima di rimuovere duplicati.','config','Crea una copia'],
+        'genietto'=>['Scegli quali componenti mostrare. Sono preferenze di visualizzazione: non cambiano regole, autorizzazioni o l\'analisi periodica in sola lettura.','rulesaudit','Apri Genietto'],
     ];
     if(!isset($tips[$page]))return '';
     [$tip,$target,$label]=$tips[$page];
