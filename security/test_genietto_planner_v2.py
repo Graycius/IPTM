@@ -99,6 +99,33 @@ class PlannerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run((Proposal("a","g","low",equivalent=True), Proposal("b","g","low")))
 
+    def test_iptm_deduction_explains_cycles_and_shadowing(self):
+        from genietto.iptm_deduction import enrich_plan
+
+        s = Snapshot("iptm", SCOPE, REV, ())
+        proposals = (
+            Proposal("a", "g", "low", ("f1",), requires=("b",)),
+            Proposal("b", "g", "low", ("f2",), requires=("a",)),
+            Proposal("c", "g", "low", ("f3",), requires=("a",)),
+        )
+        result = plan(s, proposals, ("a", "b", "c"),
+                      domain="iptm", scope=SCOPE, revision=REV)
+        self.assertIn(("", "unresolved_dependencies"), result["errors"])
+        enriched = enrich_plan(result, proposals)
+        self.assertNotIn(("", "unresolved_dependencies"), enriched["errors"])
+        self.assertIn(("a,b", "unresolved_dependencies"), enriched["errors"])
+        rows = {r["id"]: r for r in enriched["rows"]}
+        self.assertEqual(rows["a"]["shadowed"], ("b",))
+        self.assertEqual(rows["b"]["shadowed"], ("a",))
+        self.assertEqual(rows["c"]["shadowed"], ("a", "b"))
+        for key in ("ready", "order", "preselected", "domain", "scope", "revision"):
+            self.assertEqual(enriched[key], result[key])
+        missing = plan(s, proposals, ("c",),
+                       domain="iptm", scope=SCOPE, revision=REV)
+        kept = enrich_plan(missing, proposals)
+        self.assertIn(("", "unresolved_dependencies"), kept["errors"])
+
+
 
 class FilterTraceTests(unittest.TestCase):
     def test_jump_return_and_policy(self):

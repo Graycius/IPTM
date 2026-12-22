@@ -5,6 +5,8 @@ private core remains byte-identical. No second simulator or execution authority.
 """
 import hashlib
 
+from .domain_plans import CATALOGS
+from .iptm_deduction import enrich_plan
 from .runtime_adapters import (
     MAX_RULESET, MAX_SCENARIOS, _VERDICTS, _identifier, _sample_key, _token,
     ComparisonSession, iptm_comparison as _shared_comparison,
@@ -62,5 +64,7 @@ def iptm_comparison(runtime, before, candidate, scenarios, *, key, gateway_id,
     # Preserve the shared planner's facts and all negative evidence by binding
     # its result to the complete context; no changes to eligibility or authority.
     result["revision"] = revision
-    result["plan"] = dict(result["plan"], revision=revision)
+    result["plan"] = enrich_plan(
+        dict(result["plan"], revision=revision), CATALOGS["iptm"]
+    )
     return result
