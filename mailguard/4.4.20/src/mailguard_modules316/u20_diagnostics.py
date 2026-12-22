@@ -821,7 +821,7 @@ def bind(_mg_context316):
         with _mg_context316.db() as c:
             c.execute('BEGIN')
             rows=learning_rows_v447(c,aid)
-        body='<section><h2>Percorso di apprendimento nativo</h2><p>1. Conferma esempi reali. 2. Controlla la copertura. 3. Verifica in simulazione. 4. Autorizza lo spostamento solo se opportuno. Non serve un modello generativo.</p>'
+        body='<section><h2>Percorso di apprendimento nativo</h2><p>Per ogni casella: evidenze raccolte, analisi condivisa di Genietto e azioni autorizzate. 1. Conferma esempi reali. 2. Controlla la copertura. 3. Verifica in simulazione. 4. Autorizza lo spostamento solo se opportuno. Non serve un modello generativo.</p>'
         # Reuse the already collected rows. No new SQL or broker/model calls.
         try:
             from .genietto_core.mailguard_panel import page_key, render_review
@@ -832,14 +832,16 @@ def bind(_mg_context316):
             state,detail=learning_guidance_v447(r)
             body+='<article><h3>'+e(r['label'])+' · '+e(state)+'</h3><p>'+e(detail)+'</p>'
             if r['known'] and not r['restricted']:
+                body+='<details><summary>Evidenze di addestramento</summary>'
                 for key,label in (('spam','Spam'),('ham','Non spam')):
                     body+='<p>'+label+': '+str(r[key])+' distinti <progress aria-label="'+label+' · '+e(r['label'])+'" max="10" value="'+str(min(10,r[key]))+'">'+str(min(10,r[key]))+'/10</progress></p>'
                 if r['previous']:
                     p=r['previous'];body+='<p>Rispetto alla rilevazione del '+e(_mg_context316.time.strftime('%d/%m/%Y',_mg_context316.time.gmtime(p['day']*86400)))+' UTC: spam '+format(r['spam']-p['spam'],'+d')+', non spam '+format(r['ham']-p['ham'],'+d')+'.</p>'
                 else:body+='<p>Confronto storico non ancora disponibile.</p>'
-                body+='<p>Firme identiche con etichette discordanti: '+str(r['conflicts'])+' · Tentativi AI aggiuntivi residui oggi: '+str(r['budget'])+'.</p>'
+                body+='<p>Firme identiche con etichette discordanti: '+str(r['conflicts'])+' · Tentativi AI aggiuntivi residui oggi: '+str(r['budget'])+'.</p></details>'
                 url=_mg_context316.urllib.parse.urlencode({'id':r['id'],'folder':r['folder']})
-                body+='<p><a class="btn" href="/training?'+e(url)+'">Apri Spam del provider</a> <a class="btn secondary" href="/training?id='+str(r['id'])+'&amp;folder=INBOX">Apri INBOX</a> <a href="/operations">Esiti della coda</a></p>'
+                body+='<p><strong>Azioni autorizzate:</strong> <a class="btn" href="/training?'+e(url)+'">Apri Spam del provider</a> <a class="btn secondary" href="/training?id='+str(r['id'])+'&amp;folder=INBOX">Apri INBOX</a> <a href="/operations">Esiti della coda</a></p>'
+            body+='<section><h4>Genietto · analisi condivisa</h4>'
             if review_key is not None:
                 body+=render_review(r, review_key, e)
             else:
@@ -851,6 +853,7 @@ def bind(_mg_context316):
                 for step in steps:
                     body+='<li>'+e(step['instruction'])+' <code>'+e(step['source'])+'</code></li>'
                 body+='</ol></details>'
+            body+='</section>'
             if aid is None:
                 body+=thread_review_panel(r, advice)
             body+='</article>'

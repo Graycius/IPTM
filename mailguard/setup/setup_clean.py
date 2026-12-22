@@ -3,9 +3,9 @@
 import argparse, contextlib, fcntl, grp, hashlib, http.client, ipaddress, json, os, pathlib, pwd, re, secrets, shutil, socket, stat, subprocess, sys, tempfile, time, zipfile
 P=pathlib.Path
 HERE=P(__file__).resolve().parent
-VERSION='4.4.19'
-PACKAGE='MailGuard_Rspamd_4.4.19_UPDATE_SSH.zip'
-RUNTIME_SHA='7e0a2e308e5113456779cc2e1256aadb8c50a44105eb350ffa0778799c69c907'
+VERSION='4.4.20'
+PACKAGE='MailGuard_Rspamd_4.4.20_UPDATE_SSH.zip'
+RUNTIME_SHA='d5abe0fb4e670b28f72512d59c356afcb396107509dabc11c01e08cb5c35bacb'
 APP=P('/opt/iptm-mailguard')
 CFG=P('/etc/iptm-mailguard')
 STATE=P('/var/lib/iptm-mailguard')
