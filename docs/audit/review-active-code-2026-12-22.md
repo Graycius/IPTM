@@ -88,5 +88,8 @@ e le righe `mailguard/4.4.16` di `.gitattributes`.
 - MailGuard: aggiungere alla prossima release la retention a 30 giorni per le copie
   di aggiornamento (oggi conserva già le ultime tre versioni) e il fix del punto 1.
 - Revisione completata per i componenti privilegiati o di confine (helper, updater,
-  installer, controller, worker MailGuard, Genietto). Restano da leggere i moduli UI
-  minori, non privilegiati.
+  installer, controller, worker MailGuard, Genietto) e per i moduli UI `04`, `05`,
+  `06`, `07`, `09`, `11`, `12`, `13`, `14`, `15`, `16`, `18`, `20`, `21`, `25`,
+  `31`, `35`, `37`, `40`, oltre a quelli già citati sopra.
+- Moduli UI ancora da leggere (molto grandi): `03_rule_generation.php`,
+  `24_network_pages.php`, `28_system_monitoring.php`, `42_policy_review.php`.
