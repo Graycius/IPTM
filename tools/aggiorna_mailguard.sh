@@ -121,25 +121,59 @@ print(best[1] if best else "")
     say "Ultima release MailGuard: $VERSION"
 }
 
+host_ips() {
+    local host=$1
+    [ "$host" = github.com ] && printf '%s\n' "${EDGE_IPS[@]}"
+    python3 - "$host" 2>/dev/null <<'PY' | tr -d '\r' || true
+import socket
+import sys
+
+try:
+    infos = socket.getaddrinfo(sys.argv[1], 443, family=socket.AF_INET)
+except OSError:
+    sys.exit(0)
+for ip in sorted({info[4][0] for info in infos}):
+    print(ip)
+PY
+}
+
+host_alive() {
+    local host=$1 ip=$2 code
+    code=$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 6 --max-time 12 \
+        --resolve "$host:443:$ip" "https://$host/" 2>/dev/null || true)
+    [ -n "$code" ] && [ "$code" != 000 ]
+}
+
+probe_host() {
+    local host=$1 host_ip
+    for host_ip in $(host_ips "$host"); do
+        if host_alive "$host" "$host_ip"; then
+            CURL_ARGS+=(--resolve "$host:443:$host_ip")
+            say "Uso --resolve $host:443:$host_ip"
+            return 0
+        fi
+    done
+    say "Nessun IP raggiungibile per $host: prova manualmente con --resolve $host:443:IP"
+    return 1
+}
+
 download() {
     local base="https://github.com/$REPO/releases/download/mailguard-v$VERSION"
-    local url="$base/RELEASE_SHA256SUMS.txt" ip
+    local url="$base/RELEASE_SHA256SUMS.txt" host
     ZIP="MailGuard_Rspamd_${VERSION}_AGGIORNAMENTO_COMPLETO.zip"
     say "Scarico l'elenco checksum dalla release mailguard-v$VERSION..."
     rm -f -- "$WORK/RELEASE_SHA256SUMS.txt"
     if ! curl -fsSL "${CURL_ARGS[@]}" --max-time 120 \
         -o "$WORK/RELEASE_SHA256SUMS.txt" "$url"; then
-        if [ "$AUTO_EDGE" -eq 1 ]; then
-            for ip in "${EDGE_IPS[@]}"; do
-                say "github.com non raggiungibile: provo l'edge $ip..."
-                if curl -fsSL "${CURL_ARGS[@]}" --resolve "github.com:443:$ip" \
-                    --max-time 120 -o "$WORK/RELEASE_SHA256SUMS.txt" "$url"; then
-                    CURL_ARGS+=(--resolve "github.com:443:$ip")
-                    say "Uso --resolve github.com:443:$ip"
-                    break
-                fi
-            done
-        fi
+        say "Connessione a GitHub non riuscita: cerco un edge raggiungibile..."
+        for host in github.com release-assets.githubusercontent.com; do
+            if [ "$host" != github.com ] || [ "$AUTO_EDGE" -eq 1 ]; then
+                probe_host "$host" || true
+            fi
+        done
+        rm -f -- "$WORK/RELEASE_SHA256SUMS.txt"
+        curl -fsSL "${CURL_ARGS[@]}" --max-time 120 \
+            -o "$WORK/RELEASE_SHA256SUMS.txt" "$url" || true
     fi
     grep -qF "$ZIP" "$WORK/RELEASE_SHA256SUMS.txt" 2>/dev/null ||
         die "Download dell'elenco checksum fallito: controlla rete/DNS verso github.com (puoi forzare l'IP con --resolve github.com:443:IP)"
