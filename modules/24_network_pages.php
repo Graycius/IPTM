@@ -817,7 +817,7 @@ function pg_security() {
         ['sp_ports', 't', 'SYNPROXY: solo queste porte (opz.)', 'Vuoto = tutti i SYN in ingresso. Es. 80,443,22 per limitare l\'overhead.', '260px'],
         ['tarpit', 'r', 'TARPIT su porte privilegiate chiuse', 'Rallenta drasticamente gli scanner che toccano le porte chiuse (richiede modulo xt_TARPIT / ipt_TARPIT). Si combina con «Scarta porte privilegiate».'],
         ['dns_rebind', 'r', 'Promemoria DNS rebinding (resolver)', 'Segnala che la protezione rebinding va configurata su Pi-hole, Unbound o DNSCrypt. Non genera regole iptables: bloccare la destinazione RFC1918 delle risposte DNS interromperebbe i client LAN.'],
-        ['raw_invalid', 'r', 'Compatibilità INVALID', 'INVALID viene sempre gestito in filter dopo il tracking; nessuna regola INVALID in raw.'],
+        ['raw_invalid', 'r', 'Scarta INVALID in raw', 'Aggiunge il DROP dei pacchetti INVALID nella tabella raw prima del tracking; il DROP in filter resta come difesa in profondità.'],
         ['glob_new_limit', 'r', 'Limite globale nuove connessioni TCP', 'Soglia complessiva di SYN/sec verso il router (oltre al limite per sorgente). Utile contro flood distribuiti.'],
         ['gn_rate', 't', 'Soglia globale SYN/sec', '', '100px'], ['gn_burst', 't', 'Burst globale', '', '100px'],
         ['arp_protect', 'r', 'Protezione ARP (sysctl)', 'Attiva filtri ARP del kernel (arp_ignore/arp_announce) contro spoofing banale. Per monitoraggio attivo installa arpwatch da Programmi.'],

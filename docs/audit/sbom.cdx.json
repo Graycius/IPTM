@@ -1145,7 +1145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "912849b88c717c2bc3a42fa825a7de636def18f87dc859aa53920ea557695152"
+          "content": "983e835d9ec2847eb8801914cbe3844ed7b563a980f7075ea7f1062b74493d06"
         }
       ],
       "name": "modules/03_rule_generation.php",
@@ -1165,7 +1165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "baf81d8511a7901760d4b677a962a658a69d5b61fbb358969da810474d65862c"
+          "content": "f230027bbfa63c73cf6edff14ee5a784b8ff0673512ca2c26b9b8a5d0604b542"
         }
       ],
       "name": "modules/05_rule_import.php",
@@ -1355,7 +1355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f4ec07c54bb7c924b1991ab8fe182a15c10e52742fcec24aa18aeaf99b4cbadf"
+          "content": "5b72d24872ebe66a52bc7b3b14fc9e7c06adc358f5a43502617010736f22ac9b"
         }
       ],
       "name": "modules/24_network_pages.php",
