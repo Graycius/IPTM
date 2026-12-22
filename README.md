@@ -6,23 +6,21 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 
 | Componente | Versione | Download |
 | --- | --- | --- |
-| IPTM | **7.1.10** | [Aggiornamento 7.1.10](build_output/iptm/7.1.10/IPTM_7.1.10_UPDATE_ATOM_N450.zip) · [Setup completo 7.1.10](build_output/iptm/7.1.10/IPTM_7.1.10_SETUP_COMPLETO_ATOM_N450.zip) · Setup da zero: [7.1.8](build_output/iptm/7.1.8/IPTM_7.1.8_SETUP_COMPLETO_ATOM_N450.zip) |
+| IPTM | **7.1.11** | [Aggiornamento 7.1.11](build_output/iptm/7.1.11/IPTM_7.1.11_UPDATE_ATOM_N450.zip) · [Setup completo 7.1.11](build_output/iptm/7.1.11/IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip) · Setup da zero: [7.1.9](build_output/iptm/7.1.9/IPTM_7.1.9_SETUP_COMPLETO_ATOM_N450.zip) |
 | MailGuard | **4.4.19** | [Setup completo 4.4.19](build_output/mailguard/4.4.19/MailGuard_Rspamd_4.4.19_SETUP_COMPLETO.zip) · [Aggiornamento completo 4.4.19](build_output/mailguard/4.4.19/MailGuard_Rspamd_4.4.19_AGGIORNAMENTO_COMPLETO.zip) · [Sorgenti 4.4.19](build_output/mailguard/4.4.19/MailGuard_Rspamd_4.4.19_SOURCE.zip) · Setup da zero precedente: [4.4.18](build_output/mailguard/4.4.18/MailGuard_Rspamd_4.4.18_SETUP_COMPLETO.zip) |
 | Genietto | **2.0** | Pianificatore e adattatori condivisi; nucleo di apprendimento 1.1.0 preservato |
 | Suricata Atom3 | 8.0.8 | [Setup Debian 13](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
 | IoT Discovery | 1.0.2 | [Relay opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
 
-**Hai già installato il programma?** Scarica il solo ZIP di aggiornamento del prodotto interessato. I pacchetti di setup servono per la prima installazione. Le release **7.1.10** e **4.4.19** includono sia setup che aggiornamento: per un host pulito usa l'ultimo setup pubblicato (IPTM **7.1.10** o MailGuard **4.4.19**) oppure le versioni precedenti **7.1.6** / **4.4.18** e poi applica l'aggiornamento.
+**Hai già installato il programma?** Scarica il solo ZIP di aggiornamento del prodotto interessato. I pacchetti di setup servono per la prima installazione. Le release **7.1.11** e **4.4.19** includono sia setup che aggiornamento: per un host pulito usa l'ultimo setup pubblicato (IPTM **7.1.11** o MailGuard **4.4.19**) oppure le versioni precedenti **7.1.9** / **4.4.18** e poi applica l'aggiornamento.
 
 [Installazione congiunta da zero](docs/INSTALLATION.md) · [Installazione IPTM](#installazione-iptm-da-zero) · [Primo avvio](#prima-configurazione-e-collaudo) · [Guida IPTM](#guida-operativa-iptm) · [MailGuard](#mailguard) · [Genietto AI](#genietto-ai-core) · [Add-on](#componenti-opzionali) · [Aggiornamenti](#aggiornamenti-e-ripristino) · [Backup esterno e recupero](docs/RECOVERY.md) · [Sviluppo](#sorgenti-build-e-controlli)
 
-## Novità di IPTM 7.1.10 e MailGuard 4.4.19
+## Novità di IPTM 7.1.11
 
-Nella pagina **Analisi intelligente** di IPTM, la sezione **Azioni pronte** collega i risultati rilevati (DNS, VPN, IDS, Docker, traffico bloccato) alle protezioni già previste dal prodotto, quando risultano applicabili e non ancora attive. Nulla è preselezionato né eseguito da solo: ogni azione si può preparare in bozza oppure preparare e provare con ritorno automatico, e la prova richiede una conferma esplicita verificata anche dal server. La pagina **Consigli** offre lo stesso percorso «Salva e prova con ritorno automatico» con conferma.
+L'avviso di reset non è più attribuito a un aggiornamento software: indica l'azione esplicita e la data. Il setup di primo accesso è bloccato quando esiste già una configurazione (`settings.json`), così la perdita di `users.json` non porta più a sovrascrivere impostazioni e utenti. Se `settings.json` o `users.json` sono illeggibili o corrotti, al posto di un errore fatale compare una pagina diagnostica con proprietario, permessi, comandi di correzione e ripristino dai backup.
 
-MailGuard 4.4.19 semplifica gli aggiornamenti: dal pannello si carica solo il file del pacchetto, con l'impronta SHA-256 facoltativa, senza feed né verifica di firma; il registro delle versioni installate accetta documenti fino a 64 KiB, evitando il blocco in avvio osservato quando superava il vecchio limite. Restano le etichette più chiare della 4.4.18 e le azioni pronte dell'Advisor introdotte nella 4.4.17.
-
-Aggiornamento e setup condividono la stessa build: MailGuard passa alla versione 4.4.19. La release 7.1.10 pubblica sia il pacchetto di setup completo che l'aggiornamento IPTM; la release 4.4.19 include setup, sorgenti, runtime SSH e aggiornamento completo. [IPTM 7.1.10](build_output/iptm/7.1.10/) · [MailGuard 4.4.19](build_output/mailguard/4.4.19/)
+Aggiornamento e setup condividono la stessa build: la release 7.1.11 pubblica sia il pacchetto di setup completo sia l'aggiornamento IPTM. Le release MailGuard hanno note proprie; l'ultima pubblicata è la 4.4.20. [IPTM 7.1.11](build_output/iptm/7.1.11/) · [MailGuard 4.4.20](build_output/mailguard/4.4.20/)
 
 Evidenze storiche delle release 7.1.4 e 4.4.15 (non riferite a 7.1.5/4.4.16): [IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50462703538) · [Modifiche 7.1.4/4.4.15](https://github.com/Graycius/IPTM/pull/80)
 
@@ -100,13 +98,13 @@ Verificare che l'architettura sia x86_64 e scegliere un indirizzo IP privato rea
 
 ### 2. Scaricare e verificare il setup
 
-Scaricare il setup 7.1.10, ultimo setup pubblicato. Il setup include già la 7.1.10: non serve un aggiornamento successivo. Per una base esistente seguire [Aggiornamenti e ripristino](#aggiornamenti-e-ripristino).
+Scaricare il setup 7.1.11, ultimo setup pubblicato. Il setup include già la 7.1.11: non serve un aggiornamento successivo. Per una base esistente seguire [Aggiornamenti e ripristino](#aggiornamenti-e-ripristino).
 
 ~~~bash
 mkdir -p "$HOME/iptm-installazione"
 cd "$HOME/iptm-installazione"
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.1.10/IPTM_7.1.10_SETUP_COMPLETO_ATOM_N450.zip' -o IPTM_7.1.10_SETUP_COMPLETO_ATOM_N450.zip
-unzip IPTM_7.1.10_SETUP_COMPLETO_ATOM_N450.zip -d iptm-setup
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.1.11/IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip' -o IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip
+unzip IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip -d iptm-setup
 cd iptm-setup
 bash install.sh --verify-only
 ~~~
@@ -139,7 +137,7 @@ curl -fsS 'http://127.0.0.1:8081/iptables-manager.php?iptm_health=1'
 sudo /usr/local/sbin/iptm-helper version
 ~~~
 
-Il controllo di salute del setup deve restituire la versione 7.1.10. Se la porta è stata personalizzata, adattare anche il comando curl. Il pannello locale non sostituisce una verifica di raggiungibilità dal PC autorizzato.
+Il controllo di salute del setup deve restituire la versione 7.1.11. Se la porta è stata personalizzata, adattare anche il comando curl. Il pannello locale non sostituisce una verifica di raggiungibilità dal PC autorizzato.
 
 ## Prima configurazione e collaudo
 
@@ -291,17 +289,17 @@ Eseguire l'installazione solo dopo esito positivo di tutti i controlli; usare le
 
 ## Aggiornamenti e ripristino
 
-### Aggiornare IPTM alla 7.1.10
+### Aggiornare IPTM alla 7.1.11
 
 1. Salvare una copia della configurazione e predisporre la console di emergenza.
 2. Concludere trial, operazioni Advisor e transazioni pendenti.
-3. Scaricare lo [ZIP nativo 7.1.10](build_output/iptm/7.1.10/IPTM_7.1.10_UPDATE_ATOM_N450.zip) o lo [ZIP setup completo 7.1.10](build_output/iptm/7.1.10/IPTM_7.1.10_SETUP_COMPLETO_ATOM_N450.zip).
+3. Scaricare lo [ZIP nativo 7.1.11](build_output/iptm/7.1.11/IPTM_7.1.11_UPDATE_ATOM_N450.zip) o lo [ZIP setup completo 7.1.11](build_output/iptm/7.1.11/IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip).
 4. Aprire **Sistema → Aggiornamenti**, selezionare lo ZIP nativo e confermare. Se la vecchia interfaccia mostra un campo facoltativo per l’impronta, lasciarlo vuoto.
 5. Verificare versione, accesso SSH, LAN, DNS, VPN, IoT, QoS e integrazioni. Usare **Versioni e backup** se è necessario il rollback, senza forzare transazioni pendenti.
 
 Su DietPi con pannello in `/var/www/iptables-manager.php` e versioni 7.1.2, 7.1.3, 7.1.4, 7.1.5 o 7.1.6 puoi usare lo [script da console](tools/aggiorna_iptm_715.py) come root dopo il backup. Prima concludi le prove firewall, i trasferimenti di modelli e le elaborazioni IA. Lo script scarica lo ZIP e mette in pausa il solo osservatore Advisor se attivo e dotato di un punto di ripresa. Dopo il tentativo di installazione prova a riprendere la stessa sessione dal tempo salvato, anche in caso di errore, purché non resti una transazione pendente. Se la ripresa non è confermata, controlla **Advisor → Riprendi analisi interrotta**. Dopo l’aggiornamento lo script verifica i driver e ripete il salvataggio IPSet. Può ricaricare il servizio PHP o Lighttpd se la pagina locale mostra ancora una vecchia versione. Non conferma nuove regole. Con IPTM già aggiornato ripete i controlli e il salvataggio.
 
-Gli aggiornatori 7.1.0, 7.1.2, 7.1.3, 7.1.4, 7.1.5 e 7.1.6 leggono direttamente il pacchetto 7.1.10. Per basi più vecchie consultare le [release storiche](https://github.com/Graycius/IPTM/releases).
+Gli aggiornatori 7.1.0, 7.1.2, 7.1.3, 7.1.4, 7.1.5 e 7.1.6 leggono direttamente il pacchetto 7.1.11. Per basi più vecchie consultare le [release storiche](https://github.com/Graycius/IPTM/releases).
 
 ### Backup e sicurezza operativa
 
@@ -320,14 +318,14 @@ Conservare copie di configurazione e dati su supporto separato e protetto, contr
 | `mailguard/4.4.19/` | Sorgenti, builder e installer della versione corrente. Gli ZIP sono in `build_output/mailguard/4.4.19/`. |
 | `mailguard/sources/` | Sorgenti unici consolidati di tutte le versioni MailGuard (3.1.7 → 4.4.19) con `INDEX.json` per ricostruzione |
 | `tools/build_mailguard_4419_qa.py` | Generazione del setup autonomo e dello ZIP di aggiornamento MailGuard 4.4.19 |
-| `tools/build_iptm_712_qa.py` | Generazione del ZIP setup e update nativo IPTM 7.1.10 |
-| `build_output/` | ZIP di installazione e aggiornamento per le ultime 3 versioni di IPTM (7.1.10, 7.1.9, 7.1.8) e MailGuard (4.4.20, 4.4.19, 4.4.18) con SHA256SUMS |
+| `tools/build_iptm_712_qa.py` | Generazione del ZIP setup e update nativo IPTM 7.1.11 |
+| `build_output/` | ZIP di installazione e aggiornamento per le ultime 3 versioni di IPTM (7.1.11, 7.1.9, 7.1.8) e MailGuard (4.4.20, 4.4.19, 4.4.18) con SHA256SUMS |
 | `tests/` | Regressioni recuperate dalla PR #3, incluso kernel in namespace |
 | `discovery/`, `suricata-atom/` | Add-on e test dedicati: IoT Discovery 1.0.1/1.0.2, Suricata Atom3 con rollback Atom2 |
 | `releases/` | Directory per asset di release locali; gli archivi supportati sono in `build_output/` |
 | `docs/`, `.github/workflows/` | Guide, audit e pipeline |
 
-La struttura mantiene solo le ultime tre versioni per prodotto: IPTM 7.1.6–7.1.10, MailGuard 4.4.17–4.4.19, Genietto corrente, IoT Discovery 1.0.1/1.0.2 e Suricata Atom3/Atom2. Gli ZIP sono in `build_output/`; le versioni precedenti restano ricostruibili da `mailguard/sources/INDEX.json` e recuperabili dalla cronologia Git. Non rimuovere file coperti da manifest o usati da test senza creare e collaudare una nuova release. [Revisione e pulizia](docs/audit/repository-hygiene-2026-12-16.md) · [Snapshot precedente](https://github.com/Graycius/IPTM/tree/7ff17b4b8757f7af789e3a2db948e99ca87c8e01).
+La struttura mantiene solo le ultime tre versioni per prodotto: IPTM 7.1.9–7.1.11, MailGuard 4.4.18–4.4.20, Genietto corrente, IoT Discovery 1.0.1/1.0.2 e Suricata Atom3/Atom2. Gli ZIP sono in `build_output/`; le versioni precedenti restano ricostruibili da `mailguard/sources/INDEX.json` e recuperabili dalla cronologia Git. Non rimuovere file coperti da manifest o usati da test senza creare e collaudare una nuova release. [Revisione e pulizia](docs/audit/repository-hygiene-2026-12-16.md) · [Snapshot precedente](https://github.com/Graycius/IPTM/tree/7ff17b4b8757f7af789e3a2db948e99ca87c8e01).
 
 Esempi su una macchina di sviluppo, **non sul gateway operativo**:
 

@@ -35,7 +35,7 @@ def main():
         boot=app/'modules/00_bootstrap.php'
         boot.write_text(boot.read_text().replace('/etc/iptables-manager.web.json',str(config)))
         script=web/'iptables-manager.php'
-        script.write_text((ROOT/'loader/iptables-manager.php').read_text().replace('/usr/local/lib/iptables-manager/web/releases/7.1.10',str(app)))
+        script.write_text((ROOT/'loader/iptables-manager.php').read_text().replace('/usr/local/lib/iptables-manager/web/releases/7.1.11',str(app)))
         router=root/'transport.php'
         router.write_text("<?php if (isset($_GET['secure_fixture'])) $_SERVER['HTTPS']='on'; return false;")
         with socket.socket() as sock:

@@ -1,3 +1,9 @@
+# IPTM 7.1.11
+
+- L'avviso di reset non è più attribuito a un aggiornamento: indica l'azione esplicita e la data.
+- Il setup di primo accesso è rifiutato quando esiste già una configurazione (settings.json): non può sovrascrivere impostazioni e utenti.
+- File dati illeggibili o non validi (settings.json, users.json) mostrano una pagina diagnostica con proprietario, permessi, comandi di correzione e ripristino dai backup.
+
 # IPTM 7.1.10
 
 - `raw_invalid` ora aggiunge davvero il DROP dei pacchetti INVALID nella tabella raw prima del tracking, invece di limitarsi a un avviso; il DROP in filter resta come difesa in profondità.
