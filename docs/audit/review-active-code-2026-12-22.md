@@ -38,9 +38,10 @@ e le righe `mailguard/4.4.16` di `.gitattributes`.
   ammessi, limiti di dimensione, CRC, coerenza loader/helper/bootstrap, snapshot
   immutabile, pubblicazione atomica con `renameat2(RENAME_EXCHANGE)`, journal di
   recovery, retention con protezione dei riferimenti attivi.
-- `runtime/iptm-helper` (parti lette): ammissione dei driver solo da path
-  root-owned sotto `/usr/local/lib/iptables-manager`, config parsata come dati,
-  self-update con lunghezza e digest vincolati.
+- `runtime/iptm-helper` (5799 righe, letto integralmente): ammissione dei driver
+  solo da path root-owned sotto `/usr/local/lib/iptables-manager`, config parsata
+  come dati, self-update con lunghezza e digest vincolati; ogni comando valida gli
+  argomenti con regex, usa lock, timeout e rollback, e non esegue input come shell.
 - `modules/22_actions_controller.php`: autorizzazione admin salvo quattro azioni
   viewer, revisione rivalidata sotto gate, nessun include dinamico non controllato.
 - `modules/01_core_utilities.php`: download HTTP(S) con risoluzione DNS validata e
@@ -86,5 +87,6 @@ e le righe `mailguard/4.4.16` di `.gitattributes`.
 
 - MailGuard: aggiungere alla prossima release la retention a 30 giorni per le copie
   di aggiornamento (oggi conserva già le ultime tre versioni) e il fix del punto 1.
-- Completare la revisione delle restanti parti di `runtime/iptm-helper` (comandi DNS,
-  traffico, SQM, CrowdSec e servizi; oltre 4.000 righe non ancora lette).
+- Revisione completata per i componenti privilegiati o di confine (helper, updater,
+  installer, controller, worker MailGuard, Genietto). Restano da leggere i moduli UI
+  minori, non privilegiati.
