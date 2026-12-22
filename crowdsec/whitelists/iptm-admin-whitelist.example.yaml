@@ -1,0 +1,14 @@
+# Esempio di whitelist CrowdSec per gli IP amministrativi di IPTM.
+#
+# Rinominare in iptm-admin-whitelist.yaml SOLO dopo aver sostituito gli IP
+# con quelli reali della propria rete. Senza il rename non viene caricata.
+#
+# Non inserire intere reti private: gli attacchi possono arrivare anche da
+# dispositivi LAN infetti. Elenca solo gateway e postazioni fidate.
+name: iptm-admin-whitelist
+description: "IPTM: esenzione per gateway e amministrazione"
+whitelist:
+  reason: "Accesso amministrativo IPTM"
+  ip:
+    - 192.168.1.1
+    - 192.168.1.10

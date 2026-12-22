@@ -1,0 +1,13 @@
+# IPTM - acquisizione EVE JSON di Suricata per CrowdSec.
+#
+# Suricata resta IDS: non applica blocchi. CrowdSec legge gli eventi,
+# applica parser e scenari e crea decisioni (ban IP); il bouncer CrowdSec
+# le applica alle catene iptables/nftables/ipset di IPTM.
+#
+# Prerequisito: collezione crowdsecurity/suricata installata
+# (da IPTM: CrowdSec -> Collezioni, oppure `cscli collections install crowdsecurity/suricata`).
+source: file
+filenames:
+  - /var/log/suricata/eve.json
+labels:
+  type: suricata

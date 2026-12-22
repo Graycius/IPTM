@@ -1,0 +1,29 @@
+# IPTM - ban IP per ripetuti alert SNI verso domini della lista IPTM.
+#
+# Modello: Suricata resta IDS e genera gli alert "IPTM SNI <n>" (con
+# classtype e metadata iptm_role/iptm_domain); CrowdSec li legge da EVE JSON
+# e decide il ban dell'IP sorgente; il bouncer di IPTM applica la decisione.
+#
+# Le regole con "IPTM SNI eccezione <n>" sono escluse da questo scenario.
+#
+# ATTENZIONE: con le regole in modalità alert la lista SNI è solo osservata,
+# ma questo scenario rende comunque bannabile chi la raggiunge ripetutamente.
+# Attivalo solo se la lista è quella che vuoi davvero far rispettare.
+#
+# Da verificare sul gateway (i nomi dei campi dipendono dal parser Suricata):
+#   cscli explain --type suricata --log '<una riga EVE di alert>'
+type: leaky
+name: iptm/sni-block
+description: "IPTM SNI: connessioni TLS ripetute verso domini elencati"
+filter: >
+  evt.Meta.log_type == 'suricata' &&
+  evt.Meta.event_type == 'alert' &&
+  evt.Meta.signature contains 'IPTM SNI ' &&
+  !(evt.Meta.signature contains 'eccezione')
+groupby: evt.Meta.source_ip
+leakspeed: 30s
+capacity: 3
+blackhole: 15m
+labels:
+  service: iptm
+  confidence: 3
