@@ -137,7 +137,7 @@ else:sys.exit(1)
                     front=(release/'modules/29_render_frontend.php').read_text()
                     table=re.search(r'\$IPTM_PAGE_HANDLERS\s*=\s*\[(.*?)\];',front,re.S).group(1)
                     pages=re.findall(r"'([^']+)'\s*=>\s*'[^']+'",table)
-                    assert len(pages)==59 and len(set(pages))==len(pages)
+                    assert len(pages)==60 and len(set(pages))==len(pages)
                     errors=[]
                     page.on('pageerror',lambda error:errors.append(str(error)[:160]))
                     page.route('**/*',lambda route:route.continue_() if route.request.url.startswith(url) and route.request.method=='GET' else route.abort())
