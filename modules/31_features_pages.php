@@ -100,6 +100,11 @@ function pg_dns_guard(): void {
         }
         echo '</tbody></table></div>';
     }
+    if (!empty($sniState['alerts'])) {
+        echo '<h3>Regole IPTM scattate</h3><div class=iptm-table-scroll><table><thead><tr><th>Quando</th><th>Client</th><th>Regola</th><th>Obiettivo</th></tr></thead><tbody>';
+        foreach ((array)$sniState['alerts'] as $row) echo '<tr><td>'.h($row['timestamp']??'').'</td><td>'.h($row['source']??'').'</td><td>'.h($row['signature']??'').'</td><td>'.h($row['target']??'').'</td></tr>';
+        echo '</tbody></table></div>';
+    }
     echo '<p class=mut>Questa tabella legge soltanto i metadati TLS già registrati. Con ECH l’SNI visibile può essere un nome pubblico, non il dominio effettivo.</p></div></details>';
     echo '<details class="card iptm-dns-fold" id="dns-sni-live"><summary><b>TLS/SNI reale · Suricata IDS</b> · attiva regole di osservazione</summary><div class="iptm-dns-fold-content">';
     echo '<p>Genera regole <code>tls</code> reali in <code>local.rules</code>, verifica con <code>suricata -T</code> e ricarica Suricata. Non installa CA e non intercetta il contenuto TLS. In modalità <code>alert</code> osserva soltanto; in modalità <code>drop</code> blocca le connessioni solo se Suricata è in IPS inline. Con ECH il nome effettivo può non essere visibile.</p>';

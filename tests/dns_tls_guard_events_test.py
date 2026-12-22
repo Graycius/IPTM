@@ -80,6 +80,63 @@ class SniEventsTest(unittest.TestCase):
             ],
         )
 
+    def test_iptm_alerts(self):
+        rows = [
+            eve(
+                event_type="alert",
+                timestamp="2026-12-22T11:00:00",
+                src_ip="192.0.2.20",
+                dest_ip="198.51.100.9",
+                alert={
+                    "signature": "IPTM SNI 1",
+                    "metadata": [
+                        {"key": "iptm_role", "value": "sni_block"},
+                        {"key": "iptm_domain", "value": "example.org"},
+                    ],
+                },
+            ),
+            eve(
+                event_type="alert",
+                src_ip="192.0.2.20",
+                alert={
+                    "signature": "IPTM JA3 1",
+                    "metadata": {"iptm_role": "ja3_alert", "iptm_ja3": "a" * 32},
+                },
+            ),
+            eve(
+                event_type="alert",
+                src_ip="192.0.2.20",
+                alert={
+                    "signature": "IPTM SNI 1",
+                    "metadata": [{"key": "iptm_role", "value": "sni_block"}],
+                },
+            ),
+            eve(
+                event_type="alert",
+                src_ip="192.0.2.20",
+                alert={
+                    "signature": "Other rule",
+                    "metadata": [{"key": "iptm_role", "value": "other"}],
+                },
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "eve.json"
+            path.write_text("".join(rows), encoding="utf-8")
+            state = dns_tls_guard.sni_events(path)
+        self.assertEqual(
+            [a["role"] for a in state["alerts"]],
+            ["sni_block", "ja3_alert", "sni_block"],
+        )
+        self.assertEqual(state["alerts"][0]["target"], "example.org")
+        self.assertEqual(
+            state["alert_summary"],
+            [
+                {"source": "192.0.2.20", "signature": "IPTM SNI 1", "count": 2},
+                {"source": "192.0.2.20", "signature": "IPTM JA3 1", "count": 1},
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

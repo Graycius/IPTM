@@ -474,19 +474,33 @@ def status():
 def sni_events(path=EVE):
     """Observe TLS metadata already recorded by Suricata; no packet capture."""
     if path.is_symlink() or not path.is_file():
-        return {'available':False,'events':[],'summary':[],'note':'Registro Suricata EVE non disponibile'}
+        return {'available':False,'events':[],'summary':[],'alerts':[],'alert_summary':[],'note':'Registro Suricata EVE non disponibile'}
     st=path.stat()
     if st.st_size>512*1024*1024 or not stat.S_ISREG(st.st_mode):
-        return {'available':False,'events':[],'summary':[],'note':'Registro troppo grande/non regolare'}
+        return {'available':False,'events':[],'summary':[],'alerts':[],'alert_summary':[],'note':'Registro troppo grande/non regolare'}
     with path.open('rb') as file:
         file.seek(max(0,st.st_size-512*1024))
         if file.tell():file.readline() # discard partial first JSON row
         rows=file.readlines()
     events=[]
+    alerts=[]
     for raw in rows[-1000:]:
         if len(raw)>32768:continue
         try:item=json.loads(raw)
         except (ValueError,UnicodeDecodeError):continue
+        if item.get('event_type')=='alert' and isinstance(item.get('alert'),dict):
+            alert=item['alert'];meta=alert.get('metadata') or [];pairs={}
+            if isinstance(meta,dict):pairs=meta
+            elif isinstance(meta,list):
+                for entry in meta:
+                    if isinstance(entry,dict) and 'key' in entry:pairs[str(entry['key'])]=entry.get('value')
+            role=str(pairs.get('iptm_role') or '')[:40]
+            if not role.startswith(('sni_','doh_','ja3_','ja4_')):continue
+            alerts.append({'timestamp':str(item.get('timestamp',''))[:40],
+                'source':str(item.get('src_ip',''))[:45],'destination':str(item.get('dest_ip',''))[:45],
+                'signature':str(alert.get('signature') or '')[:120],'role':role,
+                'target':str(pairs.get('iptm_domain') or pairs.get('iptm_ja3') or pairs.get('iptm_ja4') or '')[:80]})
+            continue
         if item.get('event_type')!='tls' or not isinstance(item.get('tls'),dict):continue
         tls=item['tls'];name=str(tls.get('sni') or '').lower()
         if not HOST_RE.fullmatch(name):continue
@@ -502,7 +516,12 @@ def sni_events(path=EVE):
     for entry in sorted(counts.values(),key=lambda value:(-value['count'],value['source']))[:10]:
         summary.append({'source':entry['source'],'count':entry['count'],
             'snis':[{'sni':name,'count':count} for name,count in sorted(entry['snis'].items(),key=lambda pair:(-pair[1],pair[0]))[:5]]})
-    return {'available':True,'events':events[-40:],'summary':summary,
+    alert_counts={}
+    for item in alerts:
+        key=(item['source'],item['signature'])
+        alert_counts[key]=alert_counts.get(key,0)+1
+    alert_summary=[{'source':source,'signature':signature,'count':count} for (source,signature),count in sorted(alert_counts.items(),key=lambda pair:(-pair[1],pair[0]))[:10]]
+    return {'available':True,'events':events[-40:],'summary':summary,'alerts':alerts[-20:],'alert_summary':alert_summary,
       'note':'Dati già acquisiti da Suricata EVE; nessuna nuova cattura o modifica di regole'}
 
 def main():
