@@ -69,7 +69,7 @@ for tool in curl unzip sha256sum flock python3 systemctl; do
     command -v "$tool" >/dev/null 2>&1 || die "Strumento richiesto non trovato: $tool"
 done
 
-CURL_ARGS=(--connect-timeout 15 --retry 5 --retry-delay 3)
+CURL_ARGS=(--connect-timeout 8 --retry 2 --retry-delay 2)
 if curl --help all 2>/dev/null | grep -q -- '--retry-all-errors'; then
     CURL_ARGS+=(--retry-all-errors)
 fi
