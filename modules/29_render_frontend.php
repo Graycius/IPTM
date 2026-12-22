@@ -453,8 +453,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET'
     && session_status() === PHP_SESSION_ACTIVE) session_write_close();
 $rf = DATA_DIR . '/post-update-reset.flag';
 if (is_file($rf) && !reset_notice_is_dismissed()) {
-    echo '<div class="msg ok" data-iptm-layout="ui-95a2fb7219"><b>Aggiornamento con reset da zero</b><br>'
-        . 'Impostazioni e bozza sono state azzerate (backup in <code>data/backups/</code>). '
+    $rfRaw = trim((string)@file_get_contents($rf, false, null, 0, 256));
+    $rfWhen = preg_match('/reset=(\d{8})-(\d{6})/', $rfRaw, $rfM) ? $rfM[1] . '-' . $rfM[2] : '';
+    echo '<div class="msg ok" data-iptm-layout="ui-95a2fb7219"><b>Reset da zero eseguito' . ($rfWhen !== '' ? ' il ' . h($rfWhen) : '') . '</b><br>'
+        . 'Impostazioni e bozza sono state azzerate da un\'azione esplicita di reset (backup in <code>data/backups/</code>), non da un aggiornamento software. '
         . 'Le regole attualmente in kernel non sono cambiate.<br>'
         . 'Prossimo passo: <a href="?p=setup"><b>Impostazioni di rete</b></a> per ricostruire la configurazione.'
         . '<form method=post style="display:inline;margin-left:12px">' . fh('p=status') . '<input type=hidden name=action value=dismiss_reset_flag><button class="s sm">Nascondi</button></form></div>';

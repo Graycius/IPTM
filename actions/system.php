@@ -393,7 +393,7 @@ case 'sec_preset': {
             @unlink(DATA_DIR . '/settings.json'); @unlink(DATA_DIR . '/draft.rules');
             @unlink(DATA_DIR . '/settings-v6.json'); @unlink(DATA_DIR . '/draft6.rules');
             $GLOBALS['_Sc'] = null;
-            @file_put_contents(DATA_DIR . '/post-update-reset.flag', 'reset=' . $ts . ' version=' . APP_VERSION . "\n");
+            @file_put_contents(DATA_DIR . '/post-update-reset.flag', 'reason=factory_reset reset=' . $ts . ' version=' . APP_VERSION . "\n");
             foreach (['settings','draft','settings-v6','draft6'] as $family) iptm_rotate_backups($family);
             audit('factory_reset (settings+bozza)');
             flash('Reset da zero completato: impostazioni e bozza azzerate (backup in data/backups/). Le regole LIVE non sono state toccate. Apri le impostazioni di rete o importa le regole esistenti per ricostruire.');
