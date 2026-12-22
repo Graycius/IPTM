@@ -39,7 +39,7 @@ class NativeTests(unittest.TestCase):
     def test_native_inventory(self):
         self.assertLessEqual(len(self.native),nu.WEB_ARCHIVE_LIMIT)
         version, entries = nu.parse_archive(self.native)
-        self.assertEqual(version,'7.1.9')
+        self.assertEqual(version,'7.1.10')
         self.assertEqual(len(entries),129)
 
     def test_private_listener_and_no_config_injection(self):
