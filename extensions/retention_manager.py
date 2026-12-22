@@ -26,7 +26,7 @@ RECOVERY = Path('/var/lib/iptm-update-recovery')
 POLICY_NAME = 'retention-policy.json'
 REPORT_NAME = 'retention-last.json'
 STATE_ROOT = Path('/var/lib/iptm-retention')
-DEFAULTS = {'backup_days': 45, 'backup_keep': 10, 'report_days': 30,
+DEFAULTS = {'backup_days': 30, 'backup_keep': 3, 'report_days': 30,
             'report_keep': 15, 'stats_days': 30, 'max_backup_mib': 1024,
             'log_copies': 14}
 BOUNDS = {'backup_days': (7, 730), 'backup_keep': (3, 100),

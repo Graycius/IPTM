@@ -625,7 +625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "889f0f58dd4dca0dd8d9ef0dfc4f758317a55cc7cfc4abfb86d494e346ff0358"
+          "content": "52c4afc247537928ed6914837ea904ff69724d423872472ccb346594950127fb"
         }
       ],
       "name": "extensions/retention_manager.py",

@@ -15,3 +15,5 @@ Thumbs.db
 *.swo
 # Local frontend dependencies
 node_modules/
+# Local release backups (managed by tools/release_backups.py)
+backups/

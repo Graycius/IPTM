@@ -64,7 +64,7 @@
     "extensions/qos_engine.py": "03616dff23a8af21a046f08b1907764027b899dc765a64394a31fb2f455aba8f",
     "extensions/qos_equivalence.py": "b6eda8d09e7d722726aa936bfb63ae1e7d8ca631ebc4e2a46c2bf09011c8e468",
     "extensions/qos_policy.py": "aca53a8b158d53c4c6df37ae2556e08ded32edb50428b16fe68a236559f22715",
-    "extensions/retention_manager.py": "889f0f58dd4dca0dd8d9ef0dfc4f758317a55cc7cfc4abfb86d494e346ff0358",
+    "extensions/retention_manager.py": "52c4afc247537928ed6914837ea904ff69724d423872472ccb346594950127fb",
     "extensions/rethink_catalog.py": "ac620de99dab68c8373e3781379d7d1ca87a1bcd7d72701c3bec6fc3e62de755",
     "extensions/retire_legacy_proxy.py": "013679302fdcb936584a39a2246a5ad7da10ca59f2b44bddb303bd90566454be",
     "extensions/root_privileges.py": "d633d6d280af4938733501180bddb7e4957411396b70dfcd6615629a4fec1751",
