@@ -86,3 +86,28 @@ al browser, a un modello o a un servizio esterno.
 2. Contatori di hit per regola IPTM e digest della quarantena MailGuard.
 3. Diff/export delle impostazioni IPTM e "cosa cambierebbe" in Genietto.
 4. Anomaly detection locale solo se c'è una base di misura affidabile.
+
+## Genietto come parte comune (architettura)
+
+Stato attuale: `genietto/` è la fonte unica e MailGuard incorpora una copia
+congelata; il gate impone che sia identica byte per byte. Conseguenza: ogni
+modifica a Genietto richiede una ricostruzione e una release MailGuard.
+
+Obiettivo: una sola copia installata e un solo numero di versione per entrambi.
+
+1. **Identità**: `GENIETTO_VERSION` (semver) e `GENIETTO_ABI` in un punto solo;
+   i manifest di IPTM e MailGuard registrano versione e ABI richiesti.
+2. **Installazione condivisa**: `/usr/local/lib/genietto/<versione>/` posseduta
+   da root con `current` aggiornato atomicamente; IPTM e MailGuard la mettono in
+   `sys.path` e verificano versione/ABI all'avvio.
+3. **MailGuard smette di incorporarla**: una sola release MailGuard per adottare
+   la parte comune; l'installer la richiede e il rollback resta per pacchetto.
+4. **Aggiornamento**: un solo pacchetto Genietto aggiorna entrambi, senza release
+   MailGuard per i soli cambi a Genietto.
+
+Rischi e mitigazioni: nuovo confine di fiducia condiviso da due servizi →
+directory root-owned, hash e versione verificati all'import; aggiornamento
+mentre i servizi girano → `current` atomico e ABI esplicita; version skew → un
+prodotto che rifiuta la nuova ABI continua con la precedente finché non viene
+aggiornato, e MailGuard mantiene la copia incorporata come fallback finché la
+release non adotta la parte comune.
