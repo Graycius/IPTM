@@ -18,6 +18,8 @@
 # Senza --version usa l'ultima release mailguard-v* pubblicata su GitHub.
 # --resolve forza l'IP di un host (es. github.com o objects.githubusercontent.com)
 # quando il DNS risolve un indirizzo che non risponde; ripetibile.
+# Senza --resolve, se github.com non risponde lo script prova in automatico
+# gli edge noti 140.82.112.3, 140.82.113.3 e 140.82.114.3.
 set -Eeuo pipefail
 umask 077
 
@@ -29,6 +31,8 @@ FIX_MARKERS=0
 DRY_RUN=0
 KEEP=0
 RESOLVE=()
+# Edge GitHub noti che rispondono quando il DNS restituisce un IP irraggiungibile.
+EDGE_IPS=(140.82.112.3 140.82.113.3 140.82.114.3)
 
 APP_DIR=/opt/iptm-mailguard
 CONFIG_DIR=/etc/iptm-mailguard
@@ -69,11 +73,13 @@ CURL_ARGS=(--connect-timeout 15 --retry 5 --retry-delay 3)
 if curl --help all 2>/dev/null | grep -q -- '--retry-all-errors'; then
     CURL_ARGS+=(--retry-all-errors)
 fi
+AUTO_EDGE=1
 for entry in "${RESOLVE[@]}"; do
     host=${entry%%:*}
     ip=${entry#*:}
     [ -n "$host" ] && [ -n "$ip" ] && [ "$host" != "$entry" ] ||
         die "--resolve attende HOST:IP, ricevuto: $entry"
+    [ "$host" = github.com ] && AUTO_EDGE=0
     CURL_ARGS+=(--resolve "$host:443:$ip")
 done
 
@@ -117,14 +123,30 @@ print(best[1] if best else "")
 
 download() {
     local base="https://github.com/$REPO/releases/download/mailguard-v$VERSION"
+    local url="$base/RELEASE_SHA256SUMS.txt" ip
     ZIP="MailGuard_Rspamd_${VERSION}_AGGIORNAMENTO_COMPLETO.zip"
-    say "Scarico $ZIP dalla release mailguard-v$VERSION..."
+    say "Scarico l'elenco checksum dalla release mailguard-v$VERSION..."
+    rm -f -- "$WORK/RELEASE_SHA256SUMS.txt"
+    if ! curl -fsSL "${CURL_ARGS[@]}" --max-time 120 \
+        -o "$WORK/RELEASE_SHA256SUMS.txt" "$url"; then
+        if [ "$AUTO_EDGE" -eq 1 ]; then
+            for ip in "${EDGE_IPS[@]}"; do
+                say "github.com non raggiungibile: provo l'edge $ip..."
+                if curl -fsSL "${CURL_ARGS[@]}" --resolve "github.com:443:$ip" \
+                    --max-time 120 -o "$WORK/RELEASE_SHA256SUMS.txt" "$url"; then
+                    CURL_ARGS+=(--resolve "github.com:443:$ip")
+                    say "Uso --resolve github.com:443:$ip"
+                    break
+                fi
+            done
+        fi
+    fi
+    grep -qF "$ZIP" "$WORK/RELEASE_SHA256SUMS.txt" 2>/dev/null ||
+        die "Download dell'elenco checksum fallito: controlla rete/DNS verso github.com (puoi forzare l'IP con --resolve github.com:443:IP)"
+    say "Scarico $ZIP..."
     curl -fL "${CURL_ARGS[@]}" --max-time 900 \
         -o "$WORK/$ZIP" "$base/$ZIP" ||
         die "Download del pacchetto fallito: controlla rete/DNS verso github.com e objects.githubusercontent.com; con un IP raggiungibile ripeti con --resolve github.com:443:IP"
-    curl -fL "${CURL_ARGS[@]}" --max-time 120 \
-        -o "$WORK/RELEASE_SHA256SUMS.txt" "$base/RELEASE_SHA256SUMS.txt" ||
-        die "Download dell'elenco checksum fallito"
 }
 
 verify() {
