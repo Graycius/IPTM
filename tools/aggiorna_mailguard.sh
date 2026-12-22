@@ -7,7 +7,8 @@
 #   - lock rimasti dopo un'operazione interrotta (/run/iptm-software-update.lock,
 #     /run/lock/iptm-mailguard-retention.lock);
 #   - unita' systemd in stato failed;
-#   - marker di manutenzione orfani (solo con --fix-markers, con backup).
+#   - marker di manutenzione, richieste pendenti o guard di backup orfani
+#     (solo con --fix-markers, con backup).
 # Prima dell'installazione crea un backup di stato, configurazione e registro.
 #
 # Uso:
@@ -42,6 +43,7 @@ INSTALL_DIR=/usr/local/lib/iptm-mailguard-backup
 BACKUP_ROOT=/var/backups/iptm-mailguard
 SHARED_LOCK=/run/iptm-software-update.lock
 RETENTION_LOCK=/run/lock/iptm-mailguard-retention.lock
+BACKUP_GUARD=/run/iptm-mailguard-backup-v311.json
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'ERRORE: %s\n' "$*" >&2; exit 1; }
@@ -258,20 +260,24 @@ PY
         fi
     fi
 
-    local markers
-    markers=$(find "$STATE" "$UPDATE_ROOT" "$INSTALL_DIR" -maxdepth 2 -name 'maintenance*' -print 2>/dev/null || true)
-    if [ -n "$markers" ]; then
+    local markers=() marker
+    while IFS= read -r marker; do
+        [ -n "$marker" ] && markers+=("$marker")
+    done < <(find "$STATE" "$UPDATE_ROOT" "$INSTALL_DIR" -maxdepth 2 -name 'maintenance*' -print 2>/dev/null || true)
+    for marker in "$BACKUP_GUARD" "$UPDATE_ROOT/pending.json" "$STATE/update-request.json"; do
+        if [ -e "$marker" ]; then markers+=("$marker"); fi
+    done
+    if [ "${#markers[@]}" -gt 0 ]; then
         if [ "$FIX_MARKERS" -eq 1 ]; then
             mkdir -p "$WORK/markers"
-            while IFS= read -r marker; do
-                [ -n "$marker" ] || continue
+            for marker in "${markers[@]}"; do
                 cp -a "$marker" "$WORK/markers/"
                 rm -rf -- "$marker"
-                say "Rimosso marker di manutenzione: $marker"
-            done <<<"$markers"
+                say "Rimosso marker o richiesta orfana: $marker"
+            done
         else
-            say "ATTENZIONE: marker di manutenzione presenti:"
-            printf '%s\n' "$markers" | sed 's/^/  /'
+            say "ATTENZIONE: marker di manutenzione o richieste pendenti presenti:"
+            printf '  %s\n' "${markers[@]}"
             say "  Ripeti con --fix-markers se nessun aggiornamento e' in corso."
         fi
     fi
