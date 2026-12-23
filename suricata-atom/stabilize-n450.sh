@@ -67,7 +67,7 @@ systemctl stop "$UNIT"
 mkdir -m 700 "$RUN/test"
 systemd-run --wait --pipe --collect -p MemoryMax=768M -p RuntimeMaxSec=20min -- "$BIN" -T --init-errors-fatal -c "$CFG" -l "$RUN/test" "${OPTS[@]}" 2>&1 | tee "$RUN/test.log"
 grep -Fq 'Configuration provided was successfully loaded' "$RUN/test.log" || die 'Test non confermato'
-if grep -Ei 'doesn.t have event|rules failed' "$RUN/test.log" | grep -vE '0 rules failed' | grep -q .; then die 'Avvisi sulle firme non risolti'; fi
+if grep -Ei 'doesn.t have event|rules failed' "$RUN/test.log" | grep -vE '(^|[^0-9])0 rules failed' >/dev/null; then die 'Avvisi sulle firme non risolti'; fi
 sha256sum -c "$RUN/input.sha256"
 install -d -m 0755 "$DIR"
 ( set -o noclobber; printf '[Service]\nExecStart=\nExecStart=/usr/bin/suricata -i bond0 -c /etc/suricata/suricata/suricata.yaml --runmode single --set detect.profile=low --set detect.sgh-mpm-context=single\n' > "$DROP" )

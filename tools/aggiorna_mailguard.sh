@@ -81,7 +81,7 @@ for tool in curl unzip sha256sum flock python3 systemctl; do
 done
 
 CURL_ARGS=(--connect-timeout 8 --retry 2 --retry-delay 2)
-if curl --help all 2>/dev/null | grep -q -- '--retry-all-errors'; then
+if curl --help all 2>/dev/null | grep -F -- '--retry-all-errors' >/dev/null; then
     CURL_ARGS+=(--retry-all-errors)
 fi
 AUTO_EDGE=1
@@ -306,7 +306,10 @@ backup() {
     local stamp backup existing=() path
     stamp=$(date +%Y%m%d-%H%M%S)
     backup="$BACKUP_ROOT/pre-update-$stamp-$VERSION.tar.gz"
-    mkdir -p -m 0700 "$BACKUP_ROOT"
+    if [ ! -d "$BACKUP_ROOT" ]; then
+        mkdir -p -- "${BACKUP_ROOT%/*}"
+        mkdir -m 0700 -- "$BACKUP_ROOT"
+    fi
     for path in "$STATE" "$CONFIG_DIR" "$UPDATE_ROOT" "$INSTALL_DIR" "$APP_DIR"; do
         [ -e "$path" ] && existing+=("${path#/}")
     done

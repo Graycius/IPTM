@@ -119,7 +119,7 @@ finally:
 end
 GDB
 echo '===== ATTACH GDB ====='
-echo 'L’attach puo sospendere brevemente la cattura. CTRL+C termina la prova.'
+echo "L'attach può sospendere brevemente la cattura. CTRL+C termina la prova."
 echo 'Non riavviare Suricata e non avviare altri test IDS durante questa sessione.'
 set +e
 gdb -q -nx -nh --batch \

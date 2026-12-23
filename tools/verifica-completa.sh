@@ -45,7 +45,7 @@ ok "memoria disponibile: $(awk '/MemAvailable/{printf "%d MiB", $2/1024}' /proc/
 ok "kernel: $(uname -r) · uptime: $(uptime -p 2>/dev/null || uptime)"
 
 echo '== Servizi e timer =='
-for u in lighttpd.service; do check_service "$u"; done
+check_service lighttpd.service
 for u in iptm-mailguard-update.timer iptm-mailguard-backup.timer iptm-mailguard-cert.timer iptm-mailguard-watchdog.timer iptm-genjetto.timer; do
   systemctl cat "$u" >/dev/null 2>&1 && check_timer "$u"
 done
