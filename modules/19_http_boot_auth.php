@@ -17,6 +17,7 @@ if (!ip_ok()) { http_response_code(403); exit('Accesso negato da questo indirizz
 if (!empty($_SESSION['u']) && (time() - (int)($_SESSION['t'] ?? 0) > IDLE_SECS || !is_int($_SESSION['issued'] ?? null) || $_SESSION['issued'] > time() || time() - $_SESSION['issued'] >= ABS_SESSION_SECS)) { $_SESSION = []; session_regenerate_id(true); }   // sessione scaduta per inattivita'
 if (!empty($_SESSION['u'])) $_SESSION['t'] = time();
 $_SESSION['secure_transport'] = $iptmSecureRequest;
+iptm_pending_totp(); // Discard expired enrollment before any early session close.
 if (empty($_SESSION['csrf']) || !is_string($_SESSION['csrf']) || !preg_match('/^[a-f0-9]{64}$/D', $_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(32));
 
 

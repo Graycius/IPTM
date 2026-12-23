@@ -44,9 +44,9 @@ case 'notify_save': case 'notify_test': {
             $U=users_get(); if (!empty($U[me()]['totp'])) {flash('2FA già attiva.','err');break;}
             $_SESSION['totp_pend']=b32enc(random_bytes(20)); $_SESSION['totp_pend_until']=time()+600; break;
         case 'totp_on': {
-            $U=users_get(); $sec=(string)($_SESSION['totp_pend']??'');
+            $U=users_get(); $sec=iptm_pending_totp();
             $step=iptm_totp_step($sec,(string)($_POST['code']??''));
-            if (iptm_password_verify((string)($_POST['old']??''),(string)($U[me()]['hash']??'')) && empty($U[me()]['totp']) && $step!==null && (int)($_SESSION['totp_pend_until']??0)>=time()) {
+            if (iptm_password_verify((string)($_POST['old']??''),(string)($U[me()]['hash']??'')) && empty($U[me()]['totp']) && $step!==null && iptm_pending_totp()!=='' ) {
                 $U[me()]['epoch']=bin2hex(random_bytes(16)); $U[me()]['totp']=$sec; $U[me()]['totp_last']=$step; users_put($U);
                 unset($_SESSION['totp_pend'],$_SESSION['totp_pend_until']); flash('2FA attivata. Accedi nuovamente.');
             } else flash('Codice errato, scaduto o 2FA già attiva.','err'); break;

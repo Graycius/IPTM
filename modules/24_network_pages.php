@@ -723,7 +723,7 @@ function pg_security() {
     // === Verifica in due passaggi (2FA / TOTP) ===
     $U = users_get(); $me = $U[me()] ?? null;
     $totpActive = !empty($me['totp']);
-    $totpPending = !empty($_SESSION['totp_pend'] ?? '');
+    $secret = iptm_pending_totp();
     $csrf = '<input type=hidden name=csrf value="' . h($_SESSION['csrf'] ?? '') . '">';
     echo '<div class="card"><h2>Verifica in due passaggi (2FA)</h2>';
     if ($totpActive) {
@@ -731,10 +731,9 @@ function pg_security() {
         echo '<form method="post" class="acc">' . fh('p=security') . $csrf . '
         <input type="hidden" name="action" value="totp_off">
         <label>Password attuale<input type=password name="old" required autocomplete="current-password"></label>
-        <label>Codice 2FA corrente<input name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>
+        <label>Codice 2FA corrente<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>
         <button class="d" type="submit">Disattiva 2FA</button></form>';
-    } elseif ($totpPending) {
-        $secret = (string)($_SESSION['totp_pend'] ?? '');
+    } elseif ($secret !== '') {
         $uri = 'otpauth://totp/IPTM:' . urlencode(me()) . '?secret=' . $secret . '&issuer=IPTM&digits=6&period=30';
         echo '<p><strong>Stato:</strong> enrollment in corso. Scansiona la chiave con la tua app Authenticator (TOTP, 6 cifre, 30 secondi).</p>';
         echo '<code class="secret">' . h($secret) . '</code>';
@@ -744,7 +743,7 @@ function pg_security() {
         <label>Password attuale<input type=password name="old" required autocomplete="current-password"></label>
         <label>Codice di verifica<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>
         <button class="g" type="submit">Conferma e attiva 2FA</button></form>';
-        echo '<p class="mut">La chiave scade tra 10 minuti. Se non la confermi, viene scartata e puoi rigenerarla.</p>';
+        echo '<p class="mut">La chiave scade 10 minuti dopo la generazione. Se non la confermi, viene scartata e puoi rigenerarla.</p>';
     } else {
         echo '<p><strong>Stato:</strong> disattivata. Attivala per richiedere un codice TOTP ad ogni accesso.</p>';
         echo '<form method="post" class="acc">' . fh('p=security') . $csrf . '

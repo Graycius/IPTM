@@ -161,6 +161,13 @@ function totp_code(string $secret, ?int $t = null, int $off = 0): string {
     $c = intdiv($t ?? time(), 30) + $off; $h = hash_hmac('sha1', pack('J', $c), b32dec($secret), true); $o = ord($h[19]) & 15;
     $v = ((ord($h[$o]) & 0x7f) << 24) | (ord($h[$o + 1]) << 16) | (ord($h[$o + 2]) << 8) | ord($h[$o + 3]); return str_pad((string)($v % 1000000), 6, '0', STR_PAD_LEFT);
 }
+function iptm_pending_totp(?int $now=null): string {
+    $key=$_SESSION['totp_pend']??null;
+    $until=$_SESSION['totp_pend_until']??null;
+    if (is_int($until) && $until>($now??time()) && is_string($key) && preg_match('/^[A-Z2-7]{32}$/D',$key)) return $key;
+    unset($_SESSION['totp_pend'],$_SESSION['totp_pend_until']);
+    return '';
+}
 function iptm_totp_step(string $secret,string $code,int $last=-1,?int $now=null): ?int {
     if ($secret==='' || !preg_match('/^[0-9]{6}$/D',$code)) return null;
     $now ??= time(); $step=intdiv($now,30);

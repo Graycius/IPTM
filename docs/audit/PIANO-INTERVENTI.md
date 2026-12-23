@@ -7,7 +7,7 @@ Per riprendere: leggere questo file, eseguire `git status -sb` e `git log --onel
 
 - [x] P1 CLI `tools/aggiorna_mailguard.sh` e `.py`: simulazione e annullamento senza modifiche, versione e impronta esplicite, backup verificato, lock stabili, timer gestito dall'installer.
 - [x] P1 MailGuard 4.4.21: autorizzazione dal file privato di root, doppio controllo prima della coda e dell'estrazione, launcher, registro setup e documentazione. Compatibilità Linux da verificare in CI.
-- [ ] P2 IPTM: allineare `code` TOTP nelle due viste, eliminare iscrizioni scadute, test.
+- [x] P2 IPTM: allineare `code` TOTP nelle due viste, eliminare iscrizioni scadute, test.
 - [ ] P2 processi: `proc_open` assente, bootstrap, timeout e risultato export DNS, limite copia SQLite, compilazioni locali.
 - [ ] P3: portabilità test installer, duplicazione `sha`, link nei due README, SECURITY, matrici di parità, controllo permanente dei link e delle sorgenti.
 - [ ] QA: manifest e SBOM, controlli archivi contro sorgenti, regressioni Linux e grafiche, misure scheduler SQLite, interfacce e timeout su Atom N450.
@@ -20,6 +20,8 @@ Nessun deploy, modifica a DB o servizi reali, pubblicazione release, cancellazio
 Comandi di base: `python -B tools/check_repository.py`, `python -B tests/release_retention_test.py`, `python -B tests/wave4_inventory_test.py`, `git diff --check`.
 
 ## Diario
+
+- `a8fa807` candidato MailGuard. Test PHP `tests/iptm_enrollment_test.php` superato: scadenza esclusiva, rimozione dalla sessione e nome del campo nelle due viste. Prossimo: processi e DNS.
 
 - Base verificata: `main` pulito, stesso commit su `origin/main`. Iniziare dalla CLI. L'installer nativo gestisce già il timer sotto lock; evitare una seconda gestione in conflitto.
 - `f22214d` registra il piano. CLI: `python -B tests/mailguard_cli_test.py` (3 superati, 1 GNU tar riservato a Linux), `bash -n` e ShellCheck OK. WSL assente. Prossimo: autorizzazione web e candidati separati. Anche `mailguard/setup/setup_clean.py:234` invoca `register_4417` invece della funzione della release; correggere nel candidato.
