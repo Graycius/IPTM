@@ -30,6 +30,19 @@ Su host Linux di prova isolato con le dipendenze del [workflow Tests](../../.git
 
 ## Diario
 
+- `72554ac`: [Tests](https://github.com/Graycius/IPTM/actions/runs/51450812395), [Integrity](https://github.com/Graycius/IPTM/actions/runs/51450812497), [Security](https://github.com/Graycius/IPTM/actions/runs/51450812380) e [CodeQL](https://github.com/Graycius/IPTM/actions/runs/51450810582) superati. Sei job di test eseguiti con successo; tre legacy e tre Suricata opzionali esclusi. Resta il collaudo N450 descritto sopra. GitHub segnala che alcune azioni dichiarano Node.js 20 e vengono eseguite con Node.js 24.
+
+  | Prova sul runner Linux | Campioni | Mediana (ms) | p95 (ms) |
+  |---|---:|---:|---:|
+  | IPTM, 390 px | 60 | 71,517 | 171,283 |
+  | IPTM, 1280 px | 60 | 85,027 | 196,361 |
+  | MailGuard, 390 px | 20 | 11,751 | 28,069 |
+  | MailGuard, 1280 px | 20 | 13,053 | 15,678 |
+  | Scheduler a riposo | 50 | 0,512 | 0,556 |
+  | Scheduler con cartella in attesa | 50 | 0,526 | 0,563 |
+
+  Scadenze ridotte, una prova ciascuna (limite → durata totale): SQLite 100 → 100,9 ms; gruppo di compilazione 200 → 202,2 ms; processo PHP 500 → 774,5 ms. `run()` verifica la scadenza tra attese `stream_select` fino a 150 ms e concede altri 150 ms dopo SIGTERM. Il tempo misurato comprende la chiusura. Nessuna modifica ai limiti di produzione sulla base dei tempi del runner.
+
 - `4352966` documentazione. Aggiunte misure `QA_TIMING` ai test isolati. Su Windows, AMD A9-9410, Python 3.14.11 e SQLite 3.50.4: 50 chiamate `account_delay` per stato nel runtime 4.4.21, mediana/p95 10,166/12,630 ms a riposo e 10,875/13,373 ms con cartella in attesa. Database temporaneo reale, moduli POSIX e import Fernet simulati; nessuna casella reale. Cinque prove con database DNS bloccato e scadenza ridotta a 100 ms: 459,3–709,2 ms. La scadenza viene controllata tra i passi di SQLite, quindi può essere superata. Queste misure non sono una certificazione N450.
 
 - `855d8ec`: Integrity, Security e CodeQL superati. Nella [CI Linux](https://github.com/Graycius/IPTM/actions/runs/51447475011) passano `regression`, `trixie`, `genietto`, `iptm`, `packages` e `mailguard`, inclusi Chromium desktop/mobile e catena 4.4.15–4.4.20 verso 4.4.21. Esclusi i sei job opzionali legacy e Suricata. `tests/markdown_links_test.py` ha riprodotto i 12 link interrotti e passa dopo le correzioni. Integrity lo esegue anche per modifiche alla sola documentazione. Le guide segnalano i problemi di `register_4417` e `install_4419.py` negli ZIP 4.4.20, conservati invariati. Prossimo: misurare scheduler, pagine e timeout in laboratorio.
