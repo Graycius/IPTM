@@ -6,7 +6,7 @@ Per riprendere: leggere questo file, eseguire `git status -sb` e `git log --onel
 ## Checklist
 
 - [x] P1 CLI `tools/aggiorna_mailguard.sh` e `.py`: simulazione e annullamento senza modifiche, versione e impronta esplicite, backup verificato, lock stabili, timer gestito dall'installer.
-- [ ] P1 MailGuard: autorizzazione del pacchetto indipendente dalla coda web prima dell'esecuzione privilegiata. Test di rifiuto, compatibilità, correzione launcher (4.4.20 invoca `install_4419.py`), documentazione.
+- [x] P1 MailGuard 4.4.21: autorizzazione dal file privato di root, doppio controllo prima della coda e dell'estrazione, launcher, registro setup e documentazione. Compatibilità Linux da verificare in CI.
 - [ ] P2 IPTM: allineare `code` TOTP nelle due viste, eliminare iscrizioni scadute, test.
 - [ ] P2 processi: `proc_open` assente, bootstrap, timeout e risultato export DNS, limite copia SQLite, compilazioni locali.
 - [ ] P3: portabilità test installer, duplicazione `sha`, link nei due README, SECURITY, matrici di parità, controllo permanente dei link e delle sorgenti.
@@ -23,3 +23,4 @@ Comandi di base: `python -B tools/check_repository.py`, `python -B tests/release
 
 - Base verificata: `main` pulito, stesso commit su `origin/main`. Iniziare dalla CLI. L'installer nativo gestisce già il timer sotto lock; evitare una seconda gestione in conflitto.
 - `f22214d` registra il piano. CLI: `python -B tests/mailguard_cli_test.py` (3 superati, 1 GNU tar riservato a Linux), `bash -n` e ShellCheck OK. WSL assente. Prossimo: autorizzazione web e candidati separati. Anche `mailguard/setup/setup_clean.py:234` invoca `register_4417` invece della funzione della release; correggere nel candidato.
+- `51d077c` CLI. `tests/mailguard_approval_test.py`: 3 test superati inclusa revoca in `apply`. `python -B tools/build_mailguard_4421_qa.py --out <nuova-directory-esterna>`: quattro ZIP riproducibili su Windows; ricostruita anche la 4.4.20. Le sorgenti 4.4.21 sono in `mailguard/sources/INDEX.json`. Prossimo: TOTP e processi, poi collegare i candidati alla CI Linux.
