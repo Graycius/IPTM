@@ -7,7 +7,7 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 | Componente | Versione | Download |
 | --- | --- | --- |
 | IPTM | **7.1.11** | [Aggiornamento 7.1.11](build_output/iptm/7.1.11/IPTM_7.1.11_UPDATE_ATOM_N450.zip) · [Setup completo 7.1.11](build_output/iptm/7.1.11/IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip) · Setup da zero: [7.1.9](build_output/iptm/7.1.9/IPTM_7.1.9_SETUP_COMPLETO_ATOM_N450.zip) |
-| MailGuard | **4.4.19** | [Setup completo 4.4.19](build_output/mailguard/4.4.19/MailGuard_Rspamd_4.4.19_SETUP_COMPLETO.zip) · [Aggiornamento completo 4.4.19](build_output/mailguard/4.4.19/MailGuard_Rspamd_4.4.19_AGGIORNAMENTO_COMPLETO.zip) · [Sorgenti 4.4.19](build_output/mailguard/4.4.19/MailGuard_Rspamd_4.4.19_SOURCE.zip) · Setup da zero precedente: [4.4.18](build_output/mailguard/4.4.18/MailGuard_Rspamd_4.4.18_SETUP_COMPLETO.zip) |
+| MailGuard | **4.4.20** | [Setup completo 4.4.20](build_output/mailguard/4.4.20/MailGuard_Rspamd_4.4.20_SETUP_COMPLETO.zip) · [Aggiornamento completo 4.4.20](build_output/mailguard/4.4.20/MailGuard_Rspamd_4.4.20_AGGIORNAMENTO_COMPLETO.zip) · [Sorgenti 4.4.20](build_output/mailguard/4.4.20/MailGuard_Rspamd_4.4.20_SOURCE.zip) · Setup da zero precedente: [4.4.19](build_output/mailguard/4.4.19/MailGuard_Rspamd_4.4.19_SETUP_COMPLETO.zip) |
 | Genietto | **2.0** | Pianificatore e adattatori condivisi; nucleo di apprendimento 1.1.0 preservato |
 | Suricata Atom3 | 8.0.8 | [Setup Debian 13](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
 | IoT Discovery | 1.0.2 | [Relay opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
