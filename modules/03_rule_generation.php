@@ -2553,13 +2553,14 @@ function iptm_forward_overlap(array $rows,int $limit=100): array {
     foreach($valid as $i=>$a)for($j=$i+1,$n=count($valid);$j<$n;$j++){
         $b=$valid[$j];$proto=array_intersect($a['proto'],$b['proto']);
         $lo=max($a['lo'],$b['lo']);$hi=min($a['hi'],$b['hi']);
+        $span=$lo===$hi?(string)$lo:(string)$lo.'–'.(string)$hi;
         if(!$proto||$lo>$hi||max($a['start'],$b['start'])>min($a['end'],$b['end']))continue;
         $same=$a['ip']===$b['ip']&&($a['port']===$b['port']||($lo===$hi&&($a['port']??$lo)===($b['port']??$lo)));
         $covers=$a['lo']<=$b['lo']&&$a['hi']>=$b['hi']&&$a['start']<=$b['start']&&$a['end']>=$b['end']&&!array_diff($b['proto'],$a['proto']);
         $count++;if(!$same)$conflicts++;
         if(count($result)<$limit)$result[]=[
             $a['position'].($a['name']!==''?' · '.$a['name']:''),$b['position'].($b['name']!==''?' · '.$b['name']:''),
-            implode(', ',$proto),$lo===$hi?(string)$lo:"$lo–$hi",
+            implode(', ',$proto),$span,
             $same?'Stessa destinazione nell’intersezione':'Destinazioni diverse nell’intersezione',
             $covers?'Prima riga copre la seconda':'Sovrapposizione parziale'
         ];
