@@ -234,7 +234,7 @@ jobs:
           python3 -B tools/check_repository.py
           (cd "$RUNNER_TEMP/legacy/mailguard/4.4.11" && sha256sum -c RELEASE_SHA256SUMS.txt)
           python3 -B "$RUNNER_TEMP/legacy/mailguard/setup-4.4.11/build_clean.py" --release-root "$RUNNER_TEMP/legacy" --out /tmp/mailguard-clean-build
-          (cd /tmp/mailguard-clean-build && sha256sum -c *.sha256)
+          (cd /tmp/mailguard-clean-build && sha256sum -c ./*.sha256)
           python3 -B "$RUNNER_TEMP/legacy/mailguard/setup-4.4.11/test_clean.py"
           mkdir /tmp/mg-verify
           python3 -B -c "import zipfile,glob; [zipfile.ZipFile(p).extractall('/tmp/mg-verify') for p in glob.glob('/tmp/mailguard-clean-build/*.zip')]"
@@ -254,7 +254,7 @@ jobs:
           set -euo pipefail
           docker run -d --name mg-clean --privileged --cgroupns=host --tmpfs /run --tmpfs /run/lock -v /sys/fs/cgroup:/sys/fs/cgroup:rw -v /tmp/mailguard-clean-build:/input:ro -v "$RUNNER_TEMP/legacy/mailguard/setup-4.4.11/integration.sh:/integration.sh:ro" mailguard-clean-ci
           trap 'docker rm -f mg-clean >/dev/null 2>&1 || true' EXIT
-          for i in $(seq 1 45); do if docker exec mg-clean test -d /run/systemd/system; then break; fi; sleep 1; done
+          for _ in {1..45}; do if docker exec mg-clean test -d /run/systemd/system; then break; fi; sleep 1; done
           if ! docker exec mg-clean bash /integration.sh; then
             docker exec mg-clean systemctl --failed --no-pager || true
             docker exec mg-clean journalctl -u iptm-rspamd.service -u iptm-rspamd-redis.service -u iptm-mailguard.service -u iptm-mailguard-web.service -n 100 --no-pager || true

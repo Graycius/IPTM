@@ -1,0 +1,32 @@
+title = "IPTM"
+
+[extend]
+useDefault = true
+
+# These are SQLite setting names. Keep scanning the rest of each source file.
+[[allowlists]]
+description = "MailGuard engine_settings lookups"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+    '''^mailguard/4\.4\.(?:18|19|20)/src/mailguard_modules316/(?:u02_storage|u20_diagnostics)\.py$''',
+    '''^mailguard/sources/4_\d+_\d+_src_mailguard_modules316_(?:u02_storage|u20_diagnostics)\.py$''',
+    '''^mailguard/sources/(?:source/mailguard|source/mailguard_modules316/u02_storage|src/mailguard_modules316/u20_diagnostics)\.py$''',
+]
+regexTarget = "line"
+regexes = [
+    '''^\s*if not c\.execute\("SELECT 1 FROM engine_settings WHERE key='strict_rspamd_v310'"\)\.fetchone\(\):\s*$''',
+    '''^\s*row=c\.execute\("SELECT value FROM engine_settings WHERE key='ai_protection_v441'"\)\.fetchone\(\)\s*$''',
+]
+
+# Only the two verified SHA-256 entries; review again if either file changes.
+[[allowlists]]
+description = "IPTM native manifest file checksums"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^native-manifest\.json$''']
+regexTarget = "line"
+regexes = [
+    '''^\s*"extensions/pihole_credentials\.py": "5b473e979cf398ffea6b37f22cb15d45217d79d0c48c4774fe47cf7b17dddb4d",\s*$''',
+    '''^\s*"modules/19_http_boot_auth\.php": "49eb31faa3bcfa8cf27e72e153d26db16bf6fa9d53d1b74cca0ec9e7ef93b279",\s*$''',
+]

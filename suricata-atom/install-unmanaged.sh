@@ -202,7 +202,7 @@ else
   if [[ $ENABLED = enabled ]]; then systemctl enable "$UNIT"; elif [[ $ENABLED = disabled ]]; then systemctl disable "$UNIT"; fi
   if [[ $ACTIVE = yes ]]; then
     systemctl start "$UNIT"
-    for I in 1 2 3; do sleep 10; systemctl is-active --quiet "$UNIT"; done
+    for _ in 1 2 3; do sleep 10; systemctl is-active --quiet "$UNIT"; done
     P=$(systemctl show -p MainPID --value "$UNIT")
     [[ $(readlink -f "/proc/$P/exe") = /usr/bin/suricata ]] || die 'Il servizio non usa il nuovo eseguibile'
   fi

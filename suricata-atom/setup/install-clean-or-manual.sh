@@ -117,8 +117,9 @@ printf '%s  new.deb\n' 'de46a6f0eab4efccd420ef574bc042e03a0204de3ed160d6c9404e52
 [[ $(dpkg-deb -f new.deb Package) = suricata && $(dpkg-deb -f new.deb Version) = '1:8.0.8-1~bpo13+2+atom3' && $(dpkg-deb -f new.deb Architecture) = amd64 ]] || die 'Metadati DEB inattesi'
 if dpkg-deb -f new.deb Depends | grep -Ei 'librte-|dpdk'; then die 'Dipendenze DPDK'; fi
 echo 'Dipendenze del nuovo DEB:'
-dpkg-deb -f new.deb Depends
-if dpkg-deb -f new.deb Depends | grep -Eq 'libhwloc15 \(>= 2\.(1[3-9]|[2-9][0-9])'; then die 'Dipendenza hwloc non compatibile'; fi
+depends=$(dpkg-deb -f new.deb Depends)
+printf '%s\n' "$depends"
+if grep -Eq 'libhwloc15 \(>= 2\.(1[3-9]|[2-9][0-9])' <<<"$depends"; then die 'Dipendenza hwloc non compatibile'; fi
 # Backup every existing package file that is not already owned by another package,
 # plus configuration/rules and the existing unit. Never remove source directories.
 mkdir extracted
@@ -208,7 +209,7 @@ else
   if [[ $ENABLED = enabled ]]; then systemctl enable "$UNIT"; elif [[ $ENABLED = disabled ]]; then systemctl disable "$UNIT"; fi
   if [[ $ACTIVE = yes ]]; then
     systemctl start "$UNIT"
-    for I in 1 2 3; do sleep 10; systemctl is-active --quiet "$UNIT"; done
+    for _ in 1 2 3; do sleep 10; systemctl is-active --quiet "$UNIT"; done
     P=$(systemctl show -p MainPID --value "$UNIT")
     [[ $(readlink -f "/proc/$P/exe") = /usr/bin/suricata ]] || die 'Il servizio non usa il nuovo eseguibile'
   fi
