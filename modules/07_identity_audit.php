@@ -48,6 +48,16 @@ function iptm_setup_token_fresh(string $path): bool {
     return is_array($st) && ($st['mode'] & 0170000) === 0100000 && ($st['mode'] & 0077) === 0 && $st['nlink'] === 1 && $st['mtime'] <= time() && $st['mtime'] > time()-86400;
 }
 function iptm_setup_lock() { return iptm_identity_lock(DATA_DIR . '/setup.lock'); }
+/** Read-only for health probes; token operations additionally hold setup.lock. */
+function iptm_require_first_setup(): void {
+    foreach (['settings.json','settings.state','settings-v6.json'] as $name) {
+        $path=DATA_DIR.'/'.$name;
+        clearstatcache(true,$path);
+        if (file_exists($path) || is_link($path)) throw new RuntimeException('Existing configuration');
+    }
+    if (iptm_stage_journal_pending()) throw new RuntimeException('Pending configuration');
+    iptm_check_missing_settings();
+}
 // Append only to a regular, single-link, non-world/group-writable audit file.
 function iptm_audit_append(string $path, string $line): bool {
     clearstatcache(true, $path);

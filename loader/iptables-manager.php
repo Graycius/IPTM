@@ -72,8 +72,7 @@ if (isset($_GET['iptm_health'])) {
     if (!is_dir(DATA_DIR) || !is_readable(DATA_DIR) || !is_writable(DATA_DIR) || iptm_stage_journal_pending())
       throw new RuntimeException('Stato dati non disponibile');
     S_load(false);
-    if (!users_get(false) && is_file(DATA_DIR.'/settings.json'))
-      throw new RuntimeException('Archivio utenti assente');
+    if (!users_get(false)) iptm_require_first_setup();
   } catch (Throwable $e) {
     http_response_code(503);
     exit;

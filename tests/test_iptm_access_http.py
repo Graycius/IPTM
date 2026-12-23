@@ -92,7 +92,38 @@ def main():
             probe(503)
             settings.unlink()
             legacy.unlink()
+            for name in ("settings-v6.json", "settings.state"):
+                item=data/name
+                item.write_bytes(b"factory_reset\n" if name=="settings.state" else b"{}")
+                probe(503)
+                item.unlink()
 
+            def unavailable(response):
+                assert response.status_code == 503, response.status_code
+                assert "no-store" in response.headers["Cache-Control"]
+                assert "Dati IPTM non disponibili" in response.text
+                for private in (
+                    str(data),
+                    "chown",
+                    "chmod",
+                    "JSON malformato",
+                    "Dettaglio:",
+                    "users.json",
+                ):
+                    assert private not in response.text
+
+            setup_token = data / "setup-token.txt"
+            for path, content in (
+                (settings, b"{"),
+                (users, b"{"),
+                (legacy, b"{"),
+                (settings, b'{"settings_schema":46}'),
+            ):
+                path.write_bytes(content)
+                path.chmod(0o644)
+                unavailable(s.get(base, timeout=5))
+                assert not setup_token.exists()
+                path.unlink()
             def screen(params=None):
                 r=s.get(base,params=params,timeout=10)
                 r.raise_for_status()
@@ -104,9 +135,62 @@ def main():
                 return BeautifulSoup(r.text,'html.parser')
             page=screen()
             password=secrets.token_urlsafe(27)
+            csrf = page.select_one("input[name=csrf]")["value"]
+            original_token = setup_token.read_bytes()
+            users.write_bytes(b"{")
+            for action in ("setup", "login"):
+                unavailable(
+                    s.post(
+                        base,
+                        data={"csrf": csrf, "action": action},
+                        timeout=5,
+                        allow_redirects=False,
+                    )
+                )
+            assert (
+                setup_token.read_bytes() == original_token
+                and users.read_bytes() == b"{"
+            )
+            users.unlink()
+            settings.write_bytes(b'{"settings_schema":46}')
+            unavailable(
+                s.post(
+                    base,
+                    data={
+                        "csrf": csrf,
+                        "action": "setup",
+                        "token": original_token.strip(),
+                        "pw": password,
+                        "pw2": password,
+                    },
+                    timeout=5,
+                    allow_redirects=False,
+                )
+            )
+            assert not users.exists()
+            settings.unlink()
             page=submit(page.select_one('input[name=token]'),token=(data/'setup-token.txt').read_text().strip(),pw=password,pw2=password)
+            counters = data / 'fails.json'
+            counters.write_bytes(b'{')
+            counters.chmod(0o644)
+            unavailable(s.post(base, data={'csrf': page.select_one('input[name=csrf]')['value'],
+                                          'action': 'login', 'pw': password}, timeout=5, allow_redirects=False))
+            assert counters.read_bytes() == b'{'
+            counters.unlink()
             page=submit(page.select_one('input[name=pw]'),pw=password)
             assert page.select_one('#app-layout')
+            notice = data / "post-update-reset.flag"
+            notice.write_text("reset=20261223-080000 version=7.1.10\n")
+            assert "Origine del reset non verificata" in screen().get_text()
+            notice.write_text(
+                "reason=factory_reset reset=20261223-080000 version=7.1.11\n"
+            )
+            assert "Reset da zero eseguito" in screen().get_text()
+            notice.write_text("reason=factory_reset reset=20261223-080000 version=7.1.11 id=20261223-080000-abcdef12\n")
+            assert "Reset da zero eseguito" in screen().get_text()
+            notice.write_text("reason=factory_reset reset=20261223-080000 version=7.1.11 id=invalid\n")
+            assert "Origine del reset non verificata" in screen().get_text()
+            notice.unlink()
             # Simulate the PHP CGI flag. Real TLS handshakes run in trixie_wave1.py.
             response=s.get(base+'?secure_fixture=1',timeout=10)
             cookie=response.headers['Set-Cookie']

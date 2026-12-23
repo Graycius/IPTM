@@ -795,7 +795,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5040d35e79d5342c2d3c7cfcf0b94d5dcb3bb0caaf3b8f22c120f2a9644f83e7"
+          "content": "5cb8f19f23ddfa027c401c4bccee9c99ff6bb4eb7d6b41d22b4cc1cad0532c44"
         }
       ],
       "name": "loader/iptables-manager.php",
@@ -1185,7 +1185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d3c1b5faa0579ee579c66c0a1f9ff4f28ce441406c788efbcecc7bfaaceaf596"
+          "content": "342efaaafe40251f408957f761ddba1c3469978b946ddde24585580d63641fe7"
         }
       ],
       "name": "modules/07_identity_audit.php",
@@ -1305,7 +1305,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "14e1fa46ae61a4496a7fd92fdd09331c255003b72bd17567c7ecfbe44112e1bb"
+          "content": "49eb31faa3bcfa8cf27e72e153d26db16bf6fa9d53d1b74cca0ec9e7ef93b279"
         }
       ],
       "name": "modules/19_http_boot_auth.php",
@@ -1405,7 +1405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f4ea67b5df182efa943385fcd7bf9ad2110fe58b883c3f80a41d52e2be60052d"
+          "content": "4866a8d429bf9bef9409443c4346871b83e63be833ebe0e31226697330e003bd"
         }
       ],
       "name": "modules/29_render_frontend.php",
