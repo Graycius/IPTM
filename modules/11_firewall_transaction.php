@@ -844,16 +844,19 @@ function iptm_runtime_confirm_snapshot(array $pending,string $fam,?callable $rea
     }
     return $error;
 }
-/** Persistent draft-only transaction. Never changes the running firewall. */
+/** Persistent configuration transaction. Never changes the running firewall. */
 function iptm_stage_journal_path(): string {return DATA_DIR.'/configuration-stage.journal';}
 function iptm_stage_journal_pending(): bool {
     $path=iptm_stage_journal_path();clearstatcache(true,$path);return file_exists($path)||is_link($path);
 }
-function iptm_stage_sync_dir(): void {
-    $fp=@fopen(DATA_DIR,'r');if(!$fp)throw new RuntimeException('Directory transazione non sincronizzabile.');
+function iptm_stage_sync_dir(string $directory=DATA_DIR): void {
+    $fp=@fopen($directory,'r');if(!$fp)throw new RuntimeException('Directory transazione non sincronizzabile.');
     try {if(!function_exists('fsync')||!@fsync($fp))throw new RuntimeException('Sincronizzazione directory fallita.');}finally{fclose($fp);}
 }
-function iptm_stage_limits(): array {return ['settings.json'=>2097152,'draft.rules'=>4194304,'draft6.rules'=>4194304];}
+function iptm_stage_limits(): array {
+    return ['settings.json'=>2097152,'draft.rules'=>4194304,'draft6.rules'=>4194304,
+        'settings-v6.json'=>2097152,'settings.state'=>64,'post-update-reset.flag'=>1024];
+}
 function iptm_stage_read(string $name): ?string {return iptm_read_local_state(DATA_DIR.'/'.$name,iptm_stage_limits()[$name],$name!=='settings.json');}
 function iptm_stage_hash(?string $value): ?string {return $value===null?null:hash('sha256',$value);}
 function iptm_stage_write(string $name,?string $value): void {
@@ -871,13 +874,29 @@ function iptm_stage_clear_journal(): void {
     if(!@unlink(iptm_stage_journal_path()))throw new RuntimeException('Journal non rimosso; recupero necessario.');
     iptm_stage_sync_dir();
 }
-/** Caller holds all three state locks. Validate ALL records before rollback.
- * Unknown concurrent changes must never be overwritten. */
-function iptm_stage_recover_locked(): void {
-    $raw=iptm_read_local_state(iptm_stage_journal_path(),16*1048576);
-    if($raw===null)return;
+/** Four bounded payloads (12 MiB) plus base64 and journal metadata. */
+function iptm_stage_journal(): ?array {
+    $raw=iptm_read_local_state(iptm_stage_journal_path(),18*1048576);
+    if($raw===null)return null;
     $j=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
-    if(!is_array($j)||($j['schema']??null)!==1||!in_array($j['state']??null,['prepared','committed'],true)||!is_array($j['files']??null)||!isset($j['files']['settings.json'],$j['files']['draft.rules']))throw new RuntimeException('Journal non valido.');
+    if(!is_array($j)||($j['schema']??null)!==1||!in_array($j['state']??null,['prepared','committed'],true)||!is_array($j['files']??null)||!isset($j['files']['settings.json'])||
+        (!isset($j['files']['draft.rules']) && array_keys($j['files'])!==['settings.json','settings.state']))throw new RuntimeException('Journal non valido.');
+    return $j;
+}
+function iptm_stage_previous_settings(): ?string {
+    $journal=iptm_stage_journal();
+    if ($journal===null || $journal['state']==='committed') return null;
+    $record=$journal['files']['settings.json'];
+    if (!is_array($record) || !array_key_exists('old',$record) || !array_key_exists('before',$record)) throw new RuntimeException('Journal non valido.');
+    $old=$record['old']===null ? null : (is_string($record['old']) ? base64_decode($record['old'],true) : false);
+    if ($old===false || strlen($old??'')>2097152 || iptm_stage_hash($old)!==$record['before'])
+        throw new RuntimeException('Snapshot di recupero non valido.');
+    return $old;
+}
+/** Caller holds all affected locks. Validate ALL records before rollback. */
+function iptm_stage_recover_locked(): void {
+    $j=iptm_stage_journal();
+    if($j===null)return;
     $old=[];
     foreach($j['files'] as $name=>$r){
         if(!isset(iptm_stage_limits()[$name])||!is_array($r)||!array_key_exists('old',$r)||!array_key_exists('before',$r)||!array_key_exists('after',$r))throw new RuntimeException('Record journal non valido.');
@@ -895,6 +914,69 @@ function iptm_stage_recover(): void {
     $apply=iptm_acquire_apply_lock();
     try{if(pending()!==null)throw new RuntimeException('Risolvere prima la prova firewall pendente.');$locks=iptm_stage_lock_all();try{iptm_stage_recover_locked();}finally{foreach(array_reverse($locks) as $fp)fclose($fp);}}finally{iptm_release_apply_lock($apply);}
 }
+/** Caller holds the locks covering every affected file, including settings.lock. */
+function iptm_stage_commit_locked(array $before,array $after): void {
+    if (iptm_stage_journal_pending() || array_keys($before)!==array_keys($after))
+        throw new RuntimeException('Transazione non disponibile.');
+    $j=['schema'=>1,'state'=>'prepared','files'=>[]];
+    foreach ($before as $name=>$v) {
+        if (!isset(iptm_stage_limits()[$name]) || strlen($after[$name]??'')>iptm_stage_limits()[$name] ||
+            iptm_stage_read($name)!==$v) throw new RuntimeException('Stato non valido o modificato: '.$name);
+        $j['files'][$name]=['old'=>$v===null?null:base64_encode($v),'before'=>iptm_stage_hash($v),'after'=>iptm_stage_hash($after[$name])];
+    }
+    $flags=JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES;
+    if(!atomic_data_write(iptm_stage_journal_path(),json_encode($j,$flags),0600))throw new RuntimeException('Preparazione journal fallita.');
+    iptm_stage_sync_dir();
+    try {
+        foreach($after as $name=>$v) if ($before[$name]!==$v) iptm_stage_write($name,$v);
+        $j['state']='committed';
+        if(!atomic_data_write(iptm_stage_journal_path(),json_encode($j,$flags),0600))throw new RuntimeException('Commit journal fallito.');
+    } catch(Throwable $e) {
+        try { iptm_stage_recover_locked(); }
+        catch(Throwable $recovery) { throw new RuntimeException('Transazione interrotta; recupero richiesto: '.$recovery->getMessage(),0,$e); }
+        throw new RuntimeException('Transazione interrotta: '.$e->getMessage(),0,$e);
+    }
+    iptm_stage_sync_dir();
+    iptm_stage_clear_journal();
+}
+
+function iptm_factory_reset(): void {
+    $apply=iptm_acquire_apply_lock();
+    $locks=[];
+    try {
+        $locks=iptm_stage_lock_all();
+        if (pending()!==null || iptm_stage_journal_pending())
+            throw new RuntimeException('Prova o transazione pendente: reset bloccato.');
+        $before=[];
+        foreach (array_keys(iptm_stage_limits()) as $name) $before[$name]=iptm_stage_read($name);
+        if ($before['settings.json']===null) iptm_check_missing_settings();
+        if (isset($GLOBALS['_settings_read_sha']) && !hash_equals($GLOBALS['_settings_read_sha'],hash('sha256',$before['settings.json']??'')))
+            throw new RuntimeException('Impostazioni cambiate: ricaricare.');
+        $ts=date('Ymd-His');
+        $suffix=$ts.'-'.bin2hex(random_bytes(4));
+        $mapping=[];
+        foreach (['settings.json','draft.rules','settings-v6.json','draft6.rules'] as $name) {
+            [$base,$ext]=explode('.',$name);
+            $mapping[$name]="$base.reset-$suffix.$ext";
+        }
+        iptm_backup_reset_files($mapping);
+        foreach ($mapping as $name=>$copy) {
+            if ($before[$name]!==null && iptm_read_local_state(DATA_DIR.'/backups/'.$copy,iptm_stage_limits()[$name],true)!==$before[$name])
+                throw new RuntimeException('Backup reset non verificato: '.$name);
+        }
+        iptm_stage_sync_dir(DATA_DIR.'/backups');
+        $after=array_fill_keys(array_keys($before),null);
+        $after['settings.state']="factory_reset\n";
+        $after['post-update-reset.flag']="reason=factory_reset reset=$ts version=".APP_VERSION." id=$suffix\n";
+        iptm_stage_commit_locked($before,$after);
+        unset($GLOBALS['_Sc'],$GLOBALS['_settings_read_sha'],$GLOBALS['_draft_read_sha'],$GLOBALS['_v6_read_sha']);
+        foreach ($mapping as $name=>$copy)
+            iptm_rotate_backups(explode('.',$name)[0],10,DATA_DIR.'/backups/'.$copy);
+    } finally {
+        foreach(array_reverse($locks) as $fp) fclose($fp);
+        iptm_release_apply_lock($apply);
+    }
+}
 /** Called with apply.lock held. All old bytes are preserved, including absence. */
 function iptm_stage_transaction(?array $settings,string $draft4,?string $draft6=null): void {
     if(iptm_stage_journal_pending())throw new RuntimeException('Recuperare prima la transazione di configurazione.');
@@ -907,6 +989,7 @@ function iptm_stage_transaction(?array $settings,string $draft4,?string $draft6=
     try{
         if(iptm_stage_journal_pending())throw new RuntimeException('Recuperare prima la transazione di configurazione.');
         $oldS=iptm_stage_read('settings.json');$old4=iptm_stage_read('draft.rules');$live4=$old4??rules_live();
+        if ($oldS===null) iptm_check_missing_settings();
         if($settings===null&&$oldS===null)throw new RuntimeException('Impostazioni già assenti.');
         if(is_string($expectedS)&&!hash_equals($expectedS,hash('sha256',$oldS??'')))throw new RuntimeException('Impostazioni modificate: ricaricare.');
         if(is_string($expected4)&&!hash_equals($expected4,hash('sha256',$live4)))throw new RuntimeException('Bozza IPv4 modificata: ricaricare.');
@@ -919,15 +1002,9 @@ function iptm_stage_transaction(?array $settings,string $draft4,?string $draft6=
         if($oldS!==null&&settings_snapshot($settings===null?'reset':'stage-profile')===null)throw new RuntimeException('Backup impostazioni non riuscito.');
         if(!atomic_data_write(DATA_DIR.'/backups/rules.v4.'.gmdate('Ymd-His').'.'.bin2hex(random_bytes(4)),$live4,0600))throw new RuntimeException('Backup bozza non riuscito.');
         if($has6&&!atomic_data_write(DATA_DIR.'/backups/rules.v6.'.gmdate('Ymd-His').'.'.bin2hex(random_bytes(4)),$effective6,0600))throw new RuntimeException('Backup bozza IPv6 non riuscito.');
-        $j=['schema'=>1,'state'=>'prepared','files'=>[]];
-        foreach($before as $name=>$v)$j['files'][$name]=['old'=>$v===null?null:base64_encode($v),'before'=>iptm_stage_hash($v),'after'=>iptm_stage_hash($after[$name])];
-        if(!atomic_data_write(iptm_stage_journal_path(),json_encode($j,JSON_THROW_ON_ERROR),0600))throw new RuntimeException('Preparazione journal fallita.');
-        iptm_stage_sync_dir();
-        try{
-            foreach($after as $name=>$v)iptm_stage_write($name,$v);
-            $j['state']='committed';if(!atomic_data_write(iptm_stage_journal_path(),json_encode($j,JSON_THROW_ON_ERROR),0600))throw new RuntimeException('Commit journal fallito.');
-            iptm_stage_sync_dir();iptm_stage_clear_journal();
-        }catch(Throwable $e){try{iptm_stage_recover_locked();}catch(Throwable $recovery){throw new RuntimeException('Transazione interrotta; recupero richiesto: '.$recovery->getMessage(),0,$e);}throw new RuntimeException('Transazione interrotta: '.$e->getMessage(),0,$e);}
+        $before['settings.state']=iptm_stage_read('settings.state');
+        $after['settings.state']=$settings===null?"settings_reset\n":"configured\n";
+        iptm_stage_commit_locked($before,$after);
         $GLOBALS['_settings_read_sha']=hash('sha256',$json??'');$GLOBALS['_draft_read_sha']=hash('sha256',$draft4);
         if($settings===null)unset($GLOBALS['_Sc']);else $GLOBALS['_Sc']=$settings;
         if($has6)$GLOBALS['_v6_read_sha']=hash('sha256',$draft6);

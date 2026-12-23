@@ -816,10 +816,37 @@ function settings_migrate(array $s): array {
     return [$s, $log];
 }
 
+/** Only explicit resets authorize a new configuration over historical backups. */
+function iptm_check_missing_settings(): void {
+    $state=iptm_read_local_state(DATA_DIR.'/settings.state',64);
+    if (in_array($state,["factory_reset\n","settings_reset\n"],true)) return;
+    $history=$state!==null;
+    foreach (['settings.prev.json','last-good.json'] as $name) {
+        $path=DATA_DIR.'/'.$name;
+        clearstatcache(true,$path);
+        if (file_exists($path) || is_link($path)) $history=true;
+    }
+    $dir=DATA_DIR.'/backups';
+    clearstatcache(true,$dir);
+    if (is_link($dir)) $history=true;
+    elseif (file_exists($dir)) {
+        $names=is_dir($dir) ? @scandir($dir) : false;
+        if ($names===false || preg_grep('/^settings\..+\.json$/D',$names)) $history=true;
+    }
+    if ($history) throw new RuntimeException('settings.json mancante: salvataggi bloccati. Ripristinare una copia verificata da console.');
+}
+
 function S_load(): array {
     $f = DATA_DIR . '/settings.json';
     // Never replace an unreadable or malformed existing file with defaults.
     $snapshot = iptm_read_local_state($f);
+    if ($snapshot===null) {
+        if (function_exists('iptm_stage_journal_pending') && iptm_stage_journal_pending()) {
+            // Preserve the management ACL while an interrupted reset awaits recovery.
+            $snapshot=iptm_stage_previous_settings();
+        }
+        if ($snapshot===null) iptm_check_missing_settings();
+    }
     $present = $snapshot !== null;
     $rawText = $snapshot ?? '';
     $raw = [];
@@ -881,7 +908,7 @@ function iptm_rotate_backups(string $kind, int $keep = 10, ?string $fresh = null
         if ($kind === 'settings') $valid = (bool)preg_match('/^settings\.[A-Za-z0-9._-]+\.json$/D', $name);
         elseif (str_starts_with($kind, 'rules.v')) $valid = (bool)preg_match('/^' . preg_quote($kind, '/') . '\.\d{8}-\d{6}(?:-[a-fA-F0-9]{8})?$/D', $name);
         elseif ($kind === 'live') $valid = (bool)preg_match('/^live\.minimal-\d{8}-\d{6}\.rules$/D', $name);
-        else $valid = (bool)preg_match('/^' . preg_quote($kind, '/') . '\.(?:minimal|reset)-\d{8}-\d{6}\.(?:json|rules)$/D', $name);
+        else $valid = (bool)preg_match('/^' . preg_quote($kind, '/') . '\.(?:minimal|reset)-\d{8}-\d{6}(?:-[a-f0-9]{8})?\.(?:json|rules)$/D', $name);
         if (!$valid) continue;
         $path = $dir . '/' . $name;
         if (!is_file($path) || is_link($path)) continue;
@@ -1002,7 +1029,7 @@ function settings_restore_from(string $path): array {
         . ($w ? ' Avvisi: ' . implode('; ', $w) : ''), 'S' => $s];
 }
 
-function S_put(array $s) {
+function S_put(array $s, bool $initializeOnly=false) {
     // Do not regenerate a firewall bypass from a legacy toggle or app entry.
     $s['lan_tcp_accept'] = 0;
     $s['docker_accept'] = 0;
@@ -1010,11 +1037,15 @@ function S_put(array $s) {
     $s['settings_schema'] = SETTINGS_SCHEMA;
     $json = json_encode($s, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
     if (!is_string($json)) throw new RuntimeException('Impossibile serializzare le impostazioni');
+    if (strlen($json)>2097152) throw new RuntimeException('Impostazioni oltre 2 MiB.');
     $f = DATA_DIR . '/settings.json';
     $lock = iptm_identity_lock(DATA_DIR . '/settings.lock');
     try {
         if(iptm_stage_journal_pending())throw new RuntimeException('Recuperare prima la transazione di configurazione.');
-        $prev = iptm_read_local_state($f) ?? '';
+        $current=iptm_read_local_state($f);
+        if ($current===null) iptm_check_missing_settings();
+        elseif ($initializeOnly) throw new RuntimeException('Impostazioni già presenti. Ricaricare la pagina.');
+        $prev = $current ?? '';
         $expected = $GLOBALS['_settings_read_sha'] ?? null;
         if ($expected !== null && !hash_equals($expected, hash('sha256', $prev))) {
             throw new RuntimeException('Conflitto: impostazioni modificate da un’altra richiesta. Ricarica la pagina.');
@@ -1023,7 +1054,11 @@ function S_put(array $s) {
         if ($prev !== '' && $prev !== $json && ($snapshotPath = settings_snapshot()) === null) {
             throw new RuntimeException('Backup impostazioni non riuscito: salvataggio annullato.');
         }
-        if (!atomic_data_write($f, $json, 0600)) throw new RuntimeException('Sostituzione atomica impostazioni fallita');
+        $state=iptm_read_local_state(DATA_DIR.'/settings.state',64);
+        if ($state!=="configured\n") {
+            iptm_stage_commit_locked(['settings.json'=>$current,'settings.state'=>$state],
+                ['settings.json'=>$json,'settings.state'=>"configured\n"]);
+        } elseif (!atomic_data_write($f, $json, 0600)) throw new RuntimeException('Sostituzione atomica impostazioni fallita');
         iptm_rotate_backups('settings', 10, $snapshotPath); // dopo commit, preserva la nuova copia anche con timestamp uguale
         $GLOBALS['_settings_read_sha'] = hash('sha256', $json);
         $GLOBALS['_Sc'] = $s;

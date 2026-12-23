@@ -382,6 +382,13 @@ function reset_notice_is_dismissed(): bool {
     return $id !== '' && is_file($dismissed) && hash_equals(trim((string)@file_get_contents($dismissed)), $id);
 }
 function reset_notice_dismiss(): bool {
+    $lock=iptm_identity_lock(DATA_DIR.'/settings.lock');
+    try {
+        if (iptm_stage_journal_pending()) return false;
+        return reset_notice_dismiss_locked();
+    } finally { fclose($lock); }
+}
+function reset_notice_dismiss_locked(): bool {
     $flag = DATA_DIR . '/post-update-reset.flag';
     if (!is_file($flag)) return true;
     $id = trim((string)@file_get_contents($flag));
