@@ -1,18 +1,20 @@
 # Report di consolidamento del repository IPTM
 
 **Data:** 23/12/2026  
-**Branch:** `main` (allineato a `origin/main`)  
+**Base:** `main` al commit `5ba121a`. Correzioni verificate su `fix/release-inventory` al commit `0dceb98`.
+
 **Finestra supportata:** IPTM 7.1.11, MailGuard 4.4.20 (solo le ultime versioni complete), Genietto corrente, IoT Discovery 1.0.1/1.0.2, Suricata Atom3 con rollback Atom2.
 
 ---
 
 ## 1. Sorgenti MailGuard consolidati
 
-`mailguard/sources/` è l'unica fonte per ricostruire le versioni MailGuard.
+`mailguard/sources/` conserva i sorgenti storici. Il builder QA 4.4.20 usa `mailguard/4.4.20/` e `mailguard/setup/`.
 
 - `INDEX.json` mappa le versioni su percorso originale, percorso consolidato e SHA-256.
 - I file `retention/`, `source/` e `src/` sono conservati nelle rispettive sottodirectory.
-- Ogni versione è ricostruibile da `mailguard/sources/INDEX.json` o recuperabile dalla cronologia Git.
+- L'indice contiene 1.264 riferimenti per 45 versioni. Con il checkout LF, 161 hash coincidono direttamente e 1.103 coincidono solo ricostruendo i fine riga CRLF. L'indice storico è rimasto invariato.
+- Per 4.4.18, 4.4.19 e 4.4.20 tutti i 96 riferimenti coincidono byte per byte sia con i sorgenti consolidati sia con le directory di versione. Il test di aggiornamento da 4.4.16 usa il codice pubblicato al commit `cc598745`.
 
 ---
 
@@ -26,7 +28,7 @@
 | IoT Discovery | 1.0.2, 1.0.1 | `discovery/` |
 | Suricata | Atom3 + rollback Atom2 | `suricata-atom/` |
 
-Le versioni penultime (IPTM 7.1.9/7.1.10, MailGuard 4.4.18/4.4.19) sono state rimosse da `build_output/` e il relativo `SHA256SUMS.txt` è stato aggiornato. Gli archivi supportati sono solo in `build_output/`.
+Gli ZIP di IPTM 7.1.9/7.1.10 e MailGuard 4.4.18/4.4.19 sono stati rimossi da `build_output/`. Le directory `mailguard/4.4.18/` e `mailguard/4.4.19/` restano disponibili per i test di compatibilità.
 
 ---
 
@@ -40,7 +42,7 @@ Rimosse le versioni fuori finestra e i relativi residui:
 - 9 directory `__pycache__/` sparse nel checkout
 - Directory `backups/` (untracked, temporanea)
 
-**Non toccati:** `suricata-atom/`, `discovery/`, e tutto il codice corrente (genietto, extensions, modules, actions, security, tests, tools, runtime, loader, installer, crowdsec, assets, config, docs, .github).
+La pulizia ha preservato `suricata-atom/`, `discovery/` e il codice applicativo. La correzione successiva riguarda i test, il workflow, l'inventario IPTM e questo report.
 
 ---
 
@@ -62,7 +64,7 @@ Rimosse le versioni fuori finestra e i relativi residui:
 | `MailGuard_Rspamd_4.4.20_SOURCE.zip` | `f33fb17ae9a4d706a9378f667b3069cbcb581ea16d802f9031136720b72dd931` |
 | `MailGuard_Rspamd_4.4.20_UPDATE_SSH.zip` | `f8b292cc0f6e94c2fce0c2c5fd886636321e51c4a3d254cfc99e0cb9aa80cced` |
 
-I file `SHA256SUMS.txt` di `build_output/` e `build_output/mailguard/` contengono gli stessi hash con percorsi relativi.
+Ogni percorso è relativo alla directory del proprio inventario. Gli inventari generale, IPTM, MailGuard e MailGuard 4.4.20 contengono rispettivamente 6, 2, 4 e 4 voci. `RELEASE_SHA256SUMS.txt` include i 3 ZIP MailGuard destinati al rilascio ed esclude il setup QA.
 
 ---
 
@@ -72,13 +74,23 @@ I file `SHA256SUMS.txt` di `build_output/` e `build_output/mailguard/` contengon
 |---|---|
 | `python -B tools/check_repository.py` | passa: `tracked 1188`, `iptm 7.1.11`, `native_members 129`, `mailguard_archived 4.4.20`, `mailguard 4.4.20`, `bytecode_tracked 0`, `core_identical true`, `current_runtime_source_identical true` |
 | Sintassi YAML workflow (5 file) | tutti validi (`build.yml`, `current-security-audit.yml`, `release.yml`, `repository-integrity.yml`, `tests.yml`) |
-| Verifica hash SHA256SUMS (10 archivi) | tutti e 10 OK contro i file effettivi |
+| `sha256sum -c` sui cinque inventari | 19/19 voci valide per 6 ZIP distinti |
+| `python -B tests/release_retention_test.py -v` | 6/6 test superati su Windows e Linux, inclusi CRC, percorsi e rifiuto di voci obsolete, errate, mancanti o duplicate |
+| `tools/build_mailguard_4420_qa.py` in directory temporanea su Windows | 4/4 ZIP ricostruiti identici a quelli distribuiti |
 | `python -B security/test_genietto_common.py` | 4 test OK |
 | `python -B security/test_codeql_fixes.py` | 7 test OK |
-| Segreti/credenziali/chiavi in chiaro | nessuno trovato (grep negativo) |
+| Ricerca di credenziali in chiaro durante la pulizia | Nessuna corrispondenza segnalata dal controllo `grep` iniziale. La verifica era limitata ai pattern cercati. |
 | File tracciati `__pycache__`/`.pyc`/`.pyo` | 0 |
 
-I test che richiedono `fcntl`, `pwd`, `grp` o `os.O_DIRECTORY` (catena updater MailGuard, checkpoint Advisor) non sono eseguibili su Windows. L'esecuzione autoritativa resta il runner Linux CI.
+**Linux:** [GitHub Actions – Tests, esecuzione 51350528777](https://github.com/Graycius/IPTM/actions/runs/51350528777) su `0dceb98`: superati `regression`, `genietto`, `trixie`, `iptm`, `packages / packages` e `mailguard`. Esclusi per configurazione i tre job storici e i tre job di build/verifica Suricata.
+
+Il builder ha verificato offline l'aggiornamento alla 4.4.20 da ciascuna versione dalla 4.4.15 alla 4.4.19. `tools/ci/mailguard-tests.sh` ha ripetuto il controllo dalla 4.4.19 sugli artefatti della CI. Il job IPTM ha eseguito i test degli adattatori Genietto con l'unico ZIP `UPDATE_SSH` in `build_output/mailguard/`.
+
+Per ripetere il controllo sull'archivio distribuito, dalla radice del repository su Linux:
+
+```bash
+python3 -B tests/test_mailguard_4420_updater.py 4.4.19 build_output/mailguard/4.4.20
+```
 
 ---
 
@@ -86,7 +98,7 @@ I test che richiedono `fcntl`, `pwd`, `grp` o `os.O_DIRECTORY` (catena updater M
 
 - Nessun collaudo su gateway fisico, host di posta reale o feed di produzione.
 - I test PHP non sono stati eseguiti localmente (`php` non disponibile).
-- `tools/ci/mailguard-tests.sh` va verificato su Linux dopo il riordino.
+- I test POSIX richiedono Linux. GitHub Actions segnala la deprecazione di Node.js 20 per le azioni di checkout e trasferimento degli artefatti, eseguite con Node.js 24.
 - Alcuni strumenti storici (`security/build_major.py`, `tools/capture_docs_7034_4411.py`, builder QA 4.4.15/4.4.16) richiedono un albero storico materializzato da Git; non sono invocati dalla CI corrente.
 
 ---
@@ -95,5 +107,5 @@ I test che richiedono `fcntl`, `pwd`, `grp` o `os.O_DIRECTORY` (catena updater M
 
 - `a9f8008` — cleanup: rimosse versioni penultime da `build_output` e residui
 - `7d21aa1` — fix(sha): corretto percorso SHA256SUMS per ZIP 7.1.11 e 4.4.20
-
-Entrambi pushati su `origin/main`. Working tree pulito, `main` == `origin/main`.
+- `e7d3255` — corretti l'inventario IPTM e i test di conservazione delle versioni
+- `0dceb98` — attivati i test per modifiche a `build_output/**` e aggiornata la selezione del runtime MailGuard
