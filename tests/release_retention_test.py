@@ -91,7 +91,11 @@ class ReleaseWindow(unittest.TestCase):
         expected = {p.name: sha(p.read_bytes(), True) for p in runs}
         for name in ("SHA256SUMS.txt", "SHA256SUMS_1.0.2.txt"):
             lines = (discovery / name).read_text().splitlines()
-            self.assertEqual({name: digest for digest, name in (line.split("  ") for line in lines)}, expected, name)
+            self.assertEqual(
+                {name: digest for digest, name in (line.split("  ") for line in lines)},
+                expected,
+                name,
+            )
         dist = ROOT / "suricata-atom/dist"
         self.check_inventory(
             [p for p in dist.iterdir() if p.suffix in (".deb", ".patch", ".zip")],
@@ -101,7 +105,7 @@ class ReleaseWindow(unittest.TestCase):
 
     def test_setup_matches_sources_and_uses_unix_newlines(self):
         folder = BUILD / "mailguard" / MAILGUARD[-1]
-        with zipfile.ZipFile(next(folder.glob("*SETUP_COMPLETO.zip"))) as z:
+        with zipfile.ZipFile(next(folder.glob("*SETUP_COMPLETO_QA.zip"))) as z:
             sums = json.loads(z.read("SETUP_SHA256.json"))
             self.assertEqual(set(sums), set(z.namelist()) - {"SETUP_SHA256.json"})
             for name, digest in sums.items():

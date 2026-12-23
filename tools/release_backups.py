@@ -11,13 +11,16 @@ generated name are ever deleted; foreign names and symlinks are ignored.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import datetime as dt
 import os
 import re
 import shutil
 import stat
 import sys
+import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,7 +60,12 @@ def private_folder(folder, create=False):
 
 def open_regular(path):
     """Open a regular, single-link file without following a final symlink."""
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
     fd = os.open(path, flags)
     try:
         info = os.fstat(fd)
@@ -67,6 +75,45 @@ def open_regular(path):
         os.close(fd)
         raise
     return fd, info
+
+
+def verify_zip(stream):
+    """Require a readable payload and check every member's CRC without extraction."""
+    try:
+        with zipfile.ZipFile(stream) as zf:
+            members = zf.infolist()
+            if not any(not m.is_dir() for m in members):
+                raise ValueError("archivio vuoto")
+            names = set()
+            for m in members:
+                parts = m.filename.replace("\\", "/").rstrip("/").split("/")
+                if (
+                    m.filename in names
+                    or any(p in ("", ".", "..") for p in parts)
+                    or ":" in parts[0]
+                    or stat.S_ISLNK(m.external_attr >> 16)
+                ):
+                    raise ValueError("nome duplicato o percorso ZIP non sicuro")
+                names.add(m.filename)
+            if zf.testzip() is not None:
+                raise ValueError("integrità ZIP non verificata")
+    except (zipfile.BadZipFile, RuntimeError, EOFError, zlib.error) as exc:
+        raise ValueError("archivio ZIP non leggibile") from exc
+
+
+@contextmanager
+def publish_zip(destination):
+    """Publish a complete file exclusively, even if another writer wins the race."""
+    with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".backup-") as tmp:
+        staged = Path(tmp) / "payload"
+        with staged.open("x+b") as stream:
+            yield stream
+            stream.flush()
+            os.fsync(stream.fileno())
+            stream.seek(0)
+            verify_zip(stream)
+        # Same filesystem, atomic no-clobber. Never clean up the public path.
+        os.link(staged, destination)
 
 
 def archive(directory, destination):
@@ -86,8 +133,8 @@ def archive(directory, destination):
         if not path.is_file():
             raise ValueError("file non regolare nella sorgente: " + str(relative))
         members.append((path, relative.as_posix()))
-    try:
-        with zipfile.ZipFile(destination, "x", compression=zipfile.ZIP_DEFLATED) as zf:
+    with publish_zip(Path(destination)) as stream:
+        with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for path, name in members:
                 fd, _ = open_regular(path)
                 info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
@@ -95,13 +142,7 @@ def archive(directory, destination):
                 info.compress_type = zipfile.ZIP_DEFLATED
                 with os.fdopen(fd, "rb") as src, zf.open(info, "w") as out:
                     shutil.copyfileobj(src, out, 1 << 20)
-        return len(members)
-    except BaseException:
-        try:
-            destination.unlink()
-        except OSError:
-            pass
-        raise
+    return len(members)
 
 
 def entries(root, product):
@@ -135,11 +176,22 @@ def prune(root=DEFAULT_ROOT, days=DEFAULT_DAYS, keep=DEFAULT_KEEP, dry_run=False
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=int(days))
     report = {"removed": [], "kept": [], "skipped": []}
     for product in PRODUCTS:
-        for rank, (stamp, path, identity) in enumerate(entries(root, product)):
-            when = dt.datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(
-                tzinfo=dt.timezone.utc
-            )
-            if rank < int(keep):
+        valid = 0
+        for stamp, path, identity in entries(root, product):
+            try:
+                when = dt.datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(
+                    tzinfo=dt.timezone.utc
+                )
+                fd, info = open_regular(path)
+                with os.fdopen(fd, "rb") as stream:
+                    if (info.st_dev, info.st_ino) != identity:
+                        raise ValueError("archivio sostituito")
+                    verify_zip(stream)
+            except (OSError, ValueError):
+                report["skipped"].append(str(path))
+                continue
+            valid += 1
+            if valid <= int(keep):
                 report["kept"].append(str(path))
             elif when < cutoff:
                 if dry_run:
@@ -181,18 +233,9 @@ def create(
         detail = f"{archive(source, destination)} file"
     elif source.is_file() and not source.is_symlink():
         fd, info = open_regular(source)
-        try:
-            with os.fdopen(fd, "rb") as src, destination.open("xb") as dst:
-                shutil.copyfileobj(src, dst, 1 << 20)
-                dst.flush()
-                os.fsync(dst.fileno())
-            detail = f"{info.st_size} byte"
-        except BaseException:
-            try:
-                destination.unlink()
-            except OSError:
-                pass
-            raise
+        with os.fdopen(fd, "rb") as src, publish_zip(destination) as dst:
+            shutil.copyfileobj(src, dst, 1 << 20)
+        detail = f"{info.st_size} byte"
     else:
         raise ValueError("sorgente non valida: " + str(source))
     report = prune(root, days=days, keep=keep)

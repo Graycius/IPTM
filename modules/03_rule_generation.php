@@ -816,10 +816,37 @@ function settings_migrate(array $s): array {
     return [$s, $log];
 }
 
-function S_load(): array {
+/** Only explicit resets authorize a new configuration over historical backups. */
+function iptm_check_missing_settings(): void {
+    $state=iptm_read_local_state(DATA_DIR.'/settings.state',64);
+    if (in_array($state,["factory_reset\n","settings_reset\n"],true)) return;
+    $history=$state!==null;
+    foreach (['settings.prev.json','last-good.json'] as $name) {
+        $path=DATA_DIR.'/'.$name;
+        clearstatcache(true,$path);
+        if (file_exists($path) || is_link($path)) $history=true;
+    }
+    $dir=DATA_DIR.'/backups';
+    clearstatcache(true,$dir);
+    if (is_link($dir)) $history=true;
+    elseif (file_exists($dir)) {
+        $names=is_dir($dir) ? @scandir($dir) : false;
+        if ($names===false || preg_grep('/^settings\..+\.json$/D',$names)) $history=true;
+    }
+    if ($history) throw new RuntimeException('settings.json mancante: salvataggi bloccati. Ripristinare una copia verificata da console.');
+}
+
+function S_load(bool $persistMigration=true): array {
     $f = DATA_DIR . '/settings.json';
     // Never replace an unreadable or malformed existing file with defaults.
     $snapshot = iptm_read_local_state($f);
+    if ($snapshot===null) {
+        if (function_exists('iptm_stage_journal_pending') && iptm_stage_journal_pending()) {
+            // Preserve the management ACL while an interrupted reset awaits recovery.
+            $snapshot=iptm_stage_previous_settings();
+        }
+        if ($snapshot===null) iptm_check_missing_settings();
+    }
     $present = $snapshot !== null;
     $rawText = $snapshot ?? '';
     $raw = [];
@@ -842,7 +869,7 @@ function S_load(): array {
         // nuovo install: non scrivere finché l'utente non salva
         $needWrite = false;
     }
-    if ($needWrite && !(function_exists('iptm_stage_journal_pending') && iptm_stage_journal_pending())) {
+    if ($persistMigration && $needWrite && !(function_exists('iptm_stage_journal_pending') && iptm_stage_journal_pending())) {
         $backupDir = DATA_DIR . '/backups';
         if (is_link($backupDir) || (!is_dir($backupDir) && !@mkdir($backupDir, 0700, true)) || !is_dir($backupDir))
             throw new RuntimeException('Migrazione bloccata: directory backup non sicura o non disponibile');
@@ -881,7 +908,7 @@ function iptm_rotate_backups(string $kind, int $keep = 10, ?string $fresh = null
         if ($kind === 'settings') $valid = (bool)preg_match('/^settings\.[A-Za-z0-9._-]+\.json$/D', $name);
         elseif (str_starts_with($kind, 'rules.v')) $valid = (bool)preg_match('/^' . preg_quote($kind, '/') . '\.\d{8}-\d{6}(?:-[a-fA-F0-9]{8})?$/D', $name);
         elseif ($kind === 'live') $valid = (bool)preg_match('/^live\.minimal-\d{8}-\d{6}\.rules$/D', $name);
-        else $valid = (bool)preg_match('/^' . preg_quote($kind, '/') . '\.(?:minimal|reset)-\d{8}-\d{6}\.(?:json|rules)$/D', $name);
+        else $valid = (bool)preg_match('/^' . preg_quote($kind, '/') . '\.(?:minimal|reset)-\d{8}-\d{6}(?:-[a-f0-9]{8})?\.(?:json|rules)$/D', $name);
         if (!$valid) continue;
         $path = $dir . '/' . $name;
         if (!is_file($path) || is_link($path)) continue;
@@ -922,13 +949,21 @@ function iptm_backup_reset_files(array $mapping): void {
 /** Elenco backup impostazioni (più recente prima). */
 function settings_backup_list(int $max = 30): array {
     $dir = DATA_DIR . '/backups';
-    $files = glob($dir . '/settings.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].json') ?: [];
-    // anche migrate / reset / minimal
-    foreach (glob($dir . '/settings.*.json') ?: [] as $f) {
-        if (!in_array($f, $files, true)) $files[] = $f;
+    if ($max === 0 || is_link($dir) || !is_dir($dir)) return [];
+    $dated = $other = [];
+    foreach (glob($dir . '/settings.*.json') ?: [] as $path) {
+        $st = @lstat($path);
+        if ($st === false || ($st['mode'] & 0170000) !== 0100000) continue;
+        if (preg_match('/^settings\.[0-9]{8}-[0-9]{6}\.json$/D', basename($path))) {
+            $dated[$path] = $st['mtime'];
+        } else {
+            $other[$path] = $st['mtime'];
+        }
     }
-    usort($files, fn($a, $b) => filemtime($b) <=> filemtime($a));
-    return array_slice(array_values(array_unique($files)), 0, $max);
+    // PHP 8 stable sort: keep legacy timestamp names first on equal mtimes.
+    $times = $dated + $other;
+    arsort($times, SORT_NUMERIC);
+    return array_keys(array_slice($times, 0, $max, true));
 }
 
 /** Copia settings.json in prev + archivio: la rotazione avviene dopo il commit. */
@@ -1002,7 +1037,7 @@ function settings_restore_from(string $path): array {
         . ($w ? ' Avvisi: ' . implode('; ', $w) : ''), 'S' => $s];
 }
 
-function S_put(array $s) {
+function S_put(array $s, bool $initializeOnly=false) {
     // Do not regenerate a firewall bypass from a legacy toggle or app entry.
     $s['lan_tcp_accept'] = 0;
     $s['docker_accept'] = 0;
@@ -1010,11 +1045,15 @@ function S_put(array $s) {
     $s['settings_schema'] = SETTINGS_SCHEMA;
     $json = json_encode($s, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
     if (!is_string($json)) throw new RuntimeException('Impossibile serializzare le impostazioni');
+    if (strlen($json)>2097152) throw new RuntimeException('Impostazioni oltre 2 MiB.');
     $f = DATA_DIR . '/settings.json';
     $lock = iptm_identity_lock(DATA_DIR . '/settings.lock');
     try {
         if(iptm_stage_journal_pending())throw new RuntimeException('Recuperare prima la transazione di configurazione.');
-        $prev = iptm_read_local_state($f) ?? '';
+        $current=iptm_read_local_state($f);
+        if ($current===null) iptm_check_missing_settings();
+        elseif ($initializeOnly) throw new RuntimeException('Impostazioni già presenti. Ricaricare la pagina.');
+        $prev = $current ?? '';
         $expected = $GLOBALS['_settings_read_sha'] ?? null;
         if ($expected !== null && !hash_equals($expected, hash('sha256', $prev))) {
             throw new RuntimeException('Conflitto: impostazioni modificate da un’altra richiesta. Ricarica la pagina.');
@@ -1023,7 +1062,11 @@ function S_put(array $s) {
         if ($prev !== '' && $prev !== $json && ($snapshotPath = settings_snapshot()) === null) {
             throw new RuntimeException('Backup impostazioni non riuscito: salvataggio annullato.');
         }
-        if (!atomic_data_write($f, $json, 0600)) throw new RuntimeException('Sostituzione atomica impostazioni fallita');
+        $state=iptm_read_local_state(DATA_DIR.'/settings.state',64);
+        if ($state!=="configured\n") {
+            iptm_stage_commit_locked(['settings.json'=>$current,'settings.state'=>$state],
+                ['settings.json'=>$json,'settings.state'=>"configured\n"]);
+        } elseif (!atomic_data_write($f, $json, 0600)) throw new RuntimeException('Sostituzione atomica impostazioni fallita');
         iptm_rotate_backups('settings', 10, $snapshotPath); // dopo commit, preserva la nuova copia anche con timestamp uguale
         $GLOBALS['_settings_read_sha'] = hash('sha256', $json);
         $GLOBALS['_Sc'] = $s;
@@ -2394,9 +2437,12 @@ function iptm_safe_settings(array $S, array &$notes = []): array {
 /** Reject even forced or imported unsafe raw rules; never silently alter unknown rules. */
 function iptm_reject_unsafe_rules(string $txt): string {
     $lines = explode("\n", $txt);
+    $table = '';
     $section = '';
     $hasSshGuard=str_contains($txt,'# >>> IPTM:ssh-acc');
     foreach ($lines as $n => $line) {
+        if (preg_match('/^\s*\*(\S+)\s*$/D',$line,$m)) { $table=$m[1]; $section=''; continue; }
+        if (trim($line)==='COMMIT') { $table=$section=''; continue; }
         if (preg_match('/^\s*# >>> IPTM:([A-Za-z0-9_.-]+)/', $line, $m)) {
             $section = $m[1]; continue;
         }
@@ -2427,7 +2473,8 @@ function iptm_reject_unsafe_rules(string $txt): string {
             (bool)preg_match('/\s-j\s+SYNPROXY(?:\s|$)/', $line) ||
             (bool)preg_match('/\s-j\s+TARPIT(?:\s|$)/', $line) ||
             (bool)preg_match('/^-A\s+(PREROUTING|OUTPUT)\b.*\s-j\s+CT\s+--notrack\b/', $line) ||
-            (bool)preg_match('/^-A\s+PREROUTING\b.*--ctstate\s+INVALID\b.*\s-j\s+DROP\b/', $line) ||
+            (preg_match('/^\s*-A\s+PREROUTING\b.*--ctstate\s+INVALID\b.*\s-j\s+DROP\b/', $line) &&
+                !($table==='mangle' && $section==='mangle-invalid' && trim($line)==='-A PREROUTING -m conntrack --ctstate INVALID -j DROP')) ||
             (bool)preg_match('/^-A\s+FORWARD\s+-j\s+IPTM-WAN-FWI\s*$/', trim($line))
         );
         if ($unsafe) return 'Bozza IPv4 non applicabile: regola ad alto rischio alla riga ' . ($n+1)
@@ -2907,11 +2954,12 @@ function gen_sections(array $S): array {
             if(iptm_is_shared_wan($S))$warn[]='DHCP: WAN/LAN condivisa; il firewall non distingue server DHCP sullo stesso dominio L2. Verificare che esista un solo server per segmento.';
         }
     }
-    // ---------- raw
+    // Keep the persisted key. mangle (-150) runs after conntrack (-200).
     if ($S['raw_invalid']) {
-        $add('raw-invalid', 'Scarta pacchetti INVALID prima del tracking', 'raw', 'PREROUTING', 'top', 19,
+        $add('mangle-invalid', 'Scarta pacchetti INVALID dopo il tracking', 'mangle', 'PREROUTING', 'top', 19,
             ['-A PREROUTING -m conntrack --ctstate INVALID -j DROP']);
     }
+    // ---------- raw
     if ($S['raw_drop'] && $S['wan_if'] !== '') {
         $wanMatch = '-i ' . $S['wan_if'];
         $r = [];

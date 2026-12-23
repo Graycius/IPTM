@@ -142,7 +142,7 @@ case 'rule_op': {
             flash('Importate ' . count($pl['absorbed']) . ' regole come opzioni (' . count($pl['on']) . ' opzioni attive); rimossi ' . $cleaned['removed'] . ' commenti e regole disattivate della vecchia bozza. Nessuna regola live modificata. Controlla le differenze prima di applicare.'); foreach ($warn as $w) flash('⚠ ' . $w, 'err');
             $back = 'p=apply'; break;
         }
-        case 'import_skip': S_put(S_def()); flash('Importazione saltata: impostazioni vuote.'); $back = 'p=setup'; break;
+        case 'import_skip': S_put(S_def(),true); flash('Importazione saltata: impostazioni vuote.'); $back = 'p=setup'; break;
         case 'custom_rules_scan': {
             $plan = custom_rules_integrate_plan($M, S_get());
             $_SESSION['custom_rules_plan'] = $plan;

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Root worker for verified full updates. The web queue cannot authorize code."""
-import argparse, contextlib, hmac, io, json, os, re, secrets, stat, subprocess, sys, tempfile, time, zipfile
+import argparse, contextlib, hmac, io, json, os, re, secrets, signal, stat, subprocess, sys, tempfile, time, zipfile
 from pathlib import Path
 
 HERE=Path(__file__).resolve().parent
@@ -15,6 +15,11 @@ def parse_version(v):
     return tuple(map(int,v.split('.')))
 ACTIVE=('scheduled','downloading','installing')
 SCHEDULE_GRACE=120
+UNIT_TIMEOUT=1200
+# Include preparation in the budget. Reserve time for cooperative rollback,
+# reaping, the final health probe and the private journal before systemd stops us.
+INSTALL_BUDGET=900
+ROLLBACK_GRACE=180
 def job_path(*, create=False):return admin.worker_journal('full-job430.json',create=create)
 def _load_job(p):
     try:st=admin.private(p)
@@ -162,7 +167,7 @@ def schedule(version,*,upload=None,sha256=None):
     try:
         # A separate unit is needed: the installer refuses to replace an active root
         # updater. No shell or user-controlled command. The worker exits first.
-        m.cmd('systemd-run','--unit='+JOB_UNIT,'--collect','--on-active=4s','--timer-property=AccuracySec=1s','--property=Type=oneshot','--property=TimeoutStartSec=1200','--property=UMask=0077','/usr/bin/python3','-I',str(HERE/'full_update.py'),'--apply',timeout=15)
+        m.cmd('systemd-run','--unit='+JOB_UNIT,'--collect','--on-active=4s','--timer-property=AccuracySec=1s','--property=Type=oneshot',f'--property=TimeoutStartSec={UNIT_TIMEOUT}','--property=UMask=0077','/usr/bin/python3','-I',str(HERE/'full_update.py'),'--apply',timeout=15)
     except BaseException:
         if upload is not None:clear_upload()
         save(d,'failed','Impossibile avviare il servizio di aggiornamento completo.')
@@ -197,6 +202,7 @@ def abandon_expired_schedule():
     return True
 
 def cancel():
+    need(os.geteuid()==0,'Eseguire da root')
     d=read_job()
     need(d and pending(),'Nessun aggiornamento completo pendente')
     need(job_stopped(),'Unità aggiornamento ancora attiva o stato non verificabile')
@@ -207,8 +213,27 @@ def cancel():
     if 'upload_bytes' in d:clear_upload()
     save(d,'failed','Richiesta interrotta annullata da root. Nessuna ripetizione automatica.')
 
-    need(os.geteuid()==0,'Eseguire da root')
+def run_installer(installer,target,env,deadline):
+    cmd=['/usr/bin/python3',str(installer),'--apply']
+    remaining=deadline-time.monotonic()
+    if remaining<=0:raise subprocess.TimeoutExpired(cmd,INSTALL_BUDGET)
+    proc=subprocess.Popen(cmd,cwd=target,env=env,start_new_session=True)
+    try:
+        rc=proc.wait(timeout=remaining)
+    except BaseException:
+        # The installer handles SIGTERM and may still need its child processes
+        # for rollback. Stop the entire process group only after the grace period.
+        with contextlib.suppress(ProcessLookupError):proc.terminate()
+        try:proc.wait(timeout=ROLLBACK_GRACE)
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(ProcessLookupError):os.killpg(proc.pid,signal.SIGKILL)
+            proc.wait(timeout=10)
+        raise
+    if rc:raise subprocess.CalledProcessError(rc,cmd)
+
 def apply():
+    need(os.geteuid()==0,'Eseguire da root')
+    deadline=time.monotonic()+INSTALL_BUDGET
     d=None;hold=None;owned=False
     try:
         with admin.admin_lock(wait_seconds=45):
@@ -233,16 +258,17 @@ def apply():
         while m.active('iptm-mailguard-update.service') and time.monotonic()<end:time.sleep(1)
         need(not m.active('iptm-mailguard-update.service'),'Updater precedente ancora attivo')
         env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin','LANG':'C.UTF-8','MAILGUARD_FULL_JOB_TOKEN':d['token']}
-        subprocess.run(['/usr/bin/python3',str(installer),'--apply'],cwd=target,env=env,
-                       check=True)
+        run_installer(installer,target,env,deadline)
         need(admin.version(m.APP.read_bytes())==d['version'] and m.wait_health(d['version']),'Health check finale non superato')
         save(d,'complete','Aggiornamento completo terminato e servizio verificato.')
-    except BaseException:
+    except BaseException as exc:
         if owned and d and d.get('phase') in ('scheduled','downloading','installing'):
             # No exception details or credentials in web status; transaction
             # recovery is handled by the installer and its persistent journal.
             msg='Aggiornamento interrotto. Verifica lo stato da console prima di riprovare.'
-            if d['phase']=='installing':
+            if isinstance(exc,subprocess.TimeoutExpired):
+                msg='Tempo massimo superato. Verifica versione, servizi e journal da console. Non ripetere automaticamente.'
+            elif d['phase']=='installing':
                 with contextlib.suppress(Exception):
                     if admin.version(m.APP.read_bytes())==d['version']:
                         msg='Versione richiesta presente su disco; verifica servizi e timer da console. Non ripetere automaticamente.'

@@ -22,8 +22,7 @@ if (empty($_SESSION['csrf']) || !is_string($_SESSION['csrf']) || !preg_match('/^
 
 
 if (!is_dir(DATA_DIR) || !is_writable(DATA_DIR)) {
-    $u = function_exists('posix_getpwuid') ? posix_getpwuid(posix_geteuid())['name'] : 'www-data';
-    exit(shell_page('Configurazione', '<h2>Cartella dati mancante</h2><p>Esegui come root:</p><pre>mkdir -p ' . h(DATA_DIR) . ' &amp;&amp; chown ' . h($u) . ': ' . h(DATA_DIR) . ' &amp;&amp; chmod 700 ' . h(DATA_DIR) . '</pre><p>poi ricarica la pagina.</p>'));
+    boot_data_error(new RuntimeException(), 'data-directory');
 }
 try { $uin = (string)(S_get()['ui_nets'] ?? ''); }   // restrizione opzionale (Sicurezza → Accesso alla gestione)
 catch (Throwable $e) { boot_data_error($e, 'settings.json'); }
@@ -40,23 +39,19 @@ function shell_page(string $title, string $body): string {
     return '<!doctype html><html lang="it"><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>' . h($title) . '</title><link rel="stylesheet" href="?iptm_asset=app.css&amp;v=' . APP_VERSION . '"></head><body class="iptm-auth-shell"><main class="wrap narrow" id="main-content"><header class="iptm-auth-brand"><strong>IPTM</strong><span>Gestione firewall e rete</span></header>' . $body . '</main><script src="?iptm_asset=wizard.js&amp;v=' . APP_VERSION . '"></script></body></html>';
 }
 
-/** Un file dati mancante, illeggibile o non valido non deve diventare un errore
- *  fatale opaco né un invito a riconfigurare: mostra percorso, permessi attesi
- *  e il ripristino dai backup. Non concede alcun accesso. */
+/** Keep paths, account data and exception text out of unauthenticated responses. */
 function boot_data_error(Throwable $e, string $file): never {
-    $path = DATA_DIR . '/' . $file;
-    $exists = file_exists($path) || is_link($path);
-    $readable = $exists && is_readable($path);
-    $mode = $exists ? sprintf('%04o', @fileperms($path) & 0777) : '';
-    $owner = $exists ? (string)@fileowner($path) : '';
-    $why = !$exists ? 'non esiste' : ($readable ? 'è presente ma non è valido' : 'è presente ma non è leggibile dal processo web');
-    $cmd = 'chown www-data:www-data ' . $path . "\nchmod 600 " . $path;
+    $id=iptm_request_id();
+    error_log(sprintf('IPTM request=%s boot=%s error=%s line=%d', $id, $file, get_class($e), $e->getLine()));
+    http_response_code(503);
+    header('Cache-Control: no-store, private');
     exit(shell_page('Configurazione', '<div class=card><h2>Dati IPTM non disponibili</h2>'
-        . '<p>Il file <code>' . h($path) . '</code> ' . h($why) . '.</p>'
-        . ($exists ? '<p>Proprietario uid <code>' . h($owner) . '</code>, permessi <code>' . h($mode) . '</code>; attesi www-data/www-data e 0600.</p>' : '')
-        . '<p>Da root:</p><pre>' . h($cmd) . '</pre>'
-        . '<p>Se il file è corrotto, ripristinalo dai backup in <code>' . h(DATA_DIR . '/backups') . '</code>: non riconfigurare da zero, sovrascriverebbe la configurazione esistente.</p>'
-        . '<p>Dettaglio: <code>' . h($e->getMessage()) . '</code></p></div>'));
+        . '<p>Contatta l’amministratore per verificare i dati e i backup. Riferimento: <code>' . h($id) . '</code>.</p></div>'));
+}
+
+function boot_users(): array {
+    try { return users_get(); }
+    catch (Throwable $e) { boot_data_error($e, 'accounts'); }
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -85,24 +80,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
     if ($a === 'setup') {
-        $setupLock = iptm_setup_lock();
         try {
-        if (users_get() || !is_file($tokF) || is_file(DATA_DIR . '/settings.json') || is_link(DATA_DIR . '/settings.json')) { flash('Setup non disponibile.', 'err'); } else {
-        $pw = (string)($_POST['pw'] ?? '');
-        if (!iptm_setup_token_fresh($tokF) || ($setupToken = trim((string)iptm_read_local_state($tokF,4096))) === '' || !hash_equals($setupToken, trim((string)($_POST['token'] ?? '')))) flash('Codice di setup errato.', 'err');
-        elseif (strlen($pw) < MIN_PW || $pw !== ($_POST['pw2'] ?? '')) flash('Password troppo corta (min ' . MIN_PW . ') o diversa dalla conferma.', 'err');
-        else { users_put(['admin' => ['hash' => iptm_password_hash($pw), 'role' => 'admin', 'totp' => '', 'epoch' => bin2hex(random_bytes(16))]]); if (!@unlink($tokF)) error_log('IPTM: pulizia token setup fallita'); flash('Password impostata: accedi.'); }
-        }
-        } finally { flock($setupLock, LOCK_UN); fclose($setupLock); }
+            $setupLock = iptm_setup_lock();
+            if (users_get()) {
+                flash('Setup non disponibile.', 'err');
+            } else {
+                iptm_require_first_setup();
+                $pw = (string)($_POST['pw'] ?? '');
+                $setupToken = iptm_setup_token_fresh($tokF) ? trim((string)iptm_read_local_state($tokF,4096)) : '';
+                if ($setupToken === '' || !hash_equals($setupToken, trim((string)($_POST['token'] ?? ''))))
+                    flash('Codice di setup errato.', 'err');
+                elseif (strlen($pw) < MIN_PW || $pw !== ($_POST['pw2'] ?? ''))
+                    flash('Password troppo corta (min ' . MIN_PW . ') o diversa dalla conferma.', 'err');
+                else {
+                    users_put(['admin' => ['hash' => iptm_password_hash($pw), 'role' => 'admin', 'totp' => '', 'epoch' => bin2hex(random_bytes(16))]]);
+                    if (!@unlink($tokF)) error_log('IPTM: pulizia token setup fallita');
+                    flash('Password impostata: accedi.');
+                }
+            }
+        } catch (Throwable $e) { boot_data_error($e, 'setup'); }
+        finally { if (isset($setupLock)) fclose($setupLock); }
         go();
     }
-    if ($a === 'login' && users_get()) {
+    if ($a === 'login' && boot_users()) {
         $ff = DATA_DIR . '/fails.json'; $ip = (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown');
-        try { $flock = iptm_identity_lock($ff . '.lock'); } catch (Throwable $e) { http_response_code(503); exit('Rate-limit temporaneamente non disponibile'); }
-        try { $stored = iptm_read_local_state($ff); $decoded = $stored === null ? [] : json_decode($stored,true,64,JSON_THROW_ON_ERROR); }
-        catch (Throwable $e) { flock($flock, LOCK_UN); fclose($flock); http_response_code(503); exit('Storico dei tentativi non verificabile: login sospeso'); }
-        if (!is_array($decoded)) { flock($flock, LOCK_UN); fclose($flock); http_response_code(503); exit('Storico dei tentativi non valido: login sospeso, non azzerato'); }
-        $U = users_get(); $nm = strtolower(trim((string)($_POST['user'] ?? 'admin'))) ?: 'admin'; $u = $U[$nm] ?? null;
+        try {
+            $flock = iptm_identity_lock($ff . '.lock');
+            $stored = iptm_read_local_state($ff);
+            $decoded = $stored === null ? [] : json_decode($stored,true,64,JSON_THROW_ON_ERROR);
+            if (!is_array($decoded)) throw new RuntimeException('Invalid counters');
+        } catch (Throwable $e) {
+            if (isset($flock)) fclose($flock);
+            boot_data_error($e, 'rate-limit');
+        }
+        try { $U = users_get(); }
+        catch (Throwable $e) { fclose($flock); boot_data_error($e, 'accounts'); }
+        $nm = strtolower(trim((string)($_POST['user'] ?? 'admin'))) ?: 'admin'; $u = $U[$nm] ?? null;
         // Account counters represent real, local accounts only. Unknown names
         // still consume the source quota and undergo dummy verification.
         $accountKey = is_array($u) ? 'acct:' . $nm : null;
@@ -129,7 +142,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($oko) {
             // Remove just this successful reservation; do not erase other pending attempts.
             try { iptm_login_release_reservation($ff,$ip,$accountKey,$attemptTime); } catch (Throwable $e) { error_log('IPTM: pulizia tentativo valido non riuscita'); }
-            $latest=users_get()[$nm]??null; if (!is_array($latest) || !hash_equals(iptm_identity_stamp($u),iptm_identity_stamp($latest))) { flash('Credenziali modificate: ripeti il login.', 'err'); go(); }
+            $latest=boot_users()[$nm]??null; if (!is_array($latest) || !hash_equals(iptm_identity_stamp($u),iptm_identity_stamp($latest))) { flash('Credenziali modificate: ripeti il login.', 'err'); go(); }
             if (!session_regenerate_id(true)) { http_response_code(503); exit('Sessione non rinnovabile'); }
             $_SESSION = ['secure_transport'=>$iptmSecureRequest, 'u'=>$nm,
                 'role'=>in_array($u['role'] ?? '', ['admin','viewer'], true) ? $u['role'] : 'viewer',
@@ -144,23 +157,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 function flashes(): string {
     $o=iptm_notice_batch($_SESSION['flash']??[],($_SESSION['role']??'viewer')==='admin'); unset($_SESSION['flash']); return $o ? '<section id="iptm-notices" aria-label="Notifiche della pagina"><h2>Notifiche</h2>' . $o . '</section>' : '';
 }
-try { $needsSetup = !users_get(); } catch (Throwable $e) { boot_data_error($e, (is_file(DATA_DIR . '/users.json') || is_link(DATA_DIR . '/users.json')) ? 'users.json' : 'auth.json'); }
+$needsSetup = !boot_users();
 if ($needsSetup) {
-$setupLock = iptm_setup_lock();
-try {
-try { $needsSetup = !users_get(); } catch (Throwable $e) { boot_data_error($e, (is_file(DATA_DIR . '/users.json') || is_link(DATA_DIR . '/users.json')) ? 'users.json' : 'auth.json'); }
-if ($needsSetup) {
-    // Created owner-only from the start (temp file 0600 + atomic rename): no window in which the
-    // one-time setup code is readable under the default umask.
-    if (!iptm_setup_token_fresh($tokF) && !atomic_data_write($tokF, bin2hex(random_bytes(16)), 0600)) {
-        http_response_code(503);
-        exit(shell_page('Setup', '<div class=card><h2>Codice di setup non creato</h2><p>Impossibile scrivere ' . h($tokF) . ': controlla proprietario e permessi di ' . h(DATA_DIR) . '.</p></div>'));
-    }
-}
-} finally { flock($setupLock, LOCK_UN); fclose($setupLock); }
-}
-if ($needsSetup && (is_file(DATA_DIR . '/settings.json') || is_link(DATA_DIR . '/settings.json'))) {
-    exit(shell_page('Setup bloccato', '<div class=card><h2>Configurazione esistente senza utenti</h2><p>La configurazione IPTM è presente (<code>' . h(DATA_DIR . '/settings.json') . '</code>) ma manca l\'archivio utenti: il setup di primo accesso è disabilitato per non sovrascrivere la configurazione.</p><p>Ripristina <code>users.json</code> dai backup in <code>' . h(DATA_DIR . '/backups') . '</code>, oppure rimuovi manualmente la configurazione se vuoi davvero ripartire da zero.</p></div>'));
+    try {
+        $setupLock = iptm_setup_lock();
+        $needsSetup = !users_get();
+        if ($needsSetup) {
+            iptm_require_first_setup();
+            if (!iptm_setup_token_fresh($tokF) && !atomic_data_write($tokF, bin2hex(random_bytes(16)), 0600))
+                throw new RuntimeException('Setup token unavailable');
+        }
+    } catch (Throwable $e) { boot_data_error($e, 'setup'); }
+    finally { if (isset($setupLock)) fclose($setupLock); }
 }
 if ($needsSetup) {
     exit(shell_page('Setup', '<div class=card><h2>Prima configurazione</h2>' . flashes() . '<p>Per sicurezza leggi il codice di setup dal server:</p><pre>cat ' . h($tokF) . '</pre><form method=post><input type=hidden name=csrf value="' . h($_SESSION['csrf']) . '"><input type=hidden name=action value=setup>
@@ -176,7 +184,7 @@ if (empty($_SESSION['u'])) {
     }
     exit(shell_page('Accesso', '<div class="card iptm-auth-card"><h2>Accedi a IPTM</h2><p class="iptm-auth-description">Inserisci le credenziali per gestire il firewall e la rete.</p>' . flashes() . '<form method=post><input type=hidden name=csrf value="' . h($_SESSION['csrf']) . '"><input type=hidden name=action value=login><label class=fl><span>Utente</span><input name=user value=admin autocomplete=username></label><label class=fl><span>Password</span><input type=password name=pw autofocus required autocomplete=current-password></label><label class=fl><span>Codice 2FA (se attivo)</span><input name=otp inputmode=numeric autocomplete=one-time-code></label><button>Entra</button></form></div>'));
 }
-$iptmAccounts = users_get();
+$iptmAccounts = boot_users();
 if (!isset($iptmAccounts[me()]) || !is_array($iptmAccounts[me()]) || empty($iptmAccounts[me()]['hash']) || !is_string($_SESSION['identity_stamp'] ?? null) || !hash_equals(iptm_identity_stamp($iptmAccounts[me()]), $_SESSION['identity_stamp'])) {
     // Revoked accounts must not retain even read-only access via an old session.
     $_SESSION = [];

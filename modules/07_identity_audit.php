@@ -48,6 +48,16 @@ function iptm_setup_token_fresh(string $path): bool {
     return is_array($st) && ($st['mode'] & 0170000) === 0100000 && ($st['mode'] & 0077) === 0 && $st['nlink'] === 1 && $st['mtime'] <= time() && $st['mtime'] > time()-86400;
 }
 function iptm_setup_lock() { return iptm_identity_lock(DATA_DIR . '/setup.lock'); }
+/** Read-only for health probes; token operations additionally hold setup.lock. */
+function iptm_require_first_setup(): void {
+    foreach (['settings.json','settings.state','settings-v6.json'] as $name) {
+        $path=DATA_DIR.'/'.$name;
+        clearstatcache(true,$path);
+        if (file_exists($path) || is_link($path)) throw new RuntimeException('Existing configuration');
+    }
+    if (iptm_stage_journal_pending()) throw new RuntimeException('Pending configuration');
+    iptm_check_missing_settings();
+}
 // Append only to a regular, single-link, non-world/group-writable audit file.
 function iptm_audit_append(string $path, string $line): bool {
     clearstatcache(true, $path);
@@ -103,7 +113,7 @@ function iptm_users_validate(array $u): array {
     if (!$admins) throw new RuntimeException('Nessun amministratore valido: autenticazione bloccata');
     return $u;
 }
-function users_get(): array {
+function users_get(bool $persistMigration=true): array {
     $f = DATA_DIR . '/users.json';
     $raw = iptm_read_local_state($f);
     if ($raw !== null) {
@@ -121,7 +131,8 @@ function users_get(): array {
         catch (JsonException $e) { throw new RuntimeException('Archivio autenticazione legacy non valido', 0, $e); }
         if (!is_array($record) || !is_string($record['hash'] ?? null)) throw new RuntimeException('Archivio autenticazione legacy non valido');
         $u = ['admin' => ['hash' => $record['hash'], 'role' => 'admin', 'totp' => '']];
-        users_put($u);
+        if ($persistMigration) users_put($u);
+        else iptm_users_validate($u);
         return $u;
     }
     return [];

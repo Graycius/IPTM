@@ -384,17 +384,7 @@ case 'sec_preset': {
             break;
         }
         case 'factory_reset': {
-            if (is_file(DATA_DIR . '/pending.json')) {
-                flash('Rollback firewall pendente: reset bloccato. Conferma o ripristina prima di modificare impostazioni e bozze.', 'err');
-                break;
-            }
-            $ts = date('Ymd-His');
-            iptm_backup_reset_files(['settings.json' => "settings.reset-$ts.json", 'draft.rules' => "draft.reset-$ts.rules", 'settings-v6.json' => "settings-v6.reset-$ts.json", 'draft6.rules' => "draft6.reset-$ts.rules"]);
-            @unlink(DATA_DIR . '/settings.json'); @unlink(DATA_DIR . '/draft.rules');
-            @unlink(DATA_DIR . '/settings-v6.json'); @unlink(DATA_DIR . '/draft6.rules');
-            $GLOBALS['_Sc'] = null;
-            @file_put_contents(DATA_DIR . '/post-update-reset.flag', 'reason=factory_reset reset=' . $ts . ' version=' . APP_VERSION . "\n");
-            foreach (['settings','draft','settings-v6','draft6'] as $family) iptm_rotate_backups($family);
+            iptm_factory_reset();
             audit('factory_reset (settings+bozza)');
             flash('Reset da zero completato: impostazioni e bozza azzerate (backup in data/backups/). Le regole LIVE non sono state toccate. Apri le impostazioni di rete o importa le regole esistenti per ricostruire.');
             $back = 'p=setup'; break;

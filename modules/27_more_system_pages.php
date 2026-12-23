@@ -88,8 +88,10 @@ function pg_crowdsec() {
         }
 
         [$astRc, $astOut] = priv('cs-iptm-assets', null, ['status']);
-        echo '<section class="card"><h3>Asset IPTM per CrowdSec</h3><p class="mut">Installa l\'acquisizione EVE di Suricata e lo scenario <code>iptm/sni-block</code>. Prima dell\'installazione viene eseguito <code>crowdsec -t</code>; in caso di errore le modifiche sono annullate.</p>';
-        echo '<pre>' . h(trim($astOut) !== '' ? $astOut : 'Stato non disponibile') . '</pre>';
+        echo '<section class="card"><h3>Asset IPTM per CrowdSec</h3><p>Richiede la collezione <code>crowdsecurity/suricata</code> e il log EVE JSON. Verifica che il log non sia già acquisito.</p>';
+        echo '<p><strong>Possibile blocco degli IP sorgente anche in modalità alert.</strong> Lo scenario <code>iptm/sni-block</code> scatta dal quarto avviso SNI ravvicinato per IP. Verifica le esenzioni amministrative e i profili CrowdSec prima di installarlo.</p>';
+        echo '<p class="mut">Installazione e rimozione eseguono <code>crowdsec -t</code>. Se la verifica o l’attivazione fallisce, IPTM tenta il ripristino dei file precedenti.</p>';
+        echo '<pre>' . h($astRc === 0 && trim($astOut) !== '' ? $astOut : 'Stato non disponibile') . '</pre>';
         if (!$ro) {
             echo '<form method=post class=ops>' . fh('p=crowdsec&t=ecosistema') . '<input type=hidden name=action value=cs_iptm_assets><input type=hidden name=op value=install><button class=g>Installa asset IPTM</button></form>';
             echo '<form method=post class=ops>' . fh('p=crowdsec&t=ecosistema') . '<input type=hidden name=action value=cs_iptm_assets><input type=hidden name=op value=remove><button class=d>Rimuovi asset IPTM</button></form>';
