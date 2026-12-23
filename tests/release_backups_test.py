@@ -5,6 +5,7 @@ import importlib
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 from pathlib import Path
 
@@ -104,6 +105,59 @@ class BackupRetention(unittest.TestCase):
     def test_create_rejects_bad_version(self):
         with self.assertRaises(ValueError):
             backups.create("iptm", "../../etc", self.root, root=self.root / "store")
+
+    def test_existing_destination_survives_collision(self):
+        source = self.root / "tree"
+        source.mkdir()
+        (source / "app.py").write_text("new")
+        destination = self.make("iptm", "20200101T000000Z")
+        original = destination.read_bytes()
+        with self.assertRaises(FileExistsError):
+            backups.archive(source, destination)
+        self.assertEqual(destination.read_bytes(), original)
+
+    def test_copy_does_not_replace_concurrent_backup(self):
+        source = self.make("mailguard", "20200101T000000Z")
+        folder = self.root / "iptm"
+        folder.mkdir()
+        target = folder / "iptm-7.1.1-20200101T000000Z.zip"
+        original = backups.open_regular
+
+        def race(path):
+            if path == source:
+                target.write_bytes(b"other writer")
+            return original(path)
+
+        with (
+            patch.object(backups, "utc_stamp", return_value="20200101T000000Z"),
+            patch.object(backups, "open_regular", side_effect=race),
+            self.assertRaises(FileExistsError),
+        ):
+            backups.create("iptm", "7.1.1", source, root=self.root)
+        self.assertEqual(target.read_bytes(), b"other writer")
+        self.assertEqual(list(folder.iterdir()), [target])
+
+    def test_bad_zip_never_published_or_counted(self):
+        good = self.make("iptm", "20200101T000000Z")
+        bad = self.make("iptm", "20200102T000000Z")
+        broken = bad.read_bytes().replace(b"20200102T000000Z", b"20200103T000000Z")
+        for data in (broken, b"not a zip", b"PK\x05\x06" + bytes(18)):
+            bad.write_bytes(data)
+            with self.assertRaises(ValueError):
+                backups.create("iptm", "7.1.1", bad, root=self.root, keep=1)
+            report = backups.prune(self.root, keep=1)
+            self.assertEqual(report["kept"], [str(good)])
+            self.assertIn(str(bad), report["skipped"])
+            self.assertTrue(good.exists())
+            self.assertEqual(len(list(good.parent.iterdir())), 2)
+
+    def test_copy_valid_zip_byte_for_byte(self):
+        source = self.make("mailguard", "20200101T000000Z")
+        result, _, report = backups.create(
+            "mailguard", "4.4.19", source, root=self.root
+        )
+        self.assertEqual(result.read_bytes(), source.read_bytes())
+        self.assertIn(str(result), report["kept"])
 
 
 if __name__ == "__main__":
