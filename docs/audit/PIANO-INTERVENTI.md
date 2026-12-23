@@ -21,6 +21,10 @@ Comandi di base: `python -B tools/check_repository.py`, `python -B tests/release
 
 ## Diario
 
+- [Audit 51445930385](https://github.com/Graycius/IPTM/actions/runs/51445930385): i rilievi 35 e 36 riguardano `test_insecure_ancestor` in una directory temporanea, permessi 0775 respinti e 0755 ammessi. La guardia POSIX ha spostato le righe 111/113 a 116/118. Confronto aggiornato solo per quelle due posizioni, vincolato allo SHA-256 del file. Inventario storico invariato.
+
+- `4260ae2`: nella [CI Linux](https://github.com/Graycius/IPTM/actions/runs/51445930248) superati regressione, Genietto e Trixie. Corretti due test obsoleti: le pagine usano ora la vera funzione `run()` con `proc_open` disabilitato dal server PHP di prova. L’adattatore Genietto accetta anche la 4.4.21 e continua a richiedere la corrispondenza tra manifest e runtime.
+
 - `e6c3f54` processi. Verifiche locali: parser nativo 7.1.12 (129 file), 6 test sugli archivi precedenti, doppia build MailGuard 4.4.21, ShellCheck, actionlint, inventario CycloneDX (201 voci). La CI verifica anche l’updater IPTM 7.1.11 da `ec9e917`. Prossimo: verificare gli esiti Linux e correggere i collegamenti.
 
 - `e2c3fc7` TOTP. PHP senza `proc_open` e SQLite con lock esclusivo e successiva rilettura superati. Su Windows il test installer si ferma prima degli import POSIX; i test pipe e gruppi di processi richiedono Linux. I limiti di compilazione sono provvisori fino al collaudo N450.

@@ -91,6 +91,14 @@ jobs:
           reviewed=baseline['findings']
           assert len(reviewed)==baseline['findings_total']==37
           assert len({key(r) for r in reviewed})==37
+          # The POSIX import guard moved the two reviewed chmod calls inside
+          # test_insecure_ancestor by five lines (run 51445930385).
+          fixture=pathlib.Path('installer/setup/test_setup.py')
+          assert hashlib.sha256(fixture.read_bytes()).hexdigest()=='4c82c98d30059a46d5832746fa37bd63ee7b22d23df342ec525f7c36dddac5b1'
+          moved={('py/overly-permissive-file',str(fixture),111):116,
+                 ('py/overly-permissive-file',str(fixture),113):118}
+          assert moved.keys() <= {key(r) for r in reviewed}
+          reviewed=[dict(r,line=moved[key(r)]) if key(r) in moved else r for r in reviewed]
           # Review of the exact archived installer copy; keep every query enabled.
           original=[r for r in reviewed if key(r)==('py/overly-permissive-file','mailguard/4.0.1/install_401.py',466)]
           assert len(original)==1

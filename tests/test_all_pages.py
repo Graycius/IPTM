@@ -16,8 +16,7 @@ with tempfile.TemporaryDirectory(prefix='iptm-pages-',dir='/tmp') as td:
   s=path.read_text();assert s.count(old)==1,old;path.write_text(s.replace(old,new))
  loader=web/'iptables-manager.php';shutil.copyfile(root/'loader/iptables-manager.php',loader);replace(loader,"define('IPTM_RELEASE_DIR', '/usr/local/lib/iptables-manager/web/releases/7.1.12');",f"define('IPTM_RELEASE_DIR', '{release}');")
  conf=d/'web.json';replace(release/'modules/00_bootstrap.php',"const WEB_CONF = '/etc/iptables-manager.web.json';",f"const WEB_CONF = '{conf}';")
- # Only a fixture adaptation; all process requests are explicitly unavailable.
- replace(release/'modules/01_core_utilities.php','function run(array $cmd, ?string $in = null, float $timeout = 30.0, int $maxOutput = 8388608): array {','function run(array $cmd, ?string $in = null, float $timeout = 30.0, int $maxOutput = 8388608): array {\n    return [127, "", "Fixture: external operation unavailable"];')
+ # Exercise the real run() guard with proc_open disabled by the PHP server below.
  rules=d/'rules.v4';rules.write_text('*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n');before=rules.read_bytes()
  conf.write_text(json.dumps({'DATA_DIR':str(data),'RULES_FILE':str(rules),'ALLOWED_NETS':['127.0.0.0/8'],'BIN_SUDO':'/usr/bin/false','HELPER':'/usr/bin/false','BIN_IP':'/usr/bin/false'}))
  uid=pwd.getpwnam('www-data');os.chown(data,uid.pw_uid,uid.pw_gid);os.chown(sessions,uid.pw_uid,uid.pw_gid)
