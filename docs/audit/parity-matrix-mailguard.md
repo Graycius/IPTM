@@ -1,5 +1,7 @@
 # Matrice di Parità Funzionale — MailGuard (Fase 0–2 / Baseline 4.4.17)
 
+**M-02, Fase 2 successiva alla 4.4.20.** Il worker `mailguard/4.4.20/full_update.py` verifica i privilegi prima di leggere il journal per l'annullamento e l'applicazione dell'aggiornamento da ZIP. Il tempo di preparazione riduce i 900 secondi disponibili per l'installer. Alla scadenza il worker invia `SIGTERM` e concede 180 secondi per il rollback prima di terminare forzatamente il gruppo. Lo stato `failed` richiede la verifica manuale di versione, servizi e journal; non certifica il ripristino. Resta il limite systemd di 1.200 secondi. Test con processo simulato: `tests/mailguard_installer_timeout_test.py`.
+
 **M-04/M-05, verifica Wave 1C.** `/security` attiva e disattiva il fattore del pannello su HTTPS con verifica della password. `/otp` completa l'iscrizione o l'accesso; le sessioni intermedie restano prive di privilegi. Il campo cifrato `panel_totp_v1` e il contatore `panel_last_counter` sono separati dai dati dormienti delle versioni precedenti. Test: `tests/wave1_totp_test.py`.
 
 **M-06, consolidamento Wave 3.** La panoramica mantiene avvisi, accessi alle operazioni e stato caselle in primo piano. «Storico spostamenti spam» espande gli stessi totali manuali e automatici con un controllo HTML nativo. Nessuna modifica agli script autorizzati dalla CSP o allo stato di simulazione.

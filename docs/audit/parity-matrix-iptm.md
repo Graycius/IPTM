@@ -1,5 +1,12 @@
 # Matrice di Parità Funzionale — IPTM (Fase 0–2 / Baseline 7.1.11)
 
+## Fase 2 — Affidabilità dei servizi (modifiche successive alla 7.1.11)
+
+| Flusso | Comportamento e protezioni | Test |
+|---|---|---|
+| I-06, I-12 · Accesso e prima configurazione | Il controllo di salute e il setup verificano che non rimangano impostazioni o transazioni senza utenti. Il setup ripete la verifica sotto lock prima di emettere o consumare il token. Gli errori di lettura in fase di accesso restituiscono HTTP 503 con `no-store` e un riferimento per il log del server. Il banner distingue il reset esplicito, con o senza ID, dai vecchi avvisi di origine incerta. | `tests/test_iptm_access_http.py` |
+| I-11 · Asset CrowdSec | Rimangono disponibili stato, installazione e rimozione. Il parser EVE identifica gli avvisi numerici SNI. L'helper protegge le modifiche con il lock dell'updater, verifica la configurazione e il servizio e tenta il ripristino in caso di errore. I profili locali governano le decisioni. | `tests/crowdsec_assets_test.py` (file reali, servizi simulati); [verifica sul gateway](../../crowdsec/README.md) |
+
 ## Fase 1 — Integrità della configurazione (modifiche successive alla 7.1.11)
 
 | Flusso | Comportamento preservato e protezione aggiunta | Test |
