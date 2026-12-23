@@ -39,7 +39,9 @@ def embedded(data):
     return data.split(BEGIN, 1)[1].split(END, 1)[0]
 
 
-def verify(iptm_dir, mailguard_dir, root=ROOT):
+def verify(iptm_dir, mailguard_dir, root=ROOT, *, ip_version='7.1.11', mg_version='4.4.20', candidate=None):
+    IPTM = f'IPTM_{ip_version}_'
+    MG = f'MailGuard_Rspamd_{mg_version}_'
     update = iptm_dir / (IPTM + 'UPDATE_ATOM_N450.zip')
     setup = iptm_dir / (IPTM + 'SETUP_COMPLETO_ATOM_N450.zip')
     mg_runtime = mailguard_dir / (MG + 'UPDATE_SSH.zip')
@@ -51,7 +53,7 @@ def verify(iptm_dir, mailguard_dir, root=ROOT):
          'IPTM and MailGuard were built from different commits')
     manifest_raw = (root / 'native-manifest.json').read_bytes()
     manifest = json.loads(manifest_raw)
-    need(manifest['version'] == '7.1.11' and len(manifest['sha256']) == 129,
+    need(manifest['version'] == ip_version and len(manifest['sha256']) == 129,
          'Unexpected IPTM candidate')
     with zipfile.ZipFile(setup) as z:
         sums = json.loads(z.read('SETUP_SHA256.json'))
@@ -73,7 +75,12 @@ def verify(iptm_dir, mailguard_dir, root=ROOT):
     source = stage / 'src/mailguard_modules316'
     module_prefix = 'mailguard_modules316/'
     core_prefix = module_prefix + 'genietto_core/'
-    expected = {module_prefix + p.name: p.read_bytes() for p in source.glob('*.py')}
+    if candidate is None:
+        candidate = {p.relative_to(stage).as_posix(): p.read_bytes() for p in (
+            [stage / n for n in ('INSTALLA.sh', 'README.md', 'backup_admin.py', 'build_4420.py',
+                                  'full_update.py', 'install_401.py', 'install_4420.py', 'update_worker.py')]
+            + sorted(source.glob('*.py')))}
+    expected = {name[4:]: raw for name, raw in candidate.items() if name.startswith('src/' + module_prefix)}
     need(len(expected) == 24, 'MailGuard source module inventory')
     for name in CORE:
         expected[core_prefix + name] = (root / 'genietto' / name).read_bytes()
@@ -83,7 +90,7 @@ def verify(iptm_dir, mailguard_dir, root=ROOT):
         raw = z.read('manifest.json')
         m = json.loads(raw)
         payload = {n: z.read(n) for n in ('mailguard.py', 'mailguard_modules316.zip')}
-        need(m['version'] == '4.4.20' and m['format'] == 'mailguard-ssh-runtime-v1'
+        need(m['version'] == mg_version and m['format'] == 'mailguard-ssh-runtime-v1'
              and m['sha256'] == {n: sha(v) for n, v in payload.items()}, 'MailGuard manifest drift')
         with zipfile.ZipFile(io.BytesIO(payload['mailguard_modules316.zip'])) as modules:
             members(modules, set(expected))
@@ -97,10 +104,7 @@ def verify(iptm_dir, mailguard_dir, root=ROOT):
              'MailGuard bootstrap/source manifest drift')
         for name, data in expected.items():
             need(z.read(name) == data, 'MailGuard source archive drift: ' + name)
-    complete_files = {p.relative_to(stage).as_posix(): p.read_bytes() for p in (
-        [stage / n for n in ('INSTALLA.sh', 'README.md', 'backup_admin.py', 'build_4420.py',
-                              'full_update.py', 'install_401.py', 'install_4420.py', 'update_worker.py')]
-        + sorted(source.glob('*.py')))}
+    complete_files = dict(candidate)
     complete_files[mg_runtime.name] = mg_runtime.read_bytes()
     with zipfile.ZipFile(mg_complete) as z:
         members(z, set(complete_files))
@@ -123,7 +127,7 @@ def verify(iptm_dir, mailguard_dir, root=ROOT):
                             for p in sorted((mg_runtime, mg_source, mg_complete)))
     need((mailguard_dir / 'RELEASE_SHA256SUMS.txt').read_text() == expected_sums,
          'MailGuard release inventory mismatch')
-    return {'status': 'QA integrity only', 'source_commit': source_commit, 'iptm': '7.1.11', 'mailguard': '4.4.20',
+    return {'status': 'QA integrity only', 'source_commit': source_commit, 'iptm': ip_version, 'mailguard': mg_version,
             'native_members': len(manifest['sha256']), 'mailguard_modules': len(expected),
             'core_identical': True, 'core_sha256': sha(canonical),
             'archives': {p.name: sha(p.read_bytes()) for p in (update, setup, mg_runtime, mg_source, mg_complete, mg_setup)}}

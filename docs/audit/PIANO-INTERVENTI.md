@@ -11,7 +11,7 @@ Per riprendere: leggere questo file, eseguire `git status -sb` e `git log --onel
 - [x] P2 processi: `proc_open` assente, bootstrap, timeout e risultato export DNS, limite copia SQLite, compilazioni locali. Prove POSIX in CI.
 - [ ] P3: portabilità test installer, duplicazione `sha`, link nei due README, SECURITY, matrici di parità, controllo permanente dei link e delle sorgenti.
 - [ ] QA: manifest e SBOM, controlli archivi contro sorgenti, regressioni Linux e grafiche, misure scheduler SQLite, interfacce e timeout su Atom N450.
-- [ ] Preparare candidati IPTM 7.1.12 e MailGuard 4.4.21. Esistono 14 differenze post-release su 129 file IPTM. Conservare tag e archivi pubblicati; non riutilizzare la versione per codice differente.
+- [x] Preparati candidati IPTM 7.1.12 e MailGuard 4.4.21, con verifica dei sei ZIP in `tools/ci/packages.sh`. Conservati tag e archivi pubblicati.
 
 ## Vincoli e verifiche
 
@@ -20,6 +20,8 @@ Nessun deploy, modifica a DB o servizi reali, pubblicazione release, cancellazio
 Comandi di base: `python -B tools/check_repository.py`, `python -B tests/release_retention_test.py`, `python -B tests/wave4_inventory_test.py`, `git diff --check`.
 
 ## Diario
+
+- `e6c3f54` processi. Verifiche locali: parser nativo 7.1.12 (129 file), 6 test sugli archivi precedenti, doppia build MailGuard 4.4.21, ShellCheck, actionlint, inventario CycloneDX (201 voci). La CI verifica anche l’updater IPTM 7.1.11 da `ec9e917`. Prossimo: verificare gli esiti Linux e correggere i collegamenti.
 
 - `e2c3fc7` TOTP. PHP senza `proc_open` e SQLite con lock esclusivo e successiva rilettura superati. Su Windows il test installer si ferma prima degli import POSIX; i test pipe e gruppi di processi richiedono Linux. I limiti di compilazione sono provvisori fino al collaudo N450.
 

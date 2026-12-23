@@ -1,4 +1,11 @@
-# IPTM 7.1.11
+# IPTM 7.1.12 — candidato QA
+
+- Corretto il campo di disattivazione 2FA nella pagina Sicurezza; eliminazione delle chiavi temporanee scadute.
+- Export DNS cifrato: controllo dell'esito prima del download, limite di tempo per lo snapshot SQLite e gestione di `proc_open` disabilitato.
+- Tempi massimi per la configurazione e la compilazione locale su Atom.
+- Verifica abbinata con il candidato MailGuard 4.4.21. Gli archivi precedenti rimangono invariati.
+
+# IPTM 7.1.12
 
 - L'avviso di reset non è più attribuito a un aggiornamento: indica l'azione esplicita e la data.
 - Il setup di primo accesso è rifiutato quando esiste già una configurazione (settings.json): non può sovrascrivere impostazioni e utenti.

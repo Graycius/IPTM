@@ -31,12 +31,14 @@ def inventory():
     files = dict(manifest['sha256'])
     if len(files) != 129:
         raise ValueError('IPTM member count')
-    mg = ROOT / 'mailguard/4.4.18'
-    modules = sorted((mg / 'src/mailguard_modules316').glob('*.py'))
+    from mailguard_candidate import VERSION, sources
+    candidate = sources(ROOT)
+    modules = [name for name in candidate if name.startswith('src/mailguard_modules316/')]
     if len(modules) != 24:
         raise ValueError('MailGuard module count')
-    for p in modules + sorted(mg.glob('*.py')) + [mg / 'INSTALLA.sh', ROOT / 'installer/setup/install.py']:
-        files[p.relative_to(ROOT).as_posix()] = None
+    for entry in json.loads(source('mailguard/sources/INDEX.json'))['versions'][VERSION]:
+        files['mailguard/sources/' + entry['dest']] = entry['sha256']
+    files['installer/setup/install.py'] = None
     for line in source('suricata-atom/dist/SHA256SUMS.txt').decode().splitlines():
         digest, name = line.split('  ', 1)
         if name.endswith('.deb'):
@@ -55,7 +57,7 @@ def inventory():
         raise ValueError('Unexpected llama.cpp provenance')
     components.extend([
         {'type': 'application', 'name': 'IPTM', 'version': manifest['version']},
-        {'type': 'application', 'name': 'MailGuard', 'version': mg.name},
+        {'type': 'application', 'name': 'MailGuard', 'version': VERSION},
         {'type': 'library', 'name': 'Bootstrap CSS',
          'version': re.search(r'Bootstrap ([0-9.]+) MIT license', css)[1],
          'licenses': [{'license': {'id': 'MIT'}}]},

@@ -137,5 +137,5 @@ def run(package, expected_version='4.4.13'):
 if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--package',type=Path,required=True)
-    parser.add_argument('--expected-version',choices=('4.4.13','4.4.14','4.4.15','4.4.16','4.4.17','4.4.18','4.4.19', '4.4.20'),default='4.4.13')
+    parser.add_argument('--expected-version',choices=('4.4.13','4.4.14','4.4.15','4.4.16','4.4.17','4.4.18','4.4.19', '4.4.20','4.4.21'),default='4.4.13')
     args=parser.parse_args();run(args.package,args.expected_version)
