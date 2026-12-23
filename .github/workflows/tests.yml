@@ -230,7 +230,7 @@ jobs:
           (cd /tmp/mailguard-clean-build && sha256sum -c *.sha256)
           python3 -B "$RUNNER_TEMP/legacy/mailguard/setup-4.4.11/test_clean.py"
           mkdir /tmp/mg-verify
-          unzip -q /tmp/mailguard-clean-build/*.zip -d /tmp/mg-verify
+          python3 -B -c "import zipfile,glob; [zipfile.ZipFile(p).extractall('/tmp/mg-verify') for p in glob.glob('/tmp/mailguard-clean-build/*.zip')]"
           (cd /tmp/mg-verify && bash INSTALLA.sh --verify-only)
       - name: Build ephemeral Debian 13 systemd test container
         run: |
