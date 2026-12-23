@@ -5,26 +5,15 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import unittest
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build_output"
-IPTM = ("7.1.9", "7.1.10", "7.1.11")
-MAILGUARD = ("4.4.18", "4.4.19", "4.4.20")
-
-
-def text_sha(path):
-    """Digest as stored in Git: text files are compared with LF endings."""
-    data = path.read_bytes()
-    if b"\0" not in data:
-        try:
-            data.decode("utf-8")
-        except UnicodeDecodeError:
-            pass
-        else:
-            data = data.replace(b"\r\n", b"\n")
-    return hashlib.sha256(data).hexdigest()
+IPTM = "7.1.11"
+MAILGUARD = "4.4.20"
+MAILGUARD_SOURCES = {"4.4.18", "4.4.19", MAILGUARD}
 
 
 def sha(data, lf=False):
@@ -35,15 +24,15 @@ def sha(data, lf=False):
 
 class ReleaseWindow(unittest.TestCase):
     def test_supported_trees(self):
-        for product, versions in [("iptm", IPTM), ("mailguard", MAILGUARD)]:
+        for product, version in [("iptm", IPTM), ("mailguard", MAILGUARD)]:
             dirs = {p.name for p in (BUILD / product).iterdir() if p.is_dir()}
-            self.assertEqual(dirs, set(versions))
+            self.assertEqual(dirs, {version}, product)
         tracked = subprocess.check_output(
             ["git", "ls-files", "mailguard"], cwd=ROOT, text=True
         )
         self.assertEqual(
             {name.split("/")[1] for name in tracked.splitlines()},
-            {*MAILGUARD, "setup", "sources", "README.md"},
+            {*MAILGUARD_SOURCES, "setup", "sources", "README.md"},
         )
         self.assertFalse(
             any(
@@ -56,33 +45,77 @@ class ReleaseWindow(unittest.TestCase):
         # native-manifest.json by installer/build_setup_7035.py; it is not a
         # versioned release tree. Only versioned trees are checked above.
 
-    def check_inventory(self, paths, sums):
-        actual = {p.name: text_sha(p) for p in paths}
+    def test_required_archives(self):
+        expected = {
+            f"iptm/{IPTM}/IPTM_{IPTM}_{kind}_ATOM_N450.zip"
+            for kind in ("SETUP_COMPLETO", "UPDATE")
+        } | {
+            f"mailguard/{MAILGUARD}/MailGuard_Rspamd_{MAILGUARD}_{kind}.zip"
+            for kind in (
+                "AGGIORNAMENTO_COMPLETO",
+                "SETUP_COMPLETO_QA",
+                "SOURCE",
+                "UPDATE_SSH",
+            )
+        }
+        self.assertEqual(
+            {p.relative_to(BUILD).as_posix() for p in BUILD.rglob("*.zip")}, expected
+        )
+
+    def check_inventory(self, paths, manifest):
+        actual = {
+            p.relative_to(manifest.parent).as_posix(): sha(
+                p.read_bytes(), lf=p.suffix == ".patch"
+            )
+            for p in paths
+        }
         expected = {}
-        for path in sums:
-            for line in path.read_text().splitlines():
-                digest, name = line.split("  ")
-                self.assertNotIn(name, expected)
-                expected[name] = digest
-        self.assertTrue(expected)
-        self.assertEqual(actual, expected)
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            digest, name = line.split("  ")
+            self.assertNotIn(name, expected, str(manifest))
+            expected[name] = digest
+        self.assertTrue(expected, str(manifest))
+        self.assertEqual(actual, expected, str(manifest))
+
+    def test_inventory_requires_exact_relative_paths_and_digests(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = root / "SHA256SUMS.txt"
+            archive = root / "7.1.11/update.zip"
+            archive.parent.mkdir()
+            archive.write_bytes(b"fixture")
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            valid = f"{digest}  7.1.11/update.zip\n"
+            manifest.write_text(valid, encoding="utf-8")
+            self.check_inventory([archive], manifest)
+            for case, content in {
+                "obsolete": valid + f"{digest}  7.1.10/update.zip\n",
+                "basename only": f"{digest}  update.zip\n",
+                "wrong digest": valid.replace(digest, "0" * 64),
+                "missing": "",
+                "duplicate": valid + valid,
+            }.items():
+                with self.subTest(case=case):
+                    manifest.write_text(content, encoding="utf-8")
+                    with self.assertRaises(AssertionError):
+                        self.check_inventory([archive], manifest)
 
     def test_inventory(self):
-        for folder in (BUILD, BUILD / "iptm", BUILD / "mailguard"):
-            self.check_inventory(folder.rglob("*.zip"), [folder / "SHA256SUMS.txt"])
+        release = BUILD / "mailguard" / MAILGUARD
+        for folder in (BUILD, BUILD / "iptm", BUILD / "mailguard", release):
+            with self.subTest(folder=folder):
+                self.check_inventory(folder.rglob("*.zip"), folder / "SHA256SUMS.txt")
         for archive in BUILD.rglob("*.zip"):
             with self.subTest(archive=archive.name), zipfile.ZipFile(archive) as z:
                 self.assertIsNone(z.testzip())
                 self.assertIn("_" + archive.parent.name + "_", archive.name)
-        for version in MAILGUARD:
-            folder = BUILD / "mailguard" / version
-            self.check_inventory(
-                [p for p in folder.glob("*.zip") if "_SETUP_" not in p.name],
-                [folder / "RELEASE_SHA256SUMS.txt"],
-            )
-            with zipfile.ZipFile(next(folder.glob("*AGGIORNAMENTO_COMPLETO.zip"))) as z:
-                runtime = next(folder.glob("*UPDATE_SSH.zip"))
-                self.assertEqual(z.read(runtime.name), runtime.read_bytes())
+        self.check_inventory(
+            [p for p in release.glob("*.zip") if "_SETUP_" not in p.name],
+            release / "RELEASE_SHA256SUMS.txt",
+        )
+        with zipfile.ZipFile(next(release.glob("*AGGIORNAMENTO_COMPLETO.zip"))) as z:
+            runtime = next(release.glob("*UPDATE_SSH.zip"))
+            self.assertEqual(z.read(runtime.name), runtime.read_bytes())
 
     def test_companions(self):
         discovery = ROOT / "discovery"
@@ -99,12 +132,12 @@ class ReleaseWindow(unittest.TestCase):
         dist = ROOT / "suricata-atom/dist"
         self.check_inventory(
             [p for p in dist.iterdir() if p.suffix in (".deb", ".patch", ".zip")],
-            [dist / "SHA256SUMS.txt"],
+            dist / "SHA256SUMS.txt",
         )
         self.assertLessEqual(len(list(dist.glob("*.deb"))), 3)
 
     def test_setup_matches_sources_and_uses_unix_newlines(self):
-        folder = BUILD / "mailguard" / MAILGUARD[-1]
+        folder = BUILD / "mailguard" / MAILGUARD
         with zipfile.ZipFile(next(folder.glob("*SETUP_COMPLETO_QA.zip"))) as z:
             sums = json.loads(z.read("SETUP_SHA256.json"))
             self.assertEqual(set(sums), set(z.namelist()) - {"SETUP_SHA256.json"})
@@ -115,7 +148,7 @@ class ReleaseWindow(unittest.TestCase):
                     self.assertNotIn(b"\r", raw, name)
                     source = ROOT / "mailguard/setup" / name
                     if not source.exists():
-                        source = ROOT / "mailguard" / MAILGUARD[-1] / name
+                        source = ROOT / "mailguard" / MAILGUARD / name
                     self.assertEqual(
                         source.read_bytes().replace(b"\r\n", b"\n"), raw, name
                     )
