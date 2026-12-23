@@ -949,13 +949,21 @@ function iptm_backup_reset_files(array $mapping): void {
 /** Elenco backup impostazioni (più recente prima). */
 function settings_backup_list(int $max = 30): array {
     $dir = DATA_DIR . '/backups';
-    $files = glob($dir . '/settings.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].json') ?: [];
-    // anche migrate / reset / minimal
-    foreach (glob($dir . '/settings.*.json') ?: [] as $f) {
-        if (!in_array($f, $files, true)) $files[] = $f;
+    if ($max === 0 || is_link($dir) || !is_dir($dir)) return [];
+    $dated = $other = [];
+    foreach (glob($dir . '/settings.*.json') ?: [] as $path) {
+        $st = @lstat($path);
+        if ($st === false || ($st['mode'] & 0170000) !== 0100000) continue;
+        if (preg_match('/^settings\.[0-9]{8}-[0-9]{6}\.json$/D', basename($path))) {
+            $dated[$path] = $st['mtime'];
+        } else {
+            $other[$path] = $st['mtime'];
+        }
     }
-    usort($files, fn($a, $b) => filemtime($b) <=> filemtime($a));
-    return array_slice(array_values(array_unique($files)), 0, $max);
+    // PHP 8 stable sort: keep legacy timestamp names first on equal mtimes.
+    $times = $dated + $other;
+    arsort($times, SORT_NUMERIC);
+    return array_keys(array_slice($times, 0, $max, true));
 }
 
 /** Copia settings.json in prev + archivio: la rotazione avviene dopo il commit. */

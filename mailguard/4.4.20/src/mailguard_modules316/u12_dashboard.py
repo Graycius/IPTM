@@ -176,9 +176,28 @@ def bind(_mg_context316):
 
     def page(message='', session=None):
         with _mg_context316.db() as c:
-            accounts = c.execute('SELECT id,label,host,username,auth,folder,threshold,online,enabled,active,cursor,status,rev FROM accounts ORDER BY id').fetchall()
-            folder_counts = {a['id']: c.execute('SELECT * FROM scan_folders WHERE account=? ORDER BY folder', (a['id'],)).fetchall() for a in accounts}
-            progress = {a['id']: {r['folder']: r for r in c.execute('SELECT * FROM scan_progress WHERE account=?', (a['id'],)).fetchall()} for a in accounts}
+            # One read snapshot for the overview, released before rendering HTML.
+            c.execute('BEGIN')
+            accounts = c.execute('''
+                SELECT a.id,a.label,a.host,a.username,a.folder,a.threshold,a.enabled,
+                       a.active,a.cursor,a.status,a.rev,COALESCE(s.inbox,1) AS inbox_enabled
+                FROM accounts a LEFT JOIN scan_choices s ON s.account=a.id
+                ORDER BY a.id''').fetchall()
+            folder_counts = {a['id']: [] for a in accounts}
+            progress = {a['id']: {} for a in accounts}
+            if accounts:
+                for row in c.execute('''
+                        SELECT f.account,f.folder,f.checked,f.suspect,f.partial,f.errors,
+                               f.status,f.cursor,f.last_scan
+                        FROM scan_folders f JOIN accounts a ON a.id=f.account
+                        ORDER BY f.account,f.folder'''):
+                    folder_counts[row['account']].append(row)
+                for row in c.execute('''
+                        SELECT p.* FROM scan_progress p JOIN accounts a ON a.id=p.account
+                        WHERE p.folder='INBOX' OR EXISTS (
+                            SELECT 1 FROM scan_folders f
+                            WHERE f.account=p.account AND f.folder=p.folder)'''):
+                    progress[row['account']][row['folder']] = row
             moves = {r['account']: r for r in c.execute('SELECT * FROM move_statistics')}
             attention = _mg_context316.dashboard_attention(c)
             events = c.execute("SELECT events.*,COALESCE(accounts.label,'Account rimosso') AS label FROM events LEFT JOIN accounts ON accounts.id=events.account ORDER BY events.id DESC LIMIT 15").fetchall()
@@ -202,7 +221,7 @@ def bind(_mg_context316):
         for a in accounts:
             if session is not None:
                 out.append('<label><input type="checkbox" form="bulka" name="item_' + str(a['id']) + '" value="1"> Seleziona ' + _mg_context316.e(a['label']) + '</label>')
-            state = 'Pausa' if not a['enabled'] else 'Attivo INBOX' if a['active'] and _mg_context316.inbox_enabled(a['id']) else 'Simulazione'
+            state = 'Pausa' if not a['enabled'] else 'Attivo INBOX' if a['active'] and a['inbox_enabled'] else 'Simulazione'
             state_class = 'state-muted' if not a['enabled'] else 'state-good' if state == 'Attivo INBOX' else 'state-warn'
             moved = moves.get(a['id'], {'automatic': 0, 'manual': 0, 'unknown_uid': 0})
             movement = f"""<p class="muted">MOVE accettati dal server dalla 2.8.4: automatici <strong>{moved['automatic']}</strong> · manuali <strong>{moved['manual']}</strong> · UID destinazione non noto {moved['unknown_uid']}. <a href="/quarantine?kind=suspect&amp;account={a['id']}">Sospetti ancora in INBOX</a></p>"""

@@ -181,7 +181,8 @@ def bind(_mg_context316):
                 minutes = r['pending'] / rate
                 result += f' · circa {minutes / 60:.1f} h' if minutes >= 60 else f' · circa {minutes:.0f} min'
             return result + suffix
-        inbox = _mg_context316.inbox_enabled(a['id'])
+        inbox = (a['inbox_enabled'] if 'inbox_enabled' in a.keys()
+                 else _mg_context316.inbox_enabled(a['id']))
         columns = ('Cartella sorgente', 'Presenti (IMAP)', 'Da analizzare*', 'Analisi complete', 'Sospetti rilevati', 'Parziali', 'Errori definitivi', 'Stato', 'Velocità / tempo residuo*')
 
         def row_html(vals):

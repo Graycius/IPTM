@@ -18,12 +18,12 @@ RUNTIME = PREFIX + 'UPDATE_SSH.zip'
 COMPLETE = PREFIX + 'AGGIORNAMENTO_COMPLETO.zip'
 SETUP = PREFIX + 'SETUP_COMPLETO_QA.zip'
 SETUP_SRC = ROOT / 'mailguard/setup'
-RUNTIME_SHA = 'd5abe0fb4e670b28f72512d59c356afcb396107509dabc11c01e08cb5c35bacb'
+RUNTIME_SHA = 'f8b292cc0f6e94c2fce0c2c5fd886636321e51c4a3d254cfc99e0cb9aa80cced'
 # Canonical LF setup sources (4.4.20); CRLF is normalized before hashing/building.
 SETUP_SHA = {
     'INSTALLA.sh': '8f2595ddbd9bd09d778e4b5a62fe13eb5466ffc682e49356b0140b2867aa7738',
     'README.md': '0e99b228d70d39e5a7f8f0a6aeccc07e3c269654ab600eebc9ca097a592f5507',
-    'setup_clean.py': '0467cc301adc912efdea914cdc045c7eeca2fb6155d8650c3e52074d012bf98c',
+    'setup_clean.py': '70a1c5d985a54a576cd199d81c2b2a68224fe60c2a83249ce3c89216223302af',
     'scheduled_backup.py': 'b41b065707234b041f1e6964815d5d026dd5325b2f212a8212e4f3c4847e9537',
     'imap-policy.lua': '3c6b59ad497ada0a673e9468b56d016b2f1f8086f9b9b1ada384ce02a2091fbe',
     'rspamd-probe.py': '5a316bfacc6c2861caa68900f9cbfc0c8e2e605fee72b17e7f7218ad3105a9b8',
