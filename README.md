@@ -12,7 +12,7 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 | Suricata Atom3 | 8.0.8 | [Setup Debian 13](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
 | IoT Discovery | 1.0.2 | [Relay opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
 
-**Hai già installato il programma?** Scarica il solo ZIP di aggiornamento del prodotto interessato. I pacchetti di setup servono per la prima installazione. Le release **7.1.11** e **4.4.19** includono sia setup che aggiornamento: per un host pulito usa l'ultimo setup pubblicato (IPTM **7.1.11** o MailGuard **4.4.19**) oppure le versioni precedenti **7.1.9** / **4.4.18** e poi applica l'aggiornamento.
+**Hai già installato il programma?** Scarica il solo ZIP di aggiornamento del prodotto interessato. I pacchetti di setup servono per la prima installazione. Le release **7.1.11** e **4.4.20** includono sia setup che aggiornamento: per un host pulito usa l'ultimo setup pubblicato (IPTM **7.1.11** o MailGuard **4.4.20**) oppure le versioni precedenti **7.1.9** / **4.4.19** e poi applica l'aggiornamento.
 
 [Installazione congiunta da zero](docs/INSTALLATION.md) · [Installazione IPTM](#installazione-iptm-da-zero) · [Primo avvio](#prima-configurazione-e-collaudo) · [Guida IPTM](#guida-operativa-iptm) · [MailGuard](#mailguard) · [Genietto AI](#genietto-ai-core) · [Add-on](#componenti-opzionali) · [Aggiornamenti](#aggiornamenti-e-ripristino) · [Backup esterno e recupero](docs/RECOVERY.md) · [Sviluppo](#sorgenti-build-e-controlli)
 
