@@ -31,7 +31,7 @@ const OPT_LABEL = ['antispoof' => 'Anti-spoofing loopback', 'spoof_on' => 'Sorge
     'raw_drop' => 'raw: scarta porte Windows/SSDP', 'dot_block' => 'Blocco DNS-over-TLS', 'conn_limit' => 'Limite connessioni per IP', 'rpfilter' => 'Reverse path filter (raw)', 'iso_on' => 'Isolamento tra reti', 'guest_on' => 'Rete ospiti', 'quic_block' => 'Blocco QUIC', 'lan_cl' => 'Limite connessioni per client', 'svc_ban' => 'Ban automatico servizi', 'bad_mss' => 'Scarta SYN con MSS anomalo', 'udp_rl' => 'Limite flussi UDP per sorgente', 'web_rl' => 'Limite connessioni web dal WAN', 'amp_block' => 'Blocco amplificazione UDP', 'mss' => 'Clamp MSS', 'dns_redirect' => 'Forza DNS locale', 'nat_masq' => 'NAT / Masquerade',
     'portscan' => 'Rilevamento port scan', 'bogon_wan' => 'Filtro bogon dal WAN', 'drop_frag' => 'Scarta frammenti IP', 'lan_flood' => 'Limite connessioni per client LAN',
     'egress_smtp' => 'Blocco SMTP in uscita', 'lockout_on' => 'Anti-lockout gestione', 'stealth' => 'Modalità stealth (solo DROP)', 'synproxy' => 'SYNPROXY anti SYN flood',
-    'tarpit' => 'TARPIT su porte chiuse', 'dns_rebind' => 'Protezione DNS rebinding', 'raw_invalid' => 'INVALID in raw prima del tracking', 'arp_protect' => 'Protezione ARP (sysctl)', 'tcp_fastopen_off' => 'Disabilita TCP Fast Open', 'glob_new_limit' => 'Limite globale nuove connessioni'];
+    'tarpit' => 'TARPIT su porte chiuse', 'dns_rebind' => 'Protezione DNS rebinding', 'raw_invalid' => 'INVALID in mangle dopo il tracking', 'arp_protect' => 'Protezione ARP (sysctl)', 'tcp_fastopen_off' => 'Disabilita TCP Fast Open', 'glob_new_limit' => 'Limite globale nuove connessioni'];
 
 /** Analizza la bozza e elenca regole da ripulire (non modifica). */
 function rules_cleanup_scan(array $M): array {

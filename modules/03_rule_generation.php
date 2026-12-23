@@ -2394,9 +2394,12 @@ function iptm_safe_settings(array $S, array &$notes = []): array {
 /** Reject even forced or imported unsafe raw rules; never silently alter unknown rules. */
 function iptm_reject_unsafe_rules(string $txt): string {
     $lines = explode("\n", $txt);
+    $table = '';
     $section = '';
     $hasSshGuard=str_contains($txt,'# >>> IPTM:ssh-acc');
     foreach ($lines as $n => $line) {
+        if (preg_match('/^\s*\*(\S+)\s*$/D',$line,$m)) { $table=$m[1]; $section=''; continue; }
+        if (trim($line)==='COMMIT') { $table=$section=''; continue; }
         if (preg_match('/^\s*# >>> IPTM:([A-Za-z0-9_.-]+)/', $line, $m)) {
             $section = $m[1]; continue;
         }
@@ -2427,7 +2430,8 @@ function iptm_reject_unsafe_rules(string $txt): string {
             (bool)preg_match('/\s-j\s+SYNPROXY(?:\s|$)/', $line) ||
             (bool)preg_match('/\s-j\s+TARPIT(?:\s|$)/', $line) ||
             (bool)preg_match('/^-A\s+(PREROUTING|OUTPUT)\b.*\s-j\s+CT\s+--notrack\b/', $line) ||
-            (bool)preg_match('/^-A\s+PREROUTING\b.*--ctstate\s+INVALID\b.*\s-j\s+DROP\b/', $line) ||
+            (preg_match('/^\s*-A\s+PREROUTING\b.*--ctstate\s+INVALID\b.*\s-j\s+DROP\b/', $line) &&
+                !($table==='mangle' && $section==='mangle-invalid' && trim($line)==='-A PREROUTING -m conntrack --ctstate INVALID -j DROP')) ||
             (bool)preg_match('/^-A\s+FORWARD\s+-j\s+IPTM-WAN-FWI\s*$/', trim($line))
         );
         if ($unsafe) return 'Bozza IPv4 non applicabile: regola ad alto rischio alla riga ' . ($n+1)
@@ -2907,11 +2911,12 @@ function gen_sections(array $S): array {
             if(iptm_is_shared_wan($S))$warn[]='DHCP: WAN/LAN condivisa; il firewall non distingue server DHCP sullo stesso dominio L2. Verificare che esista un solo server per segmento.';
         }
     }
-    // ---------- raw
+    // Keep the persisted key. mangle (-150) runs after conntrack (-200).
     if ($S['raw_invalid']) {
-        $add('raw-invalid', 'Scarta pacchetti INVALID prima del tracking', 'raw', 'PREROUTING', 'top', 19,
+        $add('mangle-invalid', 'Scarta pacchetti INVALID dopo il tracking', 'mangle', 'PREROUTING', 'top', 19,
             ['-A PREROUTING -m conntrack --ctstate INVALID -j DROP']);
     }
+    // ---------- raw
     if ($S['raw_drop'] && $S['wan_if'] !== '') {
         $wanMatch = '-i ' . $S['wan_if'];
         $r = [];
