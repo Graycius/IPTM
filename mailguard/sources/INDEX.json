@@ -1,6 +1,6 @@
 {
  "created_by": "consolidate_sources.py",
- "total_unique_files": 637,
+ "total_unique_files": 638,
  "versions": {
   "3.1.7": [
    {
@@ -6263,8 +6263,8 @@
    },
    {
     "source": "full_update.py",
-    "dest": "full_update.py",
-    "sha256": "c77a868850c900b997feb0731e8fb41e93fba1453541cff0e1dd58e8acc50b68"
+    "dest": "4.4.20_full_update.py",
+    "sha256": "1ebd989a0982a55e7f5bf14c8b2480039ab6876378117ab879c2a1cb31cefa01"
    },
    {
     "source": "install_401.py",
