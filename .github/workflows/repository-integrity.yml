@@ -22,6 +22,8 @@ jobs:
           persist-credentials: false
       - name: Check native manifest, archived MailGuard and syntax
         run: python3 -B tools/check_repository.py --lint
+      - name: Check local documentation links even on docs-only changes
+        run: python3 -B tests/markdown_links_test.py
       - name: Check CI scripts
         run: |
           for f in tools/ci/*.sh; do bash -n "$f"; done

@@ -1,6 +1,6 @@
 # Installazione da zero — IPTM e MailGuard
 
-Questa guida usa le release attuali, descrive separatamente setup e aggiornamenti e non attiva automaticamente una nuova policy firewall. I setup sono separati: è possibile installare soltanto IPTM, soltanto MailGuard o entrambi. Per l'installazione congiunta scegliere Debian 13/DietPi Trixie amd64. IPTM da solo supporta anche Debian 12 amd64; il runtime generativo gestito richiede glibc >= 2.38. Non usare queste procedure su un gateway già configurato: vedere gli aggiornamenti nel [README](../README.md#aggiornamenti-e-ripristino).
+Questa guida distingue IPTM 7.1.11 dal setup di laboratorio MailGuard 4.4.21, descrive separatamente setup e aggiornamenti e non attiva automaticamente una nuova policy firewall. I setup sono separati: è possibile installare soltanto IPTM, soltanto MailGuard o entrambi. Per l'installazione congiunta scegliere Debian 13/DietPi Trixie amd64. IPTM da solo supporta anche Debian 12 amd64; il runtime generativo gestito richiede glibc >= 2.38. Non usare queste procedure su un gateway già configurato: vedere gli aggiornamenti nel [README](../README.md#aggiornamenti-e-ripristino).
 
 ## 1. Preparazione
 Da console amministrativa verificare sistema, rete, spazio, RAM, porte, accesso APT. Predisporre una console di recupero fisica, soprattutto prima di applicare regole firewall. Non modificare la rete di un host remoto alla cieca.
@@ -31,13 +31,13 @@ Gli esempi usano gateway 192.168.1.1 e PC amministrativo 192.168.1.10/32: sostit
 
 Genietto nativo non richiede LLM, account cloud o porte dedicate. Il setup non installa automaticamente Pi-hole, Unbound, CrowdSec, WireGuard, Suricata o ClamAV.
 
-## 2. IPTM — setup 7.1.4 (ultimo setup pubblicato)
-La release 7.1.5 contiene solo il pacchetto di aggiornamento. Scaricare il [setup ufficiale 7.1.4](https://github.com/Graycius/IPTM/releases/tag/v7.1.4) ed eseguire in una nuova directory; dopo il setup, aggiornare alla 7.1.5 con lo ZIP nativo descritto nel [README principale](../README.md#aggiornamenti-e-ripristino).
+## 2. IPTM — setup 7.1.11
+Scaricare il [setup completo 7.1.11](../build_output/iptm/7.1.11/IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip) e verificarne la provenienza prima di eseguirlo in una nuova directory.
 
 ~~~bash
 mkdir -p "$HOME/iptm-installazione" && cd "$HOME/iptm-installazione"
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.1.4/IPTM_7.1.4_SETUP_COMPLETO_ATOM_N450.zip' -o IPTM_7.1.4_SETUP_COMPLETO_ATOM_N450.zip
-unzip IPTM_7.1.4_SETUP_COMPLETO_ATOM_N450.zip -d setup
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.1.11/IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip' -o IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip
+unzip IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip -d setup
 cd setup
 bash install.sh --verify-only
 ~~~
@@ -57,16 +57,18 @@ curl -fsS 'http://127.0.0.1:8081/iptables-manager.php?iptm_health=1'
 sudo /usr/local/sbin/iptm-helper version
 ~~~
 
-La versione deve essere 7.1.4; dopo l'aggiornamento alla 7.1.5 deve essere 7.1.5. Non applicare ancora una nuova policy firewall. Seguire [prima configurazione](../README.md#prima-configurazione-e-collaudo): topologia, DNS, accessi, backup, prova protetta e rollback. Se un'integrazione non è configurata non attivarla.
+La versione attesa è 7.1.11. Non applicare ancora una nuova policy firewall. Seguire [prima configurazione](../README.md#prima-configurazione-e-collaudo): topologia, DNS, accessi, backup, prova protetta e rollback. Se un'integrazione non è configurata non attivarla.
 
-## 3. MailGuard — setup 4.4.18 (ultimo setup pubblicato) — installazione diretta
-Il [setup autonomo 4.4.18](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.18/MailGuard_Rspamd_4.4.18_SETUP_COMPLETO.zip) include il runtime 4.4.18; non serve un aggiornamento successivo. Per una base già installata usa lo ZIP ufficiale `AGGIORNAMENTO_COMPLETO` (dal pannello web o da SSH), come descritto nel [README principale](../README.md#mailguard). Rifiuta installazioni MailGuard/Rspamd preesistenti; non usarlo per aggiornare una base funzionante. I pacchetti APT necessari possono essere scaricati durante l'installazione.
+## 3. MailGuard — prova del setup 4.4.21 in laboratorio
+
+Il setup QA 4.4.20 archiviato richiama una funzione di registrazione assente: **non applicarlo**. Il candidato 4.4.21 corregge il problema. Le istruzioni seguenti sono per un host di prova pulito, senza MailGuard e Rspamd. Per un sistema esistente segui la [procedura di aggiornamento](../mailguard/README.md#aggiornamento-di-una-installazione-esistente).
+
+Trasferisci nella home lo ZIP `SETUP_COMPLETO_QA` generato dal [builder del candidato](../tools/build_mailguard_4421_qa.py). Se usi l’artefatto `mailguard-packages` della CI, il [workflow di build](../tools/ci/packages.sh) rinomina lo stesso file in `MailGuard_Rspamd_4.4.21_SETUP_COMPLETO.zip`: adatta il nome nel comando `unzip`. Verifica la provenienza e l’impronta con un canale indipendente prima dell’estrazione. Servono le dipendenze APT.
 
 ~~~bash
 cd "$HOME"
 mkdir -p mailguard-installazione && cd mailguard-installazione
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.18/MailGuard_Rspamd_4.4.18_SETUP_COMPLETO.zip' -o MailGuard_Rspamd_4.4.18_SETUP_COMPLETO.zip
-unzip MailGuard_Rspamd_4.4.18_SETUP_COMPLETO.zip -d setup
+unzip "$HOME/MailGuard_Rspamd_4.4.21_SETUP_COMPLETO_QA.zip" -d setup
 cd setup
 bash INSTALLA.sh --verify-only
 ~~~
@@ -83,7 +85,7 @@ curl -fsS http://127.0.0.1:8787/health-worker-local
 
 Aggiungere `--rspamd-ui` al comando di installazione se serve anche il proxy Rspamd sulla rete autorizzata. Aprire `http://192.168.1.1:8443`, accedere come admin e impostare le caselle mediante wizard. Il setup non configura caselle reali. Rilevare la cartella Spam del provider, scegliere INBOX, partire in simulazione, addestrare con esempi verificati; solo dopo passare ad Attiva dal cursore attuale. Per Genietto consultare il [manuale MailGuard](../mailguard/README.md). Verificare backup giornaliero e timer di aggiornamento. Se il setup fallisce, conservare log e dati e non ripetere forzatamente l'installazione.
 
-Il setup installa direttamente la 4.4.18; non occorrono aggiornamenti intermedi. Per aggiornare un'installazione esistente usa lo ZIP `AGGIORNAMENTO_COMPLETO` 4.4.18 descritto nel README principale.
+Verifica che il pannello indichi 4.4.21. Conserva l’esito delle verifiche prima di chiudere il laboratorio.
 
 ## 4. Componenti opzionali
 - [Suricata 8.0.8 Atom3](../suricata-atom/README.md): installare dopo la rete; impostare la reale interfaccia di cattura nel YAML e verificare configurazione/regole con `suricata -T -c /percorso/reale/suricata.yaml`. Solo dopo il test avviare il servizio secondo il suo ExecStart; verificare log e risorse. Non abilitare inline IPS senza rollback e console.
@@ -95,4 +97,4 @@ Verificare accesso LAN a entrambi i pannelli, SSH di emergenza, DNS, Internet, V
 
 ## Evidenze e limiti
 Evidenze storiche delle release 7.1.4 e 4.4.15 (non riferite ai pacchetti 7.1.5/4.4.16): [IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50462703538) · [Modifiche 7.1.4/4.4.15](https://github.com/Graycius/IPTM/pull/80)
-I setup 7.1.4 e 4.4.15 sono stati collaudati separatamente; il setup 4.4.18 è verificato da build riproducibile e test automatici, non ancora su gateway fisico. Non si dichiara collaudo combinato, né con provider reali, né compatibilità universale. Il server HTTP locale gestito e il pannello IPTM non possono ascoltare sulla medesima porta loopback.
+I setup 7.1.4 e 4.4.15 sono stati collaudati separatamente; il candidato 4.4.21 richiede ancora il collaudo su gateway fisico. Non si dichiara collaudo combinato, né con provider reali, né compatibilità universale. Il server HTTP locale gestito e il pannello IPTM non possono ascoltare sulla medesima porta loopback.

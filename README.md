@@ -6,13 +6,13 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 
 | Componente | Versione | Download |
 | --- | --- | --- |
-| IPTM | **7.1.11** | [Aggiornamento 7.1.11](build_output/iptm/7.1.11/IPTM_7.1.11_UPDATE_ATOM_N450.zip) · [Setup completo 7.1.11](build_output/iptm/7.1.11/IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip) · Setup da zero: [7.1.9](build_output/iptm/7.1.9/IPTM_7.1.9_SETUP_COMPLETO_ATOM_N450.zip) |
-| MailGuard | **4.4.20** | [Setup completo 4.4.20](build_output/mailguard/4.4.20/MailGuard_Rspamd_4.4.20_SETUP_COMPLETO.zip) · [Aggiornamento completo 4.4.20](build_output/mailguard/4.4.20/MailGuard_Rspamd_4.4.20_AGGIORNAMENTO_COMPLETO.zip) · [Sorgenti 4.4.20](build_output/mailguard/4.4.20/MailGuard_Rspamd_4.4.20_SOURCE.zip) · Setup da zero precedente: [4.4.19](build_output/mailguard/4.4.19/MailGuard_Rspamd_4.4.19_SETUP_COMPLETO.zip) |
+| IPTM | **7.1.11** | [Aggiornamento](build_output/iptm/7.1.11/IPTM_7.1.11_UPDATE_ATOM_N450.zip) · [Setup completo](build_output/iptm/7.1.11/IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip) |
+| MailGuard | **4.4.20** | [Aggiornamento completo](build_output/mailguard/4.4.20/MailGuard_Rspamd_4.4.20_AGGIORNAMENTO_COMPLETO.zip) · [Sorgenti](build_output/mailguard/4.4.20/MailGuard_Rspamd_4.4.20_SOURCE.zip) · [Limiti del setup e procedura SSH](#mailguard) |
 | Genietto | **2.0** | Pianificatore e adattatori condivisi; nucleo di apprendimento 1.1.0 preservato |
 | Suricata Atom3 | 8.0.8 | [Setup Debian 13](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
 | IoT Discovery | 1.0.2 | [Relay opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
 
-**Hai già installato il programma?** Scarica il solo ZIP di aggiornamento del prodotto interessato. I pacchetti di setup servono per la prima installazione. Le release **7.1.11** e **4.4.20** includono sia setup che aggiornamento: per un host pulito usa l'ultimo setup pubblicato (IPTM **7.1.11** o MailGuard **4.4.20**) oppure le versioni precedenti **7.1.9** / **4.4.19** e poi applica l'aggiornamento.
+**Hai già installato il programma?** Usa il pacchetto di aggiornamento del prodotto interessato. Per MailGuard 4.4.20 leggi prima le [avvertenze sul setup](#mailguard). Il ramo `main` prepara i candidati **IPTM 7.1.12** e **MailGuard 4.4.21** per i test. La tabella riporta gli archivi precedenti presenti in `build_output/`.
 
 [Installazione congiunta da zero](docs/INSTALLATION.md) · [Installazione IPTM](#installazione-iptm-da-zero) · [Primo avvio](#prima-configurazione-e-collaudo) · [Guida IPTM](#guida-operativa-iptm) · [MailGuard](#mailguard) · [Genietto AI](#genietto-ai-core) · [Add-on](#componenti-opzionali) · [Aggiornamenti](#aggiornamenti-e-ripristino) · [Backup esterno e recupero](docs/RECOVERY.md) · [Sviluppo](#sorgenti-build-e-controlli)
 
@@ -41,7 +41,7 @@ Il browser dialoga con il frontend PHP di IPTM. Il codice della release è separ
 | DNS | Pi-hole, Unbound, DNSCrypt e diagnostica di risoluzione e privacy |
 | Sicurezza | CrowdSec, Suricata, liste e GeoIP, anti-spoofing, hardening, diagnostica e integrazioni antivirus |
 | Sistema | Backup, ripristino, retention, aggiornamenti transazionali, osservatori, IPFIX e salute del gateway |
-| MailGuard | **4.4.19** | [Setup completo 4.4.19](build_output/mailguard/4.4.19/MailGuard_Rspamd_4.4.19_SETUP_COMPLETO.zip) · [Aggiornamento completo 4.4.19](build_output/mailguard/4.4.19/MailGuard_Rspamd_4.4.19_AGGIORNAMENTO_COMPLETO.zip) · [Sorgenti 4.4.19](build_output/mailguard/4.4.19/MailGuard_Rspamd_4.4.19_SOURCE.zip) · Setup da zero precedente: [4.4.18](build_output/mailguard/4.4.18/MailGuard_Rspamd_4.4.18_SETUP_COMPLETO.zip) |
+| MailGuard | Filtro IMAP, Rspamd, quarantena, addestramento e recupero delle operazioni sospese |
 | Genietto | Statistica incrementale, correlazioni, previsione prudente, memoria valutazioni, classificazione supervisionata |
 
 Non tutte le integrazioni sono installate dal setup IPTM; le funzioni che dipendono da servizi o capacità kernel richiedono componenti presenti e configurati. Un controllo non misurabile non prova che una funzione sia sicura o disponibile.
@@ -181,31 +181,13 @@ MailGuard è un filtro IMAP centralizzato: legge e classifica messaggi nelle cas
 
 ### Installazione e prerequisiti
 
-**Installazione da zero.** Il [setup autonomo 4.4.19](build_output/mailguard/4.4.19/MailGuard_Rspamd_4.4.19_SETUP_COMPLETO.zip) è l'ultimo setup pubblicato e include MailGuard; la release 4.4.19 include sia setup che aggiornamento. Richiede un host compatibile privo di MailGuard e Rspamd. IPTM si installa separatamente. Per scaricare le dipendenze devono essere disponibili i repository APT. Dopo il setup, aggiorna alla 4.4.19 come descritto sotto.
-
-~~~bash
-mkdir -p "$HOME/mailguard-setup" && cd "$HOME/mailguard-setup"
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.19/MailGuard_Rspamd_4.4.19_SETUP_COMPLETO.zip' -o MailGuard_Rspamd_4.4.19_SETUP_COMPLETO.zip
-unzip MailGuard_Rspamd_4.4.19_SETUP_COMPLETO.zip -d setup
-cd setup
-bash INSTALLA.sh --verify-only
-~~~
-
-Proseguire solo dopo verifiche positive. Esempio LAN, adattare gli IP al proprio gateway e PC amministrativo:
-
-~~~bash
-sudo bash INSTALLA.sh --apply --bind 192.168.1.1 --allow 192.168.1.10/32
-sudo mailguardctl password
-sudo mailguardctl status
-~~~
-
-Aprire `http://192.168.1.1:8443`, accedere come admin con la password iniziale e aggiungere le caselle. Il default senza bind è loopback; aggiungere `--rspamd-ui` solo se si desidera il pannello Rspamd su porta 11334 nella rete autorizzata. HTTP non cifra le credenziali: non esporre a WAN. [Guida setup 4.4.19](docs/INSTALLATION.md) · [Test storico della 4.4.11 in container](https://github.com/Graycius/IPTM/actions/runs/49790728199). Il gateway fisico e l'accesso LAN effettivo restano da collaudare.
+**Prima installazione.** Servono un host compatibile privo di MailGuard e Rspamd e l’accesso alle dipendenze APT. IPTM si installa separatamente. Il [setup QA 4.4.20](build_output/mailguard/4.4.20/MailGuard_Rspamd_4.4.20_SETUP_COMPLETO_QA.zip) è conservato per riproducibilità. **Non eseguire `--apply` su questo archivio**: `setup_clean.py` invoca `register_4417`, mentre `backup_admin.py` espone `register_4420`. Il controllo `--verify-only` da solo non rileva il problema. Il candidato 4.4.21 corregge il richiamo. Per i prerequisiti e la procedura di laboratorio consulta la [guida al setup](docs/INSTALLATION.md).
 
 ### Aggiornamento di una base compatibile
 
-In **Operazioni** sospendi la coda e attendi la fine delle attività. Conserva un backup di configurazioni e database. Per aggiornare da una versione precedente scarica lo [ZIP di aggiornamento completo 4.4.19](build_output/mailguard/4.4.19/MailGuard_Rspamd_4.4.19_AGGIORNAMENTO_COMPLETO.zip), estrailo in una nuova directory privata ed esegui `sudo bash INSTALLA.sh --apply` dalla directory estratta. Verifica la versione e riprendi la coda se era attiva.
+In **Operazioni** sospendi la coda, attendi la fine delle attività e salva configurazioni e database. Per la 4.4.20 usa la [procedura da console](mailguard/README.md#aggiornamento-di-una-installazione-esistente): il suo `INSTALLA.sh` di aggiornamento richiama per errore `install_4419.py`. La CLI seleziona l’installer della versione richiesta e verifica l’impronta indipendente prima di eseguirlo.
 
-Da 4.4.14, per le versioni successive, apri **Aggiornamenti → Aggiorna da file**. Seleziona lo ZIP ufficiale `AGGIORNAMENTO_COMPLETO` 4.4.19 con il nome originale, fino a 8 MiB. Conferma e usa **Aggiorna stato**. Il server verifica struttura, versione e integrità del pacchetto. [Uso senza Internet](build_output/mailguard/4.4.19/README.md). Dalla 4.4.15 puoi anche estrarre lo ZIP in una directory privata vuota ed eseguire `sudo bash INSTALLA.sh --apply` da SSH.
+Il caricamento web della 4.4.20 controlla struttura, versione e integrità del file. Dal worker 4.4.21 gli aggiornamenti web successivi richiedono anche l’[autorizzazione di root](SECURITY.md#mailguard-archivi-caricati-a-mano).
 
 ### Configurazione delle caselle
 
@@ -314,18 +296,16 @@ Conservare copie di configurazione e dati su supporto separato e protetto, contr
 | `native-manifest.json` | Inventario con hash dei 129 componenti nativi |
 | `installer/`, `security/` | Builder, setup, strumenti di verifica e test |
 | `genietto/` | Core di apprendimento, pianificatore e adattatori canonici |
-| `mailguard/4.4.19/src/mailguard_modules316/` | Runtime MailGuard corrente, modulare |
-| `mailguard/4.4.19/` | Sorgenti, builder e installer della versione corrente. Gli ZIP sono in `build_output/mailguard/4.4.19/`. |
-| `mailguard/sources/` | Sorgenti unici consolidati di tutte le versioni MailGuard (3.1.7 → 4.4.19) con `INDEX.json` per ricostruzione |
-| `tools/build_mailguard_4419_qa.py` | Generazione del setup autonomo e dello ZIP di aggiornamento MailGuard 4.4.19 |
-| `tools/build_iptm_712_qa.py` | Generazione del ZIP setup e update nativo IPTM 7.1.11 |
-| `build_output/` | ZIP di installazione e aggiornamento per le ultime 3 versioni di IPTM (7.1.11, 7.1.9, 7.1.8) e MailGuard (4.4.20, 4.4.19, 4.4.18) con SHA256SUMS |
+| `mailguard/4.4.20/` | Sorgenti e installer della versione archiviata |
+| `mailguard/sources/` | Sorgenti consolidati e `INDEX.json` per ricostruire il candidato MailGuard 4.4.21 |
+| `tools/build_mailguard_4421_qa.py` | Genera i quattro ZIP MailGuard 4.4.21 |
+| `tools/build_iptm_712_qa.py` | Genera setup e aggiornamento nativo IPTM 7.1.12 |
+| `build_output/` | Due ZIP IPTM 7.1.11 e quattro ZIP MailGuard 4.4.20 con inventari SHA-256 |
 | `tests/` | Regressioni recuperate dalla PR #3, incluso kernel in namespace |
 | `discovery/`, `suricata-atom/` | Add-on e test dedicati: IoT Discovery 1.0.1/1.0.2, Suricata Atom3 con rollback Atom2 |
-| `releases/` | Directory per asset di release locali; gli archivi supportati sono in `build_output/` |
 | `docs/`, `.github/workflows/` | Guide, audit e pipeline |
 
-La struttura mantiene solo le ultime tre versioni per prodotto: IPTM 7.1.9–7.1.11, MailGuard 4.4.18–4.4.20, Genietto corrente, IoT Discovery 1.0.1/1.0.2 e Suricata Atom3/Atom2. Gli ZIP sono in `build_output/`; le versioni precedenti restano ricostruibili da `mailguard/sources/INDEX.json` e recuperabili dalla cronologia Git. Non rimuovere file coperti da manifest o usati da test senza creare e collaudare una nuova release. [Revisione e pulizia](docs/audit/repository-hygiene-2026-12-16.md) · [Snapshot precedente](https://github.com/Graycius/IPTM/tree/7ff17b4b8757f7af789e3a2db948e99ca87c8e01).
+Per recuperare le versioni precedenti consulta `mailguard/sources/INDEX.json` e la cronologia Git. Non rimuovere file coperti da manifest o usati dai test. [Revisione e pulizia](docs/audit/repository-hygiene-2026-12-16.md) · [Snapshot precedente](https://github.com/Graycius/IPTM/tree/7ff17b4b8757f7af789e3a2db948e99ca87c8e01).
 
 Esempi su una macchina di sviluppo, **non sul gateway operativo**:
 
@@ -336,19 +316,20 @@ python3 -B security/test_genietto_assurance.py
 python3 -B security/test_genietto_broker.py
 python3 -B security/test_native_genietto.py
 python3 -B tools/build_iptm_712_qa.py --out /tmp/iptm-build
-python3 -B tools/build_mailguard_4418_qa.py --out /tmp/mailguard-build
-python3 -B tools/check_repository.py --mailguard-4418-dir /tmp/mailguard-build
+python3 -B tools/build_mailguard_4421_qa.py --out /tmp/mailguard-build
+python3 -B tools/verify_iptm_712_mailguard_4421_pair.py --iptm-dir /tmp/iptm-build --mailguard-dir /tmp/mailguard-build
+python3 -B tests/markdown_links_test.py
 ~~~
 
 Il builder del setup IPTM esegue anche test isolati con privilegi: usare un runner effimero, non una macchina di produzione. I builder storici sono vincolati alle versioni corrispondenti. I generatori degli aggiornatori autonomi QA MailGuard 4.4.13-4.4.19 condividono ora `tools/build_mailguard_direct.py` e il test `tools/ci/mailguard-direct-test.sh`. I comandi precedenti restano utilizzabili da un checkout del repository; gli script QA generati non fanno parte delle release pubbliche.
 
-### Note MailGuard 4.4.19
+### Note storiche MailGuard 4.4.19
 
 La 4.4.19 semplifica gli aggiornamenti: il pannello accetta solo il caricamento del file (con SHA-256 facoltativo), senza feed né verifica di firma Ed25519; il registro delle versioni installate accetta documenti fino a 64 KiB, evitando il blocco in avvio con un registro più grande del limite precedente di 1 KiB. Restano le etichette semplificate della 4.4.18 e le azioni Advisor della 4.4.17. Gli script del setup usano terminazioni di riga Unix (LF). La pubblicazione stabile è affidata al workflow Release.
 
 ### Sviluppo e pubblicazione su GitHub
 
-Nella scheda [Actions](https://github.com/Graycius/IPTM/actions) sono disponibili cinque workflow. Per prepararli manualmente seleziona il nome e poi **Run workflow**.
+I workflow principali sono disponibili nella scheda [Actions](https://github.com/Graycius/IPTM/actions).
 
 | Workflow | Funzione |
 |---|---|

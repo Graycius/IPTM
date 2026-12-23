@@ -6,11 +6,12 @@ Per riprendere: leggere questo file, eseguire `git status -sb` e `git log --onel
 ## Checklist
 
 - [x] P1 CLI `tools/aggiorna_mailguard.sh` e `.py`: simulazione e annullamento senza modifiche, versione e impronta esplicite, backup verificato, lock stabili, timer gestito dall'installer.
-- [x] P1 MailGuard 4.4.21: autorizzazione dal file privato di root, doppio controllo prima della coda e dell'estrazione, launcher, registro setup e documentazione. Compatibilità Linux da verificare in CI.
+- [x] P1 MailGuard 4.4.21: autorizzazione dal file privato di root, doppio controllo prima della coda e dell'estrazione, launcher, registro setup e documentazione. Compatibilità verificata in CI Linux.
 - [x] P2 IPTM: allineare `code` TOTP nelle due viste, eliminare iscrizioni scadute, test.
 - [x] P2 processi: `proc_open` assente, bootstrap, timeout e risultato export DNS, limite copia SQLite, compilazioni locali. Prove POSIX in CI.
-- [ ] P3: portabilità test installer, duplicazione `sha`, link nei due README, SECURITY, matrici di parità, controllo permanente dei link e delle sorgenti.
-- [ ] QA: manifest e SBOM, controlli archivi contro sorgenti, regressioni Linux e grafiche, misure scheduler SQLite, interfacce e timeout su Atom N450.
+- [x] P3: portabilità test installer, duplicazione `sha` risolta nel candidato, link nei due README, SECURITY, matrici di parità, controllo permanente dei link e delle sorgenti.
+- [x] QA: manifest e SBOM, controlli archivi contro sorgenti, regressioni Linux e grafiche.
+- [ ] QA hardware: misure scheduler SQLite, interfacce e timeout su Atom N450.
 - [x] Preparati candidati IPTM 7.1.12 e MailGuard 4.4.21, con verifica dei sei ZIP in `tools/ci/packages.sh`. Conservati tag e archivi pubblicati.
 
 ## Vincoli e verifiche
@@ -20,6 +21,8 @@ Nessun deploy, modifica a DB o servizi reali, pubblicazione release, cancellazio
 Comandi di base: `python -B tools/check_repository.py`, `python -B tests/release_retention_test.py`, `python -B tests/wave4_inventory_test.py`, `git diff --check`.
 
 ## Diario
+
+- `855d8ec`: Integrity, Security e CodeQL superati. Nella [CI Linux](https://github.com/Graycius/IPTM/actions/runs/51447475011) passano `regression`, `trixie`, `genietto`, `iptm`, `packages` e `mailguard`, inclusi Chromium desktop/mobile e catena 4.4.15–4.4.20 verso 4.4.21. Esclusi i sei job opzionali legacy e Suricata. `tests/markdown_links_test.py` ha riprodotto i 12 link interrotti e passa dopo le correzioni. Integrity lo esegue anche per modifiche alla sola documentazione. Le guide segnalano i problemi di `register_4417` e `install_4419.py` negli ZIP 4.4.20, conservati invariati. Prossimo: misurare scheduler, pagine e timeout in laboratorio.
 
 - [Audit 51445930385](https://github.com/Graycius/IPTM/actions/runs/51445930385): i rilievi 35 e 36 riguardano `test_insecure_ancestor` in una directory temporanea, permessi 0775 respinti e 0755 ammessi. La guardia POSIX ha spostato le righe 111/113 a 116/118. Confronto aggiornato solo per quelle due posizioni, vincolato allo SHA-256 del file. Inventario storico invariato.
 

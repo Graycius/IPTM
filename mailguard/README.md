@@ -1,16 +1,16 @@
 # MailGuard — protezione IMAP centralizzata
 
-**MailGuard 4.4.18** · [Release](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.18) · [Guida integrata IPTM e MailGuard](../docs/INSTALLATION.md)
+**MailGuard 4.4.20** · [Archivi](../build_output/mailguard/4.4.20/) · [Guida integrata IPTM e MailGuard](../docs/INSTALLATION.md) · [Candidato 4.4.21](sources/4.4.21_README.md)
 
 ![Dashboard MailGuard reale in CI](../docs/images/screenshots/mailguard-dashboard-desktop.png)
 
 ## Installazione e aggiornamento
 
-Usa il [setup 4.4.18](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.18/MailGuard_Rspamd_4.4.18_SETUP_COMPLETO.zip) per un host pulito Debian 13 o DietPi amd64. Per aggiornare una versione esistente scegli lo [ZIP completo 4.4.18](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.18/MailGuard_Rspamd_4.4.18_AGGIORNAMENTO_COMPLETO.zip).
+I pacchetti di setup servono per un sistema pulito Debian 13 o DietPi amd64. Per una base esistente usa lo ZIP di aggiornamento completo della versione scelta.
 
 ### Prima installazione
 
-[Scarica il setup autonomo 4.4.18](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.18/MailGuard_Rspamd_4.4.18_SETUP_COMPLETO.zip) ed estrailo in una nuova cartella. Adatta indirizzo e rete di accesso nella riga di installazione. Il setup installa già la 4.4.18: non serve un aggiornamento successivo.
+**Non applicare il setup QA 4.4.20**: durante l’installazione chiama `register_4417`, assente nel modulo incluso. Il setup del candidato 4.4.21 usa `register_4421`. Per provarlo in laboratorio, verifica la provenienza del pacchetto, estrailo in una nuova directory privata e adatta indirizzo e rete di accesso. Esegui il secondo comando solo dopo una verifica positiva e su un sistema di prova pulito.
 
 ~~~bash
 bash INSTALLA.sh --verify-only
@@ -23,9 +23,23 @@ Aprire `http://192.168.1.1:8443`. Aggiungere le caselle con il wizard; iniziare 
 
 ### Aggiornamento di una installazione esistente
 
-In **Operazioni** sospendi la coda e attendi la fine delle attività. Conserva un backup di configurazioni e database. Per aggiornare da una versione precedente scarica lo [ZIP di aggiornamento completo 4.4.18](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.18/MailGuard_Rspamd_4.4.18_AGGIORNAMENTO_COMPLETO.zip), estrailo in una nuova directory privata ed esegui `sudo bash INSTALLA.sh --apply` dalla directory estratta. Verifica la versione e riprendi la coda se era attiva.
+Sospendi la coda in **Operazioni** e attendi la fine delle attività. Salva configurazioni e database. Per passare da una base compatibile precedente alla [4.4.20](../build_output/mailguard/4.4.20/MailGuard_Rspamd_4.4.20_AGGIORNAMENTO_COMPLETO.zip), evita `INSTALLA.sh` dello ZIP di aggiornamento: richiama `install_4419.py`. La CLI del repository usa direttamente `install_4420.py`.
 
-Da 4.4.14, per le versioni successive, apri **Aggiornamenti → Aggiorna da file**. Seleziona lo ZIP ufficiale `AGGIORNAMENTO_COMPLETO` 4.4.18 con il nome originale, fino a 8 MiB. Conferma e usa **Aggiorna stato**. Il server confronta il pacchetto con la copia ufficiale. [Uso senza Internet](https://github.com/Graycius/IPTM/blob/main/mailguard/4.4.18/README.md#aggiornamento-da-file). Dalla 4.4.15 puoi anche estrarre lo ZIP in una directory privata vuota ed eseguire `sudo bash INSTALLA.sh --apply` da SSH.
+Da una copia fidata del repository, imposta `SHA256` con l’impronta dello ZIP completo ottenuta da un canale indipendente (64 cifre esadecimali minuscole). Fermati se non è disponibile. La simulazione non installa nulla.
+
+~~~bash
+zip=build_output/mailguard/4.4.20/MailGuard_Rspamd_4.4.20_AGGIORNAMENTO_COMPLETO.zip
+bash tools/aggiorna_mailguard.sh --version 4.4.20 --package "$zip" --sha256 "${SHA256:?Impronta richiesta}" --dry-run
+~~~
+
+Dopo una simulazione riuscita, per procedere con conferma interattiva:
+
+~~~bash
+sudo bash tools/aggiorna_mailguard.sh --version 4.4.20 --package "$zip" --sha256 "${SHA256:?Impronta richiesta}"
+sudo mailguardctl status
+~~~
+
+Controlla versione e stato prima di riattivare la coda. Dal worker 4.4.21, per **Aggiornamenti → Aggiorna da file**, occorre predisporre anche l’[autorizzazione locale](../SECURITY.md#mailguard-archivi-caricati-a-mano). Il limite per lo ZIP `AGGIORNAMENTO_COMPLETO` è 8 MiB.
 
 ## Uso quotidiano
 
@@ -57,7 +71,7 @@ La seconda opinione è facoltativa. Per Ollama (11434) o server compatibile (800
 
 ### Priorità operazioni manuali (4.4.10)
 
-La scansione automatica cede il turno alla prima operazione manuale idonea della stessa casella prima del prossimo messaggio, senza interrompere un MOVE, un apprendimento o una transazione in corso. Le altre caselle proseguono. Restano invariati i controlli di identità, i cursori, il consenso AI e il divieto di ripetizione delle mutazioni incerte. [Note della versione](4.4.10/README.md).
+La scansione automatica cede il turno alla prima operazione manuale idonea della stessa casella prima del prossimo messaggio, senza interrompere un MOVE, un apprendimento o una transazione in corso. Le altre caselle proseguono. Restano invariati i controlli di identità, i cursori, il consenso AI e il divieto di ripetizione delle mutazioni incerte. [Note della versione](sources/4_4_10_README.md).
 
 ### Liste da trattare e pulizia esiti (4.4.9)
 
@@ -73,6 +87,6 @@ Per archiviare fuori dal gateway le copie cifrate di SQLite, Redis e delle confi
 
 ## Sviluppo e limiti
 
-[Sorgenti 4.4.18](4.4.18/src/mailguard_modules316/) · [Test storici 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50462703538) · [Report accessibilità 4.4.11](4.4.11/ACCESSIBILITY_4411.json). I test di integrazione locale, SQLite, IMAP/TLS, rollback e browser sono superati; il collaudo con provider e DietPi reali resta necessario. Le schermate sono reali con dati di prova. Non pubblicare il pannello HTTP su WAN.
+[Sorgenti 4.4.20](4.4.20/src/mailguard_modules316/) · [Test storici 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50462703538) · [Report accessibilità 4.4.11](https://github.com/Graycius/IPTM/blob/602eb4e133a72092362f703ece5d5363b7e1cd53/mailguard/4.4.11/ACCESSIBILITY_4411.json). I test di integrazione locale, SQLite, IMAP/TLS, rollback e browser sono superati; il collaudo con provider e DietPi reali resta necessario. Le schermate sono reali con dati di prova. Non pubblicare il pannello HTTP su WAN.
 
 [Documentazione storica completa](https://github.com/Graycius/IPTM/blob/a3087f0a9b31cd1e1873d0540b422e497e2d0c43/mailguard/README.md).
