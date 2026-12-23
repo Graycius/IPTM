@@ -1,8 +1,8 @@
 # Report di consolidamento del repository IPTM
 
-**Data:** 21/12/2026
-**Branch:** `build/iptm-716-mailguard-4417`
-**Finestra supportata:** IPTM 7.1.4–7.1.6, MailGuard 4.4.15–4.4.17, Genietto corrente, IoT Discovery 1.0.1/1.0.2, Suricata Atom3 con rollback Atom2.
+**Data:** 23/12/2026  
+**Branch:** `main` (allineato a `origin/main`)  
+**Finestra supportata:** IPTM 7.1.11, MailGuard 4.4.20 (solo le ultime versioni complete), Genietto corrente, IoT Discovery 1.0.1/1.0.2, Suricata Atom3 con rollback Atom2.
 
 ---
 
@@ -10,76 +10,90 @@
 
 `mailguard/sources/` è l'unica fonte per ricostruire le versioni MailGuard.
 
-- 616 file unici (ogni SHA-256 salvato una volta) più `INDEX.json`.
-- `INDEX.json` mappa 42 versioni (3.1.7 → 4.4.17) su percorso originale, percorso consolidato e SHA-256.
+- `INDEX.json` mappa le versioni su percorso originale, percorso consolidato e SHA-256.
 - I file `retention/`, `source/` e `src/` sono conservati nelle rispettive sottodirectory.
+- Ogni versione è ricostruibile da `mailguard/sources/INDEX.json` o recuperabile dalla cronologia Git.
+
+---
 
 ## 2. Versioni mantenute
 
 | Prodotto | Versioni mantenute | Dove |
 |---|---|---|
-| IPTM | 7.1.6, 7.1.5, 7.1.4 | `build_output/iptm/`, manifest nativo 7.1.6 |
-| MailGuard | 4.4.17, 4.4.16, 4.4.15 | `mailguard/<versione>/` e `build_output/mailguard/` |
+| IPTM | **7.1.11** | `build_output/iptm/7.1.11/`, manifest nativo 7.1.11 |
+| MailGuard | **4.4.20** | `mailguard/4.4.20/` e `build_output/mailguard/4.4.20/` |
 | Genietto | corrente | `genietto/` (nessuna directory per versione) |
 | IoT Discovery | 1.0.2, 1.0.1 | `discovery/` |
 | Suricata | Atom3 + rollback Atom2 | `suricata-atom/` |
 
-Oltre alla finestra, le versioni precedenti restano ricostruibili da `mailguard/sources/INDEX.json` e recuperabili dalla cronologia Git. La directory `releases/` è vuota; gli archivi supportati sono in `build_output/`.
+Le versioni penultime (IPTM 7.1.9/7.1.10, MailGuard 4.4.18/4.4.19) sono state rimosse da `build_output/` e il relativo `SHA256SUMS.txt` è stato aggiornato. Gli archivi supportati sono solo in `build_output/`.
+
+---
 
 ## 3. Rimozioni di questo passaggio
 
 Rimosse le versioni fuori finestra e i relativi residui:
 
-- `mailguard/4.4.14` (identica a 4.4.15 per i file tracciati, dopo il confronto `git diff --no-index`);
-- `mailguard/setup-4.4.9`, `setup-4.4.10`, `setup-4.4.11`, `setup-4.4.13-rc1`;
-- `mailguard/source` (sorgente storico 3.x);
-- 50 file sciolti in `mailguard/` (installer e pacchetti 1.x–3.x);
-- `mailguard/setup/build_clean.py`, `integration.sh`, `test_clean.py` (residui del setup 4.4.6);
-- `tools/build_mailguard_4414_qa.py`, `tools/build_mailguard_4414_direct.py`, `tools/verify_iptm_712_mailguard_4414_pair.py` e i test `test_mailguard_4414_*`.
+- `build_output/iptm/7.1.9/` e `build_output/iptm/7.1.10/` (2 ZIP ciascuna)
+- `build_output/mailguard/4.4.18/` e `build_output/mailguard/4.4.19/` (4 ZIP + checksum ciascuna)
+- `mailguard/setup-4.4.10/` e `mailguard/setup-4.4.11/` (vuote, solo `__pycache__`)
+- 9 directory `__pycache__/` sparse nel checkout
+- Directory `backups/` (untracked, temporanea)
 
-Ogni contenuto rimosso era già tracciato: il recupero è possibile da Git. Un backup ZIP delle versioni meno recenti è stato creato in `C:\Users\vito\AppData\Local\Temp\opencode\retention-backup-20261221.zip` (1.046.387 byte). Il backup è temporaneo; la cronologia Git è la copia durevole.
+**Non toccati:** `suricata-atom/`, `discovery/`, e tutto il codice corrente (genietto, extensions, modules, actions, security, tests, tools, runtime, loader, installer, crowdsec, assets, config, docs, .github).
 
-## 4. Codice integrato o aggiornato
+---
 
-- `mailguard/setup/` contiene ora i sorgenti canonici 4.4.17 con fine riga LF: `INSTALLA.sh`, `README.md`, `setup_clean.py`, `scheduled_backup.py`, `update_format.py`, `imap-policy.lua`, `rspamd-probe.py`.
-- `tools/build_mailguard_4417_qa.py` legge direttamente `mailguard/setup/` con SHA-256 attesi, senza dipendere da ZIP preesistenti o dal template 4.4.13.
-- Il setup 4.4.17 è stato ricostruito senza CRLF nei file testuali.
-- `.gitattributes` forza LF per `mailguard/setup`, `mailguard/sources`, i `.run` di Discovery e i `.patch`.
+## 4. Artefatti attuali
 
-## 5. Artefatti 4.4.17
-
-`build_output/mailguard/4.4.17/`:
+### `build_output/iptm/7.1.11/`
 
 | Archivio | SHA-256 |
 |---|---|
-| `MailGuard_Rspamd_4.4.17_AGGIORNAMENTO_COMPLETO.zip` | `c049337ee03db2d501d8379586789c63697034429ab9bca3aabae1b5b77c9f8a` |
-| `MailGuard_Rspamd_4.4.17_SETUP_COMPLETO.zip` | `a9f7f305d4cd2ac34a6b1c559ece9b1816a0ecfe0a34f60507264b1d75b3cf09` |
-| `MailGuard_Rspamd_4.4.17_SOURCE.zip` | `f5a7fb1ca2ee9a28bf5bd4f55cac43cb67cf411aa7203c25bdff0718a4508a78` |
-| `MailGuard_Rspamd_4.4.17_UPDATE_SSH.zip` | `2c20b0b2398862eb9302a419d7fa9f7cc8229741adc0bf534a04fc7a53fc962e` |
+| `IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip` | `b2acc04376ab3638988daa011892ad37a4ecdc3c95651c71ec77c058214c2e09` |
+| `IPTM_7.1.11_UPDATE_ATOM_N450.zip` | `21a29d42feec1f91e4cbe13cf637cf95a44b496895d27fcca0f9f7deab82afc0` |
 
-Gli ZIP 4.4.15 e 4.4.16 restano quelli pubblicati, con `RELEASE_SHA256SUMS.txt` per la verifica. IPTM 7.1.4–7.1.6 restano in `build_output/iptm/` con `SHA256SUMS.txt`.
+### `build_output/mailguard/4.4.20/`
 
-## 6. Correzioni ai checksum
+| Archivio | SHA-256 |
+|---|---|
+| `MailGuard_Rspamd_4.4.20_AGGIORNAMENTO_COMPLETO.zip` | `781b2bac6b8b2f2f25216efc8631dc82113cb6b3fbf9f850b9374852cbb39055` |
+| `MailGuard_Rspamd_4.4.20_SETUP_COMPLETO_QA.zip` | `93909cdd72d7a9acba918cd41e878c3c5c0d28fe7ea6ee076daf84de2a8efe52` |
+| `MailGuard_Rspamd_4.4.20_SOURCE.zip` | `f33fb17ae9a4d706a9378f667b3069cbcb581ea16d802f9031136720b72dd931` |
+| `MailGuard_Rspamd_4.4.20_UPDATE_SSH.zip` | `f8b292cc0f6e94c2fce0c2c5fd886636321e51c4a3d254cfc99e0cb9aa80cced` |
 
-- `discovery/SHA256SUMS.txt` e `SHA256SUMS_1.0.2.txt` sono allineati agli hash LF dei `.run` (`706ee501…` per 1.0.1, `d6303281…` per 1.0.2).
-- `suricata-atom/dist/SHA256SUMS.txt` corrisponde ai byte dei `.deb`, dello ZIP e della patch.
+I file `SHA256SUMS.txt` di `build_output/` e `build_output/mailguard/` contengono gli stessi hash con percorsi relativi.
 
-## 7. Verifiche eseguite
+---
+
+## 5. Verifiche eseguite
 
 | Controllo | Esito |
 |---|---|
-| `python -B tools/check_repository.py` | passa: `tracked 1143`, `iptm 7.1.6`, `native_members 129`, `mailguard 4.4.17`, `core_identical true` |
-| `python -B tests/release_retention_test.py` | 4 test OK: finestra versioni, inventari SHA-256, ZIP validi, setup LF coerente |
+| `python -B tools/check_repository.py` | passa: `tracked 1188`, `iptm 7.1.11`, `native_members 129`, `mailguard_archived 4.4.20`, `mailguard 4.4.20`, `bytecode_tracked 0`, `core_identical true`, `current_runtime_source_identical true` |
+| Sintassi YAML workflow (5 file) | tutti validi (`build.yml`, `current-security-audit.yml`, `release.yml`, `repository-integrity.yml`, `tests.yml`) |
+| Verifica hash SHA256SUMS (10 archivi) | tutti e 10 OK contro i file effettivi |
 | `python -B security/test_genietto_common.py` | 4 test OK |
-| `python -B security/test_codeql_fixes.py` | 7 test OK sui sorgenti 4.4.17 |
-| `python -B tests/mailguard_feed_timeout_test.py` | 5 test OK |
-| `python -B tools/generate_sbom.py --write` | SBOM CycloneDX rigenerato |
+| `python -B security/test_codeql_fixes.py` | 7 test OK |
+| Segreti/credenziali/chiavi in chiaro | nessuno trovato (grep negativo) |
+| File tracciati `__pycache__`/`.pyc`/`.pyo` | 0 |
 
 I test che richiedono `fcntl`, `pwd`, `grp` o `os.O_DIRECTORY` (catena updater MailGuard, checkpoint Advisor) non sono eseguibili su Windows. L'esecuzione autoritativa resta il runner Linux CI.
 
-## 8. Limiti
+---
+
+## 6. Limiti
 
 - Nessun collaudo su gateway fisico, host di posta reale o feed di produzione.
 - I test PHP non sono stati eseguiti localmente (`php` non disponibile).
 - `tools/ci/mailguard-tests.sh` va verificato su Linux dopo il riordino.
 - Alcuni strumenti storici (`security/build_major.py`, `tools/capture_docs_7034_4411.py`, builder QA 4.4.15/4.4.16) richiedono un albero storico materializzato da Git; non sono invocati dalla CI corrente.
+
+---
+
+## 7. Commit
+
+- `a9f8008` — cleanup: rimosse versioni penultime da `build_output` e residui
+- `7d21aa1` — fix(sha): corretto percorso SHA256SUMS per ZIP 7.1.11 e 4.4.20
+
+Entrambi pushati su `origin/main`. Working tree pulito, `main` == `origin/main`.
