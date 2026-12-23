@@ -18,6 +18,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 # Shared primitives. Recovery takes only its domain lock, never software admission.
@@ -124,11 +125,17 @@ def discover():
     return sorted(set(paths))
 
 
-def sqlite_snapshot(path, output):
-    origin=sqlite3.connect(f'file:{path.as_posix()}?mode=ro',uri=True,timeout=15)
+def sqlite_snapshot(path, output, timeout=120):
+    deadline=time.monotonic()+timeout
+    def progress(status, remaining, total):
+        if time.monotonic()>=deadline:
+            raise TimeoutError('Tempo esaurito durante la copia SQLite')
+    progress(None, None, None)
+    busy=min(0.1,timeout)
+    origin=sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=busy)
     try:
-        target=sqlite3.connect(str(output),timeout=15)
-        try:origin.backup(target,pages=256,sleep=0.05)
+        target=sqlite3.connect(str(output),timeout=busy)
+        try:origin.backup(target,pages=256,sleep=0.05,progress=progress)
         finally:target.close()
     finally:origin.close()
     if output.stat().st_size>MAX_FILE:raise ValueError('gravity.db troppo grande per bundle')

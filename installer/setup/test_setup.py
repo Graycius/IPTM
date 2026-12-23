@@ -7,6 +7,11 @@ BASE=P(__file__).resolve().parent
 
 def load(name,file):
     s=importlib.util.spec_from_file_location(name,BASE/file);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);return m
+if os.name!='posix':
+    if __name__=='__main__':
+        print('SKIP: installer tests require POSIX')
+        sys.exit(0)
+    raise unittest.SkipTest('installer tests require POSIX')
 I=load('iptm_setup','install.py'); R=load('iptm_rescue','iptm-update-rescue.py')
 class Config(unittest.TestCase):
     def test_loopback_default(self):self.assertEqual(I.networks('127.0.0.1',[]),('127.0.0.1',['127.0.0.0/8']))

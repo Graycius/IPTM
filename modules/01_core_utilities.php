@@ -312,12 +312,17 @@ function ip_ok(): bool {
     }
     return false;
 }
-function run(array $cmd, ?string $in = null, float $timeout = 30.0, int $maxOutput = 8388608): array {
+/** @param resource|null $sink Private, seekable file for large stdout. Check exit status before reading. */
+function run(array $cmd, ?string $in = null, float $timeout = 30.0, int $maxOutput = 8388608, $sink = null): array {
     // Bounded, multiplexed execution; stdin must not be written synchronously
     // before the timeout starts (large Pi-hole imports used to freeze workers).
     if (!$cmd || !array_is_list($cmd) || !is_finite($timeout) || $timeout <= 0 || $maxOutput < 1024) return [2, '', 'parametri non validi'];
     foreach ($cmd as $arg) if (!is_string($arg) || str_contains($arg, "\0")) return [2, '', 'argomento non valido'];
     if ($cmd[0] === '') return [2, '', 'comando non valido'];
+    if (!function_exists('proc_open')) return [127, '', 'proc_open non disponibile'];
+    if ($sink !== null && !is_resource($sink)) return [2, '', 'destinazione non valida'];
+    $written = 0;
+    $ioFailed = false;
     $startedAt = hrtime(true) / 1e9;
     $proc = @proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     if (!is_resource($proc)) return [127, '', 'proc_open non disponibile'];
@@ -328,6 +333,7 @@ function run(array $cmd, ?string $in = null, float $timeout = 30.0, int $maxOutp
     $out = ''; $err = ''; $truncated = false; $stdinOk = true; $timedOut = false;
     $exitCode = null; $deadline = $startedAt + $timeout;
     while (true) {
+        if ($ioFailed) break;
         if (hrtime(true) / 1e9 >= $deadline) { $timedOut = true; break; }
         $st = proc_get_status($proc);
         if (!$st['running'] && $exitCode === null && (int)$st['exitcode'] >= 0) $exitCode = (int)$st['exitcode'];
@@ -347,15 +353,23 @@ function run(array $cmd, ?string $in = null, float $timeout = 30.0, int $maxOutp
         foreach ($read as $pipe) {
             $isOut = ($pipe === $pipes[1]);
             $chunk = @fread($pipe, 65536);
-            if ($chunk !== false && $chunk !== '') {
+            if ($chunk === false) { $ioFailed = true; break; }
+            if ($chunk !== '') {
                 $room = max(0, $maxOutput - strlen($out) - strlen($err));
-                if ($room > 0) { if ($isOut) $out .= substr($chunk, 0, $room); else $err .= substr($chunk, 0, $room); }
+                if ($sink !== null) $room = $isOut ? $maxOutput - $written : min(65536, $maxOutput) - strlen($err);
+                if ($room > 0) {
+                    $part = substr($chunk, 0, $room);
+                    if (!$isOut) $err .= $part;
+                    elseif ($sink === null) $out .= $part;
+                    elseif (@fwrite($sink, $part) !== strlen($part)) { $ioFailed = true; break; }
+                    else $written += strlen($part);
+                }
                 if (strlen($chunk) > $room) $truncated = true;
             }
             if (feof($pipe)) { fclose($pipe); if ($isOut) $stdoutOpen = false; else $stderrOpen = false; }
         }
     }
-    if ($timedOut || !$stdinOk) {
+    if ($timedOut || !$stdinOk || $ioFailed) {
         @proc_terminate($proc, 15); usleep(150000);
         $st = proc_get_status($proc); if ($st['running']) @proc_terminate($proc, 9);
     }
@@ -364,6 +378,7 @@ function run(array $cmd, ?string $in = null, float $timeout = 30.0, int $maxOutp
     if ($stderrOpen && is_resource($pipes[2])) fclose($pipes[2]);
     $closed = proc_close($proc);
     $rc = $timedOut ? 124 : ($exitCode !== null ? $exitCode : $closed);
+    if ($ioFailed || ($sink !== null && !@fflush($sink))) return [74, '', 'errore I/O'];
     if (!$stdinOk) { $rc = $rc === 0 || $rc < 0 ? 1 : $rc; $err .= "\nstdin incompleto"; }
     if ($timedOut) $err .= "\ntimeout (" . $timeout . "s)";
     if ($truncated) {

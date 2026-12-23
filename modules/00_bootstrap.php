@@ -29,7 +29,7 @@ define('DATA_DIR', $__wp('DATA_DIR', '/var/lib/iptables-manager'));   // fuori d
 function iptm_bootstrap_default_scopes(bool $probe): array {
     $v4 = ['127.0.0.0/8'];
     $v6 = ['::1/128'];
-    if (!$probe) return [$v4, $v6];
+    if (!$probe || !function_exists('proc_open')) return [$v4, $v6];
     $bin = null;
     foreach (['/usr/sbin/ip', '/sbin/ip', '/usr/bin/ip', '/bin/ip'] as $cand) {
         if (@is_executable($cand)) { $bin = $cand; break; }

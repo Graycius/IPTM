@@ -67,6 +67,7 @@ jobs:
             echo "::group::$test"; python3 -B "$test"; echo "::endgroup::"
           done
           for test in tests/*_test.php; do echo "::group::$test"; php "$test"; echo "::endgroup::"; done
+          php -d disable_functions=proc_open tests/iptm_process_test.php
       - name: Backup ownership and isolated kernel rollback labs
         run: |
           set -euo pipefail

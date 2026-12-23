@@ -267,35 +267,29 @@ function iptm_dns_bundle_export_stream(string $passphrase): void {
     $loopback = in_array((string)($_SERVER['REMOTE_ADDR']??''),['127.0.0.1','::1'],true);
     if (!$tls && !$loopback) { http_response_code(403); exit('Per esportare file DNS con credenziali usa HTTPS oppure la CLI SSH.'); }
     $cmd=[BIN_SUDO,'-n',HELPER,'dns-bundle','export-encrypted'];
-    $proc=@proc_open($cmd,[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
-    if (!is_resource($proc)) { http_response_code(503); exit('Exporter DNS non disponibile'); }
-    // Send the secret exclusively through a pipe; never include it in argv or log.
-    fwrite($pipes[0], $passphrase . "\n"); fclose($pipes[0]); stream_set_timeout($pipes[1],600);
-    // The root worker exports a complete encrypted OpenPGP file before stdout.
-    $prefix='';
-    while (strlen($prefix)<4 && !feof($pipes[1])) {
-        $chunk=fread($pipes[1],4-strlen($prefix));
-        if ($chunk===false) break;
-        if ($chunk==='') { $meta=stream_get_meta_data($pipes[1]); if (!empty($meta['timed_out'])) break; continue; }
-        $prefix.=$chunk;
-    }
-    if (strlen($prefix)!==4 || $prefix==="PK\x03\x04") {
-        fclose($pipes[1]);$error=stream_get_contents($pipes[2],1200);fclose($pipes[2]);proc_close($proc);
-        http_response_code(503);exit('Backup DNS non disponibile: '.h(substr((string)$error,0,200)));
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+    header('Cache-Control: no-store, private');
+    $file = @tmpfile();
+    if (!$file) { http_response_code(503); exit('Exporter DNS non disponibile'); }
+    // Keep the passphrase off argv. Never send partial output or worker diagnostics.
+    [$rc] = run($cmd, $passphrase . "\n", 600, 265 * 1024 * 1024, $file);
+    $length = ftell($file);
+    if ($rc !== 0 || $length < 4 || !rewind($file) || !is_string($prefix = fread($file,4))
+        || strlen($prefix)!==4 || $prefix==="PK\x03\x04" || !rewind($file)) {
+        fclose($file);
+        http_response_code($rc === 124 ? 504 : 503); exit('Backup DNS non disponibile');
     }
     header('Content-Type: application/octet-stream');
     header('Content-Disposition: attachment; filename="iptm-dns-config-'.APP_VERSION.'.zip.gpg"');
-    header('Cache-Control: no-store, private');header('X-Content-Type-Options: nosniff');
+    header('Content-Length: '.$length);
+    header('X-Content-Type-Options: nosniff');
     header('Content-Security-Policy: sandbox');
-    if (function_exists('session_write_close')) session_write_close();
-    echo $prefix;
-    while (!feof($pipes[1]) && !connection_aborted()) {
-        $chunk=fread($pipes[1],131072);
-        if ($chunk===false) break;
-        if ($chunk!=='') { echo $chunk; if (ob_get_level()>0) @ob_flush(); flush(); }
-        else { $meta=stream_get_meta_data($pipes[1]); if (!empty($meta['timed_out'])) break; }
+    while (!feof($file) && !connection_aborted()) {
+        $chunk=fread($file,131072);
+        if ($chunk===false || $chunk==='') break;
+        echo $chunk; if (ob_get_level()>0) @ob_flush(); flush();
     }
-    fclose($pipes[1]);fclose($pipes[2]);proc_close($proc);
+    fclose($file);
     exit;
 }
 

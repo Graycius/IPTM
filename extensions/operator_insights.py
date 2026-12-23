@@ -2256,6 +2256,21 @@ def atom_check_commands(build):
     return len(data)
 
 
+def atom_build_step(args, env, timeout):
+    import signal
+    # CMake may have spawned make and a compiler; stop the whole build group.
+    with subprocess.Popen(['/usr/bin/nice','-n','19',*args],env=env,
+                          stdin=subprocess.DEVNULL,start_new_session=True) as proc:
+        try:
+            rc=proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid,signal.SIGKILL)
+            raise ValueError(f'Tempo massimo della compilazione superato ({timeout} s)') from None
+        if rc:
+            raise subprocess.CalledProcessError(rc,args)
+
+
 def atom_compile(path):
     if os.geteuid()==0:raise ValueError('Compilare come utente non privilegiato, non root')
     if os.uname().machine!='x86_64':raise ValueError('Richiesto ambiente Linux amd64')
@@ -2267,9 +2282,9 @@ def atom_compile(path):
     if shutil.disk_usage(Path.home()).free<3*1024**3:raise ValueError('Servono almeno 3 GiB liberi nella home')
     build=Path(tempfile.mkdtemp(prefix='iptm-llama-atom-',dir=Path.home()))
     env={'PATH':'/usr/bin:/bin','HOME':str(Path.home()),'LANG':'C','LC_ALL':'C'}
-    def run(args):subprocess.run(['/usr/bin/nice','-n','19',*args],env=env,check=True,stdin=subprocess.DEVNULL)
-    run(atom_build_args(src,build));count=atom_check_commands(build)
-    run(['/usr/bin/cmake','--build',str(build),'--target','llama-server','--parallel','1'])
+    atom_build_step(atom_build_args(src,build),env,600)
+    count=atom_check_commands(build)
+    atom_build_step(['/usr/bin/cmake','--build',str(build),'--target','llama-server','--parallel','1'],env,14400)
     binary=build/'bin'/'llama-server'
     if not binary.is_file():raise ValueError('llama-server non prodotto')
     subprocess.run([str(binary),'--version'],env=env,check=True,timeout=30,stdin=subprocess.DEVNULL)

@@ -8,7 +8,7 @@ Per riprendere: leggere questo file, eseguire `git status -sb` e `git log --onel
 - [x] P1 CLI `tools/aggiorna_mailguard.sh` e `.py`: simulazione e annullamento senza modifiche, versione e impronta esplicite, backup verificato, lock stabili, timer gestito dall'installer.
 - [x] P1 MailGuard 4.4.21: autorizzazione dal file privato di root, doppio controllo prima della coda e dell'estrazione, launcher, registro setup e documentazione. Compatibilità Linux da verificare in CI.
 - [x] P2 IPTM: allineare `code` TOTP nelle due viste, eliminare iscrizioni scadute, test.
-- [ ] P2 processi: `proc_open` assente, bootstrap, timeout e risultato export DNS, limite copia SQLite, compilazioni locali.
+- [x] P2 processi: `proc_open` assente, bootstrap, timeout e risultato export DNS, limite copia SQLite, compilazioni locali. Prove POSIX in CI.
 - [ ] P3: portabilità test installer, duplicazione `sha`, link nei due README, SECURITY, matrici di parità, controllo permanente dei link e delle sorgenti.
 - [ ] QA: manifest e SBOM, controlli archivi contro sorgenti, regressioni Linux e grafiche, misure scheduler SQLite, interfacce e timeout su Atom N450.
 - [ ] Preparare candidati IPTM 7.1.12 e MailGuard 4.4.21. Esistono 14 differenze post-release su 129 file IPTM. Conservare tag e archivi pubblicati; non riutilizzare la versione per codice differente.
@@ -20,6 +20,8 @@ Nessun deploy, modifica a DB o servizi reali, pubblicazione release, cancellazio
 Comandi di base: `python -B tools/check_repository.py`, `python -B tests/release_retention_test.py`, `python -B tests/wave4_inventory_test.py`, `git diff --check`.
 
 ## Diario
+
+- `e2c3fc7` TOTP. PHP senza `proc_open` e SQLite con lock esclusivo e successiva rilettura superati. Su Windows il test installer si ferma prima degli import POSIX; i test pipe e gruppi di processi richiedono Linux. I limiti di compilazione sono provvisori fino al collaudo N450.
 
 - `a8fa807` candidato MailGuard. Test PHP `tests/iptm_enrollment_test.php` superato: scadenza esclusiva, rimozione dalla sessione e nome del campo nelle due viste. Prossimo: processi e DNS.
 
