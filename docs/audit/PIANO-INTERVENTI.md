@@ -5,7 +5,7 @@ Per riprendere: leggere questo file, eseguire `git status -sb` e `git log --onel
 
 ## Checklist
 
-- [ ] P1 CLI `tools/aggiorna_mailguard.sh`: simulazione e annullamento senza modifiche, niente ricerca release GitHub, provenienza indipendente, backup con inventario verificato, lock stabili, timer ripristinato. Test con directory temporanee e servizi simulati.
+- [x] P1 CLI `tools/aggiorna_mailguard.sh` e `.py`: simulazione e annullamento senza modifiche, versione e impronta esplicite, backup verificato, lock stabili, timer gestito dall'installer.
 - [ ] P1 MailGuard: autorizzazione del pacchetto indipendente dalla coda web prima dell'esecuzione privilegiata. Test di rifiuto, compatibilità, correzione launcher (4.4.20 invoca `install_4419.py`), documentazione.
 - [ ] P2 IPTM: allineare `code` TOTP nelle due viste, eliminare iscrizioni scadute, test.
 - [ ] P2 processi: `proc_open` assente, bootstrap, timeout e risultato export DNS, limite copia SQLite, compilazioni locali.
@@ -22,3 +22,4 @@ Comandi di base: `python -B tools/check_repository.py`, `python -B tests/release
 ## Diario
 
 - Base verificata: `main` pulito, stesso commit su `origin/main`. Iniziare dalla CLI. L'installer nativo gestisce già il timer sotto lock; evitare una seconda gestione in conflitto.
+- `f22214d` registra il piano. CLI: `python -B tests/mailguard_cli_test.py` (3 superati, 1 GNU tar riservato a Linux), `bash -n` e ShellCheck OK. WSL assente. Prossimo: autorizzazione web e candidati separati. Anche `mailguard/setup/setup_clean.py:234` invoca `register_4417` invece della funzione della release; correggere nel candidato.

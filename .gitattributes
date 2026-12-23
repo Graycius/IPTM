@@ -14,6 +14,7 @@
 /installer/*.sh text eol=lf
 /installer/build_setup_7035.py text eol=lf
 /tools/build_iptm_712_qa.py text eol=lf
+/tools/aggiorna_mailguard.sh text eol=lf
 /installer/setup/*.py text eol=lf
 /mailguard/4.4.18/**/*.py text eol=lf
 /mailguard/4.4.18/*.sh text eol=lf
