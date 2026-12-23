@@ -20,7 +20,17 @@ Nessun deploy, modifica a DB o servizi reali, pubblicazione release, cancellazio
 
 Comandi di base: `python -B tools/check_repository.py`, `python -B tests/release_retention_test.py`, `python -B tests/wave4_inventory_test.py`, `git diff --check`.
 
+## Collaudo su Atom N450 ancora da eseguire
+
+Su host Linux di prova isolato con le dipendenze del [workflow Tests](../../.github/workflows/tests.yml), annotare CPU, memoria, storage, versione di sistema, Python, SQLite, PHP e Chromium e commit. Usare il candidato generato dallo stesso checkout e solo i dati temporanei dei test. Ripetere tre volte, con carico comparabile, e conservare le righe `QA_TIMING`:
+
+1. `python3 -B tests/test_mailguard_4413.py --expected-version 4.4.21 --package /tmp/mailguard-build/MailGuard_Rspamd_4.4.21_UPDATE_SSH.zip` misura la decisione dello scheduler, inclusi apertura e chiusura SQLite. Verifica gli intervalli restituiti di 30 e 1 s.
+2. Eseguire i test Chromium `tests/test_genietto_routing_browser.py` e `tests/test_mailguard_4413_ui.py` con le opzioni del workflow e di [mailguard-tests.sh](../../tools/ci/mailguard-tests.sh). I tempi comprendono `page.goto` fino a `DOMContentLoaded` su loopback, una visita per pagina a 390 e 1280 px. Mediana e p95 descrivono l’insieme delle pagine a ciascuna larghezza.
+3. Eseguire `python3 -B tests/dns_deadline_test.py`, `python3 -B tests/atom_build_deadline_test.py` e `php tests/iptm_process_test.php` con `proc_open` attivo. Confrontare tempi e limiti ridotti, verificare ripresa dopo errore. Prima di confermare i limiti di produzione misurare anche una compilazione rappresentativa e un export DNS di prova sul dispositivo.
+
 ## Diario
+
+- `4352966` documentazione. Aggiunte misure `QA_TIMING` ai test isolati. Su Windows, AMD A9-9410, Python 3.14.11 e SQLite 3.50.4: 50 chiamate `account_delay` per stato nel runtime 4.4.21, mediana/p95 10,166/12,630 ms a riposo e 10,875/13,373 ms con cartella in attesa. Database temporaneo reale, moduli POSIX e import Fernet simulati; nessuna casella reale. Cinque prove con database DNS bloccato e scadenza ridotta a 100 ms: 459,3–709,2 ms. La scadenza viene controllata tra i passi di SQLite, quindi può essere superata. Queste misure non sono una certificazione N450.
 
 - `855d8ec`: Integrity, Security e CodeQL superati. Nella [CI Linux](https://github.com/Graycius/IPTM/actions/runs/51447475011) passano `regression`, `trixie`, `genietto`, `iptm`, `packages` e `mailguard`, inclusi Chromium desktop/mobile e catena 4.4.15–4.4.20 verso 4.4.21. Esclusi i sei job opzionali legacy e Suricata. `tests/markdown_links_test.py` ha riprodotto i 12 link interrotti e passa dopo le correzioni. Integrity lo esegue anche per modifiche alla sola documentazione. Le guide segnalano i problemi di `register_4417` e `install_4419.py` negli ZIP 4.4.20, conservati invariati. Prossimo: misurare scheduler, pagine e timeout in laboratorio.
 

@@ -27,7 +27,11 @@ class Deadline(unittest.TestCase):
                 start = time.monotonic()
                 with self.assertRaises(TimeoutError):
                     dns.sqlite_snapshot(path, out, timeout=0.1)
-                self.assertLess(time.monotonic() - start, 3)
+                elapsed = time.monotonic() - start
+                self.assertLess(elapsed, 3)
+                print(
+                    f"QA_TIMING dns.locked limit_ms=100 elapsed_ms={elapsed * 1000:.1f}"
+                )
             finally:
                 db.close()
             dns.sqlite_snapshot(path, out)

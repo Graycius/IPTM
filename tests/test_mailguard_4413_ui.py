@@ -10,6 +10,7 @@ import secrets
 import sys
 import tempfile
 import threading
+import time
 import types
 import urllib.error
 import urllib.parse
@@ -17,6 +18,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
+from qa_timings import report
 try:
     from bs4 import BeautifulSoup
 except ImportError:  # optional QA dependency, installed in CI
@@ -138,8 +140,11 @@ def run(package, browser=False, output=None, expected_version='4.4.13'):
                                 output.mkdir(parents=True,exist_ok=True)
                                 page.screenshot(path=str(output/f'advisor-{width}.png'),full_page=False)
                             if expected_version in ('4.4.14','4.4.15','4.4.16','4.4.17','4.4.18','4.4.19','4.4.20','4.4.21'):
+                                timings=[]
                                 for path in sorted(routes):
+                                    started=time.perf_counter()
                                     page.goto(base+path,wait_until='domcontentloaded')
+                                    timings.append(time.perf_counter()-started)
                                     require(page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'page overflow '+path+' '+str(width))
                                     if path=='/quarantine':
                                         tabs=page.locator('.mg-quarantine-views a')
@@ -149,6 +154,7 @@ def run(package, browser=False, output=None, expected_version='4.4.13'):
                                         require(page.locator('h1').inner_text()=='Centro protezione','same heading as navigation')
                                     if output and path in ('/','/training','/updates','/quarantine','/professional'):
                                         page.screenshot(path=str(output/((path[1:] or 'home')+'-'+str(width)+'.png')))
+                                report(f'mailguard.domcontentloaded.{width}',timings)
                                 page.goto(base+'/updates',wait_until='domcontentloaded')
                                 field=page.locator('#mg-zip')
                                 major, minor, patch_version=map(int,expected_version.split('.'))

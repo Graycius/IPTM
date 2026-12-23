@@ -7,6 +7,7 @@ import io,json,os,re,pathlib,pwd,shutil,socket,subprocess,tempfile,time,urllib.r
 from unittest.mock import patch
 from playwright.sync_api import sync_playwright
 import test_genietto_routing as t
+from qa_timings import report
 ROOT=t.ROOT
 
 def main():
@@ -144,9 +145,12 @@ else:sys.exit(1)
                     failures=[]
                     for width,height in ((390,844),(1280,920)):
                         page.set_viewport_size(dict(width=width,height=height))
+                        timings=[]
                         for name in pages:
                             errors.clear()
+                            started=time.perf_counter()
                             response=page.goto(url+'?p='+name,wait_until='domcontentloaded')
+                            timings.append(time.perf_counter()-started)
                             assert response.status==200 and page.locator('#iptm-page-body').count()==1,name
                             guide=page.locator('details.iptm-task-help')
                             summary=guide.locator('summary')
@@ -159,6 +163,7 @@ else:sys.exit(1)
                                 failures.append((name,width,spill,errors.copy()))
                                 if len(failures)<=8:
                                     page.screenshot(path=str(output/f'layout-{name}-{width}.png'))
+                        report(f'iptm.domcontentloaded.{width}',timings)
                         print('Checked IPTM pages:',len(pages),'at',width,flush=True)
                     assert not failures,failures
                     assert rules.read_bytes()==before

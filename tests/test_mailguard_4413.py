@@ -61,6 +61,9 @@ def run(package, expected_version='4.4.13'):
                 c.execute('INSERT INTO campaign_v292 VALUES(?,?,?,?,?,?)', (1, identity, '%064x' % (i+1), '%016x' % i, 'ham', now-1))
                 c.execute('INSERT INTO campaign_v292 VALUES(?,?,?,?,?,?)', (1, identity, '%064x' % (i+101), '%016x' % (i+100), 'spam', now-1))
             c.execute('INSERT INTO campaign_v292 VALUES(?,?,?,?,?,?)', (1, identity, 'f'*64, 'f'*16, 'spam', now+3600))
+        if expected_version == '4.4.21':
+            from qa_timings import measure_scheduler
+            measure_scheduler(m)
         def rows():
             with m.db() as c:
                 c.execute('PRAGMA query_only=ON')

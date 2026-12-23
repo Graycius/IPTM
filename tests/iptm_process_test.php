@@ -18,7 +18,10 @@ foreach ([
     ['echo "partial";sleep(5);',124,7],
 ] as [$code,$expected,$size]) {
     $sink=tmpfile();
+    $start=hrtime(true);
     [$rc,$stdout,$err]=run([PHP_BINARY,'-r',$code],null,$expected===124?0.5:5,131072,$sink);
+    $elapsed=(hrtime(true)-$start)/1e6;
     check_command($rc===$expected && $stdout==='' && ftell($sink)===$size);
+    if ($expected===124) printf("QA_TIMING php.process limit_ms=500 elapsed_ms=%.1f\n",$elapsed);
     fclose($sink);
 }
