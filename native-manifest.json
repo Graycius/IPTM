@@ -84,7 +84,7 @@
     "modules/00_bootstrap.php": "9f33eac5a08a4f1736d431c05164953b89a5859933d1e8c21843d361ed165943",
     "modules/01_core_utilities.php": "8735fbad2eb0f5d5c010a60f7bfd3e91d28c16a8a1c66db6c731c24c2a76d66d",
     "modules/02_rule_model.php": "077f56f578a4a485243b6253ef2f6f221202cc2a20c9b996d02c1b4a792bd467",
-    "modules/03_rule_generation.php": "50732dc21a612b6d3b618fcb20c60e2a997417ffc62d53ba9d370da4c45d295a",
+    "modules/03_rule_generation.php": "39d9a07baafbc016cf3b57841dd17746e7aa7fa461cf17c532f5454aae35d40e",
     "modules/04_system_probes.php": "a11e93afec145fa3f5b1291d0409b24077053aa980e6490826bdd0785a29cef3",
     "modules/05_rule_import.php": "ddf91db35ecf229be798ef33acaba2cf0fa6b5a5dbf36c0fb6a21cd94b4fcb39",
     "modules/06_manual_rules.php": "d0892c97438ac9353d90844a828675bf46a44b27971b5426a63ba946bbc374dd",
