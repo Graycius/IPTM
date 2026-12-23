@@ -604,25 +604,67 @@ def verified_confirmed_qos(profile):
         return True
     except (OSError,ValueError,subprocess.TimeoutExpired):return False
 
+def web_configuration():
+    config=pathlib.Path('/etc/iptables-manager.web.json')
+    data_dir='/var/lib/iptables-manager'
+    raw=None
+    if config.exists() or config.is_symlink():
+        if config.is_symlink() or not config.is_file() or config.stat().st_uid!=0 or config.stat().st_mode&0o022:
+            raise UpdateError('Configurazione web non protetta')
+        try:
+
+            raw=read_regular(config,owner=0,limit=65536)
+            cfg=strict_loads(raw)
+        except (OSError,ValueError) as exc: raise UpdateError('Configurazione web non valida') from exc
+        if not isinstance(cfg,dict): raise UpdateError('Configurazione web non valida')
+        data_dir=cfg.get('DATA_DIR',data_dir)
+        if not isinstance(data_dir,str) or not re.fullmatch(r'/[A-Za-z0-9._/-]{1,200}',data_dir) or '..' in pathlib.Path(data_dir).parts:
+            raise UpdateError('DATA_DIR non valida')
+    return pathlib.Path(data_dir), hashlib.sha256(raw).digest() if raw is not None else None
+
+
+def configuration_snapshot(data_dir: pathlib.Path) -> dict[str, bytes | None]:
+    """Keep only digests in memory; no credentials or user data in recovery logs."""
+    files = {
+        'settings.json': 2097152, 'settings-v6.json': 2097152, 'settings.state': 64,
+        'users.json': 2097152, 'auth.json': 2097152,
+        'draft.rules': 4194304, 'draft6.rules': 4194304,
+    }
+    if not data_dir.is_dir() or data_dir.is_symlink():
+        raise UpdateError('Directory dati IPTM non disponibile')
+    journal = data_dir / 'configuration-stage.journal'
+    if os.path.lexists(journal):
+        raise UpdateError('Recuperare la transazione di configurazione prima di aggiornare')
+    result = {}
+    for name, limit in files.items():
+        try:
+            raw = read_regular(data_dir / name, limit=limit, allow_empty=name.endswith('.rules'))
+            if name.endswith('.json') and not isinstance(strict_loads(raw), dict):
+                raise ValueError('Oggetto JSON richiesto')
+            result[name] = hashlib.sha256(raw).digest()
+        except FileNotFoundError:
+            result[name] = None
+        except (OSError, ValueError) as exc:
+            raise UpdateError('Archivio IPTM non verificabile: ' + name) from exc
+    if os.path.lexists(journal):
+        raise UpdateError('Transazione di configurazione in corso')
+    return result
+
+
+def verify_configuration(data_dir: pathlib.Path, before: dict[str, bytes | None]) -> None:
+    after = configuration_snapshot(data_dir)
+    for name, digest in before.items():
+        if digest != after[name]:
+            raise UpdateError('Configurazione cambiata durante l’aggiornamento: ' + name)
+
+
 def preflight_network_transactions(target_version):
     """Reject unsafe upgrades BEFORE swapping the loader/helper or watchdog.
 
     Confirmed CAKE is owned by a specific immutable engine version. Migrating
     the watchdog while its kernel topology is live would orphan its rollback.
     """
-    config=pathlib.Path('/etc/iptables-manager.web.json')
-    data_dir='/var/lib/iptables-manager'
-    if config.exists() or config.is_symlink():
-        if config.is_symlink() or not config.is_file() or config.stat().st_uid!=0 or config.stat().st_mode&0o022:
-            raise UpdateError('Configurazione web non protetta')
-        try:
-
-            cfg=strict_loads(read_regular(config,owner=0,limit=65536))
-        except (OSError,ValueError) as exc: raise UpdateError('Configurazione web non valida') from exc
-        if not isinstance(cfg,dict): raise UpdateError('Configurazione web non valida')
-        data_dir=cfg.get('DATA_DIR',data_dir)
-        if not isinstance(data_dir,str) or not re.fullmatch(r'/[A-Za-z0-9._/-]{1,200}',data_dir) or '..' in pathlib.Path(data_dir).parts:
-            raise UpdateError('DATA_DIR non valida')
+    data_dir, _ = web_configuration()
     for pending_path in (pathlib.Path(data_dir)/'pending.json',pathlib.Path('/var/lib/iptm/ipv6-control/pending.json')):
         if pending_path.exists() or pending_path.is_symlink():
             raise UpdateError('Transazione firewall/IPv6 pendente: '+str(pending_path))
@@ -966,6 +1008,8 @@ def _migrate(web,archive,sha,force,*,expected_version=None):
         raise UpdateError('Journal aggiornamento precedente ancora pendente')
     if not shutil.which('php') or not shutil.which('bash'):raise UpdateError('Validatori PHP/Bash non disponibili')
     preflight_network_transactions(version)
+    data_dir, web_config_digest = web_configuration()
+    configuration_before = configuration_snapshot(data_dir)
     preflight_advisor()
     if not pathlib.Path('/etc/systemd/system/iptm-update-recover.service').is_file():
         raise UpdateError('Unità recovery update non presente')
@@ -1057,6 +1101,9 @@ def _migrate(web,archive,sha,force,*,expected_version=None):
                 # Pin the exact bytes before committing, but do not advertise
                 # an uncommitted candidate as a known local rollback archive.
                 cache_bytes=snapshot
+                if web_configuration() != (data_dir, web_config_digest):
+                    raise UpdateError('Configurazione web cambiata durante l’aggiornamento')
+                verify_configuration(data_dir, configuration_before)
                 commit_started=True
                 checked_recovery(['commit','--state',str(STATE)])
                 try:

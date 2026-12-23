@@ -836,7 +836,7 @@ function iptm_check_missing_settings(): void {
     if ($history) throw new RuntimeException('settings.json mancante: salvataggi bloccati. Ripristinare una copia verificata da console.');
 }
 
-function S_load(): array {
+function S_load(bool $persistMigration=true): array {
     $f = DATA_DIR . '/settings.json';
     // Never replace an unreadable or malformed existing file with defaults.
     $snapshot = iptm_read_local_state($f);
@@ -869,7 +869,7 @@ function S_load(): array {
         // nuovo install: non scrivere finché l'utente non salva
         $needWrite = false;
     }
-    if ($needWrite && !(function_exists('iptm_stage_journal_pending') && iptm_stage_journal_pending())) {
+    if ($persistMigration && $needWrite && !(function_exists('iptm_stage_journal_pending') && iptm_stage_journal_pending())) {
         $backupDir = DATA_DIR . '/backups';
         if (is_link($backupDir) || (!is_dir($backupDir) && !@mkdir($backupDir, 0700, true)) || !is_dir($backupDir))
             throw new RuntimeException('Migrazione bloccata: directory backup non sicura o non disponibile');

@@ -103,7 +103,7 @@ function iptm_users_validate(array $u): array {
     if (!$admins) throw new RuntimeException('Nessun amministratore valido: autenticazione bloccata');
     return $u;
 }
-function users_get(): array {
+function users_get(bool $persistMigration=true): array {
     $f = DATA_DIR . '/users.json';
     $raw = iptm_read_local_state($f);
     if ($raw !== null) {
@@ -121,7 +121,8 @@ function users_get(): array {
         catch (JsonException $e) { throw new RuntimeException('Archivio autenticazione legacy non valido', 0, $e); }
         if (!is_array($record) || !is_string($record['hash'] ?? null)) throw new RuntimeException('Archivio autenticazione legacy non valido');
         $u = ['admin' => ['hash' => $record['hash'], 'role' => 'admin', 'totp' => '']];
-        users_put($u);
+        if ($persistMigration) users_put($u);
+        else iptm_users_validate($u);
         return $u;
     }
     return [];

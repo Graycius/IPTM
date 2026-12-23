@@ -54,6 +54,45 @@ def main():
                     if s.get(base+'?iptm_health=1',timeout=.5).status_code==200:break
                 except requests.RequestException:time.sleep(.1)
             else:raise RuntimeError('PHP did not start')
+            # Probe real PHP as the web user before setup: no migration, token or session.
+            def probe(expected):
+                files = {p: p.read_bytes() for p in data.iterdir() if p.is_file()}
+                response = s.get(base + "?iptm_health=1", timeout=5)
+                assert response.status_code == expected, response.status_code
+                assert files == {
+                    p: p.read_bytes() for p in data.iterdir() if p.is_file()
+                }
+                assert not list(sessions.iterdir())
+                assert "hash" not in response.text and str(data) not in response.text
+
+            probe(200)
+            settings = data / "settings.json"
+            settings.write_bytes(b"{")
+            settings.chmod(0o644)
+            probe(503)
+            settings.write_bytes(b'{"wan_if":"eth1"}')
+            probe(503)  # Saved settings require an authentication store.
+            users = data / "users.json"
+            users.write_bytes(b'{"admin":{"role":"admin","hash":"invalid"}}')
+            users.chmod(0o644)
+            probe(503)
+            users.unlink()
+            legacy = data / "auth.json"
+            digest = subprocess.check_output(
+                [
+                    "php",
+                    "-r",
+                    'echo password_hash(bin2hex(random_bytes(16)),PASSWORD_DEFAULT);',
+                ]
+            )
+            legacy.write_text(json.dumps({"hash": digest.decode()}))
+            legacy.chmod(0o644)
+            probe(200)
+            settings.write_bytes(b'{"settings_schema":999}')
+            probe(503)
+            settings.unlink()
+            legacy.unlink()
+
             def screen(params=None):
                 r=s.get(base,params=params,timeout=10)
                 r.raise_for_status()

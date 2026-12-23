@@ -465,7 +465,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7dde94a265e37d4ddf527581c67e7cf6d2fe49897ef05f1b537adb7368d2fcd2"
+          "content": "5710799c66df143815f437af4091bcca37e47d5973b6c665d4e98f0bd1524024"
         }
       ],
       "name": "extensions/native_update.py",
@@ -795,7 +795,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "25ee2c333ff0e9fd9e4f2d87b908557408db3da7c91eed62c6dba78a2d501837"
+          "content": "5040d35e79d5342c2d3c7cfcf0b94d5dcb3bb0caaf3b8f22c120f2a9644f83e7"
         }
       ],
       "name": "loader/iptables-manager.php",
@@ -1145,7 +1145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bd8ddd594a1b6c619da419104fcbe0af034778f4e37f318a4f8db3c58bad26e7"
+          "content": "5ed421a56f5281fed1e0d715f47c74f4a36eb1540d609bbeb03ee467871ded29"
         }
       ],
       "name": "modules/03_rule_generation.php",
@@ -1185,7 +1185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7fdf89d9a4bf7a4d7cafbc58f180093091b6cb112593681835d3fcf78f61a05f"
+          "content": "d3c1b5faa0579ee579c66c0a1f9ff4f28ce441406c788efbcecc7bfaaceaf596"
         }
       ],
       "name": "modules/07_identity_audit.php",

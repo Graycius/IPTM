@@ -62,6 +62,22 @@ if (isset($_GET['iptm_health'])) {
   $method=$_SERVER['REQUEST_METHOD']??'GET';
   if (!in_array($method,['GET','HEAD'],true)) {header('Allow: GET, HEAD');http_response_code(405);exit;}
   header('Content-Type: text/plain'); header('Cache-Control: no-store');header('X-Content-Type-Options: nosniff');
+  // Use the panel's own readers under the web identity. Stop before session
+  // creation and never persist a migration during the updater's health probe.
+  try {
+    foreach ($iptm_modules as $iptm_module) {
+      if ($iptm_module === 'modules/19_http_boot_auth.php') break;
+      require IPTM_RELEASE_DIR . '/' . $iptm_module;
+    }
+    if (!is_dir(DATA_DIR) || !is_readable(DATA_DIR) || !is_writable(DATA_DIR) || iptm_stage_journal_pending())
+      throw new RuntimeException('Stato dati non disponibile');
+    S_load(false);
+    if (!users_get(false) && is_file(DATA_DIR.'/settings.json'))
+      throw new RuntimeException('Archivio utenti assente');
+  } catch (Throwable $e) {
+    http_response_code(503);
+    exit;
+  }
   if($method==='HEAD')exit;
   exit('IPTM_HEALTH 7.1.11');
 }
