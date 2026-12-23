@@ -5425,18 +5425,61 @@ PY_LAN
                 for f in "$AQ" "$SC"; do
                   if [ -f "$f" ] && [ ! -L "$f" ]; then echo "$f $(sha256sum "$f" | cut -d' ' -f1)"; else echo "$f -"; fi
                 done
-                command -v cscli >/dev/null && cscli scenarios list 2>/dev/null | grep -i iptm || true
+                command -v cscli >/dev/null && timeout -k 2 8 cscli scenarios list 2>/dev/null | grep -i iptm || true
                 exit 0 ;;
               install|remove)
                 [ "$(id -u)" -eq 0 ] || { echo 'serve root' >&2; exit 1; }
-                [ -d /etc/crowdsec ] && [ ! -L /etc/crowdsec ] || { echo 'CrowdSec non installato' >&2; exit 1; }
+                iptm_direct_admission || { echo 'IPTM: coordinatore occupato o lock non protetto' >&2; exit 69; }
                 command -v crowdsec >/dev/null || { echo 'binario crowdsec assente: impossibile validare' >&2; exit 1; }
-                BK=$(mktemp -d) || exit 1
-                trap 'rm -rf "$BK"' EXIT
-                for f in "$AQ" "$SC"; do [ -f "$f" ] && [ ! -L "$f" ] && cp -a "$f" "$BK/$(basename "$f")"; done
+                for dir in /etc/crowdsec "${AQ%/*}" "${SC%/*}"; do
+                  if [ ! -e "$dir" ] && [ ! -L "$dir" ] && [ "$dir" != /etc/crowdsec ]; then
+                    [ "$act" = install ] || continue
+                    mkdir -m 0755 "$dir" || exit 1
+                  fi
+                  if [ -L "$dir" ] || [ ! -d "$dir" ] || ! [[ $(stat -c '%u:%a' "$dir") =~ ^0:[0-7]?[0-7][0145][0145]$ ]]; then
+                    echo "Directory CrowdSec assente o non protetta: $dir" >&2; exit 1
+                  fi
+                done
+                BK=$(mktemp -d /etc/crowdsec/.iptm-assets.XXXXXXXX) || exit 1
+                changed=0
+                activated=0
+                cs_active() { timeout -k 2 5 systemctl is-active --quiet crowdsec; }
+                cs_apply() { timeout -k 2 25 systemctl "$1" crowdsec >/dev/null 2>&1 && cs_active; }
+                cs_finish() {
+                  local rc=$? f b failed=0
+                  trap - EXIT
+                  trap '' HUP INT TERM
+                  if ((changed)); then
+                    for f in "$AQ" "$SC"; do
+                      b="$BK/${f##*/}.old"
+                      if [ -f "$b" ]; then
+                        mv -fT -- "$b" "$f" || failed=1
+                      else
+                        rm -f -- "$f" || failed=1
+                      fi
+                    done
+                    if ((failed)); then
+                      echo "Ripristino incompleto: controllare $BK da console" >&2; exit 1
+                    fi
+                    echo 'Configurazione precedente ripristinata.' >&2
+                    if ((activated)) && ! cs_apply restart; then
+                      echo 'CrowdSec non risulta attivo dopo il ripristino: verificare da console.' >&2
+                    fi
+                    rc=1
+                  fi
+                  rm -rf -- "$BK"
+                  exit "$rc"
+                }
+                trap cs_finish EXIT
+                trap 'exit 1' HUP INT TERM
+                for f in "$AQ" "$SC"; do
+                  if [ -L "$f" ] || { [ -e "$f" ] && [ ! -f "$f" ]; }; then
+                    echo "Destinazione CrowdSec non valida: $f" >&2; exit 1
+                  fi
+                  if [ -f "$f" ]; then cp -a -- "$f" "$BK/${f##*/}.old" || exit 1; fi
+                done
                 if [ "$act" = install ]; then
-                  install -d -m 0755 /etc/crowdsec/acquis.d /etc/crowdsec/scenarios || exit 1
-                  cat > "$AQ.new" <<'IPTM_YAML'
+                  cat > "$BK/acquis.new" <<'IPTM_YAML' || exit 1
 # IPTM - acquisizione EVE JSON di Suricata per CrowdSec.
 #
 # Suricata resta IDS: non applica blocchi. CrowdSec legge gli eventi,
@@ -5449,9 +5492,9 @@ source: file
 filenames:
   - /var/log/suricata/eve.json
 labels:
-  type: suricata
+  type: suricata-evelogs
 IPTM_YAML
-                  cat > "$SC.new" <<'IPTM_YAML'
+                  cat > "$BK/scenario.new" <<'IPTM_YAML' || exit 1
 # IPTM - ban IP per ripetuti alert SNI verso domini della lista IPTM.
 #
 # Modello: Suricata resta IDS e genera gli alert "IPTM SNI <n>" (con
@@ -5460,45 +5503,46 @@ IPTM_YAML
 #
 # Le regole con "IPTM SNI eccezione <n>" sono escluse da questo scenario.
 #
-# ATTENZIONE: con le regole in modalita alert la lista SNI e solo osservata,
+# ATTENZIONE: con le regole in modalità alert la lista SNI è solo osservata,
 # ma questo scenario rende comunque bannabile chi la raggiunge ripetutamente.
-# Attivalo solo se la lista e quella che vuoi davvero far rispettare.
+# Attivalo solo se la lista è quella che vuoi davvero far rispettare.
 #
 # Da verificare sul gateway (i nomi dei campi dipendono dal parser Suricata):
-#   cscli explain --type suricata --log '<una riga EVE di alert>'
+#   cscli explain --type suricata-evelogs --log '<una riga EVE di alert>'
 type: leaky
 name: iptm/sni-block
 description: "IPTM SNI: connessioni TLS ripetute verso domini elencati"
 filter: >
-  evt.Meta.log_type == 'suricata' &&
-  evt.Meta.event_type == 'alert' &&
-  evt.Meta.signature contains 'IPTM SNI ' &&
-  !(evt.Meta.signature contains 'eccezione')
+  evt.Meta.log_type == 'suricata_alert' &&
+  evt.Meta.sub_log_type == 'suricata_alert_eve_json' &&
+  evt.Meta.source_ip != '' &&
+  evt.Parsed.suricata_alert_signature matches '^IPTM SNI [1-9][0-9]*$'
 groupby: evt.Meta.source_ip
 leakspeed: 30s
 capacity: 3
 blackhole: 15m
 labels:
   service: iptm
+  remediation: true
   confidence: 3
 IPTM_YAML
-                  chmod 0644 "$AQ.new" "$SC.new" || exit 1
-                  mv -f "$AQ.new" "$AQ"; mv -f "$SC.new" "$SC"
+                  chmod 0644 "$BK/acquis.new" "$BK/scenario.new" || exit 1
+                  changed=1
+                  mv -fT -- "$BK/acquis.new" "$AQ" || exit 1
+                  mv -fT -- "$BK/scenario.new" "$SC" || exit 1
                 else
-                  mv -f "$AQ" "$BK/removed-acquis.yaml" 2>/dev/null || true
-                  mv -f "$SC" "$BK/removed-scenario.yaml" 2>/dev/null || true
+                  changed=1
+                  rm -f -- "$AQ" "$SC" || exit 1
                 fi
-                if ! timeout 60 crowdsec -t >/dev/null 2>&1; then
-                  for f in "$AQ" "$SC"; do
-                    b="$BK/$(basename "$f")"
-                    if [ -f "$b" ]; then cp -a "$b" "$f"; else rm -f "$f"; fi
-                  done
-                  echo 'crowdsec -t ha rifiutato la configurazione: modifiche annullate' >&2
+                if ! timeout -k 2 45 crowdsec -t >/dev/null 2>&1; then
+                  echo 'Validazione crowdsec -t fallita o scaduta.' >&2
                   exit 1
                 fi
-                if ! systemctl reload crowdsec 2>/dev/null && ! systemctl restart crowdsec 2>/dev/null; then
-                  echo 'asset aggiornati ma reload/restart CrowdSec fallito' >&2; exit 1
+                activated=1
+                if ! cs_apply reload && ! cs_apply restart; then
+                  echo 'Attivazione CrowdSec fallita.' >&2; exit 1
                 fi
+                changed=0
                 echo "Asset IPTM CrowdSec: $act completato ($AQ, $SC)"
                 exit 0 ;;
               *) echo 'uso: cs-iptm-assets status|install|remove' >&2; exit 2 ;;

@@ -11,19 +11,20 @@
 # Attivalo solo se la lista è quella che vuoi davvero far rispettare.
 #
 # Da verificare sul gateway (i nomi dei campi dipendono dal parser Suricata):
-#   cscli explain --type suricata --log '<una riga EVE di alert>'
+#   cscli explain --type suricata-evelogs --log '<una riga EVE di alert>'
 type: leaky
 name: iptm/sni-block
 description: "IPTM SNI: connessioni TLS ripetute verso domini elencati"
 filter: >
-  evt.Meta.log_type == 'suricata' &&
-  evt.Meta.event_type == 'alert' &&
-  evt.Meta.signature contains 'IPTM SNI ' &&
-  !(evt.Meta.signature contains 'eccezione')
+  evt.Meta.log_type == 'suricata_alert' &&
+  evt.Meta.sub_log_type == 'suricata_alert_eve_json' &&
+  evt.Meta.source_ip != '' &&
+  evt.Parsed.suricata_alert_signature matches '^IPTM SNI [1-9][0-9]*$'
 groupby: evt.Meta.source_ip
 leakspeed: 30s
 capacity: 3
 blackhole: 15m
 labels:
   service: iptm
+  remediation: true
   confidence: 3

@@ -1,8 +1,9 @@
 # CrowdSec: acquisizione Suricata e scenario SNI IPTM
 
-Asset pronti da copiare sul gateway. Non sono ancora installati dal payload
-IPTM: l'integrazione automatica richiede una modifica all'installer e un test
-su Linux.
+In **CrowdSec → Ecosistema → Asset IPTM per CrowdSec** puoi installare o
+rimuovere i due file YAML inclusi nell'helper. L'installazione è facoltativa.
+Il test `tests/crowdsec_assets_test.py` confronta i file prodotti con quelli
+in questa directory e simula gli errori di scrittura, verifica e riavvio.
 
 ## Modello
 
@@ -25,8 +26,21 @@ Così non si aggiunge carico di ispezione: il blocco è una decisione IP.
 - CrowdSec e bouncer attivi (pagine CrowdSec di IPTM).
 - Collezione `crowdsecurity/suricata` installata (da IPTM o con
   `cscli collections install crowdsecurity/suricata`).
+- Controlla che `eve.json` sia acquisito una sola volta e verifica le esenzioni:
+  l'IP visto da Suricata può rappresentare più dispositivi dietro NAT.
+  La collezione comprende anche scenari per severità: l'esclusione delle
+  eccezioni SNI riguarda solo `iptm/sni-block`.
 
-## Installazione (root sul gateway)
+## Installazione
+
+Il pannello salva i file precedenti, verifica con `crowdsec -t`, tenta il
+reload e, se necessario, il riavvio. Se l'attivazione fallisce, ripristina
+i file e tenta un riavvio con la configurazione precedente. Se il ripristino
+dei file fallisce conserva le copie residue in `/etc/crowdsec/.iptm-assets.*`.
+Un arresto forzato o la perdita di alimentazione richiede verifica manuale.
+
+In alternativa, per l'installazione manuale da root, conserva prima le copie
+degli eventuali file omonimi. I comandi manuali non eseguono il rollback.
 
 ```bash
 sudo install -d -m 0755 /etc/crowdsec/acquis.d /etc/crowdsec/scenarios
@@ -46,25 +60,29 @@ sostituito gli IP, poi `sudo crowdsec -t && sudo systemctl restart crowdsec`.
 sudo cscli metrics                 # deve comparire la sorgente suricata
 sudo cscli scenarios list          # iptm/sni-block abilitato
 sudo cscli decisions list          # decisioni generate
-sudo cscli explain --type suricata --log '<riga EVE di alert>'
+sudo cscli explain --type suricata-evelogs --log '<riga EVE di alert>'
 ```
 
 `cscli explain` è il controllo decisivo: mostra i campi che il parser espone
-(`evt.Meta.source_ip`, `evt.Meta.signature`, ...). Se i nomi differiscono,
-aggiorna il `filter` dello scenario di conseguenza.
+(`evt.Meta.source_ip`, `evt.Parsed.suricata_alert_signature`). Il
+[parser EVE](https://github.com/crowdsecurity/hub/blob/master/parsers/s01-parse/crowdsecurity/suricata-logs.yaml)
+imposta `log_type=suricata_alert` e `sub_log_type=suricata_alert_eve_json`.
 
-Genera traffico di prova verso un dominio in lista da un client di test e
-controlla che compaia una decisione dopo 3 alert (capacity) entro 30 s
-(leakspeed), con durata 15 minuti (blackhole).
+In laboratorio verifica quattro alert `IPTM SNI <numero>` dallo stesso IP
+in meno di 30 s. Il quarto supera la capacità di tre eventi. Una decisione
+dipende dai profili, dalle whitelist e dalla modalità di simulazione.
 
 ## Taratura
 
 - `capacity` più alta = serve più insistenza per il ban.
-- `leakspeed` più alto = gli alert si "dimenticano" prima.
-- `blackhole` = durata del ban; evita durate lunghe senza whitelist.
+- `leakspeed: 30s` scarica un evento ogni 30 secondi.
+- `blackhole: 15m` silenzia ulteriori attivazioni per lo stesso IP dopo il
+  superamento della soglia. La durata del blocco dipende dai profili CrowdSec.
 - Non whitelistare intere reti private: gli attacchi arrivano anche dalla LAN.
 
 ## Rollback
+
+Usa **Rimuovi asset IPTM** oppure, per la rimozione manuale:
 
 ```bash
 sudo rm -f /etc/crowdsec/acquis.d/iptm-suricata.yaml
