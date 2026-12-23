@@ -1,5 +1,16 @@
 # Matrice di Parità Funzionale — IPTM (Fase 0–2 / Baseline 7.1.11)
 
+## Fase 1 — Integrità della configurazione (modifiche successive alla 7.1.11)
+
+| Flusso | Comportamento preservato e protezione aggiunta | Test |
+|---|---|---|
+| I-12 · Scarto anticipato di INVALID | L'opzione salvata `raw_invalid` genera il controllo in `mangle/PREROUTING`, dopo conntrack. Restano i controlli in `filter/INPUT` e `filter/FORWARD`. Le bozze con il vecchio blocco in `raw` richiedono rigenerazione. Le regole attive restano invariate fino alla prova. | `tests/conntrack_phase_test.php` |
+| I-12 · Prima configurazione e reset | Il primo avvio e i reset espliciti consentono di inizializzare le impostazioni. «Salta» verifica l'assenza del file sotto lock. Se `settings.json` manca e rimangono tracce di una configurazione precedente, il salvataggio si blocca per consentire il ripristino da console. Il reset completo verifica le copie di impostazioni e bozze IPv4/IPv6 prima di rimuovere i file. Il journal consente di recuperare una transazione interrotta e segnala eventuali modifiche concorrenti. | `tests/configuration_integrity_test.php` |
+| I-01, I-04, I-06 · Aggiornamento e rollback locale | Il nuovo updater confronta gli SHA-256 della configurazione web, delle impostazioni, degli archivi utenti e delle bozze prima della conferma. Se cambiano, interrompe l'aggiornamento senza sovrascrivere i dati concorrenti. Il nuovo loader verifica anche la leggibilità applicativa, senza migrazioni, sessioni o token di setup. Il confronto richiede che sia già in uso l'updater aggiornato. | `tests/update_configuration_test.py`, `tests/test_iptm_access_http.py` |
+| Archiviazione delle release | La creazione e la copia conservano un eventuale ZIP omonimo. La rotazione conta solo archivi leggibili con integrità ZIP verificata. La verifica del contenuto applicativo resta affidata ai controlli di release. | `tests/release_backups_test.py` |
+
+## Baseline e interventi precedenti
+
 **I-19, consolidamento Wave 3.** Un solo dialogo `#iptm-command` in `console.js` gestisce pulsante, Ctrl/Cmd+K, frecce, Invio, Esc e ritorno del focus. Le destinazioni provengono dal menu reso per la sessione. «Esci» riusa il POST con CSRF dopo conferma. La seconda palette di `interface.js` intercettava gli eventi del dialogo e proponeva anche indirizzi inesistenti. L'annullamento delle selezioni massive agisce sulle spunte locali; il rollback del firewall resta indipendente.
 
 **I-17/I-18, verifica Wave 2.** Il codice di `extensions/genietto_check.py` e degli adattatori consultivi è incorporato da `tools/sync_wave.py` nel componente già distribuito `extensions/notification_worker.py`. Il comando `genietto-check` ha una sua unità senza rete, separata da `drain` e `enqueue`. Legge le impostazioni salvate, pubblica solo riferimenti e suggerimenti e scade dopo 30 minuti o al cambio della revisione. Simulazioni, prova, conferma e rollback restano nei flussi esistenti. Copertura: `tests/wave2_advice_test.py`, staging dell'installer.
