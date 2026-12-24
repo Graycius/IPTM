@@ -1,0 +1,1 @@
+QA candidate only. No live IMAP, systemd or gateway certification.
