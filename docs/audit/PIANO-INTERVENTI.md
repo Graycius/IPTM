@@ -16,7 +16,7 @@ Per riprendere: leggere questo file, eseguire `git status -sb` e `git log --onel
 
 ## Vincoli e verifiche
 
-Nessun deploy, modifica a DB o servizi reali, pubblicazione release, cancellazione distruttiva o spostamento tag. Nessun segreto nel repository. Documentare le sostituzioni nelle matrici di parità. Nessuna ricerca di aggiornamenti basata su release, tag, commit o manifest GitHub. Separare i test locali Windows dalle verifiche POSIX.
+Nessun deploy, modifica a DB o servizi reali, cancellazione distruttiva o spostamento tag. Le pubblicazioni richiedono autorizzazione esplicita. Nessun segreto nel repository. Documentare le sostituzioni nelle matrici di parità. Nessuna ricerca di aggiornamenti basata su release, tag, commit o manifest GitHub. Separare i test locali Windows dalle verifiche POSIX.
 
 Comandi di base: `python -B tools/check_repository.py`, `python -B tests/release_retention_test.py`, `python -B tests/wave4_inventory_test.py`, `git diff --check`.
 
@@ -29,6 +29,8 @@ Su host Linux di prova isolato con le dipendenze del [workflow Tests](../../.git
 3. Eseguire `python3 -B tests/dns_deadline_test.py`, `python3 -B tests/atom_build_deadline_test.py` e `php tests/iptm_process_test.php` con `proc_open` attivo. Confrontare tempi e limiti ridotti, verificare ripresa dopo errore. Prima di confermare i limiti di produzione misurare anche una compilazione rappresentativa e un export DNS di prova sul dispositivo.
 
 ## Diario
+
+- 24 dicembre 2026 — Pubblicate su autorizzazione dell’utente le versioni stabili [IPTM 7.1.12](https://github.com/Graycius/IPTM/releases/tag/v7.1.12) e [MailGuard 4.4.21](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.21). Entrambi i tag puntano a `ceab60ba36ad18d1da0f2fab969a0af7827703cc`. I workflow [IPTM](https://github.com/Graycius/IPTM/actions/runs/51510957783) e [MailGuard](https://github.com/Graycius/IPTM/actions/runs/51511048606) hanno verificato gli allegati dopo la pubblicazione. Gli SHA-256 dei sei ZIP coincidono con la build accettata `72554ac`. Gli archivi storici in `build_output/` restano invariati. Nessun deploy.
 
 - 24 dicembre 2026 — Su indicazione dell’utente, il collaudo di **IPTM 7.1.12** e **MailGuard 4.4.21** (build `72554ac`) è accettato e il piano è chiuso. Le misure disponibili provengono dalla CI Linux e dalle prove locali Windows; non sono stati acquisiti dati da un Atom N450 fisico. La decisione riguarda queste due versioni e lascia invariati i limiti di produzione. La pubblicazione delle release resta separata.
 

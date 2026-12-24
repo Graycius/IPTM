@@ -1,6 +1,6 @@
 # MailGuard — protezione IMAP centralizzata
 
-**MailGuard 4.4.20** · [Archivi](../build_output/mailguard/4.4.20/) · [Guida integrata IPTM e MailGuard](../docs/INSTALLATION.md) · [Candidato 4.4.21](sources/4.4.21_README.md)
+**MailGuard 4.4.21** · [Download e impronte](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.21) · [Guida integrata IPTM e MailGuard](../docs/INSTALLATION.md) · [Note tecniche](sources/4.4.21_README.md)
 
 ![Dashboard MailGuard reale in CI](../docs/images/screenshots/mailguard-dashboard-desktop.png)
 
@@ -10,7 +10,7 @@ I pacchetti di setup servono per un sistema pulito Debian 13 o DietPi amd64. Per
 
 ### Prima installazione
 
-**Non applicare il setup QA 4.4.20**: durante l’installazione chiama `register_4417`, assente nel modulo incluso. Il setup del candidato 4.4.21 usa `register_4421`. Per provarlo in laboratorio, verifica la provenienza del pacchetto, estrailo in una nuova directory privata e adatta indirizzo e rete di accesso. Esegui il secondo comando solo dopo una verifica positiva e su un sistema di prova pulito.
+**Non applicare il setup QA 4.4.20**: durante l’installazione chiama `register_4417`, assente nel modulo incluso. Il [setup 4.4.21](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.21/MailGuard_Rspamd_4.4.21_SETUP_COMPLETO.zip) usa `register_4421`. Verifica la provenienza del pacchetto, estrailo in una nuova directory privata e adatta indirizzo e rete di accesso. Esegui il secondo comando solo dopo una verifica positiva e su un sistema di prova pulito.
 
 ~~~bash
 bash INSTALLA.sh --verify-only
@@ -23,19 +23,19 @@ Aprire `http://192.168.1.1:8443`. Aggiungere le caselle con il wizard; iniziare 
 
 ### Aggiornamento di una installazione esistente
 
-Sospendi la coda in **Operazioni** e attendi la fine delle attività. Salva configurazioni e database. Per passare da una base compatibile precedente alla [4.4.20](../build_output/mailguard/4.4.20/MailGuard_Rspamd_4.4.20_AGGIORNAMENTO_COMPLETO.zip), evita `INSTALLA.sh` dello ZIP di aggiornamento: richiama `install_4419.py`. La CLI del repository usa direttamente `install_4420.py`.
+Sospendi la coda in **Operazioni** e attendi la fine delle attività. Salva configurazioni e database. Scarica l’[aggiornamento completo 4.4.21](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.21/MailGuard_Rspamd_4.4.21_AGGIORNAMENTO_COMPLETO.zip) nella tua home. La 4.4.21 corregge anche il richiamo all’installer errato nello ZIP 4.4.20.
 
 Da una copia fidata del repository, imposta `SHA256` con l’impronta dello ZIP completo ottenuta da un canale indipendente (64 cifre esadecimali minuscole). Fermati se non è disponibile. La simulazione non installa nulla.
 
 ~~~bash
-zip=build_output/mailguard/4.4.20/MailGuard_Rspamd_4.4.20_AGGIORNAMENTO_COMPLETO.zip
-bash tools/aggiorna_mailguard.sh --version 4.4.20 --package "$zip" --sha256 "${SHA256:?Impronta richiesta}" --dry-run
+zip="$HOME/MailGuard_Rspamd_4.4.21_AGGIORNAMENTO_COMPLETO.zip"
+bash tools/aggiorna_mailguard.sh --version 4.4.21 --package "$zip" --sha256 "${SHA256:?Impronta richiesta}" --dry-run
 ~~~
 
 Dopo una simulazione riuscita, per procedere con conferma interattiva:
 
 ~~~bash
-sudo bash tools/aggiorna_mailguard.sh --version 4.4.20 --package "$zip" --sha256 "${SHA256:?Impronta richiesta}"
+sudo bash tools/aggiorna_mailguard.sh --version 4.4.21 --package "$zip" --sha256 "${SHA256:?Impronta richiesta}"
 sudo mailguardctl status
 ~~~
 

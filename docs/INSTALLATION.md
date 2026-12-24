@@ -1,6 +1,6 @@
 # Installazione da zero — IPTM e MailGuard
 
-Questa guida distingue IPTM 7.1.11 dal setup di laboratorio MailGuard 4.4.21, descrive separatamente setup e aggiornamenti e non attiva automaticamente una nuova policy firewall. I setup sono separati: è possibile installare soltanto IPTM, soltanto MailGuard o entrambi. Per l'installazione congiunta scegliere Debian 13/DietPi Trixie amd64. IPTM da solo supporta anche Debian 12 amd64; il runtime generativo gestito richiede glibc >= 2.38. Non usare queste procedure su un gateway già configurato: vedere gli aggiornamenti nel [README](../README.md#aggiornamenti-e-ripristino).
+IPTM 7.1.12 e MailGuard 4.4.21 hanno setup separati. È possibile installare soltanto IPTM, soltanto MailGuard o entrambi. Per l'installazione congiunta scegliere Debian 13/DietPi Trixie amd64. IPTM da solo supporta anche Debian 12 amd64; il runtime generativo gestito richiede glibc >= 2.38. Non usare queste procedure su un gateway già configurato: vedere gli aggiornamenti nel [README](../README.md#aggiornamenti-e-ripristino).
 
 ## 1. Preparazione
 Da console amministrativa verificare sistema, rete, spazio, RAM, porte, accesso APT. Predisporre una console di recupero fisica, soprattutto prima di applicare regole firewall. Non modificare la rete di un host remoto alla cieca.
@@ -31,13 +31,13 @@ Gli esempi usano gateway 192.168.1.1 e PC amministrativo 192.168.1.10/32: sostit
 
 Genietto nativo non richiede LLM, account cloud o porte dedicate. Il setup non installa automaticamente Pi-hole, Unbound, CrowdSec, WireGuard, Suricata o ClamAV.
 
-## 2. IPTM — setup 7.1.11
-Scaricare il [setup completo 7.1.11](../build_output/iptm/7.1.11/IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip) e verificarne la provenienza prima di eseguirlo in una nuova directory.
+## 2. IPTM — setup 7.1.12
+Scaricare il [setup completo 7.1.12](https://github.com/Graycius/IPTM/releases/download/v7.1.12/IPTM_7.1.12_SETUP_COMPLETO_ATOM_N450.zip) e verificarne la provenienza prima di eseguirlo in una nuova directory.
 
 ~~~bash
 mkdir -p "$HOME/iptm-installazione" && cd "$HOME/iptm-installazione"
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.1.11/IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip' -o IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip
-unzip IPTM_7.1.11_SETUP_COMPLETO_ATOM_N450.zip -d setup
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.1.12/IPTM_7.1.12_SETUP_COMPLETO_ATOM_N450.zip' -o IPTM_7.1.12_SETUP_COMPLETO_ATOM_N450.zip
+unzip IPTM_7.1.12_SETUP_COMPLETO_ATOM_N450.zip -d setup
 cd setup
 bash install.sh --verify-only
 ~~~
@@ -57,18 +57,18 @@ curl -fsS 'http://127.0.0.1:8081/iptables-manager.php?iptm_health=1'
 sudo /usr/local/sbin/iptm-helper version
 ~~~
 
-La versione attesa è 7.1.11. Non applicare ancora una nuova policy firewall. Seguire [prima configurazione](../README.md#prima-configurazione-e-collaudo): topologia, DNS, accessi, backup, prova protetta e rollback. Se un'integrazione non è configurata non attivarla.
+La versione attesa è 7.1.12. Non applicare ancora una nuova policy firewall. Seguire [prima configurazione](../README.md#prima-configurazione-e-collaudo): topologia, DNS, accessi, backup, prova protetta e rollback. Se un'integrazione non è configurata non attivarla.
 
-## 3. MailGuard — prova del setup 4.4.21 in laboratorio
+## 3. MailGuard — setup 4.4.21
 
-Il setup QA 4.4.20 archiviato richiama una funzione di registrazione assente: **non applicarlo**. Il candidato 4.4.21 corregge il problema. Le istruzioni seguenti sono per un host di prova pulito, senza MailGuard e Rspamd. Per un sistema esistente segui la [procedura di aggiornamento](../mailguard/README.md#aggiornamento-di-una-installazione-esistente).
+Il setup QA 4.4.20 archiviato richiama una funzione di registrazione assente: **non applicarlo**. La 4.4.21 corregge il problema. Le istruzioni seguenti sono per un host di prova pulito, senza MailGuard e Rspamd. Per un sistema esistente segui la [procedura di aggiornamento](../mailguard/README.md#aggiornamento-di-una-installazione-esistente).
 
-Trasferisci nella home lo ZIP `SETUP_COMPLETO_QA` generato dal [builder del candidato](../tools/build_mailguard_4421_qa.py). Se usi l’artefatto `mailguard-packages` della CI, il [workflow di build](../tools/ci/packages.sh) rinomina lo stesso file in `MailGuard_Rspamd_4.4.21_SETUP_COMPLETO.zip`: adatta il nome nel comando `unzip`. Verifica la provenienza e l’impronta con un canale indipendente prima dell’estrazione. Servono le dipendenze APT.
+Trasferisci nella home il [setup completo 4.4.21](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.21/MailGuard_Rspamd_4.4.21_SETUP_COMPLETO.zip). Verifica la provenienza e l’impronta con un canale indipendente prima dell’estrazione. Servono le dipendenze APT.
 
 ~~~bash
 cd "$HOME"
 mkdir -p mailguard-installazione && cd mailguard-installazione
-unzip "$HOME/MailGuard_Rspamd_4.4.21_SETUP_COMPLETO_QA.zip" -d setup
+unzip "$HOME/MailGuard_Rspamd_4.4.21_SETUP_COMPLETO.zip" -d setup
 cd setup
 bash INSTALLA.sh --verify-only
 ~~~
@@ -97,4 +97,4 @@ Verificare accesso LAN a entrambi i pannelli, SSH di emergenza, DNS, Internet, V
 
 ## Evidenze e limiti
 Evidenze storiche delle release 7.1.4 e 4.4.15 (non riferite ai pacchetti 7.1.5/4.4.16): [IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50462703538) · [Modifiche 7.1.4/4.4.15](https://github.com/Graycius/IPTM/pull/80)
-I setup 7.1.4 e 4.4.15 sono stati collaudati separatamente; il candidato 4.4.21 richiede ancora il collaudo su gateway fisico. Non si dichiara collaudo combinato, né con provider reali, né compatibilità universale. Il server HTTP locale gestito e il pannello IPTM non possono ascoltare sulla medesima porta loopback.
+Per IPTM 7.1.12 e MailGuard 4.4.21 sono disponibili le [verifiche automatiche](audit/PIANO-INTERVENTI.md). Restano da verificare sul posto il gateway fisico, i provider reali e la configurazione combinata. Il server HTTP locale gestito e il pannello IPTM non possono ascoltare sulla medesima porta loopback.

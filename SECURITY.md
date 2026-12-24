@@ -88,7 +88,7 @@ Il cambio del fattore invalida le precedenti sessioni del pannello.
 ### MailGuard: archivi caricati a mano
 
 La 4.4.20 controlla struttura, versione e integrità del file caricato. Questi
-controlli da soli non ne attestano la provenienza. Per passare al candidato
+controlli da soli non ne attestano la provenienza. Per passare alla versione
 4.4.21 verificare prima lo SHA-256 dello ZIP completo tramite un canale fidato
 indipendente, anche usando `tools/aggiorna_mailguard.sh --version 4.4.21
 --package PERCORSO_ZIP --sha256 IMPRONTA`. Non eseguire un archivio se manca
