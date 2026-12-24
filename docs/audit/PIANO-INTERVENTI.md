@@ -30,6 +30,10 @@ Su host Linux di prova isolato con le dipendenze del [workflow Tests](../../.git
 
 ## Diario
 
+- `67e4c59` — allineamento con la [build QA `72554ac`](https://github.com/Graycius/IPTM/actions/runs/51450812395). Tra i due commit cambia solo questo registro. Recuperati in locale `iptm-packages`, `mailguard-packages` e `paired-integrity` dalla stessa esecuzione. Verificati i digest degli artefatti, i sei ZIP con `tools/ci/check_packages.py` e i 129 file del setup IPTM contro il checkout. Copia di laboratorio: `IPTM-MailGuard-QA-72554ac/`, con `paired-integrity.json` e `SHA256SUMS.txt`. Gli archivi pubblicati in `build_output/` restano invariati.
+
+  Kit locale separato `IPTM-QA-N450-72554ac.zip` (SHA-256 `ff584c409ef804c1aa75669587557bd90a360b197c80646575d2a93e061481b8`): 150 file identici al commit della build, runtime MailGuard 4.4.21 identico a `UPDATE_SSH`, istruzioni e strumento di raccolta. Controllate le impronte e la lettura delle nove misure della CI, inclusi cinque casi di dati errati o mancanti. **Collaudo fisico ancora aperto**: su N450 Linux isolato seguire `LEGGIMI.md` del kit, raccogliere `n450-utente.json` e `n450-iptm.json` (tre ripetizioni per fase) e completare le prove di compilazione ed export DNS sopra indicate.
+
 - `72554ac`: [Tests](https://github.com/Graycius/IPTM/actions/runs/51450812395), [Integrity](https://github.com/Graycius/IPTM/actions/runs/51450812497), [Security](https://github.com/Graycius/IPTM/actions/runs/51450812380) e [CodeQL](https://github.com/Graycius/IPTM/actions/runs/51450810582) superati. Sei job di test eseguiti con successo; tre legacy e tre Suricata opzionali esclusi. Resta il collaudo N450 descritto sopra. GitHub segnala che alcune azioni dichiarano Node.js 20 e vengono eseguite con Node.js 24.
 
   | Prova sul runner Linux | Campioni | Mediana (ms) | p95 (ms) |
