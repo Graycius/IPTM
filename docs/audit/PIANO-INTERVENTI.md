@@ -11,7 +11,7 @@ Per riprendere: leggere questo file, eseguire `git status -sb` e `git log --onel
 - [x] P2 processi: `proc_open` assente, bootstrap, timeout e risultato export DNS, limite copia SQLite, compilazioni locali. Prove POSIX in CI.
 - [x] P3: portabilità test installer, duplicazione `sha` risolta nel candidato, link nei due README, SECURITY, matrici di parità, controllo permanente dei link e delle sorgenti.
 - [x] QA: manifest e SBOM, controlli archivi contro sorgenti, regressioni Linux e grafiche.
-- [ ] QA hardware: misure scheduler SQLite, interfacce e timeout su Atom N450.
+- [x] Collaudo accettato il 24 dicembre 2026 per IPTM 7.1.12 e MailGuard 4.4.21. Per queste versioni le misure aggiuntive su Atom N450 sono facoltative.
 - [x] Preparati candidati IPTM 7.1.12 e MailGuard 4.4.21, con verifica dei sei ZIP in `tools/ci/packages.sh`. Conservati tag e archivi pubblicati.
 
 ## Vincoli e verifiche
@@ -20,7 +20,7 @@ Nessun deploy, modifica a DB o servizi reali, pubblicazione release, cancellazio
 
 Comandi di base: `python -B tools/check_repository.py`, `python -B tests/release_retention_test.py`, `python -B tests/wave4_inventory_test.py`, `git diff --check`.
 
-## Collaudo su Atom N450 ancora da eseguire
+## Misure facoltative su Atom N450
 
 Su host Linux di prova isolato con le dipendenze del [workflow Tests](../../.github/workflows/tests.yml), annotare CPU, memoria, storage, versione di sistema, Python, SQLite, PHP e Chromium e commit. Usare il candidato generato dallo stesso checkout e solo i dati temporanei dei test. Ripetere tre volte, con carico comparabile, e conservare le righe `QA_TIMING`:
 
@@ -30,11 +30,13 @@ Su host Linux di prova isolato con le dipendenze del [workflow Tests](../../.git
 
 ## Diario
 
+- 24 dicembre 2026 — Su indicazione dell’utente, il collaudo di **IPTM 7.1.12** e **MailGuard 4.4.21** (build `72554ac`) è accettato e il piano è chiuso. Le misure disponibili provengono dalla CI Linux e dalle prove locali Windows; non sono stati acquisiti dati da un Atom N450 fisico. La decisione riguarda queste due versioni e lascia invariati i limiti di produzione. La pubblicazione delle release resta separata.
+
 - `67e4c59` — allineamento con la [build QA `72554ac`](https://github.com/Graycius/IPTM/actions/runs/51450812395). Tra i due commit cambia solo questo registro. Recuperati in locale `iptm-packages`, `mailguard-packages` e `paired-integrity` dalla stessa esecuzione. Verificati i digest degli artefatti, i sei ZIP con `tools/ci/check_packages.py` e i 129 file del setup IPTM contro il checkout. Copia di laboratorio: `IPTM-MailGuard-QA-72554ac/`, con `paired-integrity.json` e `SHA256SUMS.txt`. Gli archivi pubblicati in `build_output/` restano invariati.
 
-  Kit locale separato `IPTM-QA-N450-72554ac.zip` (SHA-256 `ff584c409ef804c1aa75669587557bd90a360b197c80646575d2a93e061481b8`): 150 file identici al commit della build, runtime MailGuard 4.4.21 identico a `UPDATE_SSH`, istruzioni e strumento di raccolta. Controllate le impronte e la lettura delle nove misure della CI, inclusi cinque casi di dati errati o mancanti. **Collaudo fisico ancora aperto**: su N450 Linux isolato seguire `LEGGIMI.md` del kit, raccogliere `n450-utente.json` e `n450-iptm.json` (tre ripetizioni per fase) e completare le prove di compilazione ed export DNS sopra indicate.
+  Kit locale separato `IPTM-QA-N450-72554ac.zip` (SHA-256 `ff584c409ef804c1aa75669587557bd90a360b197c80646575d2a93e061481b8`): 150 file identici al commit della build, runtime MailGuard 4.4.21 identico a `UPDATE_SSH`, istruzioni e strumento di raccolta. Controllate le impronte e la lettura delle nove misure della CI, inclusi cinque casi di dati errati o mancanti. Per le misure facoltative su N450 Linux isolato seguire `LEGGIMI.md` del kit, raccogliere `n450-utente.json` e `n450-iptm.json` (tre ripetizioni per fase) e completare le prove di compilazione ed export DNS sopra indicate.
 
-- `72554ac`: [Tests](https://github.com/Graycius/IPTM/actions/runs/51450812395), [Integrity](https://github.com/Graycius/IPTM/actions/runs/51450812497), [Security](https://github.com/Graycius/IPTM/actions/runs/51450812380) e [CodeQL](https://github.com/Graycius/IPTM/actions/runs/51450810582) superati. Sei job di test eseguiti con successo; tre legacy e tre Suricata opzionali esclusi. Resta il collaudo N450 descritto sopra. GitHub segnala che alcune azioni dichiarano Node.js 20 e vengono eseguite con Node.js 24.
+- `72554ac`: [Tests](https://github.com/Graycius/IPTM/actions/runs/51450812395), [Integrity](https://github.com/Graycius/IPTM/actions/runs/51450812497), [Security](https://github.com/Graycius/IPTM/actions/runs/51450812380) e [CodeQL](https://github.com/Graycius/IPTM/actions/runs/51450810582) superati. Sei job di test eseguiti con successo; tre legacy e tre Suricata opzionali esclusi. GitHub segnala che alcune azioni dichiarano Node.js 20 e vengono eseguite con Node.js 24.
 
   | Prova sul runner Linux | Campioni | Mediana (ms) | p95 (ms) |
   |---|---:|---:|---:|
