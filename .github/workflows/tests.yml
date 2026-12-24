@@ -136,7 +136,7 @@ jobs:
             python3 -B "tests/test_genietto_$test.py"
           done
           python3 -B security/test_genietto_planner_v2.py
-          packages=(build_output/mailguard/*/MailGuard_Rspamd_*_UPDATE_SSH.zip)
+          packages=(build_output/mailguard/4.4.22/MailGuard_Rspamd_4.4.22_UPDATE_SSH.zip)
           if (( ${#packages[@]} != 1 )) || [[ ! -f "${packages[0]}" ]]; then
             echo 'Expected exactly one MailGuard UPDATE_SSH archive in build_output/mailguard' >&2
             exit 1

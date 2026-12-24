@@ -1,6 +1,6 @@
 # Installazione da zero — IPTM e MailGuard
 
-IPTM 7.1.12 e MailGuard 4.4.21 hanno setup separati. È possibile installare soltanto IPTM, soltanto MailGuard o entrambi. Per l'installazione congiunta scegliere Debian 13/DietPi Trixie amd64. IPTM da solo supporta anche Debian 12 amd64; il runtime generativo gestito richiede glibc >= 2.38. Non usare queste procedure su un gateway già configurato: vedere gli aggiornamenti nel [README](../README.md#aggiornamenti-e-ripristino).
+IPTM 7.1.12 e MailGuard 4.4.22 hanno setup separati. È possibile installare soltanto IPTM, soltanto MailGuard o entrambi. Per l'installazione congiunta scegliere Debian 13/DietPi Trixie amd64. IPTM da solo supporta anche Debian 12 amd64; il runtime generativo gestito richiede glibc >= 2.38. Non usare queste procedure su un gateway già configurato: vedere gli aggiornamenti nel [README](../README.md#aggiornamenti-e-ripristino).
 
 ## 1. Preparazione
 Da console amministrativa verificare sistema, rete, spazio, RAM, porte, accesso APT. Predisporre una console di recupero fisica, soprattutto prima di applicare regole firewall. Non modificare la rete di un host remoto alla cieca.
@@ -59,16 +59,16 @@ sudo /usr/local/sbin/iptm-helper version
 
 La versione attesa è 7.1.12. Non applicare ancora una nuova policy firewall. Seguire [prima configurazione](../README.md#prima-configurazione-e-collaudo): topologia, DNS, accessi, backup, prova protetta e rollback. Se un'integrazione non è configurata non attivarla.
 
-## 3. MailGuard — setup 4.4.21
+## 3. MailGuard — setup 4.4.22
 
-Il setup QA 4.4.20 archiviato richiama una funzione di registrazione assente: **non applicarlo**. La 4.4.21 corregge il problema. Le istruzioni seguenti sono per un host di prova pulito, senza MailGuard e Rspamd. Per un sistema esistente segui la [procedura di aggiornamento](../mailguard/README.md#aggiornamento-di-una-installazione-esistente).
+Il setup QA 4.4.20 archiviato richiama una funzione di registrazione assente: **non applicarlo**. La 4.4.22 corregge il problema e allinea l’aggiornamento web a IPTM. Le istruzioni seguenti sono per un host di prova pulito, senza MailGuard e Rspamd. Per un sistema esistente segui la [procedura di aggiornamento](../mailguard/README.md#aggiornamento-di-una-installazione-esistente).
 
-Trasferisci nella home il [setup completo 4.4.21](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.21/MailGuard_Rspamd_4.4.21_SETUP_COMPLETO.zip). Verifica la provenienza e l’impronta con un canale indipendente prima dell’estrazione. Servono le dipendenze APT.
+Trasferisci nella home il [setup completo 4.4.22](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.22/MailGuard_Rspamd_4.4.22_SETUP_COMPLETO.zip). Verifica la provenienza e l’impronta con un canale indipendente prima dell’estrazione. Servono le dipendenze APT.
 
 ~~~bash
 cd "$HOME"
 mkdir -p mailguard-installazione && cd mailguard-installazione
-unzip "$HOME/MailGuard_Rspamd_4.4.21_SETUP_COMPLETO.zip" -d setup
+unzip "$HOME/MailGuard_Rspamd_4.4.22_SETUP_COMPLETO.zip" -d setup
 cd setup
 bash INSTALLA.sh --verify-only
 ~~~
@@ -85,7 +85,7 @@ curl -fsS http://127.0.0.1:8787/health-worker-local
 
 Aggiungere `--rspamd-ui` al comando di installazione se serve anche il proxy Rspamd sulla rete autorizzata. Aprire `http://192.168.1.1:8443`, accedere come admin e impostare le caselle mediante wizard. Il setup non configura caselle reali. Rilevare la cartella Spam del provider, scegliere INBOX, partire in simulazione, addestrare con esempi verificati; solo dopo passare ad Attiva dal cursore attuale. Per Genietto consultare il [manuale MailGuard](../mailguard/README.md). Verificare backup giornaliero e timer di aggiornamento. Se il setup fallisce, conservare log e dati e non ripetere forzatamente l'installazione.
 
-Verifica che il pannello indichi 4.4.21. Conserva l’esito delle verifiche prima di chiudere il laboratorio.
+Verifica che il pannello indichi 4.4.22. Conserva l’esito delle verifiche prima di chiudere il laboratorio.
 
 ## 4. Componenti opzionali
 - [Suricata 8.0.8 Atom3](../suricata-atom/README.md): installare dopo la rete; impostare la reale interfaccia di cattura nel YAML e verificare configurazione/regole con `suricata -T -c /percorso/reale/suricata.yaml`. Solo dopo il test avviare il servizio secondo il suo ExecStart; verificare log e risorse. Non abilitare inline IPS senza rollback e console.
@@ -97,4 +97,4 @@ Verificare accesso LAN a entrambi i pannelli, SSH di emergenza, DNS, Internet, V
 
 ## Evidenze e limiti
 Evidenze storiche delle release 7.1.4 e 4.4.15 (non riferite ai pacchetti 7.1.5/4.4.16): [IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50462703538) · [Modifiche 7.1.4/4.4.15](https://github.com/Graycius/IPTM/pull/80)
-Per IPTM 7.1.12 e MailGuard 4.4.21 sono disponibili le [verifiche automatiche](audit/PIANO-INTERVENTI.md). Restano da verificare sul posto il gateway fisico, i provider reali e la configurazione combinata. Il server HTTP locale gestito e il pannello IPTM non possono ascoltare sulla medesima porta loopback.
+Per IPTM 7.1.12 e MailGuard 4.4.22 sono disponibili le [verifiche automatiche](audit/PIANO-INTERVENTI.md). Restano da verificare sul posto il gateway fisico, i provider reali e la configurazione combinata. Il server HTTP locale gestito e il pannello IPTM non possono ascoltare sulla medesima porta loopback.

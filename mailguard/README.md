@@ -1,6 +1,6 @@
 # MailGuard — protezione IMAP centralizzata
 
-**MailGuard 4.4.21** · [Download e impronte](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.21) · [Guida integrata IPTM e MailGuard](../docs/INSTALLATION.md) · [Note tecniche](sources/4.4.21_README.md)
+**MailGuard 4.4.22** · [Download e impronte](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.22) · [Guida integrata IPTM e MailGuard](../docs/INSTALLATION.md) · [Note tecniche](sources/4.4.22_README.md)
 
 ![Dashboard MailGuard reale in CI](../docs/images/screenshots/mailguard-dashboard-desktop.png)
 
@@ -10,7 +10,7 @@ I pacchetti di setup servono per un sistema pulito Debian 13 o DietPi amd64. Per
 
 ### Prima installazione
 
-**Non applicare il setup QA 4.4.20**: durante l’installazione chiama `register_4417`, assente nel modulo incluso. Il [setup 4.4.21](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.21/MailGuard_Rspamd_4.4.21_SETUP_COMPLETO.zip) usa `register_4421`. Verifica la provenienza del pacchetto, estrailo in una nuova directory privata e adatta indirizzo e rete di accesso. Esegui il secondo comando solo dopo una verifica positiva e su un sistema di prova pulito.
+**Non applicare il setup QA 4.4.20**: durante l’installazione chiama `register_4417`, assente nel modulo incluso. Il [setup 4.4.22](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.22/MailGuard_Rspamd_4.4.22_SETUP_COMPLETO.zip) usa `register_4422`. Verifica la provenienza del pacchetto, estrailo in una nuova directory privata e adatta indirizzo e rete di accesso. Esegui il secondo comando solo dopo una verifica positiva e su un sistema di prova pulito.
 
 ~~~bash
 bash INSTALLA.sh --verify-only
@@ -23,23 +23,23 @@ Aprire `http://192.168.1.1:8443`. Aggiungere le caselle con il wizard; iniziare 
 
 ### Aggiornamento di una installazione esistente
 
-Sospendi la coda in **Operazioni** e attendi la fine delle attività. Salva configurazioni e database. Scarica l’[aggiornamento completo 4.4.21](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.21/MailGuard_Rspamd_4.4.21_AGGIORNAMENTO_COMPLETO.zip) nella tua home. La 4.4.21 corregge anche il richiamo all’installer errato nello ZIP 4.4.20.
+Sospendi la coda in **Operazioni** e attendi la fine delle attività. Salva configurazioni e database. Scarica l’[aggiornamento completo 4.4.22](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.22/MailGuard_Rspamd_4.4.22_AGGIORNAMENTO_COMPLETO.zip) nella tua home. La 4.4.22 include le correzioni di setup e installer della 4.4.21 e allinea l’aggiornamento web a IPTM.
 
 Da una copia fidata del repository, imposta `SHA256` con l’impronta dello ZIP completo ottenuta da un canale indipendente (64 cifre esadecimali minuscole). Fermati se non è disponibile. La simulazione non installa nulla.
 
 ~~~bash
-zip="$HOME/MailGuard_Rspamd_4.4.21_AGGIORNAMENTO_COMPLETO.zip"
-bash tools/aggiorna_mailguard.sh --version 4.4.21 --package "$zip" --sha256 "${SHA256:?Impronta richiesta}" --dry-run
+zip="$HOME/MailGuard_Rspamd_4.4.22_AGGIORNAMENTO_COMPLETO.zip"
+bash tools/aggiorna_mailguard.sh --version 4.4.22 --package "$zip" --sha256 "${SHA256:?Impronta richiesta}" --dry-run
 ~~~
 
 Dopo una simulazione riuscita, per procedere con conferma interattiva:
 
 ~~~bash
-sudo bash tools/aggiorna_mailguard.sh --version 4.4.21 --package "$zip" --sha256 "${SHA256:?Impronta richiesta}"
+sudo bash tools/aggiorna_mailguard.sh --version 4.4.22 --package "$zip" --sha256 "${SHA256:?Impronta richiesta}"
 sudo mailguardctl status
 ~~~
 
-Controlla versione e stato prima di riattivare la coda. Dal worker 4.4.21, per **Aggiornamenti → Aggiorna da file**, occorre predisporre anche l’[autorizzazione locale](../SECURITY.md#mailguard-archivi-caricati-a-mano). Il limite per lo ZIP `AGGIORNAMENTO_COMPLETO` è 8 MiB.
+Controlla versione e stato prima di riattivare la coda. Per **Aggiornamenti → Aggiorna da file** carica lo ZIP completo con SHA-256 facoltativo; dalla 4.4.22 non servono autorizzazioni o conferme di root. Il limite per lo ZIP `AGGIORNAMENTO_COMPLETO` è 8 MiB.
 
 ## Uso quotidiano
 
@@ -87,6 +87,6 @@ Per archiviare fuori dal gateway le copie cifrate di SQLite, Redis e delle confi
 
 ## Sviluppo e limiti
 
-[Sorgenti 4.4.20](4.4.20/src/mailguard_modules316/) · [Test storici 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50462703538) · [Report accessibilità 4.4.11](https://github.com/Graycius/IPTM/blob/602eb4e133a72092362f703ece5d5363b7e1cd53/mailguard/4.4.11/ACCESSIBILITY_4411.json). I test di integrazione locale, SQLite, IMAP/TLS, rollback e browser sono superati; il collaudo con provider e DietPi reali resta necessario. Le schermate sono reali con dati di prova. Non pubblicare il pannello HTTP su WAN.
+[Sorgenti 4.4.22](sources/INDEX.json) · [Test storici 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50462703538) · [Report accessibilità 4.4.11](https://github.com/Graycius/IPTM/blob/602eb4e133a72092362f703ece5d5363b7e1cd53/mailguard/4.4.11/ACCESSIBILITY_4411.json). I test di integrazione locale, SQLite, IMAP/TLS, rollback e browser sono superati; il collaudo con provider e DietPi reali resta necessario. Le schermate sono reali con dati di prova. Non pubblicare il pannello HTTP su WAN.
 
 [Documentazione storica completa](https://github.com/Graycius/IPTM/blob/a3087f0a9b31cd1e1873d0540b422e497e2d0c43/mailguard/README.md).

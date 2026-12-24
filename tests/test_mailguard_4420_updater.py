@@ -36,7 +36,7 @@ def materialize_sources(version, baseline):
 
 def check(previous, out, baseline, version="4.4.20"):
     if (
-        version not in ("4.4.20", "4.4.21")
+        version not in ("4.4.20", "4.4.21", "4.4.22")
         or previous == version
         or previous
         not in (
@@ -48,6 +48,7 @@ def check(previous, out, baseline, version="4.4.20"):
             "4.4.18",
             "4.4.19",
             "4.4.20",
+            "4.4.21",
         )
     ):
         raise ValueError("Unexpected updater version")

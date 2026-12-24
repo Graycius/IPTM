@@ -72,42 +72,30 @@ Il cambio del fattore invalida le precedenti sessioni del pannello.
 
 ## Aggiornamenti software
 
-### Feed IPTM
+### IPTM: archivi caricati a mano
 
-- Il feed è sempre firmato con Ed25519. La verifica della firma è obbligatoria
-  anche quando l'utente conferma l'installazione manuale.
-- Configurazione iniziale disabilitata, URL placeholder
-  `https://updates.example.invalid/<product>/feed.json` in attesa di dominio e
-  chiave pubblica reali.
-- Gli archivi senza firma vengono accettati solo previa conferma esplicita
-  dell'utente (checkbox separata `confirm_unsigned`).
-- Timeout di rete, TTL 3600 s, cooldown 300 s tra i controlli, scadenza massima
-  documento 7 giorni, gestione offline non bloccante.
-- Timer di aggiornamento attivo solo su consenso esplicito (opt-in).
+- Gli aggiornamenti usano solo lo ZIP nativo caricato in **Sistema → Aggiornamenti**
+  (massimo 8 MiB), con eventuale SHA-256 atteso facoltativo.
+- Non esistono feed, chiavi pubbliche, timer o download da URL; il worker verifica
+  versione, struttura e integrità prima dell'installazione. Dettagli in
+  `docs/UPDATE_FEED.md`.
 
 ### MailGuard: archivi caricati a mano
 
-La 4.4.20 controlla struttura, versione e integrità del file caricato. Questi
-controlli da soli non ne attestano la provenienza. Per passare alla versione
-4.4.21 verificare prima lo SHA-256 dello ZIP completo tramite un canale fidato
-indipendente, anche usando `tools/aggiorna_mailguard.sh --version 4.4.21
---package PERCORSO_ZIP --sha256 IMPRONTA`. Non eseguire un archivio se manca
-un'impronta attendibile.
-
-Dal worker 4.4.21, per gli aggiornamenti web successivi, root deve
-predisporre `/etc/iptm-mailguard-update.sha256` (file regolare privato, 0600,
-un solo collegamento). Contenuto: una riga con il digest indipendente di 64
-cifre esadecimali minuscole, due spazi, `MailGuard_Rspamd_X.Y.Z_AGGIORNAMENTO_COMPLETO.zip`
-e un LF. Il worker verifica il file prima di prenotare il lavoro e di nuovo
-prima dell'estrazione. Per revocare l'autorizzazione eliminare il file prima
-della seconda verifica. Rimuoverlo anche a operazione conclusa. La conferma
-web e il digest fornito nella stessa richiesta non sostituiscono questo passaggio.
+Lo ZIP `MailGuard_Rspamd_X.Y.Z_AGGIORNAMENTO_COMPLETO.zip` (massimo 8 MiB) si
+carica da **Aggiornamenti → Aggiorna da file** con SHA-256 atteso facoltativo,
+come per IPTM. Dalla 4.4.22 il worker verifica struttura, versione e integrità
+senza richiedere `/etc/iptm-mailguard-update.sha256`, conferme di root o file
+di approvazione; questi controlli restano solo nelle versioni storiche fino
+alla 4.4.21. Questi controlli non attestano la provenienza: per l'aggiornamento
+da console usare `tools/aggiorna_mailguard.sh --version X.Y.Z --package PERCORSO_ZIP --sha256 IMPRONTA`
+con un'impronta ottenuta da un canale fidato indipendente.
 
 ### Nessun controllo GitHub nel runtime
 
 - Il runtime non effettua confronti di release, tag, commit o `package.json`
-  su GitHub per decidere se aggiornare. Ogni aggiornamento si basa sul feed
-  firmato o su un ZIP fornito manualmente.
+  su GitHub per decidere se aggiornare. Ogni aggiornamento si basa esclusivamente
+  su uno ZIP fornito manualmente.
 
 ### Rollback
 

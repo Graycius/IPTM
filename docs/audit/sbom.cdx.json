@@ -825,46 +825,6 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a47be3efd5b2af6a8c5dadd6599f83e26d57257e267595530a559dedc6dd3870"
-        }
-      ],
-      "name": "mailguard/sources/4.4.21_INSTALLA.sh",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "df114e6710d1cc7d1e7d43c7e41fc65264e29fade52aba50b827838b703cc894"
-        }
-      ],
-      "name": "mailguard/sources/4.4.21_README.md",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "d8fb1516f4f8489cb7cbad805e2a0940ca549a9c8138670d7da1720df4e50a26"
-        }
-      ],
-      "name": "mailguard/sources/4.4.21_backup_admin.py",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "555ef2bfed83a867e9166f77d6cfb36311a808490d1a4d0bae87990c44d2307c"
-        }
-      ],
-      "name": "mailguard/sources/4.4.21_full_update.py",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
           "content": "3d9823497e436e7ed3f787e15568331191ab17a032929f198f1c7beb7c81babc"
         }
       ],
@@ -875,20 +835,60 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "654102cde19c3bce40f31c9fa68180be840d10c7404d55e9cfa5dc945d7341d4"
+          "content": "a1264edf1cb495bfc73228d880cff2cbdc247e613cdae29dcfe23cb4e0a87e56"
         }
       ],
-      "name": "mailguard/sources/4.4.21_src_mailguard_modules316_u01_runtime.py",
+      "name": "mailguard/sources/4.4.22_INSTALLA.sh",
       "type": "file"
     },
     {
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e388a885b33f04a81a927a4af1b5665913d4fc1587c7872c0f6b0b00da33f856"
+          "content": "7a9c82da6906a7a091b9e9bfb3ae06fb6efa6035c80786e572f178de169b4730"
         }
       ],
-      "name": "mailguard/sources/4.4.21_src_mailguard_modules316_u14_security_updates.py",
+      "name": "mailguard/sources/4.4.22_README.md",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "528e672a73fe4191bcedf2d593138c17ab957b2a5a0d1a04183ff4b3aacf5a3b"
+        }
+      ],
+      "name": "mailguard/sources/4.4.22_backup_admin.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1ebd989a0982a55e7f5bf14c8b2480039ab6876378117ab879c2a1cb31cefa01"
+        }
+      ],
+      "name": "mailguard/sources/4.4.22_full_update.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b2d535f53e1ca1f9ef9713f7d77e0a527ffaadaf111bfd0fae47cec2b0d5b7ce"
+        }
+      ],
+      "name": "mailguard/sources/4.4.22_src_mailguard_modules316_u01_runtime.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5ae76a60692ae0c546e54089de62a11e3bb450a277233c1f9c1cc43ef5978686"
+        }
+      ],
+      "name": "mailguard/sources/4.4.22_src_mailguard_modules316_u14_security_updates.py",
       "type": "file"
     },
     {
@@ -1045,20 +1045,20 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7d82003d1a58edb8c7b6ca1b4eae260229e31bdbe7889f2caf02545b887ee900"
+          "content": "f524e11d55f955eaf11143f723e20bca1f38f9945661c7ac776696f9c473b00a"
         }
       ],
-      "name": "mailguard/sources/build_4421.py",
+      "name": "mailguard/sources/build_4422.py",
       "type": "file"
     },
     {
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b2ae9387dae1d7c54d01041a2a567ea7e86f7b8ffa868595668ef4ba49f929f3"
+          "content": "54cd05878c23c6e390a1071dd90511f9c0e2abbafb762184e35d9be836537499"
         }
       ],
-      "name": "mailguard/sources/install_4421.py",
+      "name": "mailguard/sources/install_4422.py",
       "type": "file"
     },
     {
@@ -1649,7 +1649,7 @@
     {
       "name": "MailGuard",
       "type": "application",
-      "version": "4.4.21"
+      "version": "4.4.22"
     },
     {
       "licenses": [

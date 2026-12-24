@@ -8,7 +8,8 @@ archivi sono stati rimossi da IPTM e MailGuard.
   struttura e integrità prima di installarlo.
 - MailGuard: in Aggiornamenti si carica
   `MailGuard_Rspamd_X.Y.Z_AGGIORNAMENTO_COMPLETO.zip` (massimo 8 MiB) con
-  SHA-256 atteso facoltativo.
+  SHA-256 atteso facoltativo. Dalla 4.4.22 MailGuard non richiede più
+  `/etc/iptm-mailguard-update.sha256` né conferme di root.
 - Non ci sono più chiavi pubbliche da distribuire, file di configurazione del
   feed, timer di controllo né download da URL.
 

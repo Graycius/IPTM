@@ -61,7 +61,7 @@ def run(package, expected_version='4.4.13'):
                 c.execute('INSERT INTO campaign_v292 VALUES(?,?,?,?,?,?)', (1, identity, '%064x' % (i+1), '%016x' % i, 'ham', now-1))
                 c.execute('INSERT INTO campaign_v292 VALUES(?,?,?,?,?,?)', (1, identity, '%064x' % (i+101), '%016x' % (i+100), 'spam', now-1))
             c.execute('INSERT INTO campaign_v292 VALUES(?,?,?,?,?,?)', (1, identity, 'f'*64, 'f'*16, 'spam', now+3600))
-        if expected_version == '4.4.21':
+        if expected_version in ('4.4.21','4.4.22'):
             from qa_timings import measure_scheduler
             measure_scheduler(m)
         def rows():
@@ -140,5 +140,5 @@ def run(package, expected_version='4.4.13'):
 if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--package',type=Path,required=True)
-    parser.add_argument('--expected-version',choices=('4.4.13','4.4.14','4.4.15','4.4.16','4.4.17','4.4.18','4.4.19', '4.4.20','4.4.21'),default='4.4.13')
+    parser.add_argument('--expected-version',choices=('4.4.13','4.4.14','4.4.15','4.4.16','4.4.17','4.4.18','4.4.19', '4.4.20','4.4.21','4.4.22'),default='4.4.13')
     args=parser.parse_args();run(args.package,args.expected_version)

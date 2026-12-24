@@ -4,8 +4,8 @@ import hashlib
 import json
 import re
 
-VERSION = "4.4.21"
-RUNTIME_SHA = "23a03a60ec5898e30b217c70c13a8444fbc0aeb51c7b59adbc9f95af005449b5"
+VERSION = "4.4.22"
+RUNTIME_SHA = "1cab64fa930e503bab5e0d8569bd97b287c1ee0a0b1363e3b984332e1caa67e7"
 
 
 def sources(root):
@@ -47,7 +47,7 @@ def setup_source(name, raw):
     for old, new, count in (
         (b"4.4.18", VERSION.encode(), 1),
         (b"4.4.20", VERSION.encode(), 2),
-        (b"register_4417", b"register_4421", 1),
+        (b"register_4417", b"register_4422", 1),
         (
             b"f8b292cc0f6e94c2fce0c2c5fd886636321e51c4a3d254cfc99e0cb9aa80cced",
             RUNTIME_SHA.encode(),

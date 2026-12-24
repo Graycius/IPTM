@@ -12,8 +12,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build_output"
 IPTM = "7.1.11"
-MAILGUARD = "4.4.20"
-MAILGUARD_SOURCES = {"4.4.18", "4.4.19", MAILGUARD}
+MAILGUARD = "4.4.22"
+MAILGUARD_BUILD = {"4.4.20", "4.4.21", MAILGUARD}
+MAILGUARD_SOURCES = {"4.4.18", "4.4.19", "4.4.20"}
 
 
 def sha(data, lf=False):
@@ -24,9 +25,13 @@ def sha(data, lf=False):
 
 class ReleaseWindow(unittest.TestCase):
     def test_supported_trees(self):
-        for product, version in [("iptm", IPTM), ("mailguard", MAILGUARD)]:
-            dirs = {p.name for p in (BUILD / product).iterdir() if p.is_dir()}
-            self.assertEqual(dirs, {version}, product)
+        self.assertEqual(
+            {p.name for p in (BUILD / "iptm").iterdir() if p.is_dir()}, {IPTM}
+        )
+        self.assertEqual(
+            {p.name for p in (BUILD / "mailguard").iterdir() if p.is_dir()},
+            MAILGUARD_BUILD,
+        )
         tracked = subprocess.check_output(
             ["git", "ls-files", "mailguard"], cwd=ROOT, text=True
         )
@@ -50,7 +55,8 @@ class ReleaseWindow(unittest.TestCase):
             f"iptm/{IPTM}/IPTM_{IPTM}_{kind}_ATOM_N450.zip"
             for kind in ("SETUP_COMPLETO", "UPDATE")
         } | {
-            f"mailguard/{MAILGUARD}/MailGuard_Rspamd_{MAILGUARD}_{kind}.zip"
+            f"mailguard/{version}/MailGuard_Rspamd_{version}_{kind}.zip"
+            for version in MAILGUARD_BUILD
             for kind in (
                 "AGGIORNAMENTO_COMPLETO",
                 "SETUP_COMPLETO_QA",
@@ -101,21 +107,27 @@ class ReleaseWindow(unittest.TestCase):
                         self.check_inventory([archive], manifest)
 
     def test_inventory(self):
-        release = BUILD / "mailguard" / MAILGUARD
-        for folder in (BUILD, BUILD / "iptm", BUILD / "mailguard", release):
+        releases = [
+            BUILD / "mailguard" / version for version in sorted(MAILGUARD_BUILD)
+        ]
+        for folder in (BUILD, BUILD / "iptm", BUILD / "mailguard", *releases):
             with self.subTest(folder=folder):
                 self.check_inventory(folder.rglob("*.zip"), folder / "SHA256SUMS.txt")
         for archive in BUILD.rglob("*.zip"):
             with self.subTest(archive=archive.name), zipfile.ZipFile(archive) as z:
                 self.assertIsNone(z.testzip())
                 self.assertIn("_" + archive.parent.name + "_", archive.name)
-        self.check_inventory(
-            [p for p in release.glob("*.zip") if "_SETUP_" not in p.name],
-            release / "RELEASE_SHA256SUMS.txt",
-        )
-        with zipfile.ZipFile(next(release.glob("*AGGIORNAMENTO_COMPLETO.zip"))) as z:
-            runtime = next(release.glob("*UPDATE_SSH.zip"))
-            self.assertEqual(z.read(runtime.name), runtime.read_bytes())
+        for release in releases:
+            with self.subTest(release=release.name):
+                self.check_inventory(
+                    [p for p in release.glob("*.zip") if "_SETUP_" not in p.name],
+                    release / "RELEASE_SHA256SUMS.txt",
+                )
+                with zipfile.ZipFile(
+                    next(release.glob("*AGGIORNAMENTO_COMPLETO.zip"))
+                ) as z:
+                    runtime = next(release.glob("*UPDATE_SSH.zip"))
+                    self.assertEqual(z.read(runtime.name), runtime.read_bytes())
 
     def test_companions(self):
         discovery = ROOT / "discovery"
@@ -136,22 +148,54 @@ class ReleaseWindow(unittest.TestCase):
         )
         self.assertLessEqual(len(list(dist.glob("*.deb"))), 3)
 
+    @staticmethod
+    def setup_expected(version, name):
+        raw = (
+            (ROOT / "mailguard/setup" / name)
+            .read_bytes()
+            .replace(b"\r\n", b"\n")
+        )
+        if version == "4.4.20" or name not in ("README.md", "setup_clean.py"):
+            return raw
+        if name == "README.md":
+            return raw.replace(b"4.4.20", version.encode())
+        runtime = (
+            BUILD
+            / "mailguard"
+            / version
+            / f"MailGuard_Rspamd_{version}_UPDATE_SSH.zip"
+        )
+        runtime_sha = hashlib.sha256(runtime.read_bytes()).hexdigest()
+        for old, new, count in (
+            (b"4.4.18", version.encode(), 1),
+            (b"4.4.20", version.encode(), 2),
+            (b"register_4417", f"register_{version.replace('.', '')}".encode(), 1),
+            (
+                b"f8b292cc0f6e94c2fce0c2c5fd886636321e51c4a3d254cfc99e0cb9aa80cced",
+                runtime_sha.encode(),
+                1,
+            ),
+        ):
+            if raw.count(old) != count:
+                raise AssertionError(f"setup template {name}")
+            raw = raw.replace(old, new)
+        return raw
+
     def test_setup_matches_sources_and_uses_unix_newlines(self):
-        folder = BUILD / "mailguard" / MAILGUARD
-        with zipfile.ZipFile(next(folder.glob("*SETUP_COMPLETO_QA.zip"))) as z:
-            sums = json.loads(z.read("SETUP_SHA256.json"))
-            self.assertEqual(set(sums), set(z.namelist()) - {"SETUP_SHA256.json"})
-            for name, digest in sums.items():
-                raw = z.read(name)
-                self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
-                if name.endswith((".py", ".sh", ".lua")):
-                    self.assertNotIn(b"\r", raw, name)
-                    source = ROOT / "mailguard/setup" / name
-                    if not source.exists():
-                        source = ROOT / "mailguard" / MAILGUARD / name
-                    self.assertEqual(
-                        source.read_bytes().replace(b"\r\n", b"\n"), raw, name
-                    )
+        for version in sorted(MAILGUARD_BUILD):
+            folder = BUILD / "mailguard" / version
+            with self.subTest(version=version), zipfile.ZipFile(
+                next(folder.glob("*SETUP_COMPLETO_QA.zip"))
+            ) as z:
+                sums = json.loads(z.read("SETUP_SHA256.json"))
+                self.assertEqual(set(sums), set(z.namelist()) - {"SETUP_SHA256.json"})
+                for name, digest in sums.items():
+                    raw = z.read(name)
+                    self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
+                    if name.endswith((".py", ".sh", ".lua")):
+                        self.assertNotIn(b"\r", raw, name)
+                    if (ROOT / "mailguard/setup" / name).is_file():
+                        self.assertEqual(self.setup_expected(version, name), raw, name)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 | Componente | Versione | Download |
 | --- | --- | --- |
 | IPTM | [**7.1.12**](https://github.com/Graycius/IPTM/releases/tag/v7.1.12) | [Aggiornamento](https://github.com/Graycius/IPTM/releases/download/v7.1.12/IPTM_7.1.12_UPDATE_ATOM_N450.zip) · [Setup completo](https://github.com/Graycius/IPTM/releases/download/v7.1.12/IPTM_7.1.12_SETUP_COMPLETO_ATOM_N450.zip) |
-| MailGuard | [**4.4.21**](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.21) | [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.21/MailGuard_Rspamd_4.4.21_AGGIORNAMENTO_COMPLETO.zip) · [Setup completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.21/MailGuard_Rspamd_4.4.21_SETUP_COMPLETO.zip) · [Sorgenti](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.21/MailGuard_Rspamd_4.4.21_SOURCE.zip) |
+| MailGuard | [**4.4.22**](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.22) | [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.22/MailGuard_Rspamd_4.4.22_AGGIORNAMENTO_COMPLETO.zip) · [Setup completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.22/MailGuard_Rspamd_4.4.22_SETUP_COMPLETO.zip) · [Sorgenti](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.22/MailGuard_Rspamd_4.4.22_SOURCE.zip) |
 | Genietto | **2.0** | Pianificatore e adattatori condivisi; nucleo di apprendimento 1.1.0 preservato |
 | Suricata Atom3 | 8.0.8 | [Setup Debian 13](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
 | IoT Discovery | 1.0.2 | [Relay opzionale](https://github.com/Graycius/IPTM/releases/tag/v7.0.0) |
@@ -16,11 +16,11 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 
 [Installazione congiunta da zero](docs/INSTALLATION.md) · [Installazione IPTM](#installazione-iptm-da-zero) · [Primo avvio](#prima-configurazione-e-collaudo) · [Guida IPTM](#guida-operativa-iptm) · [MailGuard](#mailguard) · [Genietto AI](#genietto-ai-core) · [Add-on](#componenti-opzionali) · [Aggiornamenti](#aggiornamenti-e-ripristino) · [Backup esterno e recupero](docs/RECOVERY.md) · [Sviluppo](#sorgenti-build-e-controlli)
 
-## Novità di IPTM 7.1.12 e MailGuard 4.4.21
+## Novità di IPTM 7.1.12 e MailGuard 4.4.22
 
 IPTM corregge la disattivazione della 2FA, elimina le chiavi temporanee scadute e verifica l’esito dell’esportazione DNS prima del download. La copia del database e le compilazioni locali hanno limiti di tempo espliciti.
 
-MailGuard corregge il setup e l’avvio dell’aggiornamento completo. Dopo il passaggio alla 4.4.21, gli aggiornamenti web successivi richiedono l’[autorizzazione di root](SECURITY.md#mailguard-archivi-caricati-a-mano).
+MailGuard corregge il setup e l’avvio dell’aggiornamento completo e allinea l’aggiornamento web a IPTM: si carica lo ZIP completo (massimo 8 MiB) con SHA-256 facoltativo, senza autorizzazione di root.
 
 Evidenze storiche delle release 7.1.4 e 4.4.15 (non riferite a 7.1.5/4.4.16): [IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50462703538) · [Modifiche 7.1.4/4.4.15](https://github.com/Graycius/IPTM/pull/80)
 
@@ -181,13 +181,13 @@ MailGuard è un filtro IMAP centralizzato: legge e classifica messaggi nelle cas
 
 ### Installazione e prerequisiti
 
-**Prima installazione.** Usa il setup 4.4.21 su un host compatibile privo di MailGuard e Rspamd, con accesso alle dipendenze APT. IPTM si installa separatamente. Segui la [guida al setup](docs/INSTALLATION.md). **Non applicare il setup QA 4.4.20** conservato in `build_output/`: chiama una funzione assente e il controllo `--verify-only` da solo non rileva il problema.
+**Prima installazione.** Usa il setup 4.4.22 su un host compatibile privo di MailGuard e Rspamd, con accesso alle dipendenze APT. IPTM si installa separatamente. Segui la [guida al setup](docs/INSTALLATION.md). **Non applicare il setup QA 4.4.20** conservato in `build_output/`: chiama una funzione assente e il controllo `--verify-only` da solo non rileva il problema.
 
 ### Aggiornamento di una base compatibile
 
-In **Operazioni** sospendi la coda, attendi la fine delle attività e salva configurazioni e database. Per passare alla 4.4.21 segui la [procedura da console](mailguard/README.md#aggiornamento-di-una-installazione-esistente). La CLI seleziona l’installer della versione richiesta e verifica l’impronta indipendente prima di eseguirlo.
+In **Operazioni** sospendi la coda, attendi la fine delle attività e salva configurazioni e database. Per passare alla 4.4.22 segui la [procedura da console](mailguard/README.md#aggiornamento-di-una-installazione-esistente). La CLI seleziona l’installer della versione richiesta e verifica l’impronta indipendente prima di eseguirlo.
 
-Il caricamento web della 4.4.20 controlla struttura, versione e integrità del file. Dal worker 4.4.21 gli aggiornamenti web successivi richiedono anche l’[autorizzazione di root](SECURITY.md#mailguard-archivi-caricati-a-mano).
+Il caricamento web della 4.4.22 controlla struttura, versione e integrità del file e accetta un SHA-256 facoltativo; non richiede file di autorizzazione né conferme di root. La CLI resta disponibile per l’aggiornamento da console.
 
 ### Configurazione delle caselle
 
@@ -295,8 +295,8 @@ Conservare copie di configurazione e dati su supporto separato e protetto, contr
 | `installer/`, `security/` | Builder, setup, strumenti di verifica e test |
 | `genietto/` | Core di apprendimento, pianificatore e adattatori canonici |
 | `mailguard/4.4.20/` | Sorgenti e installer della versione archiviata |
-| `mailguard/sources/` | Sorgenti consolidati e `INDEX.json` per ricostruire MailGuard 4.4.21 |
-| `tools/build_mailguard_4421_qa.py` | Genera i quattro ZIP MailGuard 4.4.21 |
+| `mailguard/sources/` | Sorgenti consolidati e `INDEX.json` per ricostruire MailGuard 4.4.22 |
+| `tools/build_mailguard_4422_qa.py` | Genera i quattro ZIP MailGuard 4.4.22 |
 | `tools/build_iptm_712_qa.py` | Genera setup e aggiornamento nativo IPTM 7.1.12 |
 | `build_output/` | Due ZIP IPTM 7.1.11 e quattro ZIP MailGuard 4.4.20 con inventari SHA-256 |
 | `tests/` | Regressioni recuperate dalla PR #3, incluso kernel in namespace |
