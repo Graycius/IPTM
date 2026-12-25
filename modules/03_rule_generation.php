@@ -4,7 +4,7 @@
 //   # >>> IPTM:<id> ...   /   # <<< IPTM:<id>
 // dentro rules.v4. Il resto del file (le tue regole) non viene toccato.
 function S_def(): array {
-    return ['semantic_wg_input4'=>0,'semantic_wg_forward4'=>0,'semantic_apps4'=>0,'semantic_discovery4'=>0,'semantic_services_in4'=>0,'semantic_services_fw4'=>0,'semantic_dns_in4'=>0,'semantic_dns_fw4'=>0,'inactive_ifs'=>'', 'inactive_nets'=>'', 'tuya_bindings'=>[], 'iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'time_gate4'=>'', 'time_gate_local4'=>'', 'wg_egress4'=>'', 'wg_egress6'=>'', 'wg_profiles4' => '', 'wg_cloud4'=>'', 'docker_published4'=>'inherit', 'docker_extra_bridges4'=>'', 'docker_dns_guard4'=>0, 'wg_profiles_enabled' => 0, 'wg_profiles_direct' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'nat11'=>'', 'nat11_hairpin'=>0, 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
+    return ['semantic_wg_input4'=>0,'semantic_wg_forward4'=>0,'semantic_apps4'=>0,'semantic_discovery4'=>0,'semantic_services_in4'=>0,'semantic_services_fw4'=>0,'semantic_dns_in4'=>0,'semantic_dns_fw4'=>0,'inactive_ifs'=>'', 'inactive_nets'=>'', 'tuya_bindings'=>[], 'iot_strategy' => 'auto', 'wan_if' => '', 'lan_if' => '', 'wan_rfc1918_spoof' => 1, 'external_ifs' => '', 'lan_ingress_map' => '', 'wg_lan_to_vpn' => 0, 'time_gate4'=>'', 'time_gate_local4'=>'', 'wg_egress4'=>'', 'wg_egress6'=>'', 'proton_on'=>0, 'proton_if'=>'wg-anon1', 'proton_clients'=>'', 'wg_profiles4' => '', 'wg_cloud4'=>'', 'docker_published4'=>'inherit', 'docker_extra_bridges4'=>'', 'docker_dns_guard4'=>0, 'wg_profiles_enabled' => 0, 'wg_profiles_direct' => 0, 'single_nic' => 0, 'lan_nets' => '', 'internet_ifs' => '', 'masq_ifs' => '', 'nat_zone_map' => '', 'nat11'=>'', 'nat11_hairpin'=>0, 'drop_chain' => '', 'nat_masq' => 0, 'mss' => 0, 'dns_redirect' => 0, 'dns_ip' => '', 'dot_block' => 0, 'dot_except4' => '', 'dot_except6' => '', 'quic_except4' => '', 'quic_except6' => '',
         'spi' => 0, 'antispoof' => 0, 'antispoof_mc' => 0, 'spoof_on' => 0, 'spoof_if' => '', 'spoof_nets' => '', 'invalid' => 0, 'blockping' => 0, 'ident' => 0, 'multicast' => 0,
         'icmp_limit' => 0, 'icmp_echo_rate' => '2/sec', 'icmp_echo_burst' => 5, 'icmp_other_rate' => '5/sec', 'icmp_other_burst' => 10, 'igmp_accept' => 0,
         'lan_tcp_accept' => 0, 'docker_accept' => 0, 'docker_nets' => '172.16.0.0/12', 'bcast_accept' => 0, 'dhcp_accept' => 1, 'coap_accept' => 0, 'lan_out_fwd' => 0, 'cs_set_match' => 0,
@@ -1858,6 +1858,32 @@ function iptm_vpn_guard_plan(array $S,int $family,?array $V=null): array {
     return array_map(static fn($net)=>"-A FORWARD -s $net ! -o $wg -j DROP",$scopes);
 }
 
+/** Selective Proton/WireGuard-client egress (IPv4): mark clients, MASQUERADE on the
+ * client tunnel, DROP marked sources outside it. Routing (table 100, fwmark
+ * 0x1001) is owned by wg-quick on DietPi; see docs/proton-vpn.md. */
+function iptm_proton_enabled(array $S): bool {
+    return !empty($S['proton_on']) || trim((string)($S['proton_clients']??''))!=='';
+}
+function iptm_proton_plan(array $S): array {
+    $empty=['mangle'=>[],'nat'=>[],'forward'=>[]];
+    if(!iptm_proton_enabled($S))return $empty;
+    $iface=trim((string)($S['proton_if']??''));
+    if(!iptm_policy_interface($iface))throw new InvalidArgumentException('Proton: interfaccia tunnel non valida.');
+    foreach(['wg_if','lan_if','wan_if'] as $k)if($iface===(string)($S[$k]??''))throw new InvalidArgumentException('Proton: interfaccia tunnel indistinta da '.$k.'.');
+    foreach(['external_ifs','inactive_ifs'] as $k)if(in_array($iface,explode(',',(string)($S[$k]??'')),true))throw new InvalidArgumentException('Proton: interfaccia tunnel in '.$k.'.');
+    $scopes=iptm_vpn_guard_scopes($S['proton_clients']??'',4);
+    if(!$scopes)throw new InvalidArgumentException('Proton: indicare almeno un client IPv4 nelle reti LAN.');
+    $lan=iptm_trusted_lan_nets((string)($S['lan_nets']??''));
+    foreach($scopes as $scope)if(!iptm_scope_within_lan($scope,$lan))throw new InvalidArgumentException('Proton: sorgente fuori dalle reti LAN configurate.');
+    $mangle=[];$forward=[];
+    foreach($scopes as $scope){
+        $ingress=iptm_ingress_for_source($scope,$S);
+        if($ingress==='')throw new InvalidArgumentException('Proton: ingresso LAN non verificato per '.$scope.'.');
+        $mangle[]="-A PREROUTING $ingress -s $scope -j MARK --set-mark 0x1001";
+        $forward[]="-A FORWARD -s $scope ! -o $iface -j DROP";
+    }
+    return ['mangle'=>$mangle,'nat'=>["-A POSTROUTING -o $iface -j MASQUERADE"],'forward'=>$forward];
+}
 function iptm_wg_forward_rules(array $S): array {
     $iface=(string)($S['wg_if']??'');
     if(empty($S['wg_on'])||!iptm_wg_interface_valid($S))return [];
@@ -2245,6 +2271,7 @@ function iptm_settings_cross_validate(array $S): array {
     $err=array_merge($err,iptm_ingress_map_errors($S));
     try{iptm_nat_zone_map($S);}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
     foreach([4,6] as $family)try{iptm_vpn_guard_plan($S,$family);}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
+    try{iptm_proton_plan($S);}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
     try{if(isset($S['wg_profiles4'])&&!is_string($S['wg_profiles4']))throw new InvalidArgumentException('Profili VPN: valore non valido.');iptm_wg_profiles4_checked(settings_with_defaults($S));}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
     try{if(($S['docker_published4']??'inherit')!=='inherit')iptm_docker_published_rules(settings_with_defaults($S),'IPTM-DKR-IN');}catch(InvalidArgumentException|RuntimeException $e){$err[]=$e->getMessage();}
     foreach([4,6] as $family)try{iptm_host_egress_plan($S,$family);}catch(InvalidArgumentException $e){$err[]=$e->getMessage();}
@@ -2833,6 +2860,7 @@ function gen_sections(array $S): array {
     $extendedGate4=iptm_time_gate_extended($S,4);
     $timeGate4=iptm_time_gate4_plan($S);
     foreach([4,6] as $family)iptm_vpn_guard_plan($S,$family);
+    iptm_proton_plan($S);
     // Reject malformed active service rows before default normalization can drop them.
     foreach (['svc_in','svc_fwd'] as $key) if (array_key_exists($key,$S)) {
         if (!is_array($S[$key])||count($S[$key])>2048) throw new RuntimeException('Elenco servizi non valido o troppo grande: '.$key);
@@ -2922,6 +2950,11 @@ function gen_sections(array $S): array {
     if($quarantine)$warn[]='Quarantena VLAN: i MAC non approvati non possono iniziare o continuare transito in uscita dalla VLAN. Non protegge INPUT o L2 e non autentica i MAC.';
     $guard4=iptm_vpn_guard_plan($S,4);
     if($guard4){$add('wg-egress-guard','VPN: limite uscita per sorgente','filter','FORWARD','top',0,$guard4);$warn[]='Limite uscita tunnel: blocca anche i flussi già stabiliti fuori dal tunnel. Non crea route o permessi. Verificare IPv6, DNS locale e indirizzi dei client.';}
+    $proton=iptm_proton_plan($S);
+    if($proton['mangle'])$add('proton-mark','Proton: marcatura client IPv4','mangle','PREROUTING','top',15,$proton['mangle']);
+    if($proton['forward'])$add('proton-killswitch','Proton: uscita solo tunnel (kill-switch)','filter','FORWARD','top',1,$proton['forward']);
+    if($proton['nat'])$add('proton-nat','Proton: NAT uscita tunnel','nat','POSTROUTING','top',90,$proton['nat']);
+    if($proton['forward'])$warn[]='Proton: i client elencati escono solo da '.(string)($S['proton_if']??'').'; fuori tunnel vengono bloccati, anche verso altre LAN. Configurare su DietPi wg-quick con tabella 100 e fwmark 0x1001; IPv6 escluso in questa versione, verificare DNS dei client.';
     if(iptm_wg_profiles4_enabled($S))$warn[]=iptm_wg_direct($S)?'WireGuard: modalità esclusiva IPv4, autorizzazioni per singolo peer dopo i blocchi di sicurezza. Verificare IPv6, DNS, NAT e rotte. La revoca dopo conferma è mirata alle tuple IPv4 TCP/UDP riconosciute; non tutte le sessioni già stabilite sono interrompibili automaticamente.':'WireGuard: profili IPv4 legacy, limiti aggiuntivi alle autorizzazioni generali. Verificare IPv6; le sessioni già stabilite restano intatte.';
     if(iptm_wg_direct($S))foreach(iptm_wg_profiles4_checked($S) as $ip=>$profile){
         foreach(['dot'=>853,'quic'=>443] as $kind=>$port){

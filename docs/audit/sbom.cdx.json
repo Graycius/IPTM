@@ -1125,7 +1125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "763712fa4bfc865583d8c2686fd6ceefa449faa7b244011ba3238bc8a4aa79fe"
+          "content": "dd65cf97692534c1f8eeada43cfa02a3e0ff7d5c1c2e25bb85794a852cebe6c3"
         }
       ],
       "name": "modules/00_bootstrap.php",
@@ -1155,7 +1155,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "39d9a07baafbc016cf3b57841dd17746e7aa7fa461cf17c532f5454aae35d40e"
+          "content": "398179b4b73a41cbf87c9f8bacf5abacfe931023d623ad02d49d74dce1558d1c"
         }
       ],
       "name": "modules/03_rule_generation.php",
@@ -1405,7 +1405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "70a52017f39cec53344a3d2a75762af16774d91465f23432d1f5f87c4e50c844"
+          "content": "8762bda29c1607fc4a9bcd4e25a64f9f7a8b25c7ebf07dfba105d4ab5ffce4db"
         }
       ],
       "name": "modules/28_system_monitoring.php",
