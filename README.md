@@ -298,7 +298,7 @@ Conservare copie di configurazione e dati su supporto separato e protetto, contr
 | `mailguard/sources/` | Sorgenti consolidati e `INDEX.json` per ricostruire MailGuard 4.4.22 |
 | `tools/build_mailguard_4422_qa.py` | Genera i quattro ZIP MailGuard 4.4.22 |
 | `tools/build_iptm_712_qa.py` | Genera setup e aggiornamento nativo IPTM 7.1.12 |
-| `build_output/` | Due ZIP IPTM 7.1.11 e quattro ZIP MailGuard 4.4.20 con inventari SHA-256 |
+| `build_output/` | Due ZIP IPTM 7.1.11 e dodici ZIP MailGuard 4.4.20–4.4.22 con inventari SHA-256 |
 | `tests/` | Regressioni recuperate dalla PR #3, incluso kernel in namespace |
 | `discovery/`, `suricata-atom/` | Add-on e test dedicati: IoT Discovery 1.0.1/1.0.2, Suricata Atom3 con rollback Atom2 |
 | `docs/`, `.github/workflows/` | Guide, audit e pipeline |
@@ -314,8 +314,8 @@ python3 -B security/test_genietto_assurance.py
 python3 -B security/test_genietto_broker.py
 python3 -B security/test_native_genietto.py
 python3 -B tools/build_iptm_712_qa.py --out /tmp/iptm-build
-python3 -B tools/build_mailguard_4421_qa.py --out /tmp/mailguard-build
-python3 -B tools/verify_iptm_712_mailguard_4421_pair.py --iptm-dir /tmp/iptm-build --mailguard-dir /tmp/mailguard-build
+python3 -B tools/build_mailguard_4422_qa.py --out /tmp/mailguard-build
+python3 -B tools/verify_iptm_712_mailguard_4422_pair.py --iptm-dir /tmp/iptm-build --mailguard-dir /tmp/mailguard-build
 python3 -B tests/markdown_links_test.py
 ~~~
 
