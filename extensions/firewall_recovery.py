@@ -151,6 +151,223 @@ def normalized(snapshot: bytes, installed: set[str] | None, fam: str, *, collect
     return ''.join(result).encode('utf-8'), sorted(removed)
 
 
+
+# Startup health is structural, not a byte-for-byte comparison: iptables-save
+# canonicalizes expressions and other services may append legitimate rules.
+# Count rules by table, chain and jump target, not across unrelated tables.
+def boot_nat_selector(parts):
+    """Stable selectors for the critical IPTM NAT path; tolerate save syntax."""
+    selectors = {}
+    aliases = {'--source':'-s', '--destination':'-d', '--in-interface':'-i',
+               '--out-interface':'-o', '--protocol':'-p',
+               '--destination-port':'--dport', '--source-port':'--sport'}
+    fields = {'-s', '-d', '-i', '-o', '-p', '--dport', '--sport',
+              '--to-destination', '--to-source', '--to-ports'}
+    i = 2
+    invert = False
+    while i < len(parts):
+        part = parts[i]
+        if part == '!':
+            invert = True
+            i += 1
+            continue
+        if part in ('--comment', '-m', '--match'):
+            i += 2
+            invert = False
+            continue
+        field = aliases.get(part, part)
+        if field in fields and i + 1 < len(parts):
+            i += 1
+            if parts[i] == '!' and i + 1 < len(parts):
+                invert = True
+                i += 1
+            value = parts[i]
+            if field in ('-s', '-d'):
+                value = str(ipaddress.ip_network(value, strict=False))
+            if field in ('--dport', '--sport') and ':' in value:
+                lo, hi = value.split(':', 1)
+                if lo == hi:
+                    value = lo
+            selectors[field] = (invert, value)
+        invert = False
+        i += 1
+    # iptables-save can omit explicitly configured universal source/dest.
+    for field in ('-s', '-d'):
+        if selectors.get(field) in ((False, '0.0.0.0/0'), (False, '::/0')):
+            selectors.pop(field)
+    return tuple(sorted(selectors.items()))
+
+
+def boot_shape(raw, family):
+    normalized(raw, None, family, collect=set())
+    policies, counts = {}, {}
+    table = None
+    for line in raw.decode('utf-8').splitlines():
+        line = line.strip()
+        if line.startswith('*'):
+            table = line[1:]
+        elif line.startswith(':'):
+            match = DECLARATION.fullmatch(line)
+            policies[(table, match[1])] = match[2]
+        elif line == 'COMMIT':
+            table = None
+        else:
+            rule = COUNTER.sub('', line, count=1)
+            if not re.match(r'-A\s', rule):
+                continue
+            parts = shlex.split(rule)
+            target = ''
+            # A quoted comment may itself look like a jump option.
+            i = 2
+            while i < len(parts):
+                if parts[i] in ('--comment', '-m', '--match'):
+                    i += 2
+                    continue
+                if parts[i] in ('-j', '--jump', '-g', '--goto'):
+                    if i + 1 >= len(parts):
+                        raise RecoveryError('Destinazione salto assente')
+                    target = parts[i + 1]
+                    break
+                i += 1
+            selector = ()
+            if table == 'nat' and target in ('IPTM-MASQ', 'MASQUERADE', 'DNAT'):
+                selector = boot_nat_selector(parts)
+            key = (table, parts[1], target, selector)
+            counts[key] = counts.get(key, 0) + 1
+    return policies, counts
+
+
+def boot_health(saved, live, family):
+    expected_policies, expected_counts = boot_shape(saved, family)
+    live_policies, live_counts = boot_shape(live, family)
+    reasons = []
+    for (table, chain), policy in expected_policies.items():
+        # Missing unloaded empty built-in tables (e.g. raw) are harmless.
+        if (table != 'filter' and policy == 'ACCEPT'
+                and not any(t == table for t, _, _, _ in expected_counts)
+                and (table, chain) not in live_policies):
+            continue
+        if live_policies.get((table, chain)) != policy:
+            reasons.append(f'{table}/{chain}: catena o policy assente/diversa')
+    for key, count in expected_counts.items():
+        if live_counts.get(key, 0) < count:
+            table, chain, target, _selector = key
+            reasons.append(f'{table}/{chain}: salto {target or "(contatore)"} incompleto')
+    # A full restore would flush Docker-owned chains and NAT. Never perform
+    # automatic repair once its dynamic chains exist. Report a precise fault;
+    # normal boot orders this guard before Docker. The operator force mode is
+    # separate and remains explicit.
+    runtime_docker = any(chain == 'DOCKER' or (chain.startswith('DOCKER-')
+                         and chain != 'DOCKER-USER') for _, chain in live_policies)
+    if reasons and runtime_docker:
+        raise RecoveryError('Docker runtime presente; ripristino automatico sospeso: '+ '; '.join(reasons[:6]))
+    return reasons
+
+
+def default_filter_snapshot(probe):
+    """An empty save is not evidence of an empty firewall by itself."""
+    policies = {}
+    for line in probe.decode('ascii', 'strict').splitlines():
+        fields = line.split()
+        if (len(fields) != 3 or fields[0] != '-P' or fields[1] not in BUILTINS
+                or fields[2] not in ('ACCEPT', 'DROP') or fields[1] in policies):
+            raise RecoveryError('Sonda filter non coerente con uno snapshot assente')
+        policies[fields[1]] = fields[2]
+    if policies.keys() != BUILTINS:
+        raise RecoveryError('Sonda filter incompleta')
+    return ('*filter\n'+''.join(f':{n} {policies[n]} [0:0]\n'
+                               for n in ('INPUT', 'FORWARD', 'OUTPUT'))+'COMMIT\n').encode()
+
+
+def inspect_boot_health(family, *, paths=None, run=capture):
+    if family not in PATTERNS:
+        raise RecoveryError('Famiglia firewall non valida')
+    path = (BOOT_RULES if paths is None else paths)[family]
+    saved = read_regular(path, owner=0, limit=MAX_BYTES)
+    binary = 'iptables' if family == '4' else 'ip6tables'
+    result = run([binary+'-save'], timeout=15, stdout_limit=MAX_BYTES, text=False)
+    if result.returncode:
+        raise RecoveryError('Lettura '+binary+'-save fallita')
+    live = result.stdout
+    if b'*filter' not in live.splitlines():
+        # Legacy save does not load unused tables; nft save can be empty on a
+        # cold kernel. Require a second successful, explicit filter observation.
+        probe = run([binary, '-w', '5', '-t', 'filter', '-S'],
+                    timeout=10, stdout_limit=MAX_BYTES, text=False)
+        if probe.returncode:
+            raise RecoveryError('Sonda '+binary+' filter fallita')
+        live = live.rstrip(b'\n')+b'\n'+default_filter_snapshot(probe.stdout)
+    return boot_health(saved, live, family)
+
+
+
+BOOT_GUARD_UNIT = pathlib.Path('/etc/systemd/system/iptm-guard.service')
+BOOT_GUARD_LEGACY = b"""[Unit]
+Description=Guardia del firewall di iptables-manager (verifica all'avvio)
+After=netfilter-persistent.service iptm-ipset.service network-pre.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/iptm-helper fw-boot-guard
+[Install]
+WantedBy=multi-user.target
+"""
+BOOT_GUARD_CURRENT = BOOT_GUARD_LEGACY.replace(
+    b'network-pre.target\n', b'network-pre.target\nBefore=docker.service\n', 1
+).replace(b'Type=oneshot\n', b'Type=oneshot\nTimeoutStartSec=15min\n', 1)
+
+
+def reconcile_boot_guard(*, install=False, path=BOOT_GUARD_UNIT, run=capture):
+    """Update only IPTM's exact unit; never enable a disabled unit on upgrade."""
+    from command_transport import durable_unlink
+    try:
+        old = read_regular(path, owner=0, limit=16384)
+    except FileNotFoundError:
+        if not install:
+            return {'ok': True, 'state': 'absent'}
+        old = None
+    if old not in (None, BOOT_GUARD_LEGACY, BOOT_GUARD_CURRENT):
+        return {'ok': False, 'state': 'deferred', 'reason': 'Unità guardia locale non riconosciuta'}
+    reply = run(['systemctl', 'show', path.name, '--all', '--no-pager',
+                 '--property=LoadState,FragmentPath,DropInPaths,NeedDaemonReload,ActiveState,Job'],
+                timeout=10)
+    props = dict(line.split('=', 1) for line in reply.stdout.splitlines() if '=' in line)
+    if old is None:
+        valid = (props.get('LoadState') == 'not-found' and not props.get('FragmentPath')
+                 and props.get('DropInPaths') == '' and props.get('Job') in ('', '0'))
+    else:
+        valid = (not reply.returncode and props.get('LoadState') == 'loaded'
+                 and props.get('FragmentPath') == str(path) and props.get('DropInPaths') == ''
+                 and props.get('NeedDaemonReload') == 'no'
+                 and props.get('ActiveState') in ('inactive', 'failed')
+                 and props.get('Job') in ('', '0'))
+    if not valid:
+        return {'ok': False, 'state': 'deferred', 'reason': 'Unità guardia attiva, personalizzata o non verificabile'}
+    if old != BOOT_GUARD_CURRENT:
+        # Recheck protected bytes before replacing; no live service restart.
+        try:
+            current = read_regular(path, owner=0, limit=16384)
+        except FileNotFoundError:
+            current = None
+        if current != old:
+            return {'ok': False, 'state': 'deferred', 'reason': 'Unità guardia modificata durante la verifica'}
+        durable_replace(path, BOOT_GUARD_CURRENT, mode=0o644, create_only=old is None)
+        try:
+            if run(['systemctl', 'daemon-reload'], timeout=15).returncode:
+                raise RecoveryError('daemon-reload guardia fallito')
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            if read_regular(path, owner=0, limit=16384) != BOOT_GUARD_CURRENT:
+                raise RecoveryError('Unità guardia cambiata: rollback manuale necessario')
+            if old is None:
+                durable_unlink(path)
+            else:
+                durable_replace(path, old, mode=0o644)
+            run(['systemctl', 'daemon-reload'], timeout=15)
+            raise
+    if install and run(['systemctl', 'enable', path.name], timeout=15).returncode:
+        raise RecoveryError('Attivazione guardia di avvio fallita')
+    return {'ok': True, 'state': 'updated' if old != BOOT_GUARD_CURRENT else 'current'}
+
+
 # Managed persistent IP sets only. Never invent contents or resurrect expired
 # dynamic decisions. A verified empty snapshot is different from a placeholder.
 MANAGED_SET = re.compile(r'(?:bl_[a-z0-9]{1,16}|bl_spamhaus_edrop|geo_block|fq_[a-z0-9]{1,12}|al_[A-Za-z][A-Za-z0-9_-]{1,24}|iptm_manual|iptm_allow|iptm_mac_(?:[a-f0-9]{12}|v1_[a-f0-9]{16})|iptm_bl_[46]_(?:src|dst|[a-f0-9]{12}))\Z')
@@ -830,6 +1047,18 @@ def prepare_apply_lock(data_dir):
 
 
 def main():
+    if os.geteuid()==0 and sys.argv[1:]==['ensure-boot-unit']:
+        result=reconcile_boot_guard(install=True)
+        if not result['ok']:
+            raise RecoveryError(result['reason'])
+        print('Unità iptm-guard.service pronta')
+        return
+    if os.geteuid()==0 and len(sys.argv)==3 and sys.argv[1]=='boot-health':
+        reasons=inspect_boot_health(sys.argv[2])
+        for reason in reasons[:12]:
+            print('IPTM guard: '+reason, file=sys.stderr)
+        print('repair' if reasons else 'healthy')
+        return
     if os.geteuid()==0 and len(sys.argv)==3 and sys.argv[1]=='prepare-apply-lock':
         state=prepare_apply_lock(sys.argv[2]); print(state); return
     if os.geteuid()==0 and len(sys.argv)==3 and sys.argv[1]=='prepare-macs':

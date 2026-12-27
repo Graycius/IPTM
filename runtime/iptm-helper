@@ -890,28 +890,15 @@ fw_guard_check() {  # compare the same observed IPv6 state before/after
   fi
   return 0
 }
-saved_pol() { awk -v t="$2" '/^\*/{f=($0=="*" t)} f && /^:INPUT /{print $2; exit}' "$1" 2>/dev/null; }   # policy INPUT della tabella filter nel file salvato
-fw_unhealthy() {   # return 0=needs recovery, 1=healthy, 2=unknown/unreadable (FAIL CLOSED)
-  local n0 p0 n1 p1 live
-  [ -s "$1" ] || { echo 'IPTM guard: file regole salvate vuoto' >&2; return 2; }
-  if ! grep -qxF '*filter' "$1" || ! grep -qxF 'COMMIT' "$1"; then
-    echo 'IPTM guard: file regole salvate incompleto, recovery sospeso' >&2
-    return 2
-  fi
-  live=$("$2" 2>/dev/null) || { echo "IPTM guard: impossibile leggere $2" >&2; return 2; }
-  if ! printf '%s\n' "$live" | grep -qxF '*filter' ||
-     ! printf '%s\n' "$live" | grep -qxF 'COMMIT'; then
-    echo "IPTM guard: snapshot $2 incompleto, nessun ripristino automatico" >&2
-    return 2
-  fi
-  n0=$(grep -c '^-A ' "$1" 2>/dev/null) || true
-  p0=$(saved_pol "$1" filter)
-  n1=$(printf '%s\n' "$live" | grep -c '^-A ') || true
-  p1=$(printf '%s\n' "$live" | awk '/^\*/{f=($0=="*filter")} f && /^:INPUT /{print $2; exit}')
-  if [ "${n0:-0}" -gt 3 ] && { [ "${n1:-0}" -lt $((n0 / 2)) ] || { [ "$p0" = DROP ] && [ "$p1" != DROP ]; }; }; then
-    return 0
-  fi
-  return 1
+fw_unhealthy() {   # return 0=needs recovery, 1=healthy, 2=unknown/unreadable
+  local family result driver=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/firewall_recovery.py
+  case "$1:$2" in
+    "$R4:iptables-save") family=4 ;;
+    "$R6:ip6tables-save") family=6 ;;
+    *) return 2 ;;
+  esac
+  result=$(iptm_run_driver "$driver" boot-health "$family") || return 2
+  case "$result" in repair) return 0 ;; healthy) return 1 ;; *) return 2 ;; esac
 }
 fw_heal() {   # auto|force: do not treat unreadable firewall snapshots as a healthy/empty kernel
   local mode="${1:-auto}" f n health4=0 health6=1 v6_disabled guard_dir
@@ -969,56 +956,62 @@ fw_heal() {   # auto|force: do not treat unreadable firewall snapshots as a heal
       fi
     fi
   fi
-  if [ "$mode" != force ] && [ "$health4" -eq 1 ]; then
-    echo "ok: firewall IPv4 coerente con le regole salvate ($(iptables-save 2>/dev/null | grep -c '^-A ') regole, INPUT $(iptables -S INPUT 2>/dev/null | sed -n 's/^-P INPUT //p'))"
-  else
-    logger -t iptm-guard "firewall assente o ridotto rispetto a $R4: ripristino ($mode)" 2>/dev/null
+  # Validate every family that needs repair before any restore. In particular,
+  # a v6-only recovery may also depend on persistent IPSet contents.
+  local repair4=0 repair6=0
+  if [ "$mode" = force ] || [ "$health4" -eq 0 ]; then repair4=1; fi
+  if [ -s "$R6" ] && [ "$v6_disabled" != 1 ]; then
+    if [ "$mode" = force ] || [ "$health6" -eq 0 ]; then repair6=1; fi
+  fi
+  if [ "$repair4" -eq 1 ] || [ "$repair6" -eq 1 ]; then
+    # Guard ordering prevents the ordinary cold-boot race. An interactive
+    # automatic heal must also refuse a concurrently starting Docker daemon.
+    if [ "$mode" != force ]; then
+      case "$(systemctl is-active docker.service 2>/dev/null)" in
+        active|activating|reloading)
+          echo 'IPTM guard: Docker attivo o in avvio; ripristino automatico sospeso' >&2; return 1 ;;
+      esac
+    fi
     "$BASH" "$0" ipset-boot || { echo "IPTM guard: ripristino IPSet non verificato; stato live preservato" >&2; return 1; }
-    if ! iptables-restore --test < "$R4" >/dev/null 2>&1; then
-      echo 'IPTM guard: rules.v4 non ripristinabile (possibili IPSet dinamici assenti); stato live preservato' >&2
+    if [ "$repair4" -eq 1 ] && ! iptables-restore --wait 10 --test < "$R4"; then
+      echo 'IPTM guard: rules.v4 non ripristinabile; stato live preservato' >&2; return 1
+    fi
+    if [ "$repair6" -eq 1 ] && ! ip6tables-restore --wait 10 --test < "$R6"; then
+      echo 'IPTM guard: rules.v6 non ripristinabile; stato live preservato' >&2; return 1
+    fi
+  fi
+  if [ "$repair4" -eq 1 ]; then
+    logger -t iptm-guard "firewall IPv4 incompleto rispetto a $R4: ripristino ($mode)" 2>/dev/null
+    if ! iptables-restore --wait 10 < "$R4"; then
+      echo 'IPTM guard: ripristino IPv4 fallito; nessuna copia precedente applicata automaticamente' >&2
       return 1
     fi
-    if iptables-restore < "$R4" 2>/dev/null; then echo "ripristinate le regole salvate ($R4)"; notify_send "firewall ripristinato dalle regole salvate" 2>/dev/null
-    else
-      n=""; while IFS= read -r f; do
-        [ -n "$f" ] || continue
-        iptables-restore --test < "$f" >/dev/null 2>&1 && iptables-restore < "$f" 2>/dev/null && { n="$f"; break; }; done < <(ls -1t "$(data_dir)"/backups/rules.v4.* /etc/iptables/rules.v4.bak-* 2>/dev/null)
-      if [ -n "$n" ]; then echo "regole salvate non valide: ripristinata la copia $n"; notify_send "firewall ripristinato dalla copia $n" 2>/dev/null
-      else
-        # A guessed RFC1918-only emergency policy may lock out SSH/LAN on
-        # CGNAT, public, non-standard or VLAN management networks. Preserve
-        # the live rules and require an explicit operator recovery instead.
-        echo 'IPTM guard: nessuna copia valida; NON applico una policy di emergenza con reti presunte. Ripristino manuale richiesto.' >&2
-        return 1
-      fi
-    fi
+    echo "ripristinate le regole salvate ($R4)"
+  else
+    echo "ok: firewall IPv4 strutturalmente coerente con le regole salvate"
   fi
-  # Disabling IPv6 at kernel level makes restoring old IPv6 rules meaningless.
-  if [ -s "$R6" ] && [ "$v6_disabled" != 1 ]; then
-    if ! command -v ip6tables-restore >/dev/null; then
-      echo 'ripristino IPv6 non disponibile: ip6tables-restore assente' >&2; return 1
-    elif [ "$mode" = force ] || [ "$health6" -eq 0 ]; then
-      if ip6tables-restore < "$R6" 2>/dev/null; then echo 'ripristinate le regole IPv6'
-      else echo 'ripristino IPv6 fallito (IPv4 può essere già stato ripristinato)' >&2; return 1; fi
+  if [ "$repair6" -eq 1 ]; then
+    if ! ip6tables-restore --wait 10 < "$R6"; then
+      echo 'IPTM guard: ripristino IPv6 fallito (IPv4 può essere già stato ripristinato)' >&2; return 1
     fi
+    echo 'ripristinate le regole IPv6'
   fi
+  if [ "$repair4" -eq 1 ]; then
+    fw_unhealthy "$R4" iptables-save
+    [ "$?" -eq 1 ] || { echo 'IPTM guard: verifica IPv4 dopo ripristino fallita' >&2; return 1; }
+  fi
+  if [ "$repair6" -eq 1 ]; then
+    fw_unhealthy "$R6" ip6tables-save
+    [ "$?" -eq 1 ] || { echo 'IPTM guard: verifica IPv6 dopo ripristino fallita' >&2; return 1; }
+  fi
+
   return 0
 }
-ensure_units() {   # unita' systemd gestite direttamente dall'helper (idempotente): oggi solo la guardia all'avvio
-  local u=/etc/systemd/system/iptm-guard.service t; t=$(mktemp) || return 1
-  cat > "$t" <<'EOT'
-[Unit]
-Description=Guardia del firewall di iptables-manager (verifica all'avvio)
-After=netfilter-persistent.service iptm-ipset.service network-pre.target
-[Service]
-Type=oneshot
-ExecStart=/usr/local/sbin/iptm-helper fw-boot-guard
-[Install]
-WantedBy=multi-user.target
-EOT
-  if ! cmp -s "$t" "$u"; then install -m 644 "$t" "$u" && systemctl daemon-reload 2>/dev/null; fi; rm -f "$t"
-  systemctl enable iptm-guard.service >/dev/null 2>&1; echo "unita' iptm-guard.service pronta"
+ensure_units() {   # Explicit opt-in; upgrades only reconcile existing generated units.
+  local driver=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/firewall_recovery.py
+  iptm_run_driver "$driver" ensure-boot-unit
 }
+
 snapshot_cfg() {   # atomic pre-update snapshot, never claim success on partial copies
   local parent="$1/backups" dest="$1/backups/pre-update-$2" tmp file count=0
   [[ "$2" =~ ^[A-Za-z0-9._-]{1,90}$ ]] || return 2
