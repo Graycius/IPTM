@@ -355,7 +355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8d8203ce227e2dbac6890451946532bad8151bd8e62b23e0ba5ce937449efdc2"
+          "content": "55eba6d5bb62027d9be71a6f95b85b8330c7e7b0c1e3e47979f9abbb59bb360a"
         }
       ],
       "name": "extensions/firewall_recovery.py",
@@ -585,7 +585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d301ab14f4bdfa58da9b1ac26968a0bb4106404f533d283676bb3f410adcf3d9"
+          "content": "4ada71173fcdd8339e47a7bc3bf1b831c4eefe5a0ef392af6ee3aefe91a0bcf0"
         }
       ],
       "name": "extensions/postinstall.py",
@@ -1575,7 +1575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "468731b1bf71bca69cbe992b2b165d4e7c3ea3bd9ac0f8dd20672659e0a8c29b"
+          "content": "8e5cbc23c87f9984e1afd0148ab4e720e227eba70eed465587225c5d24797c0e"
         }
       ],
       "name": "runtime/iptm-helper",
