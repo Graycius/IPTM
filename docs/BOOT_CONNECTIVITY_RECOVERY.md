@@ -36,52 +36,64 @@ the guard without starting it. Its 15-minute timeout is an upper bound for
 existing bounded IPSet recovery operations; healthy checks normally finish much
 faster. Never use a repeated automatic retry to flush rules under Docker.
 
-## Capture during the next failed boot (root console/SSH, read only)
+## Startup and DNS
 
-Run this **before** restarting or reapplying firewall configuration, and again
-after connectivity recovers. No private WireGuard keys are printed.
+The early DNSCrypt rollback service keeps its original ordering. The firewall
+guard runs before Docker and the CrowdSec firewall bouncer. If runtime chains
+already exist and a repair is required, automatic restore stops. A complete
+live IPSet inventory is validated once under lock. Missing sets still require
+a valid cache and a fresh verification after publication.
 
-```bash
-date -Is
-uptime
-systemctl --failed --no-pager
-systemctl show iptm-guard.service iptm-ipset.service netfilter-persistent.service docker.service \
-  -p Id -p ActiveState -p SubState -p Result -p After -p Before -p ExecMainStatus
-journalctl -b -u iptm-guard.service -u iptm-ipset.service -u netfilter-persistent.service \
-  -u docker.service -u pihole-FTL.service -u unbound.service -u dnscrypt-proxy.service \
-  --no-pager -n 250
-sysctl net.ipv4.ip_forward net.ipv4.conf.all.rp_filter
-# Substitute the actual local resolver address (the following is a documentation address).
-DNS_IP=192.0.2.165
-ip -4 address show
-ip -4 route show
-ip -4 rule show
-iptables -V
-iptables -w 5 -nvL FORWARD
-iptables -w 5 -t nat -nvL
-iptables -w 5 -nvL IPTM-LAN-EGRESS
-iptables -w 5 -nvL IPTM-WGP-FW
-iptables -w 5 -nvL IPTM-BL
-iptables -w 5 -nvL IPTM-BLD
-ss -lntup '( sport = :53 )'
-if command -v dig >/dev/null; then
-  dig @"$DNS_IP" example.org +time=2 +tries=1
-  dig @"$DNS_IP" example.org +tcp +time=2 +tries=1
-fi
-journalctl -k -b --no-pager -n 150
-```
+On completion, the recognized guard queues a separate, non-blocking systemd
+unit after the firewall, network-online and participating resolver/runtime
+jobs. It does not start disabled resolvers. The observer never reloads services,
+changes firewall policy or sends probes to external resolvers directly.
+It records the last five distinct boots in a root-only file, including service
+results, elapsed oneshot times, IPv4 forwarding, default route, firewall
+structure and separate UDP/TCP results. It tests loopback and the first locally
+owned IPv4 DNS redirection target. These local checks cannot prove remote
+client reachability. A Gravity block triggers one alternative name on the
+same resolver and transport. Two blocked names give an inconclusive result.
 
-If the machine has already rebooted, inspect the previous boot with
-`journalctl -b -1 -u iptm-guard.service -u netfilter-persistent.service -u iptm-ipset.service -u docker.service --no-pager`
-(and equivalent resolver units). Persistent logs must be available.
+### Explicit repair for duplicate Unbound root zones
 
-From affected LAN and authorized VPN clients, compare TCP reachability to a
-known external IP with a normal DNS query and an HTTPS request. If IP traffic
-works while DNS fails, check resolver binding and upstream availability before
-changing firewall policy. If traffic by IP also fails, inspect forward/NAT
-counters, default route, client gateway and kernel forwarding. Check for an
-unexpected legacy/nft backend or another service replacing the rules; never
-flush rules or open FORWARD broadly to diagnose this remotely.
+An upgrade never changes the selected upstream. For an existing managed
+Pi-hole → Unbound → DNSCrypt stack, confirm the desired profile and reapply
+**layered** in DNS settings on a test host, with console access. This may
+restart Unbound. The driver parks a recognized single DietPi root DoT file
+as dietpi-dot.conf.iptm-disabled, outside the *.conf include. It retains the
+standard CA bundle when present. It refuses unknown directives, conflicting
+backups and customized managed fragments. A remaining duplicate, even with
+exit code zero, aborts the change. Verify DNSSEC AD on the new Unbound path,
+Pi-hole resolution on both transports and a single root in list_forwards.
+Leaving layered restores the parked file when removing the managed forward.
+On a failed transaction the helper attempts to restore the prior configuration,
+which can include the original duplicate. Check the result before retrying.
+Never remove a custom zone or enable a public DNS fallback automatically.
+
+## Capture during the next failed boot
+
+Before any restart, run as root. The first command shows at most five compact
+records. The second filters service errors without kernel packet logs.
+
+~~~bash
+python3 - <<'PY'
+import json
+with open('/var/lib/iptm-boot-health/boots.json') as f:
+    for r in json.load(f)['boots'][:5]:
+        print(r['utc'], *(f'{k}={r.get(k,"-")}' for k in
+              ('forward','route4','rules4','config','53','dnat','5335','5053','iptm-ipset_ms')))
+PY
+journalctl -b --no-pager -o cat -u iptm-guard -u iptm-boot-health \
+  -u iptm-ipset -u netfilter-persistent -p warning -n 6 | cut -c1-160
+~~~
+
+Compare real clients from the LAN and authorized VPN. For each, test TCP
+connectivity by known reachable external IP, a DNS query to the router over
+both UDP and TCP and HTTPS by name. If only DNS fails, compare listener and
+upstream results. If the IP also fails, inspect routing and NAT/FORWARD
+counters during a new connection. An inactive successful oneshot is expected.
+A single successful boot cannot establish the cause of an intermittent outage.
 
 ## Validation before release
 

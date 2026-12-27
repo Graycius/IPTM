@@ -967,10 +967,13 @@ fw_heal() {   # auto|force: do not treat unreadable firewall snapshots as a heal
     # Guard ordering prevents the ordinary cold-boot race. An interactive
     # automatic heal must also refuse a concurrently starting Docker daemon.
     if [ "$mode" != force ]; then
-      case "$(systemctl is-active docker.service 2>/dev/null)" in
-        active|activating|reloading)
-          echo 'IPTM guard: Docker attivo o in avvio; ripristino automatico sospeso' >&2; return 1 ;;
-      esac
+      local owner
+      for owner in docker.service crowdsec-firewall-bouncer.service; do
+        case "$(systemctl is-active "$owner" 2>/dev/null)" in
+          inactive|failed|unknown) ;;
+          *) echo "IPTM guard: $owner attivo o non verificabile, recovery sospeso" >&2; return 1 ;;
+        esac
+      done
     fi
     "$BASH" "$0" ipset-boot || { echo "IPTM guard: ripristino IPSet non verificato; stato live preservato" >&2; return 1; }
     if [ "$repair4" -eq 1 ] && ! iptables-restore --wait 10 --test < "$R4"; then
@@ -1781,6 +1784,9 @@ unbound_dnssec_ready() {
   [[ " $modules " == *" validator "* ]] || return 1
   anchor=$(unbound-checkconf -o auto-trust-anchor-file 2>/dev/null | sed -e 's/^"//' -e 's/"$//')
   [[ "$anchor" =~ ^/[A-Za-z0-9._/+:-]+$ ]] && [ -r "$anchor" ] || return 1
+  # The old conflicting root may itself prevent a live AD probe. Require
+  # validation on the new path before committing the Pi-hole upstream.
+  [ "${1:-}" = preflight ] && return 0
   flags=$(timeout 8 dig +time=2 +tries=1 +dnssec +adflag @127.0.0.1 -p 5335 cloudflare.com A +noall +comments 2>/dev/null || true)
   grep -Eqi 'flags:.*(^|[[:space:];])ad([[:space:];]|$)' <<< "$flags"
 }
@@ -1897,7 +1903,7 @@ DNSCRYPT_SOCKET
   echo "DNSCrypt configurato ($([ "$want" = socket ] && echo 'systemd socket, BindToDevice=lo' || echo 'listener nativo del servizio')) su 127.0.0.1:5053 (TCP+UDP, modalità $mode, pool resolver firmato con requisiti DNSSEC/no-log/no-filter). Backup: $backup"
 }
 
-dns_stack_apply() { # $1=unbound|dnscrypt|layered
+dns_stack_apply() ( # $1=unbound|dnscrypt|layered
   local mode="${1:-}" p=/etc/pihole/pihole.toml uf=/etc/unbound/unbound.conf.d/iptm-dnscrypt-forward.conf
   [[ "$mode" =~ ^(unbound|dnscrypt|layered)$ ]] || return 2
   command -v pihole-FTL >/dev/null 2>&1 && [ -r "$p" ] || { echo "Pi-hole FTL v6 non rilevato" >&2; return 1; }
@@ -1928,20 +1934,28 @@ PY_PIHOLE_VALIDATE
       (cd /etc/dnscrypt-proxy && dnscrypt-proxy -check >/dev/null 2>&1) || { echo "Configurazione DNSCrypt non valida" >&2; return 1; }
       timeout 8 dig +time=2 +tries=1 @127.0.0.1 -p 5053 cloudflare.com A +short | grep -q . || { echo "DNSCrypt non risponde su 127.0.0.1:5053" >&2; return 1; }
       dnscrypt_listener_safe || { echo "DNSCrypt non risulta limitato al loopback" >&2; return 1; }
-      [ -s /etc/unbound/unbound.conf.d/iptm-local-recursive.conf ] && unbound_dnssec_ready || { echo "Unbound non supera il controllo DNSSEC su 127.0.0.1:5335" >&2; return 1; }
+      [ -s /etc/unbound/unbound.conf.d/iptm-local-recursive.conf ] && unbound_dnssec_ready preflight || { echo "Unbound non supera il controllo DNSSEC su 127.0.0.1:5335" >&2; return 1; }
       target='127.0.0.1#5335'; dnssec=false ;;
   esac
   if [ -n "$dnssec_env" ]; then
     case "${dnssec_env,,}" in true|1|yes) [ "$mode" != dnscrypt ] || dnssec=true ;; false|0|no) [ "$mode" != dnscrypt ] || { echo "FTLCONF_dns_dnssec disabilita DNSSEC: rimuovi o modifica la variabile prima di usare Pi-hole → DNSCrypt" >&2; return 1; } ;; *) echo "FTLCONF_dns_dnssec ha un valore non interpretabile: upstream non modificato" >&2; return 1 ;; esac
     dnssec="env:$dnssec_env"
   fi
+  local policy=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/dns_policy.py undo_dot=none
+  # Same admission lock as the DNS and upgrade drivers. /run is root-owned.
+  exec 9>>/run/iptm-software-update.lock || return 1
+  flock -n 9 || { echo "Altra modifica IPTM in corso" >&2; return 1; }
+  [ ! -L "$uf" ] && { [ ! -e "$uf" ] || [ -f "$uf" ]; } || return 1
   backup_dir="$(data_dir)/backups/dns"; mkdir -p "$backup_dir" || return 1
   backup_pihole="$backup_dir/pihole.toml.$(date +%Y%m%d-%H%M%S)-$$"; cp -a "$p" "$backup_pihole" || return 1
   if [ -e "$uf" ]; then
-    grep -q '^# IPTM managed DNSCrypt forward$' "$uf" || { echo "esiste già $uf ma non è marcato come gestito da IPTM: non lo sovrascrivo" >&2; return 1; }
+    iptm_run_driver "$policy" verify-managed || return 1
     backup_forward="$backup_dir/iptm-dnscrypt-forward.conf.$(date +%Y%m%d-%H%M%S)-$$"; cp -a "$uf" "$backup_forward" || return 1; had_forward=1
   fi
   dns_stack_rollback() {
+    if [ "$undo_dot" != none ]; then
+      iptm_run_driver "$policy" dietpi-dot "$undo_dot" >/dev/null || echo "CRITICO: rollback DoT non verificato" >&2
+    fi
     cp -a "$backup_pihole" "$p"
     if [ "$had_forward" = 1 ]; then cp -a "$backup_forward" "$uf"; else rm -f "$uf"; fi
     command -v unbound-checkconf >/dev/null 2>&1 && unbound-checkconf >/dev/null 2>&1 && systemctl restart unbound >/dev/null 2>&1 || true
@@ -1950,15 +1964,9 @@ PY_PIHOLE_VALIDATE
   if [ "$mode" = layered ]; then
     command -v unbound-checkconf >/dev/null 2>&1 || { echo "unbound-checkconf non disponibile" >&2; return 1; }
     mkdir -p /etc/unbound/unbound.conf.d || { dns_stack_rollback; return 1; }
-    cat > "$uf" <<'UNBOUND_DNSCRYPT'
-# IPTM managed DNSCrypt forward
-forward-zone:
-    name: "."
-    forward-addr: 127.0.0.1@5053
-    forward-first: no
-UNBOUND_DNSCRYPT
-    chmod 0644 "$uf"; chown root:root "$uf"
-    if ! unbound-checkconf >/dev/null 2>&1 || ! systemctl restart unbound >/dev/null 2>&1 || ! systemctl is-active --quiet unbound; then
+    undo_dot=$(iptm_run_driver "$policy" dietpi-dot park) || { echo "$undo_dot" >&2; return 1; }
+    iptm_run_driver "$policy" publish-forward || { dns_stack_rollback; return 1; }
+    if ! iptm_run_driver "$policy" check-forward || ! systemctl restart unbound >/dev/null 2>&1 || ! systemctl is-active --quiet unbound; then
       dns_stack_rollback; echo "Unbound non ha accettato il forwarding DNSCrypt: configurazione ripristinata" >&2; return 1
     fi
     if ! unbound_dnssec_ready; then
@@ -1966,8 +1974,9 @@ UNBOUND_DNSCRYPT
     fi
   elif [ -f "$uf" ]; then
     command -v unbound-checkconf >/dev/null 2>&1 || { echo "Unbound non disponibile per rimuovere il vecchio profilo DNSCrypt" >&2; return 1; }
-    rm -f "$uf"
-    if ! unbound-checkconf >/dev/null 2>&1 || ! systemctl restart unbound >/dev/null 2>&1 || ! systemctl is-active --quiet unbound; then
+    undo_dot=$(iptm_run_driver "$policy" dietpi-dot resume) || { echo "$undo_dot" >&2; return 1; }
+    rm -f "$uf" || { dns_stack_rollback; return 1; }
+    if ! iptm_run_driver "$policy" check-forward || ! systemctl restart unbound >/dev/null 2>&1 || ! systemctl is-active --quiet unbound; then
       dns_stack_rollback; echo "Impossibile rimuovere il forwarding DNSCrypt senza errori: configurazione ripristinata" >&2; return 1
     fi
   fi
@@ -1980,7 +1989,7 @@ UNBOUND_DNSCRYPT
   if ! pihole-FTL --config dns.upstreams "[\"$target\"]" >/dev/null 2>&1 || ! pihole reloaddns >/dev/null 2>&1 || ! systemctl is-active --quiet pihole-FTL; then
     dns_stack_rollback; echo "Pi-hole non ha accettato il nuovo upstream; rollback eseguito" >&2; return 1
   fi
-  if ! timeout 8 dig +time=2 +tries=1 @127.0.0.1 example.com A +short | grep -q .; then
+  if ! iptm_run_driver "$policy" probe 53; then
     dns_stack_rollback; echo "Pi-hole FTL non supera il test di risoluzione; rollback eseguito" >&2; return 1
   fi
   if [ "$mode" = dnscrypt ]; then
@@ -1990,7 +1999,7 @@ UNBOUND_DNSCRYPT
   backup_rotate_files "$backup_dir" "pihole.toml." || echo 'AVVISO: rotazione Pi-hole differita' >&2
   [ "$had_forward" = 0 ] || backup_rotate_files "$backup_dir" "iptm-dnscrypt-forward.conf." || true
   echo "Catena DNS applicata: Pi-hole → $mode (upstream $target; DNSSEC ${dnssec}). Backup Pi-hole: $backup_pihole${backup_forward:+; backup frammento Unbound: $backup_forward}"
-}
+)
 tool_conf() {  # $1=programma $2=argomento
   local n="$1" a="$2" f ig
   [[ "$a" =~ ^[A-Za-z0-9_.,/:-]{0,200}$ ]] || { echo "tool_conf: parametro non valido" >&2; return 2; }
@@ -3611,7 +3620,11 @@ PY_PIHOLE_DNSSEC
             if command -v unbound-checkconf >/dev/null 2>&1; then
               a unbound_installed yes; a unbound_active "$(systemctl is-active unbound 2>/dev/null | head -1 || true)"
               a unbound_version "$(dns_status_probe unbound -V 2>/dev/null | head -1 | cut -c1-120)"
-              dns_status_probe unbound-checkconf >/dev/null 2>&1 && a unbound_check ok || a unbound_check fail
+              if check=$(dns_status_probe unbound-checkconf 2>&1) && ! grep -Eqi 'duplicate forward zone \.' <<< "$check"; then
+                a unbound_check ok
+              else
+                a unbound_check fail
+              fi
               a unbound_port "$(dns_status_probe unbound-checkconf -o port 2>/dev/null | head -1)"
               modules=$(dns_status_probe unbound-checkconf -o module-config 2>/dev/null | tr -d '"')
               anchor=$(dns_status_probe unbound-checkconf -o auto-trust-anchor-file 2>/dev/null | sed -e 's/^"//' -e 's/"$//')
@@ -3657,13 +3670,11 @@ PY_DNSCRYPT_STATUS
             systemctl() { timeout -k 1s 2s /usr/bin/systemctl "$@"; }
             ss() { timeout -k 1s 2s /usr/bin/ss "$@"; }
             dns_answer_ok() {
-              local port="$1" output
-              output=$(timeout -k 1s 5s dig +time=2 +tries=1 @127.0.0.1 -p "$port" example.com A +noall +comments +question +answer 2>/dev/null) || return 1
-              printf '%s\n' "$output" | /usr/bin/python3 -B -c 'import sys;sys.path.insert(0,"/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions");from dns_policy import validate_dns_response;sys.exit(0 if validate_dns_response(sys.stdin.read(),"example.com") else 1)'
+              iptm_run_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/dns_policy.py probe "$1"
             }
             if ! command -v dig >/dev/null 2>&1; then echo "WARN dig non installato: abilita bind9-dnsutils dalla pagina Programmi"; exit 1; fi
             if systemctl is-active --quiet unbound 2>/dev/null && [ -s /etc/unbound/unbound.conf.d/iptm-local-recursive.conf ]; then
-              tested=$((tested+1)); if dns_answer_ok 5335; then echo "OK Unbound 127.0.0.1:5335 risolve example.com"; else echo "WARN Unbound attivo ma nessuna risposta su 127.0.0.1:5335"; rc=1; fi
+              tested=$((tested+1)); if dns_answer_ok 5335; then echo "OK Unbound 127.0.0.1:5335 risolve in UDP e TCP"; else echo "WARN Unbound attivo ma nessuna risposta su 127.0.0.1:5335"; rc=1; fi
               modules=$(timeout -k 1s 3s unbound-checkconf -o module-config 2>/dev/null | tr -d '"')
               anchor=$(timeout -k 1s 3s unbound-checkconf -o auto-trust-anchor-file 2>/dev/null | sed -e 's/^"//' -e 's/"$//')
               if [[ " $modules " == *" validator "* ]] && [[ "$anchor" =~ ^/[A-Za-z0-9._/+:-]+$ ]] && [ -r "$anchor" ]; then
@@ -3672,10 +3683,10 @@ PY_DNSCRYPT_STATUS
               else echo "WARN trust anchor DNSSEC assente/non leggibile"; rc=1; fi
             elif systemctl is-active --quiet unbound 2>/dev/null; then echo "INFO Unbound attivo: il profilo IPTM su 5335 non è presente, test specifico saltato"; else echo "INFO Unbound non attivo"; fi
             if systemctl is-active --quiet pihole-FTL 2>/dev/null; then
-              tested=$((tested+1)); if dns_answer_ok 53; then echo "OK Pi-hole FTL 127.0.0.1:53 risolve example.com"; else echo "WARN FTL attivo ma non risponde sul loopback: controlla dns.listeningMode/interfacce"; rc=1; fi
+              tested=$((tested+1)); if dns_answer_ok 53; then echo "OK Pi-hole FTL 127.0.0.1:53 risolve in UDP e TCP"; else echo "WARN test FTL non superato, verifica filtro e listener"; rc=1; fi
             else echo "INFO Pi-hole FTL non attivo"; fi
             if systemctl is-active --quiet dnscrypt-proxy.socket 2>/dev/null || systemctl is-active --quiet dnscrypt-proxy.service 2>/dev/null; then
-              tested=$((tested+1)); if dns_answer_ok 5053; then echo "OK DNSCrypt 127.0.0.1:5053 risolve example.com"; else echo "WARN DNSCrypt attivo ma nessuna risposta su 127.0.0.1:5053"; rc=1; fi
+              tested=$((tested+1)); if dns_answer_ok 5053; then echo "OK DNSCrypt 127.0.0.1:5053 risolve in UDP e TCP"; else echo "WARN DNSCrypt attivo ma nessuna risposta su 127.0.0.1:5053"; rc=1; fi
               if dnscrypt_listener_safe >/dev/null 2>&1; then echo "OK DNSCrypt ascolta solo su loopback"; else echo "WARN Listener DNSCrypt non verificati o non limitati al loopback"; rc=1; fi
               if dnscrypt_profile_configured; then echo "OK profilo DNSCrypt IPTM attivo su loopback ($(dnscrypt_mode_name))"; else echo "WARN profilo DNSCrypt IPTM non configurato: salva il profilo da DNS & Privacy"; rc=1; fi
               if [ -r /etc/dnscrypt-proxy/dnscrypt-proxy.toml ] && (cd /etc/dnscrypt-proxy && timeout -k 1s 3s dnscrypt-proxy -check >/dev/null 2>&1); then echo "OK configurazione DNSCrypt valida"; else echo "WARN configurazione DNSCrypt non valida"; rc=1; fi
@@ -4802,6 +4813,8 @@ if [ -n "$SQM_IF" ]; then
               echo "--- filtro redirect WAN (sola lettura) ---"
               tc filter show dev "$SQM_IF" parent ffff: 2>&1 | head -35 || true
             else echo "SQM non configurato"; fi ;;
+  boot-health-report) [ "$#" -eq 1 ] || exit 2
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/dns_policy.py boot-health ;;
   fw-boot-guard) fw_heal auto; exit $? ;;   # eseguito all'avvio dopo netfilter-persistent: se le regole non si sono caricate le ripristina
   fw-heal)    [ "${2:-}" = force ] && fw_heal force || fw_heal auto; exit $? ;;   # dal pulsante «Ripristina regole salvate»
   ensure-units) ensure_units; exit $? ;;

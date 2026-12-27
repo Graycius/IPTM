@@ -2,6 +2,7 @@
 """Transactional Unbound hardening profiles for IPTM. All inputs are allowlisted."""
 
 from command_transport import capture, read_regular
+import subprocess
 import json,os,pathlib,re,shutil,stat,sys,secrets
 from datetime import datetime,timezone
 PROFILES={
@@ -55,9 +56,201 @@ def service_live():
  return state=='active'
 
 def data(profile):return MARK+'\nserver:\n'+''.join('    '+k+': '+v+'\n' for k,v in sorted(PROFILES[profile].items()))
+# The DietPi fragment is parked only during an explicit profile change.
+# Keep the original file, permissions, comments and certificate settings.
+DOT = MAIN.parent / 'unbound.conf.d/dietpi-dot.conf'
+PARKED = DOT.with_name('dietpi-dot.conf.iptm-disabled')
+DUPLICATE = re.compile(r'duplicate\s+forward\s+zone\s+\.(?:\s|$)', re.I)
+BLOCKED = re.compile(r'(?im)^;\s*EDE:\s*(?:15|16|17|18)\b|^\S+\s+\d+\s+IN\s+A\s+(?:0\.0\.0\.0|127\.\d+\.\d+\.\d+)\s*$')
+HEALTH = pathlib.Path('/var/lib/iptm-boot-health')
+PROBE_ERRORS = (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired)
+
+
+CA_BUNDLE = 'tls-cert-bundle: /etc/ssl/certs/ca-certificates.crt'
+FORWARD = DOT.with_name('iptm-dnscrypt-forward.conf')
+MANAGED = b"""# IPTM managed DNSCrypt forward
+forward-zone:
+    name: "."
+    forward-addr: 127.0.0.1@5053
+    forward-first: no
+"""
+WITH_CA = MANAGED + ('server:\n    '+CA_BUNDLE+'\n').encode()
+
+
+def publish_forward(*, verify_only=False):
+    from command_transport import durable_replace
+    protected_directory(FORWARD.parent)
+    old = read_config(FORWARD, optional=True)
+    if old not in (None, MANAGED, WITH_CA):
+        fail('Frammento DNSCrypt personalizzato, nessuna sovrascrittura')
+    if verify_only:
+        return
+    if not includes_managed_directory(read_config(MAIN).decode()):
+        fail('Include Unbound non riconosciuto')
+    parked = read_config(PARKED, optional=True)
+    if parked is not None and not dietpi_dot_only(parked):
+        fail('Backup DoT non riconosciuto')
+    keep_ca = parked is not None and any(line.strip().startswith('tls-cert-bundle:')
+                                           for line in parked.decode().splitlines())
+    durable_replace(FORWARD, WITH_CA if keep_ca else MANAGED, mode=0o644, create_only=old is None)
+
+
+def dietpi_dot_only(raw):
+    """Recognize only a single authenticated DoT root, never custom zones."""
+    import ipaddress
+    rows = [re.sub(r'\s+#.*$', '', line).strip() for line in raw.decode().splitlines()
+            if line.strip() and not line.lstrip().startswith('#')]
+    if rows[:2] == ['server:', CA_BUNDLE]:
+        rows = rows[2:]
+    if not rows or rows[0] != 'forward-zone:':
+        return False
+    keys = []
+    for row in rows[1:]:
+        key, sep, value = row.partition(':')
+        value = value.strip()
+        if not sep or key not in ('name', 'forward-tls-upstream', 'forward-addr'):
+            return False
+        if key == 'name' and value not in ('.', '"."', "'.'"):
+            return False
+        if key == 'forward-tls-upstream' and value != 'yes':
+            return False
+        if key == 'forward-addr':
+            addr, sep, host = value.partition('@853#')
+            if not sep or not re.fullmatch(r'[A-Za-z0-9.-]+', host):
+                return False
+            try:
+                ipaddress.ip_address(addr)
+            except ValueError:
+                return False
+        keys.append(key)
+    return (keys.count('name') == keys.count('forward-tls-upstream') == 1
+            and 'forward-addr' in keys)
+
+
+def switch_dot(direction):
+    if direction not in ('park', 'resume'):
+        fail('Transizione DoT non valida')
+    protected_directory(DOT.parent)
+    source, dest = (DOT, PARKED) if direction == 'park' else (PARKED, DOT)
+    raw = read_config(source, optional=True)
+    if raw is None:
+        return 'none'
+    if read_config(dest, optional=True) is not None or not dietpi_dot_only(raw):
+        fail('Frammento DoT personalizzato o backup già presente, intervento manuale richiesto')
+    if not includes_managed_directory(read_config(MAIN).decode()):
+        fail('Include Unbound non riconosciuto')
+    # Both files are on the same protected directory. link refuses overwrite.
+    os.link(source, dest, follow_symlinks=False)
+    try:
+        source.unlink()
+    except OSError:
+        dest.unlink()
+        raise
+    return 'resume' if direction == 'park' else 'park'
+
+
+def check_unbound():
+    result = capture(['unbound-checkconf'], timeout=8)
+    if DUPLICATE.search(result.stdout + '\n' + result.stderr):
+        return 'duplicate-root'
+    return 'error' if result.returncode else 'ok'
+
+
+def dns_probe(port, transport, address='127.0.0.1'):
+    options = ['+tcp'] if transport == 'tcp' else ['+notcp', '+ignore']
+    for name in ('example.com', 'wikipedia.org'):
+        try:
+            result = capture(['dig', '-r', '@'+address, '-p', str(port), name, 'A',
+                              '+time=2', '+tries=1', '+noall', '+comments', '+question',
+                              '+answer', '+additional', '+edns=0', *options], timeout=4)
+        except subprocess.TimeoutExpired:
+            return 'timeout'
+        except PROBE_ERRORS:
+            return 'unavailable'
+        if result.returncode:
+            return 'timeout' if result.returncode == 9 else 'error'
+        if BLOCKED.search(result.stdout):
+            continue
+        if validate_dns_response(result.stdout, name):
+            return 'ok' if name == 'example.com' else 'ok-after-block'
+        return 'invalid'
+    return 'blocked'
+
+
+def dns_pair(port, address='127.0.0.1'):
+    return {proto: dns_probe(port, proto, address) for proto in ('udp', 'tcp')}
+
+
+def local_redirects():
+    """Probe only IPv4 addresses owned by this host and targeted by DNS DNAT."""
+    rules = read_config(pathlib.Path('/etc/iptables/rules.v4')).decode()
+    targets = set(re.findall(r'(?m)^-A PREROUTING .*--dport 53 .*--to-destination ([0-9.]+):53\s*$', rules))
+    if not targets:
+        return []
+    interfaces = json.loads(command(['ip', '-j', '-4', 'address', 'show'], 4))
+    local = {item['local'] for link in interfaces for item in link.get('addr_info', []) if 'local' in item}
+    return sorted(targets & local)[:1] or [None]
+
+
+def boot_health():
+    from command_transport import durable_json, domain_lock
+    from firewall_recovery import inspect_boot_health
+    root = pathlib.Path('/proc/sys')
+    report = {'boot': (root/'kernel/random/boot_id').read_text().strip(),
+              'utc': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+              'ipv6': 'present' if (root/'net/ipv6/conf').exists() else 'absent'}
+    try:
+        report['forward'] = (root/'net/ipv4/ip_forward').read_text().strip()
+        report['rules4'] = 'partial' if inspect_boot_health('4') else 'ok'
+    except PROBE_ERRORS:
+        report['rules4'] = 'unverified'
+    try:
+        report['route4'] = 'present' if command(['ip', '-4', 'route', 'show', 'default'], 3).strip() else 'missing'
+    except PROBE_ERRORS:
+        report['route4'] = 'unknown'
+    for unit in ('iptm-ipset', 'iptm-guard', 'netfilter-persistent', 'docker', 'crowdsec-firewall-bouncer',
+                 'pihole-FTL', 'unbound', 'dnscrypt-proxy'):
+        try:
+            props = command(['systemctl', 'show', unit+'.service',
+                             '-p', 'LoadState,ActiveState,Result,ExecMainStartTimestampMonotonic,ExecMainExitTimestampMonotonic'], 2)
+            fields = dict(line.split('=', 1) for line in props.splitlines() if '=' in line)
+            if fields.get('LoadState') != 'loaded':
+                continue
+            start = int(fields.get('ExecMainStartTimestampMonotonic') or 0)
+            end = int(fields.get('ExecMainExitTimestampMonotonic') or 0)
+            report[unit] = fields.get('ActiveState', '?')+'/'+fields.get('Result', '?')
+            if start and end >= start:
+                report[unit+'_ms'] = (end-start)//1000
+        except PROBE_ERRORS:
+            report[unit] = 'unknown'
+    if shutil.which('unbound-checkconf'):
+        try:
+            report['config'] = check_unbound()
+        except PROBE_ERRORS:
+            report['config'] = 'unknown'
+    if pathlib.Path('/etc/pihole/pihole.toml').is_file():
+        report['53'] = dns_pair(53)
+        try:
+            for address in local_redirects():
+                report['dnat'] = dns_pair(53, address) if address else 'address-missing'
+        except (KeyError, TypeError, *PROBE_ERRORS):
+            report['dnat'] = 'unknown'
+    if (DOT.parent/'iptm-local-recursive.conf').is_file():
+        report['5335'] = dns_pair(5335)
+    if (DOT.parent/'iptm-dnscrypt-forward.conf').is_file() or 'dnscrypt-proxy' in report:
+        report['5053'] = dns_pair(5053)
+    protected_directory(HEALTH, create=True, mode=0o700)
+    with domain_lock(HEALTH/'write.lock'):
+        dest = HEALTH/'boots.json'
+        previous = json.loads(read_config(dest, optional=True) or b'{}').get('boots', [])
+        durable_json(dest, {'boots': ([report]+[r for r in previous if r['boot'] != report['boot']])[:5]})
+    print(json.dumps(report, separators=(',', ':')))
+
+
 def validate_dns_response(output,query):
  """Check an actual complete A response, following one unambiguous CNAME chain."""
  import ipaddress
+ if BLOCKED.search(output):return False
  headers=re.findall(r'(?m)^;; ->>HEADER<<-.*status: ([A-Z]+),',output)
  flags=re.findall(r'(?m)^;; flags: ([^;]*); QUERY: (\d+), ANSWER: (\d+),',output)
  if headers!=['NOERROR'] or len(flags)!=1:return False
@@ -167,6 +360,23 @@ def _run(profile,mode):
  print(json.dumps({'ok':True,'changed':True,'profile':profile,'backup':str(dest) if old is not None else None,'reloaded':live,'note':'Configurazione validata; rollback locale in caso di errore.'}))
 if __name__=='__main__':
  try:
+  if sys.argv[1:] == ['boot-health']:
+   boot_health()
+   sys.exit(0)
+  if sys.argv[1:] in (['verify-managed'], ['publish-forward']):
+   publish_forward(verify_only=sys.argv[1]=='verify-managed')
+   sys.exit(0)
+  if sys.argv[1:] == ['check-forward']:
+   state=check_unbound()
+   if state!='ok':fail('Unbound: '+state)
+   sys.exit(0)
+  if len(sys.argv)==3 and sys.argv[1]=='dietpi-dot':
+   print(switch_dot(sys.argv[2]))
+   sys.exit(0)
+  if len(sys.argv)==3 and sys.argv[1]=='probe' and sys.argv[2] in ('53','5335','5053'):
+   results=dns_pair(int(sys.argv[2]))
+   print(' '.join(k+'='+v for k,v in results.items()))
+   sys.exit(0 if all(v.startswith('ok') for v in results.values()) else 1)
   if len(sys.argv)!=3 or sys.argv[1] not in ('preview','apply'):fail('Uso: preview|apply balanced|strict|compatible')
   run(sys.argv[2],sys.argv[1])
  except Exception as exc:

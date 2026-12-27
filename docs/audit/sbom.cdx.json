@@ -315,7 +315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8d557827e2f711e7532cec1a95f97d8562676f27d8f940b2fdb3e01eb0b04ba0"
+          "content": "48efdac5e33414eab26262cb7faae05b19d17c000a6bc30a53b2f42899049107"
         }
       ],
       "name": "extensions/dns_policy.py",
@@ -355,7 +355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "55eba6d5bb62027d9be71a6f95b85b8330c7e7b0c1e3e47979f9abbb59bb360a"
+          "content": "18b0d31fac25ea3453200bfdf546f898efc0152e9879d815f66d2e24b259db6b"
         }
       ],
       "name": "extensions/firewall_recovery.py",
@@ -1575,7 +1575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8e5cbc23c87f9984e1afd0148ab4e720e227eba70eed465587225c5d24797c0e"
+          "content": "d2d7aa0550fb5408af2292d333f5e3ac4794ce3d263ff254f4bd092e31491cc8"
         }
       ],
       "name": "runtime/iptm-helper",

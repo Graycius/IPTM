@@ -86,6 +86,28 @@ class BootHealth(TestCase):
             fr.boot_health(SAVED, docker, '4')
         self.assertEqual(fr.boot_health(SAVED, docker+NAT, '4'), [])
 
+    def test_runtime_crowdsec_blocks_repair_only(self):
+        live = FILTER.replace(b':IPTM-WGP-FW', b':CROWDSEC_CHAIN - [0:0]\n:IPTM-WGP-FW')
+        with self.assertRaisesRegex(fr.RecoveryError, 'CrowdSec'):
+            fr.boot_health(SAVED, live, '4')
+        self.assertEqual(fr.boot_health(SAVED, live+NAT, '4'), [])
+
+    def test_filter_scope_even_when_count_matches(self):
+        for old,new in ((b'198.51.100.2/32', b'198.51.100.3/32'),
+                        (b'-i wg0', b'-i wg1'), (b'-o bond0', b'-o eth0')):
+            self.assertTrue(fr.boot_health(SAVED, FILTER.replace(old, new)+NAT, '4'))
+
+    def test_existing_sets_exported_only_once(self):
+        from contextlib import nullcontext
+        records = {'bl_good': [['create','bl_good','hash:net','family','inet']]}
+        with patch.object(fr, 'ipset_publication_lock', return_value=nullcontext(9)), \
+                patch.object(fr, 'boot_reference_families', return_value={'bl_good': {'4'}}), \
+                patch.object(fr, 'inventory', return_value={'bl_good'}), \
+                patch.object(fr, 'read_regular', return_value=b''), \
+                patch.object(fr, 'capture_records', return_value=records) as export:
+            self.assertEqual(fr.boot_restore_sets(), 0)
+            export.assert_called_once_with({'bl_good'}, 9)
+
     def test_incomplete_snapshot_rejected(self):
         with self.assertRaises(fr.RecoveryError):
             fr.boot_health(SAVED, FILTER+NAT.replace(b'COMMIT',b''), '4')
@@ -130,6 +152,10 @@ class BootMigration(TestCase):
              patch.object(fr,'durable_replace') as replace:
             self.assertEqual(fr.reconcile_boot_guard(run=self.run)['state'], 'updated')
         self.assertIn(b'Before=docker.service', replace.call_args.args[1])
+        unit = replace.call_args.args[1]
+        self.assertIn(b'Before=docker.service crowdsec-firewall-bouncer.service', unit)
+        self.assertIn(b'systemd-run --no-block', unit)
+        self.assertIn(b'After=iptm-guard.service network-online.target pihole-FTL.service', unit)
         self.assertIn(b'TimeoutStartSec=15min', replace.call_args.args[1])
         self.assertEqual([x.args[0][1] for x in self.run.call_args_list], ['show','daemon-reload'])
 

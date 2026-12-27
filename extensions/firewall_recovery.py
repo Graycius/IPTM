@@ -155,14 +155,16 @@ def normalized(snapshot: bytes, installed: set[str] | None, fam: str, *, collect
 # Startup health is structural, not a byte-for-byte comparison: iptables-save
 # canonicalizes expressions and other services may append legitimate rules.
 # Count rules by table, chain and jump target, not across unrelated tables.
-def boot_nat_selector(parts):
-    """Stable selectors for the critical IPTM NAT path; tolerate save syntax."""
+def boot_selector(parts, *, scope_only=False):
+    """Stable selectors for critical IPTM paths; tolerate save syntax."""
     selectors = {}
     aliases = {'--source':'-s', '--destination':'-d', '--in-interface':'-i',
                '--out-interface':'-o', '--protocol':'-p',
                '--destination-port':'--dport', '--source-port':'--sport'}
     fields = {'-s', '-d', '-i', '-o', '-p', '--dport', '--sport',
               '--to-destination', '--to-source', '--to-ports'}
+    if scope_only:
+        fields = {"-s", "-d", "-i", "-o"}
     i = 2
     invert = False
     while i < len(parts):
@@ -231,7 +233,12 @@ def boot_shape(raw, family):
                 i += 1
             selector = ()
             if table == 'nat' and target in ('IPTM-MASQ', 'MASQUERADE', 'DNAT'):
-                selector = boot_nat_selector(parts)
+                selector = boot_selector(parts)
+            elif table == 'filter' and (
+                    parts[1] in ('IPTM-WGP-FW', 'IPTM-WGP-IN', 'IPTM-WGP-TO', 'IPTM-LAN-EGRESS')
+                    or target in ('IPTM-WGP-FW', 'IPTM-WGP-IN', 'IPTM-WGP-TO', 'IPTM-LAN-EGRESS')
+                    or (parts[1] == 'FORWARD' and target == 'ACCEPT')):
+                selector = boot_selector(parts, scope_only=True)
             key = (table, parts[1], target, selector)
             counts[key] = counts.get(key, 0) + 1
     return policies, counts
@@ -261,6 +268,8 @@ def boot_health(saved, live, family):
                          and chain != 'DOCKER-USER') for _, chain in live_policies)
     if reasons and runtime_docker:
         raise RecoveryError('Docker runtime presente; ripristino automatico sospeso: '+ '; '.join(reasons[:6]))
+    if reasons and any(chain.startswith('CROWDSEC') for _, chain in live_policies):
+        raise RecoveryError('CrowdSec runtime presente, ripristino automatico sospeso')
     return reasons
 
 
@@ -311,9 +320,23 @@ ExecStart=/usr/local/sbin/iptm-helper fw-boot-guard
 [Install]
 WantedBy=multi-user.target
 """
-BOOT_GUARD_CURRENT = BOOT_GUARD_LEGACY.replace(
+BOOT_GUARD_DOCKER = BOOT_GUARD_LEGACY.replace(
     b'network-pre.target\n', b'network-pre.target\nBefore=docker.service\n', 1
 ).replace(b'Type=oneshot\n', b'Type=oneshot\nTimeoutStartSec=15min\n', 1)
+
+
+# Queue a separate observation even on guard failure. Never wait for online
+# services while holding the early firewall startup barrier.
+BOOT_GUARD_CURRENT = BOOT_GUARD_DOCKER.replace(
+    b'Before=docker.service\n', b'Before=docker.service crowdsec-firewall-bouncer.service\n'
+).replace(
+    b'[Install]\n',
+    b'ExecStopPost=-/usr/bin/systemd-run --no-block --collect --unit=iptm-boot-health '
+    b'"--property=After=iptm-guard.service network-online.target pihole-FTL.service '
+    b'unbound.service dnscrypt-proxy.service docker.service crowdsec-firewall-bouncer.service" '
+    b'--property=TimeoutStartSec=120s --property=Type=oneshot '
+    b'/usr/local/sbin/iptm-helper boot-health-report\n[Install]\n'
+)
 
 
 def reconcile_boot_guard(*, install=False, path=BOOT_GUARD_UNIT, run=capture):
@@ -325,7 +348,7 @@ def reconcile_boot_guard(*, install=False, path=BOOT_GUARD_UNIT, run=capture):
         if not install:
             return {'ok': True, 'state': 'absent'}
         old = None
-    if old not in (None, BOOT_GUARD_LEGACY, BOOT_GUARD_CURRENT):
+    if old not in (None, BOOT_GUARD_LEGACY, BOOT_GUARD_DOCKER, BOOT_GUARD_CURRENT):
         return {'ok': False, 'state': 'deferred', 'reason': 'Unità guardia locale non riconosciuta'}
     reply = run(['systemctl', 'show', path.name, '--all', '--no-pager',
                  '--property=LoadState,FragmentPath,DropInPaths,NeedDaemonReload,ActiveState,Job'],
@@ -694,11 +717,17 @@ def boot_restore_sets(cache=None,paths=None,*,pending=None):
         require_no_pending(pending)
         refs=boot_reference_families(paths); wanted=set(refs)
         if not wanted: return 0
+        live=inventory()
+        missing=wanted-live
+        if not missing:
+            # One bounded export verifies the existing dependency closure.
+            # Nothing was written, so no cache parse or re-export is needed.
+            verify_record_families(capture_records(wanted,lock), refs)
+            require_no_pending(pending)
+            return 0
         # Do not recreate empty placeholders for missing protected sets.
         try: raw=read_regular(cache,owner=0,limit=SET_BYTES)
         except FileNotFoundError: raw=b''
-        live=inventory()
-        missing=wanted-live
         records=managed_records(raw,missing)
         if missing-records.keys():
             raise RecoveryError('Cache di avvio priva di IPSet richiesti: '+', '.join(sorted(missing-records.keys())))
