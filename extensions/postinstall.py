@@ -10,7 +10,7 @@ No tc, iptables, NetworkManager or DNS configuration writes are performed here.
 from __future__ import annotations
 from command_transport import capture
 import base64, contextlib, importlib.util, json, os, pathlib, re, stat, subprocess, sys, time
-VERSION='7.1.12'
+VERSION='7.1.13'
 ROOT=pathlib.Path('/usr/local/lib/iptables-manager')
 ENGINE=ROOT/f'web/releases/{VERSION}/extensions/qos_engine.py'
 UNIT=pathlib.Path('/etc/systemd/system/iptm-qos-watchdog.service')
@@ -471,6 +471,12 @@ def ensure(*, legacy_release_cleanup=False):
         result=_ensure_locked()
         result['cleanup']=cleanup
         result['firewall_lock']=firewall_lock
+        # Only migrate the exact existing unit, never start or enable it.
+        from firewall_recovery import reconcile_boot_guard
+        try:
+            result['firewall_boot_guard']=reconcile_boot_guard()
+        except (OSError,ValueError,subprocess.TimeoutExpired) as exc:
+            result['firewall_boot_guard']={'ok':False,'state':'deferred','reason':str(exc)[:240]}
         from native_update import cleanup_after_legacy_commit
         result['release_cleanup']={'state':'managed-by-updater','detail':'Pulizia release eseguita separatamente dal processo di aggiornamento; nessuna riacquisizione del lock.'}
         result['retention']=ensure_retention()
@@ -488,7 +494,7 @@ def ensure(*, legacy_release_cleanup=False):
         result['legacy_wan']=inspect_legacy_wan()
         from observation_units import lifecycle_inventory
         result['unit_lifecycle']=lifecycle_inventory(ENGINE.parent.parent)
-        result['warnings']=[name for name in ('cleanup','firewall_lock','retention','notifications','aggregate_observations','guard_references','helper_jobs','qos_companions')
+        result['warnings']=[name for name in ('cleanup','firewall_lock','firewall_boot_guard','retention','notifications','aggregate_observations','guard_references','helper_jobs','qos_companions')
             if result[name].get('ok') is not True or result[name].get('state')=='deferred']
         if result['legacy_wan'].get('state') not in ('absent','inactive-protected'):
             result['warnings'].append('legacy_wan')

@@ -1,5 +1,5 @@
 #!/bin/bash
-# iptm-helper v7.1.12 (build 20261223.2.iptm-7.1.12) - operazioni privilegiate per iptables-manager.php (chiamato via sudo, senza argomenti liberi)
+# iptm-helper v7.1.13 (build 20261227.1.iptm-7.1.13) - operazioni privilegiate per iptables-manager.php (chiamato via sudo, senza argomenti liberi)
 # security: restrict newly created files to owner-only
 umask 077
 unset PYTHONPATH PYTHONHOME PYTHONUSERBASE PYTHONSTARTUP PYTHONINSPECT PYTHONPYCACHEPREFIX
@@ -60,7 +60,7 @@ iptm_exec_driver() {
 if [[ "${1:-}" == driver-check ]]; then
   [ "$#" -eq 1 ] || exit 2
   rc=0
-  for driver in /usr/local/lib/iptables-manager/iptm-{maintenance,traffic-av,security,iot-warden,dns-bundle,crowdsec-audit}.py /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/{native_update,firewall_recovery,network_guard,qos_engine,dns_tls_guard,security_stack,command_transport}.py; do
+  for driver in /usr/local/lib/iptables-manager/iptm-{maintenance,traffic-av,security,iot-warden,dns-bundle,crowdsec-audit}.py /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/{native_update,firewall_recovery,network_guard,qos_engine,dns_tls_guard,security_stack,command_transport}.py; do
     if iptm_driver_admit "$driver"; then printf 'OK %s\n' "$driver"; else rc=70; fi
   done
   exit "$rc"
@@ -890,35 +890,22 @@ fw_guard_check() {  # compare the same observed IPv6 state before/after
   fi
   return 0
 }
-saved_pol() { awk -v t="$2" '/^\*/{f=($0=="*" t)} f && /^:INPUT /{print $2; exit}' "$1" 2>/dev/null; }   # policy INPUT della tabella filter nel file salvato
-fw_unhealthy() {   # return 0=needs recovery, 1=healthy, 2=unknown/unreadable (FAIL CLOSED)
-  local n0 p0 n1 p1 live
-  [ -s "$1" ] || { echo 'IPTM guard: file regole salvate vuoto' >&2; return 2; }
-  if ! grep -qxF '*filter' "$1" || ! grep -qxF 'COMMIT' "$1"; then
-    echo 'IPTM guard: file regole salvate incompleto, recovery sospeso' >&2
-    return 2
-  fi
-  live=$("$2" 2>/dev/null) || { echo "IPTM guard: impossibile leggere $2" >&2; return 2; }
-  if ! printf '%s\n' "$live" | grep -qxF '*filter' ||
-     ! printf '%s\n' "$live" | grep -qxF 'COMMIT'; then
-    echo "IPTM guard: snapshot $2 incompleto, nessun ripristino automatico" >&2
-    return 2
-  fi
-  n0=$(grep -c '^-A ' "$1" 2>/dev/null) || true
-  p0=$(saved_pol "$1" filter)
-  n1=$(printf '%s\n' "$live" | grep -c '^-A ') || true
-  p1=$(printf '%s\n' "$live" | awk '/^\*/{f=($0=="*filter")} f && /^:INPUT /{print $2; exit}')
-  if [ "${n0:-0}" -gt 3 ] && { [ "${n1:-0}" -lt $((n0 / 2)) ] || { [ "$p0" = DROP ] && [ "$p1" != DROP ]; }; }; then
-    return 0
-  fi
-  return 1
+fw_unhealthy() {   # return 0=needs recovery, 1=healthy, 2=unknown/unreadable
+  local family result driver=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/firewall_recovery.py
+  case "$1:$2" in
+    "$R4:iptables-save") family=4 ;;
+    "$R6:ip6tables-save") family=6 ;;
+    *) return 2 ;;
+  esac
+  result=$(iptm_run_driver "$driver" boot-health "$family") || return 2
+  case "$result" in repair) return 0 ;; healthy) return 1 ;; *) return 2 ;; esac
 }
 fw_heal() {   # auto|force: do not treat unreadable firewall snapshots as a healthy/empty kernel
   local mode="${1:-auto}" f n health4=0 health6=1 v6_disabled guard_dir
   guard_dir=$(data_dir) || return 1
   # Same stable lock as Apply/rollback. A mere pending.json check would race
   # the writer between observation and the first restore command.
-  local lock_state lock_driver=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/firewall_recovery.py
+  local lock_state lock_driver=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/firewall_recovery.py
   lock_state=$(iptm_run_driver "$lock_driver" prepare-apply-lock "$guard_dir") || return 1
   case "$lock_state" in
     busy|pending) echo 'IPTM guard: transazione firewall in corso; nessuna modifica' >&2; return 0 ;;
@@ -969,56 +956,65 @@ fw_heal() {   # auto|force: do not treat unreadable firewall snapshots as a heal
       fi
     fi
   fi
-  if [ "$mode" != force ] && [ "$health4" -eq 1 ]; then
-    echo "ok: firewall IPv4 coerente con le regole salvate ($(iptables-save 2>/dev/null | grep -c '^-A ') regole, INPUT $(iptables -S INPUT 2>/dev/null | sed -n 's/^-P INPUT //p'))"
-  else
-    logger -t iptm-guard "firewall assente o ridotto rispetto a $R4: ripristino ($mode)" 2>/dev/null
+  # Validate every family that needs repair before any restore. In particular,
+  # a v6-only recovery may also depend on persistent IPSet contents.
+  local repair4=0 repair6=0
+  if [ "$mode" = force ] || [ "$health4" -eq 0 ]; then repair4=1; fi
+  if [ -s "$R6" ] && [ "$v6_disabled" != 1 ]; then
+    if [ "$mode" = force ] || [ "$health6" -eq 0 ]; then repair6=1; fi
+  fi
+  if [ "$repair4" -eq 1 ] || [ "$repair6" -eq 1 ]; then
+    # Guard ordering prevents the ordinary cold-boot race. An interactive
+    # automatic heal must also refuse a concurrently starting Docker daemon.
+    if [ "$mode" != force ]; then
+      local owner
+      for owner in docker.service crowdsec-firewall-bouncer.service; do
+        case "$(systemctl is-active "$owner" 2>/dev/null)" in
+          inactive|failed|unknown) ;;
+          *) echo "IPTM guard: $owner attivo o non verificabile, recovery sospeso" >&2; return 1 ;;
+        esac
+      done
+    fi
     "$BASH" "$0" ipset-boot || { echo "IPTM guard: ripristino IPSet non verificato; stato live preservato" >&2; return 1; }
-    if ! iptables-restore --test < "$R4" >/dev/null 2>&1; then
-      echo 'IPTM guard: rules.v4 non ripristinabile (possibili IPSet dinamici assenti); stato live preservato' >&2
+    if [ "$repair4" -eq 1 ] && ! iptables-restore --wait 10 --test < "$R4"; then
+      echo 'IPTM guard: rules.v4 non ripristinabile; stato live preservato' >&2; return 1
+    fi
+    if [ "$repair6" -eq 1 ] && ! ip6tables-restore --wait 10 --test < "$R6"; then
+      echo 'IPTM guard: rules.v6 non ripristinabile; stato live preservato' >&2; return 1
+    fi
+  fi
+  if [ "$repair4" -eq 1 ]; then
+    logger -t iptm-guard "firewall IPv4 incompleto rispetto a $R4: ripristino ($mode)" 2>/dev/null
+    if ! iptables-restore --wait 10 < "$R4"; then
+      echo 'IPTM guard: ripristino IPv4 fallito; nessuna copia precedente applicata automaticamente' >&2
       return 1
     fi
-    if iptables-restore < "$R4" 2>/dev/null; then echo "ripristinate le regole salvate ($R4)"; notify_send "firewall ripristinato dalle regole salvate" 2>/dev/null
-    else
-      n=""; while IFS= read -r f; do
-        [ -n "$f" ] || continue
-        iptables-restore --test < "$f" >/dev/null 2>&1 && iptables-restore < "$f" 2>/dev/null && { n="$f"; break; }; done < <(ls -1t "$(data_dir)"/backups/rules.v4.* /etc/iptables/rules.v4.bak-* 2>/dev/null)
-      if [ -n "$n" ]; then echo "regole salvate non valide: ripristinata la copia $n"; notify_send "firewall ripristinato dalla copia $n" 2>/dev/null
-      else
-        # A guessed RFC1918-only emergency policy may lock out SSH/LAN on
-        # CGNAT, public, non-standard or VLAN management networks. Preserve
-        # the live rules and require an explicit operator recovery instead.
-        echo 'IPTM guard: nessuna copia valida; NON applico una policy di emergenza con reti presunte. Ripristino manuale richiesto.' >&2
-        return 1
-      fi
-    fi
+    echo "ripristinate le regole salvate ($R4)"
+  else
+    echo "ok: firewall IPv4 strutturalmente coerente con le regole salvate"
   fi
-  # Disabling IPv6 at kernel level makes restoring old IPv6 rules meaningless.
-  if [ -s "$R6" ] && [ "$v6_disabled" != 1 ]; then
-    if ! command -v ip6tables-restore >/dev/null; then
-      echo 'ripristino IPv6 non disponibile: ip6tables-restore assente' >&2; return 1
-    elif [ "$mode" = force ] || [ "$health6" -eq 0 ]; then
-      if ip6tables-restore < "$R6" 2>/dev/null; then echo 'ripristinate le regole IPv6'
-      else echo 'ripristino IPv6 fallito (IPv4 può essere già stato ripristinato)' >&2; return 1; fi
+  if [ "$repair6" -eq 1 ]; then
+    if ! ip6tables-restore --wait 10 < "$R6"; then
+      echo 'IPTM guard: ripristino IPv6 fallito (IPv4 può essere già stato ripristinato)' >&2; return 1
     fi
+    echo 'ripristinate le regole IPv6'
   fi
+  if [ "$repair4" -eq 1 ]; then
+    fw_unhealthy "$R4" iptables-save
+    [ "$?" -eq 1 ] || { echo 'IPTM guard: verifica IPv4 dopo ripristino fallita' >&2; return 1; }
+  fi
+  if [ "$repair6" -eq 1 ]; then
+    fw_unhealthy "$R6" ip6tables-save
+    [ "$?" -eq 1 ] || { echo 'IPTM guard: verifica IPv6 dopo ripristino fallita' >&2; return 1; }
+  fi
+
   return 0
 }
-ensure_units() {   # unita' systemd gestite direttamente dall'helper (idempotente): oggi solo la guardia all'avvio
-  local u=/etc/systemd/system/iptm-guard.service t; t=$(mktemp) || return 1
-  cat > "$t" <<'EOT'
-[Unit]
-Description=Guardia del firewall di iptables-manager (verifica all'avvio)
-After=netfilter-persistent.service iptm-ipset.service network-pre.target
-[Service]
-Type=oneshot
-ExecStart=/usr/local/sbin/iptm-helper fw-boot-guard
-[Install]
-WantedBy=multi-user.target
-EOT
-  if ! cmp -s "$t" "$u"; then install -m 644 "$t" "$u" && systemctl daemon-reload 2>/dev/null; fi; rm -f "$t"
-  systemctl enable iptm-guard.service >/dev/null 2>&1; echo "unita' iptm-guard.service pronta"
+ensure_units() {   # Explicit opt-in; upgrades only reconcile existing generated units.
+  local driver=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/firewall_recovery.py
+  iptm_run_driver "$driver" ensure-boot-unit
 }
+
 snapshot_cfg() {   # atomic pre-update snapshot, never claim success on partial copies
   local parent="$1/backups" dest="$1/backups/pre-update-$2" tmp file count=0
   [[ "$2" =~ ^[A-Za-z0-9._-]{1,90}$ ]] || return 2
@@ -1223,7 +1219,7 @@ curl_cfg_value() {
   printf '"%s"' "$v"
 }
 notify_send() {   # No privileged network requests. Worker uses current notification configuration.
-  local data=/var/lib/iptables-manager script=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/notification_worker.py
+  local data=/var/lib/iptables-manager script=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/notification_worker.py
   [ -r "$data/notify.env" ] || return 0
   local web_user=www-data
   [[ ! -f /etc/iptm-lighttpd/lighttpd.conf ]] || web_user=iptm-web
@@ -1788,6 +1784,9 @@ unbound_dnssec_ready() {
   [[ " $modules " == *" validator "* ]] || return 1
   anchor=$(unbound-checkconf -o auto-trust-anchor-file 2>/dev/null | sed -e 's/^"//' -e 's/"$//')
   [[ "$anchor" =~ ^/[A-Za-z0-9._/+:-]+$ ]] && [ -r "$anchor" ] || return 1
+  # The old conflicting root may itself prevent a live AD probe. Require
+  # validation on the new path before committing the Pi-hole upstream.
+  [ "${1:-}" = preflight ] && return 0
   flags=$(timeout 8 dig +time=2 +tries=1 +dnssec +adflag @127.0.0.1 -p 5335 cloudflare.com A +noall +comments 2>/dev/null || true)
   grep -Eqi 'flags:.*(^|[[:space:];])ad([[:space:];]|$)' <<< "$flags"
 }
@@ -1904,7 +1903,7 @@ DNSCRYPT_SOCKET
   echo "DNSCrypt configurato ($([ "$want" = socket ] && echo 'systemd socket, BindToDevice=lo' || echo 'listener nativo del servizio')) su 127.0.0.1:5053 (TCP+UDP, modalità $mode, pool resolver firmato con requisiti DNSSEC/no-log/no-filter). Backup: $backup"
 }
 
-dns_stack_apply() { # $1=unbound|dnscrypt|layered
+dns_stack_apply() ( # $1=unbound|dnscrypt|layered
   local mode="${1:-}" p=/etc/pihole/pihole.toml uf=/etc/unbound/unbound.conf.d/iptm-dnscrypt-forward.conf
   [[ "$mode" =~ ^(unbound|dnscrypt|layered)$ ]] || return 2
   command -v pihole-FTL >/dev/null 2>&1 && [ -r "$p" ] || { echo "Pi-hole FTL v6 non rilevato" >&2; return 1; }
@@ -1935,69 +1934,81 @@ PY_PIHOLE_VALIDATE
       (cd /etc/dnscrypt-proxy && dnscrypt-proxy -check >/dev/null 2>&1) || { echo "Configurazione DNSCrypt non valida" >&2; return 1; }
       timeout 8 dig +time=2 +tries=1 @127.0.0.1 -p 5053 cloudflare.com A +short | grep -q . || { echo "DNSCrypt non risponde su 127.0.0.1:5053" >&2; return 1; }
       dnscrypt_listener_safe || { echo "DNSCrypt non risulta limitato al loopback" >&2; return 1; }
-      [ -s /etc/unbound/unbound.conf.d/iptm-local-recursive.conf ] && unbound_dnssec_ready || { echo "Unbound non supera il controllo DNSSEC su 127.0.0.1:5335" >&2; return 1; }
+      [ -s /etc/unbound/unbound.conf.d/iptm-local-recursive.conf ] && unbound_dnssec_ready preflight || { echo "Unbound non supera il controllo DNSSEC su 127.0.0.1:5335" >&2; return 1; }
       target='127.0.0.1#5335'; dnssec=false ;;
   esac
   if [ -n "$dnssec_env" ]; then
     case "${dnssec_env,,}" in true|1|yes) [ "$mode" != dnscrypt ] || dnssec=true ;; false|0|no) [ "$mode" != dnscrypt ] || { echo "FTLCONF_dns_dnssec disabilita DNSSEC: rimuovi o modifica la variabile prima di usare Pi-hole → DNSCrypt" >&2; return 1; } ;; *) echo "FTLCONF_dns_dnssec ha un valore non interpretabile: upstream non modificato" >&2; return 1 ;; esac
     dnssec="env:$dnssec_env"
   fi
-  backup_dir="$(data_dir)/backups/dns"; mkdir -p "$backup_dir" || return 1
+  local policy=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/dns_policy.py undo_dot=none
+  [ ! -L "$uf" ] && { [ ! -e "$uf" ] || [ -f "$uf" ]; } || return 1
+  backup_dir=/var/lib/iptm-unbound-hardening
+  iptm_run_driver "$policy" prepare-backup || return 1
   backup_pihole="$backup_dir/pihole.toml.$(date +%Y%m%d-%H%M%S)-$$"; cp -a "$p" "$backup_pihole" || return 1
   if [ -e "$uf" ]; then
-    grep -q '^# IPTM managed DNSCrypt forward$' "$uf" || { echo "esiste già $uf ma non è marcato come gestito da IPTM: non lo sovrascrivo" >&2; return 1; }
+    iptm_run_driver "$policy" verify-managed || return 1
     backup_forward="$backup_dir/iptm-dnscrypt-forward.conf.$(date +%Y%m%d-%H%M%S)-$$"; cp -a "$uf" "$backup_forward" || return 1; had_forward=1
   fi
   dns_stack_rollback() {
-    cp -a "$backup_pihole" "$p"
-    if [ "$had_forward" = 1 ]; then cp -a "$backup_forward" "$uf"; else rm -f "$uf"; fi
-    command -v unbound-checkconf >/dev/null 2>&1 && unbound-checkconf >/dev/null 2>&1 && systemctl restart unbound >/dev/null 2>&1 || true
-    systemctl restart pihole-FTL >/dev/null 2>&1 || true
+    local failed=0
+    if [ "$undo_dot" != none ]; then
+      iptm_run_driver "$policy" dietpi-dot "$undo_dot" >/dev/null || failed=1
+    fi
+    cp -a "$backup_pihole" "$p" || failed=1
+    if [ "$had_forward" = 1 ]; then
+      cp -a "$backup_forward" "$uf" || failed=1
+    else
+      rm -f "$uf" || failed=1
+    fi
+    if [ "$had_forward" = 1 ] || [ "$mode" = layered ]; then
+      unbound-checkconf >/dev/null 2>&1 && systemctl restart unbound >/dev/null 2>&1 || failed=1
+    fi
+    systemctl restart pihole-FTL >/dev/null 2>&1 || failed=1
+    if [ "$failed" = 1 ]; then
+      echo "CRITICO: rollback DNS incompleto. Verificare i backup in $backup_dir" >&2
+      return 1
+    fi
   }
   if [ "$mode" = layered ]; then
     command -v unbound-checkconf >/dev/null 2>&1 || { echo "unbound-checkconf non disponibile" >&2; return 1; }
     mkdir -p /etc/unbound/unbound.conf.d || { dns_stack_rollback; return 1; }
-    cat > "$uf" <<'UNBOUND_DNSCRYPT'
-# IPTM managed DNSCrypt forward
-forward-zone:
-    name: "."
-    forward-addr: 127.0.0.1@5053
-    forward-first: no
-UNBOUND_DNSCRYPT
-    chmod 0644 "$uf"; chown root:root "$uf"
-    if ! unbound-checkconf >/dev/null 2>&1 || ! systemctl restart unbound >/dev/null 2>&1 || ! systemctl is-active --quiet unbound; then
-      dns_stack_rollback; echo "Unbound non ha accettato il forwarding DNSCrypt: configurazione ripristinata" >&2; return 1
+    undo_dot=$(iptm_run_driver "$policy" dietpi-dot park) || { echo "$undo_dot" >&2; return 1; }
+    iptm_run_driver "$policy" publish-forward || { dns_stack_rollback; return 1; }
+    if ! iptm_run_driver "$policy" check-forward || ! systemctl restart unbound >/dev/null 2>&1 || ! systemctl is-active --quiet unbound; then
+      dns_stack_rollback || return 1; echo "Unbound non ha accettato il forwarding DNSCrypt: configurazione ripristinata" >&2; return 1
     fi
     if ! unbound_dnssec_ready; then
-      dns_stack_rollback; echo "Unbound non valida DNSSEC dopo il forwarding DNSCrypt: configurazione ripristinata" >&2; return 1
+      dns_stack_rollback || return 1; echo "Unbound non valida DNSSEC dopo il forwarding DNSCrypt: configurazione ripristinata" >&2; return 1
     fi
   elif [ -f "$uf" ]; then
     command -v unbound-checkconf >/dev/null 2>&1 || { echo "Unbound non disponibile per rimuovere il vecchio profilo DNSCrypt" >&2; return 1; }
-    rm -f "$uf"
-    if ! unbound-checkconf >/dev/null 2>&1 || ! systemctl restart unbound >/dev/null 2>&1 || ! systemctl is-active --quiet unbound; then
-      dns_stack_rollback; echo "Impossibile rimuovere il forwarding DNSCrypt senza errori: configurazione ripristinata" >&2; return 1
+    undo_dot=$(iptm_run_driver "$policy" dietpi-dot resume) || { echo "$undo_dot" >&2; return 1; }
+    rm -f "$uf" || { dns_stack_rollback; return 1; }
+    if ! iptm_run_driver "$policy" check-forward || ! systemctl restart unbound >/dev/null 2>&1 || ! systemctl is-active --quiet unbound; then
+      dns_stack_rollback || return 1; echo "Impossibile rimuovere il forwarding DNSCrypt senza errori: configurazione ripristinata" >&2; return 1
     fi
   fi
   case "$dnssec" in
     env:*) : ;; # variabile FTLCONF_* gestita all'esterno: non sovrascrivere
     *) if ! pihole-FTL --config dns.dnssec "$dnssec" >/dev/null 2>&1; then
-         dns_stack_rollback; echo "Pi-hole non ha accettato l'impostazione DNSSEC: rollback eseguito" >&2; return 1
+         dns_stack_rollback || return 1; echo "Pi-hole non ha accettato l'impostazione DNSSEC: rollback eseguito" >&2; return 1
        fi ;;
   esac
   if ! pihole-FTL --config dns.upstreams "[\"$target\"]" >/dev/null 2>&1 || ! pihole reloaddns >/dev/null 2>&1 || ! systemctl is-active --quiet pihole-FTL; then
-    dns_stack_rollback; echo "Pi-hole non ha accettato il nuovo upstream; rollback eseguito" >&2; return 1
+    dns_stack_rollback || return 1; echo "Pi-hole non ha accettato il nuovo upstream; rollback eseguito" >&2; return 1
   fi
-  if ! timeout 8 dig +time=2 +tries=1 @127.0.0.1 example.com A +short | grep -q .; then
-    dns_stack_rollback; echo "Pi-hole FTL non supera il test di risoluzione; rollback eseguito" >&2; return 1
+  if ! iptm_run_driver "$policy" probe 53; then
+    dns_stack_rollback || return 1; echo "Pi-hole FTL non supera il test di risoluzione; rollback eseguito" >&2; return 1
   fi
   if [ "$mode" = dnscrypt ]; then
     local flags; flags=$(timeout 8 dig +time=2 +tries=1 +dnssec +adflag @127.0.0.1 cloudflare.com A +noall +comments 2>/dev/null || true)
-    grep -Eqi 'flags:.*(^|[[:space:];])ad([[:space:];]|$)' <<< "$flags" || { dns_stack_rollback; echo "Pi-hole non espone il flag AD: DNSSEC non verificato, rollback eseguito" >&2; return 1; }
+    grep -Eqi 'flags:.*(^|[[:space:];])ad([[:space:];]|$)' <<< "$flags" || { dns_stack_rollback || return 1; echo "Pi-hole non espone il flag AD: DNSSEC non verificato, rollback eseguito" >&2; return 1; }
   fi
   backup_rotate_files "$backup_dir" "pihole.toml." || echo 'AVVISO: rotazione Pi-hole differita' >&2
   [ "$had_forward" = 0 ] || backup_rotate_files "$backup_dir" "iptm-dnscrypt-forward.conf." || true
   echo "Catena DNS applicata: Pi-hole → $mode (upstream $target; DNSSEC ${dnssec}). Backup Pi-hole: $backup_pihole${backup_forward:+; backup frammento Unbound: $backup_forward}"
-}
+)
 tool_conf() {  # $1=programma $2=argomento
   local n="$1" a="$2" f ig
   [[ "$a" =~ ^[A-Za-z0-9_.,/:-]{0,200}$ ]] || { echo "tool_conf: parametro non valido" >&2; return 2; }
@@ -2942,10 +2953,10 @@ iptm_modules_deploy() {
   [ "$(id -u)" -eq 0 ] || return 1
   python3 -B - <<'IPTM_NATIVE_VERIFY'
 import hashlib,json,pathlib,sys,os,stat,subprocess,shutil
-root=pathlib.Path('/usr/local/lib/iptables-manager/web/releases/7.1.12')
+root=pathlib.Path('/usr/local/lib/iptables-manager/web/releases/7.1.13')
 if not root.is_dir():
     print('ASSENTE: directory release', root, file=sys.stderr)
-    print('Causa tipica: aggiornamento non completato. Reinstalla IPTM_7.1.12_UPDATE.zip via Native Update.', file=sys.stderr)
+    print('Causa tipica: aggiornamento non completato. Reinstalla IPTM_7.1.13_UPDATE.zip via Native Update.', file=sys.stderr)
     raise SystemExit('Release nativa assente')
 if root.is_symlink() or root.stat().st_uid!=0 or root.stat().st_mode&0o022:
     raise SystemExit('Release nativa non protetta (symlink o permessi scrivibili)')
@@ -2956,8 +2967,8 @@ if not manifest.is_file():
 if manifest.is_symlink() or manifest.stat().st_uid!=0 or manifest.stat().st_mode&0o022:
     raise SystemExit('Manifest nativo non protetto')
 record=json.loads(manifest.read_bytes())
-if record.get('version')!='7.1.12':
-    raise SystemExit('Release native errata: attesa 7.1.12, trovata '+str(record.get('version')))
+if record.get('version')!='7.1.13':
+    raise SystemExit('Release native errata: attesa 7.1.13, trovata '+str(record.get('version')))
 checks=record.get('sha256')
 if not isinstance(checks,dict) or len(checks)<40:raise SystemExit('Manifest native incompleto')
 missing=[]; badperm=[]; badhash=[]
@@ -3002,7 +3013,7 @@ probe='foreach(array_slice($argv,1) as $p){if(!is_file($p)||!is_readable($p)){fw
 user='iptm-web' if __import__('os').path.isfile('/etc/iptm-lighttpd/lighttpd.conf') else 'www-data'
 result=subprocess.run([runuser,'-u',user,'--',php,'-r',probe,'--']+[str(root/k) for k in checks],timeout=20)
 if result.returncode: raise SystemExit('Release non leggibile da '+user)
-print('moduli native 7.1.12 verificati ('+str(len(checks))+' file)')
+print('moduli native 7.1.13 verificati ('+str(len(checks))+' file)')
 IPTM_NATIVE_VERIFY
 }
 
@@ -3028,7 +3039,7 @@ After=local-fs.target
 Before=dnscrypt-proxy.service
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 -B /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/dns_tls_guard.py recover-boot
+ExecStart=/usr/bin/python3 -B /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/dns_tls_guard.py recover-boot
 [Install]
 WantedBy=multi-user.target
 EOT_IPTM_DNS_BOOT
@@ -3038,7 +3049,7 @@ EOT_IPTM_DNS_BOOT
 
 iptm_retention_install() {
   [ "$(id -u)" -eq 0 ] || return 1
-  local script=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/retention_manager.py
+  local script=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/retention_manager.py
   [ -f "$script" ] && [ ! -L "$script" ] || return 1
   if [ -f /etc/systemd/system/iptm-retention.service ] &&
      grep -Fq "$script run" /etc/systemd/system/iptm-retention.service; then
@@ -3050,7 +3061,7 @@ iptm_retention_install() {
 iptm_upgrade_state_guard() {
   python3 -B - <<'IPTM_NETWORK_UPGRADE_GUARD'
 import json, pathlib, os, stat, sys
-version='7.1.12'
+version='7.1.13'
 active={'pending','confirmed','reconciling','rollback-incomplete','applying','rollback-failed','starting'}
 files=(
 '/var/lib/iptm-network-runtime/transaction.json',
@@ -3131,7 +3142,7 @@ case "${1:-}" in
 esac
 
 case "${1:-}" in
-  ping)     iptm_modules_deploy >/dev/null || { echo "manifest release non valido" >&2; exit 1; }; if [ -e /var/lib/iptm-update-recovery/pending.json ] || [ -L /var/lib/iptm-update-recovery/pending.json ]; then iptm_run_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/native_update.py legacy-precommit-health 7.1.12 >&2 || exit 1; fi; echo ok; exit 0 ;;
+  ping)     iptm_modules_deploy >/dev/null || { echo "manifest release non valido" >&2; exit 1; }; if [ -e /var/lib/iptm-update-recovery/pending.json ] || [ -L /var/lib/iptm-update-recovery/pending.json ]; then iptm_run_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/native_update.py legacy-precommit-health 7.1.13 >&2 || exit 1; fi; echo ok; exit 0 ;;
   cat)      cat "$R4" ;;
   cat6)     cat "$R6" ;;
   test)     ipt_restore_test; exit $? ;;
@@ -3403,7 +3414,7 @@ EOF
   ipset-opt-test)
             [ "$#" -le 2 ] || exit 2
             mode="${2:-both}"; [[ "$mode" =~ ^(both|mac|aggregate)$ ]] || exit 2
-            src=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/ipset_optimization.py
+            src=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/ipset_optimization.py
             iptm_driver_admit "$src" || exit 70
             hostns=$(/usr/bin/stat -Lc '%d:%i' /proc/self/ns/net) || exit 1
             [[ "$hostns" =~ ^[0-9]+:[0-9]+$ ]] || exit 1
@@ -3413,17 +3424,17 @@ EOF
             [ "$#" -eq 1 ] || exit 2
             if iptm_ipset_pending; then echo 'Recupero firewall pendente' >&2; exit 1; fi
             iptm_require_ipset_probe mac || exit $?
-            src=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/firewall_recovery.py
+            src=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/firewall_recovery.py
             iptm_exec_driver "$src" prepare-macs "$(data_dir)" ;;
   ipset-mac-verify)
             [ "$#" -eq 1 ] || exit 2
-            src=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/firewall_recovery.py
+            src=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/firewall_recovery.py
             iptm_exec_driver "$src" verify-macs "$(data_dir)" ;;
   ipset-aggregate)
             [ "$#" -eq 1 ] || exit 2
             if iptm_ipset_pending; then echo 'Recupero firewall pendente' >&2; exit 1; fi
             iptm_require_ipset_probe aggregate || exit $?
-            src=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/firewall_recovery.py
+            src=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/firewall_recovery.py
             iptm_exec_driver "$src" prepare-aggregates "$(data_dir)" ;;
   ipset-info) command -v ipset >/dev/null || exit 1; timeout 40 ipset list -t 2>/dev/null ;;
   ipset-hits) # $2=IP, $3..=set: stampa i set che contengono l'IP (una sola chiamata invece di set x IP)
@@ -3465,10 +3476,10 @@ EOF
       select-apply) [ "$#" -ge 4 ] && [ "$#" -le 103 ] || exit 2 ;;
       *) exit 2 ;;
     esac
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/native_update.py "$@"
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/native_update.py "$@"
     ;;
   release-list)
-    iptm_run_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/native_update.py list-releases
+    iptm_run_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/native_update.py list-releases
     exit $?
     ;;
   release-rollback)
@@ -3479,7 +3490,7 @@ EOF
     DATA=$(data_dir)
     install -d -m 0700 "$DATA/update" || exit 1
     # Il worker native usa il lock root-only comune all'installatore.
-    iptm_run_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/native_update.py rollback "$web" "$ver"
+    iptm_run_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/native_update.py rollback "$web" "$ver"
     exit $?
     ;;
   self-update)
@@ -3493,7 +3504,7 @@ EOF
     valid_web_php "$web" || { echo 'Percorso PHP non autorizzato' >&2; exit 2; }
     if [[ "$pkg" == --stdin ]]; then
       [[ ( $# == 5 || $# == 6 ) && "$expected" =~ ^[1-9][0-9]{2,6}$ && ( "$force" == - || "$force" == force ) && ( "$digest" == - || "$digest" =~ ^[a-f0-9]{64}$ ) ]] || exit 2
-      iptm_run_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/native_update.py web-upload "$web" "$expected" "$force" "$digest"
+      iptm_run_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/native_update.py web-upload "$web" "$expected" "$force" "$digest"
       exit $?
     fi
     # Previous dashboard versions keep their original, pinned file protocol.
@@ -3505,8 +3516,8 @@ EOF
     trap 'rm -rf -- "$w"' EXIT
     # Pin a bounded, authorised descriptor snapshot; leave removal of the
     # original upload to its web owner, not to the privileged worker.
-    iptm_run_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/native_update.py pin-upload "$ZIP" "$w/package.zip" "$expected" || exit 1
-    iptm_run_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/native_update.py "$web" "$w/package.zip" "$expected" "$force"
+    iptm_run_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/native_update.py pin-upload "$ZIP" "$w/package.zip" "$expected" || exit 1
+    iptm_run_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/native_update.py "$web" "$w/package.zip" "$expected" "$force"
     exit $?
     ;;
   sysctl-audit)
@@ -3618,7 +3629,11 @@ PY_PIHOLE_DNSSEC
             if command -v unbound-checkconf >/dev/null 2>&1; then
               a unbound_installed yes; a unbound_active "$(systemctl is-active unbound 2>/dev/null | head -1 || true)"
               a unbound_version "$(dns_status_probe unbound -V 2>/dev/null | head -1 | cut -c1-120)"
-              dns_status_probe unbound-checkconf >/dev/null 2>&1 && a unbound_check ok || a unbound_check fail
+              if check=$(dns_status_probe unbound-checkconf 2>&1) && ! grep -Eqi 'duplicate forward zone \.' <<< "$check"; then
+                a unbound_check ok
+              else
+                a unbound_check fail
+              fi
               a unbound_port "$(dns_status_probe unbound-checkconf -o port 2>/dev/null | head -1)"
               modules=$(dns_status_probe unbound-checkconf -o module-config 2>/dev/null | tr -d '"')
               anchor=$(dns_status_probe unbound-checkconf -o auto-trust-anchor-file 2>/dev/null | sed -e 's/^"//' -e 's/"$//')
@@ -3664,13 +3679,11 @@ PY_DNSCRYPT_STATUS
             systemctl() { timeout -k 1s 2s /usr/bin/systemctl "$@"; }
             ss() { timeout -k 1s 2s /usr/bin/ss "$@"; }
             dns_answer_ok() {
-              local port="$1" output
-              output=$(timeout -k 1s 5s dig +time=2 +tries=1 @127.0.0.1 -p "$port" example.com A +noall +comments +question +answer 2>/dev/null) || return 1
-              printf '%s\n' "$output" | /usr/bin/python3 -B -c 'import sys;sys.path.insert(0,"/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions");from dns_policy import validate_dns_response;sys.exit(0 if validate_dns_response(sys.stdin.read(),"example.com") else 1)'
+              iptm_run_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/dns_policy.py probe "$1"
             }
             if ! command -v dig >/dev/null 2>&1; then echo "WARN dig non installato: abilita bind9-dnsutils dalla pagina Programmi"; exit 1; fi
             if systemctl is-active --quiet unbound 2>/dev/null && [ -s /etc/unbound/unbound.conf.d/iptm-local-recursive.conf ]; then
-              tested=$((tested+1)); if dns_answer_ok 5335; then echo "OK Unbound 127.0.0.1:5335 risolve example.com"; else echo "WARN Unbound attivo ma nessuna risposta su 127.0.0.1:5335"; rc=1; fi
+              tested=$((tested+1)); if dns_answer_ok 5335; then echo "OK Unbound 127.0.0.1:5335 risolve in UDP e TCP"; else echo "WARN Unbound attivo ma nessuna risposta su 127.0.0.1:5335"; rc=1; fi
               modules=$(timeout -k 1s 3s unbound-checkconf -o module-config 2>/dev/null | tr -d '"')
               anchor=$(timeout -k 1s 3s unbound-checkconf -o auto-trust-anchor-file 2>/dev/null | sed -e 's/^"//' -e 's/"$//')
               if [[ " $modules " == *" validator "* ]] && [[ "$anchor" =~ ^/[A-Za-z0-9._/+:-]+$ ]] && [ -r "$anchor" ]; then
@@ -3679,10 +3692,10 @@ PY_DNSCRYPT_STATUS
               else echo "WARN trust anchor DNSSEC assente/non leggibile"; rc=1; fi
             elif systemctl is-active --quiet unbound 2>/dev/null; then echo "INFO Unbound attivo: il profilo IPTM su 5335 non è presente, test specifico saltato"; else echo "INFO Unbound non attivo"; fi
             if systemctl is-active --quiet pihole-FTL 2>/dev/null; then
-              tested=$((tested+1)); if dns_answer_ok 53; then echo "OK Pi-hole FTL 127.0.0.1:53 risolve example.com"; else echo "WARN FTL attivo ma non risponde sul loopback: controlla dns.listeningMode/interfacce"; rc=1; fi
+              tested=$((tested+1)); if dns_answer_ok 53; then echo "OK Pi-hole FTL 127.0.0.1:53 risolve in UDP e TCP"; else echo "WARN test FTL non superato, verifica filtro e listener"; rc=1; fi
             else echo "INFO Pi-hole FTL non attivo"; fi
             if systemctl is-active --quiet dnscrypt-proxy.socket 2>/dev/null || systemctl is-active --quiet dnscrypt-proxy.service 2>/dev/null; then
-              tested=$((tested+1)); if dns_answer_ok 5053; then echo "OK DNSCrypt 127.0.0.1:5053 risolve example.com"; else echo "WARN DNSCrypt attivo ma nessuna risposta su 127.0.0.1:5053"; rc=1; fi
+              tested=$((tested+1)); if dns_answer_ok 5053; then echo "OK DNSCrypt 127.0.0.1:5053 risolve in UDP e TCP"; else echo "WARN DNSCrypt attivo ma nessuna risposta su 127.0.0.1:5053"; rc=1; fi
               if dnscrypt_listener_safe >/dev/null 2>&1; then echo "OK DNSCrypt ascolta solo su loopback"; else echo "WARN Listener DNSCrypt non verificati o non limitati al loopback"; rc=1; fi
               if dnscrypt_profile_configured; then echo "OK profilo DNSCrypt IPTM attivo su loopback ($(dnscrypt_mode_name))"; else echo "WARN profilo DNSCrypt IPTM non configurato: salva il profilo da DNS & Privacy"; rc=1; fi
               if [ -r /etc/dnscrypt-proxy/dnscrypt-proxy.toml ] && (cd /etc/dnscrypt-proxy && timeout -k 1s 3s dnscrypt-proxy -check >/dev/null 2>&1); then echo "OK configurazione DNSCrypt valida"; else echo "WARN configurazione DNSCrypt non valida"; rc=1; fi
@@ -3691,7 +3704,8 @@ PY_DNSCRYPT_STATUS
             exit "$rc" ;;
   dns-unbound-profile) tool_conf unbound "" ;;
   dnscrypt-config) dnscrypt_apply "${2:-auto}" ;;
-  dns-stack) dns_stack_apply "${2:-}" ;;
+  dns-stack) iptm_direct_admission || { echo 'IPTM: coordinatore occupato o lock non protetto' >&2; exit 69; }
+    dns_stack_apply "${2:-}" ;;
   dns-service)
             svc="${2:-}"; [[ "$svc" =~ ^(pihole-FTL|unbound|dnscrypt-proxy)$ ]] || exit 2
             if [ "$svc" = dnscrypt-proxy ]; then
@@ -3830,12 +3844,12 @@ PY_DNSCRYPT_STATUS
   ipset-persist)
             command -v ipset >/dev/null || exit 1
             if iptm_ipset_pending; then echo 'Prova firewall pendente: copia IPSet precedente conservata'; exit 1; fi
-            src=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/firewall_recovery.py
+            src=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/firewall_recovery.py
             iptm_exec_driver "$src" persist-boot-sets "$(data_dir)" ;;
   ipset-persist-candidate)
             [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[46]$ ]] || exit 2
             if iptm_ipset_pending; then echo 'Prova firewall pendente: copia IPSet precedente conservata'; exit 1; fi
-            src=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/firewall_recovery.py
+            src=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/firewall_recovery.py
             iptm_exec_driver "$src" persist-candidate-sets "$2" "$(data_dir)" ;;
   conns)    if [ -r /proc/net/nf_conntrack ]; then cat /proc/net/nf_conntrack
             elif command -v conntrack >/dev/null; then timeout 8 conntrack -L 2>/dev/null
@@ -3891,7 +3905,7 @@ PY_DNSCRYPT_STATUS
             echo 'Usare anteprima e conferma sorgente Suricata in Integrazioni.' >&2; exit 2 ;;
   su-update)
             [ "$#" -eq 1 ] || exit 2
-            iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/security_stack.py suricata-refresh ;;
+            iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/security_stack.py suricata-refresh ;;
   su-svc)   act="${2:-}"; [[ "$act" =~ ^(start|stop|restart|reload|status)$ ]] || exit 2
             su_need; su_ctl "$act"; exit $? ;;
   su-iface) su_need; su_set_iface "${2:-}" || exit 1
@@ -4023,14 +4037,14 @@ PY_DNSCRYPT_STATUS
             exit 0 ;;
 
   sqm-engine-check) # Read-only availability / networking diagnostic; no speedtest traffic.
-            engine=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/sqm_measure.py
+            engine=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/sqm_measure.py
             [ -f "$engine" ] && [ ! -L "$engine" ] || { echo 'module=missing'; exit 69; }
             python3 -B "$engine" --check; exit $? ;;
   sqm-speedtest)  # Two-way measurement only; no qdisc changes.
             mkdir -p /run/lock || exit 1
             exec 7>/run/lock/iptm-sqm-speedtest.lock || exit 1
             flock -n 7 || { echo 'busy: speedtest già in corso' >&2; exit 75; }
-            engine=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/sqm_measure.py
+            engine=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/sqm_measure.py
             [ -f "$engine" ] && [ ! -L "$engine" ] || { echo 'err speedtest: modulo misura assente' >&2; exit 69; }
             command -v python3 >/dev/null 2>&1 || exit 69
             out=$(python3 -B "$engine" 2>&1); rc=$?
@@ -4809,27 +4823,29 @@ if [ -n "$SQM_IF" ]; then
               echo "--- filtro redirect WAN (sola lettura) ---"
               tc filter show dev "$SQM_IF" parent ffff: 2>&1 | head -35 || true
             else echo "SQM non configurato"; fi ;;
+  boot-health-report) [ "$#" -eq 1 ] || exit 2
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/dns_policy.py boot-health ;;
   fw-boot-guard) fw_heal auto; exit $? ;;   # eseguito all'avvio dopo netfilter-persistent: se le regole non si sono caricate le ripristina
   fw-heal)    [ "${2:-}" = force ] && fw_heal force || fw_heal auto; exit $? ;;   # dal pulsante «Ripristina regole salvate»
   ensure-units) ensure_units; exit $? ;;
   ipset-boot)
             if iptm_ipset_pending; then echo 'Prova firewall pendente: recovery IPSet di avvio sospeso' >&2; exit 1; fi
-            src=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/firewall_recovery.py
+            src=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/firewall_recovery.py
             iptm_exec_driver "$src" restore-boot-sets "$(data_dir)" ;;
   rollback-sets)
              if iptm_ipset_pending; then echo 'Recupero firewall pendente: snapshot precedente conservato' >&2; exit 1; fi
              [ "$#" -eq 3 ] && [[ "${2:-}" =~ ^[46]$ ]] && [[ "${3:-}" =~ ^[a-f0-9]{32}$ ]] || exit 2
-             src=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/firewall_recovery.py
+             src=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/firewall_recovery.py
              [ -f "$src" ] && [ ! -L "$src" ] || exit 70
              iptm_exec_driver "$src" snapshot-sets "$2" "$3" "$(data_dir)" ;;
   rollback-wait-sets)
              [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[46]$ ]] || exit 2
-             src=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/firewall_recovery.py
+             src=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/firewall_recovery.py
              [ -f "$src" ] && [ ! -L "$src" ] || exit 70
              iptm_exec_driver "$src" wait-crowdsec "$2" ;;
   rollback-prepare)
              [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[46]$ ]] || exit 2
-             src=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/firewall_recovery.py
+             src=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/firewall_recovery.py
              [ -f "$src" ] && [ ! -L "$src" ] || exit 70
              iptm_exec_driver "$src" "$2" ;;
   rollback-arm)   # watchdog univoco per transazione: un job vecchio non può agire sulla nuova
@@ -4887,7 +4903,7 @@ if [ -n "$SQM_IF" ]; then
             [ -z "$tx" ] || [[ "$tx" =~ ^[a-f0-9]{32}$ ]] || exit 2
             [[ "$mode" == manual || "$mode" == watchdog ]] && [ "$#" -le 4 ] || exit 2
             D=$(data_dir)
-            src=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/firewall_recovery.py
+            src=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/firewall_recovery.py
             [ -f "$src" ] && [ ! -L "$src" ] || exit 70
             if [ "$mode" = manual ]; then
               iptm_exec_driver "$src" run-pending "$D" "$f" "$tx" manual
@@ -5726,7 +5742,7 @@ IPTM_YAML
     ;;
   device-insights)
     [ "$#" -eq 1 ] || exit 2
-    script=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/device_insights.py
+    script=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/device_insights.py
     [ -r "$script" ] || { echo 'Modulo statistiche non installato' >&2; exit 1; }
     iptm_exec_driver "$script" ;;
   security)
@@ -5771,107 +5787,107 @@ IPTM_YAML
             iptm_exec_driver "$SCRIPT" "$@" ;;
   pihole-secret)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^(save|status|clear)$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/pihole_credentials.py "$2" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/pihole_credentials.py "$2" ;;
   zapret)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^(install|install-latest|latest|configure|preview|status)$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/zapret_manager.py "$2" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/zapret_manager.py "$2" ;;
   zapret2)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^(install-latest|latest|configure|preview|status)$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/zapret2_manager.py "$2" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/zapret2_manager.py "$2" ;;
   diag)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^(snapshot|status|start|clear)$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/maintenance_diagnostics.py "$2" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/maintenance_diagnostics.py "$2" ;;
   anti-dpi-live)
     shift; op="${1:-}"; case "$op" in status|stop|confirm|boot|persist-enable|persist-disable) [ "$#" -eq 1 ] ;; preflight|start|enable) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^(zapret2|classic)$ ]] ;; boot-health) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{24}$ ]] ;; *) exit 2 ;; esac || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/antidpi_live.py "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/antidpi_live.py "$@" ;;
   anti-dpi-sources)
     shift; op="${1:-}"; case "$op" in catalog|start) [ "$#" -eq 1 ] ;; status) [ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^(zapret2|classic)$ ]]; } ;; preview|apply) [ "$#" -ge 2 ] && [ "$#" -le 3 ] && [[ "${2:-}" =~ ^[a-f0-9]{24}$ ]] && { [ "$#" -eq 2 ] || [[ "${3:-}" =~ ^(zapret2|classic)$ ]]; } ;; fetch) [ "$#" -eq 5 ] && [[ "${2:-}" =~ ^[a-f0-9]{24}$ ]] && [[ "${3:-}" =~ ^(zapret2|classic)$ ]] && [[ "${4:-}" =~ ^[0-9]{1,8}$ ]] && [[ "${5:-}" =~ ^[0-9]{1,4}$ ]] ;; work) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{24}$ ]] ;; *) exit 2 ;; esac || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/antidpi_sources.py "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/antidpi_sources.py "$@" ;;
   network-guard)
     shift; case "${1:-}" in preflight|snapshot|dhcp-preflight) [ "$#" -eq 1 ] ;; verify) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}$ ]] ;; *) exit 2 ;; esac || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/network_guard.py "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/network_guard.py "$@" ;;
   rescue)
     [ "$#" -le 2 ] && { [ "$#" -eq 1 ] || [[ "${2:-}" =~ ^(save|status|restore)$ ]]; } || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/network_guard.py rescue "${2:-restore}" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/network_guard.py rescue "${2:-restore}" ;;
   net-alias)
     shift; case "${1:-}" in status|preview|install-guard|expire|boot-recover) [ "$#" -eq 1 ] ;; apply) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{64}$ ]] ;; confirm|rollback) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{24}$ ]] ;; *) exit 2 ;; esac || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/network_alias_trial.py "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/network_alias_trial.py "$@" ;;
   net-runtime)
     shift; case "${1:-}" in install-guard|stage|status|expire|boot-recover|health-check) [ "$#" -eq 1 ] ;; dhcp-stage) [ "$#" -eq 7 ] && [[ "${2:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] && [[ "${3:-}" =~ ^[0-9./]{9,18}$ ]] && [[ "${4:-}" =~ ^[0-9.]{7,15}$ ]] && [[ "${5:-}" =~ ^[0-9.]{7,15}$ ]] && [[ "${6:-}" =~ ^[0-9]{1,5}$ ]] && [ "${7:-}" = ISOLATED-L2 ] ;; apply) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{64}$ ]] ;; confirm|rollback) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{24}$ ]] ;; *) exit 2 ;; esac || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/network_runtime.py "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/network_runtime.py "$@" ;;
   net-safety)
     shift; case "${1:-}" in owner) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] ;; dhcp) [ "$#" -eq 3 ] && [[ "${2:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] && [[ "${3:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] ;; *) exit 2 ;; esac || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/network_audit.py "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/network_audit.py "$@" ;;
   pihole-bind)
     shift; case "${1:-}" in status|install-guard|expire|boot-recover|rollback) [ "$#" -eq 1 ] ;; preview|apply) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] ;; confirm) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{24}$ ]] ;; *) exit 2 ;; esac || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/network_runtime.py pihole-bind "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/network_runtime.py pihole-bind "$@" ;;
   nm-safe)
     [ "$#" -eq 4 ] && [[ "${2:-}" =~ ^(check|up|down)$ ]] && [[ "${3:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] && [[ "${4:-}" =~ ^[0-9.]{7,15}$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/network_audit.py "nm-${2}" "$3" "$4" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/network_audit.py "nm-${2}" "$3" "$4" ;;
   nm-config)
     [ "$#" -eq 4 ] && [[ "${2:-}" =~ ^(profile-save|bond-add|bond-remove)$ ]] && [[ "${3:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] && [[ "${4:-}" =~ ^[0-9.]{7,15}$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/network_audit.py "$2" "$3" "$4" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/network_audit.py "$2" "$3" "$4" ;;
   sqm-reconcile)
     shift; case "${1:-}" in status|install-guard|preview|apply|expire|boot-recover) [ "$#" -eq 1 ] ;; confirm|rollback) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{24}$ ]] ;; *) exit 2 ;; esac || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/sqm_uplink.py reconcile "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/sqm_uplink.py reconcile "$@" ;;
   nm-bond-live)
     [ "$#" -eq 4 ] && [[ "${2:-}" =~ ^(attach|detach)$ ]] && [[ "${3:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] && [[ "${4:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/network_audit.py bond-live "$2" "$3" "$4" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/network_audit.py bond-live "$2" "$3" "$4" ;;
   nm-profile)
     [ "$#" -eq 4 ] && [[ "${2:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] && [[ "${3:-}" =~ ^[0-9.]{7,15}$ ]] && [[ "${4:-}" =~ ^[0-9.]{9,18}/(8|9|[12][0-9]|30)$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/network_audit.py nm-prepare "$2" "$3" "$4" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/network_audit.py nm-prepare "$2" "$3" "$4" ;;
   sqm-uplink)
     shift; case "${1:-}" in status|install-guard|expire|boot-recover) [ "$#" -eq 1 ] ;; preview|apply) [ "$#" -eq 3 ] && [[ "${2:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] && [[ "${3:-}" =~ ^[0-9]{1,5}$ ]] ;; preview-multi|apply-multi) [ "$#" -ge 5 ] && [ "$#" -le 9 ] && [ $(( $# % 2 )) -eq 1 ] ;; confirm|rollback) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{24}$ ]] ;; *) exit 2 ;; esac || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/sqm_uplink.py "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/sqm_uplink.py "$@" ;;
   net-audit)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^(inventory|impact|pihole-schema|pihole-probe|pihole-dhcp|dhcp-preview|dhcp-reservations)$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/network_audit.py "$2" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/network_audit.py "$2" ;;
   multi-nic)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^(status|inventory|preview|save|clear|legacy-retire)$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/multinic_manager.py "$2" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/multinic_manager.py "$2" ;;
   fabric-runtime)
     shift; case "${1:-}" in status|preview|install-guard|expire|boot-recover) [ "$#" -eq 1 ] ;; apply) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[0-9a-f]{64}$ ]] ;; confirm|rollback) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[0-9a-f]{24}$ ]] ;; *) exit 2 ;; esac || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/fabric_runtime.py "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/fabric_runtime.py "$@" ;;
   live-rule-cleanup)
     shift; case "${1:-}" in scan) [ "$#" -eq 1 ] ;; apply) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{64}$ ]] ;; *) exit 2 ;; esac || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/live_rule_cleanup.py "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/live_rule_cleanup.py "$@" ;;
   qos-postinstall)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^(check|ensure)$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/postinstall.py "$2" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/postinstall.py "$2" ;;
   qos-policy)
     shift; case "${1:-}" in status|stage|disable|failopen|reconcile) [ "$#" -eq 1 ] ;; apply) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{64}$ ]] ;; *) exit 2 ;; esac || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/qos_policy.py "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/qos_policy.py "$@" ;;
   upgrade-cleanup)
     shift; case "${1:-}" in scan|report) [ "$#" -eq 1 ] ;; retire) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{64}$ ]] ;; *) exit 2 ;; esac || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/upgrade_cleanup.py "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/upgrade_cleanup.py "$@" ;;
   ssh-continuity)
     [ "$#" -eq 3 ] && [ "${2:-}" = repair ] &&
       [[ "${3:-}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/ssh_continuity.py repair "$3" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/ssh_continuity.py repair "$3" ;;
   rules-performance)
     [ "$#" -eq 1 ] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/rules_performance.py ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/rules_performance.py ;;
   qos-engine)
     shift; case "${1:-}" in status|traffic-inspect|stage|install-guard|disable|calibrate-status|adaptive-enable|adaptive-disable|auto-enable|auto-disable|auto-status) [ "$#" -eq 1 ] ;; inspect|calibrate-start) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] ;; apply) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{64}$ ]] ;; confirm|rollback) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{24}$ ]] ;; *) exit 2 ;; esac || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/qos_engine.py "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/qos_engine.py "$@" ;;
   compat6-readiness)
     [ "$#" -eq 2 ] && [ "${2:-}" = report ] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/compat6_readiness.py "$2" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/compat6_readiness.py "$2" ;;
   security-stack)
     shift; case "${1:-}" in status|crowdsec-stage|suricata-stage|suricata-sources|suricata-refresh|plan) [ "$#" -eq 1 ] ;; crowdsec-apply|suricata-apply) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{64}$ ]] ;; *) exit 2 ;; esac || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/security_stack.py "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/security_stack.py "$@" ;;
   nm-editor)
     shift; case "${1:-}" in inventory|stage|preview|trial-status) [ "$#" -eq 1 ] ;; apply) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{64}$ ]] ;; activate-trial) [ "$#" -eq 3 ] && [[ "${2:-}" =~ ^[a-fA-F0-9-]{36}$ ]] && [[ "${3:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] ;; confirm-trial|revert-trial) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-f0-9]{24}$ ]] ;; delete-inactive) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[a-fA-F0-9-]{36}$ ]] ;; *) exit 2 ;; esac || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/nm_control.py "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/nm_control.py "$@" ;;
   retention)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^(status|preview|run|install|configure|trigger)$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/retention_manager.py "$2" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/retention_manager.py "$2" ;;
   sqm-v3-status)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/sqm_measure.py --v3 status "$2" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/sqm_measure.py --v3 status "$2" ;;
   sqm-v2-status)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/sqm_measure.py --v2 status "$2" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/sqm_measure.py --v2 status "$2" ;;
   security-integrations)
     [ "$#" -eq 1 ] || exit 2
     iptm_exec_driver /usr/local/lib/iptables-manager/iptm-crowdsec-audit.py --integrations ;;
@@ -5880,33 +5896,33 @@ IPTM_YAML
     iptm_exec_driver /usr/local/lib/iptables-manager/iptm-crowdsec-audit.py --eve-summary ;;
   counter-history)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[46]$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/counter_observer.py read "$2" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/counter_observer.py read "$2" ;;
   advisor)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^(status|configure|start|resume|boot-resume|stop|clear|native-memory|mailguard-diagnose|infer|test|key|key-save|key-remove|local-start|local-stop|local-install-bundled|local-remove-model|infer-stop|config-backup|config-restore|simulate|download-start|download-stop|download-custom|local-prepare|custom-key|upload-begin|upload-chunk|upload-finish|upload-cancel)$ ]] || exit 2
     # MailGuard broker is a root timer contract, not a web sudo operation.
     if [[ "$2" == mailguard-diagnose && "${SUDO_UID:-0}" != 0 ]]; then exit 77; fi
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/operator_insights.py "advisor-$2" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/operator_insights.py "advisor-$2" ;;
   operator-insights)
     [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^(crowdsec|suricata|network|qos)$ ]] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/operator_insights.py "$2" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/operator_insights.py "$2" ;;
   integration-status)
     [ "$#" -eq 1 ] || exit 2
     iptm_exec_driver /usr/local/lib/iptables-manager/iptm-crowdsec-audit.py --integration-status ;;
   privileges-audit)
     [ "$#" -eq 1 ] || exit 2
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/root_privileges.py ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/root_privileges.py ;;
   dns-guard)
     case "${2:-}" in
       status|events|preview|apply|confirm|revert|recover-boot|compat-preview|compat-apply) [ "$#" -eq 2 ] || exit 2 ;;
       watchdog) [ "$#" -eq 3 ] && [[ "${3:-}" =~ ^[a-f0-9]{32}$ ]] || exit 2 ;;
       *) exit 2 ;;
     esac
-    script=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/dns_tls_guard.py
+    script=/usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/dns_tls_guard.py
     [ -f "$script" ] && [ ! -L "$script" ] || { echo 'IPTM: modulo DNS Guard assente' >&2; exit 1; }
     iptm_exec_driver "$script" "${@:2}" ;;
   modules-deploy) iptm_modules_deploy; exit $? ;;
-  dns-harden) shift; mode="${1:-}"; profile="${2:-}"; [ "$#" -eq 2 ] && [[ "$mode" =~ ^(preview|apply)$ ]] && [[ "$profile" =~ ^(balanced|strict|compatible)$ ]] || exit 2; iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/dns_policy.py "$mode" "$profile" ;;
-  traffic-policy) shift; mode="${1:-}"; [ "$#" -eq 1 ] && [[ "$mode" =~ ^(preview|apply|show)$ ]] || exit 2; iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/traffic_policy.py "$mode" ;;
+  dns-harden) shift; mode="${1:-}"; profile="${2:-}"; [ "$#" -eq 2 ] && [[ "$mode" =~ ^(preview|apply)$ ]] && [[ "$profile" =~ ^(balanced|strict|compatible)$ ]] || exit 2; iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/dns_policy.py "$mode" "$profile" ;;
+  traffic-policy) shift; mode="${1:-}"; [ "$#" -eq 1 ] && [[ "$mode" =~ ^(preview|apply|show)$ ]] || exit 2; iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/traffic_policy.py "$mode" ;;
   lighttpd-https)
     shift
     case "${1:-}" in
@@ -5915,7 +5931,7 @@ IPTM_YAML
       rollback) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[0-9]{8}-[0-9]{6}-[a-f0-9]{6}$ ]] || exit 2 ;;
       *) exit 2 ;;
     esac
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/native_update.py lighttpd-https "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/native_update.py lighttpd-https "$@" ;;
   suricata-install)
     shift
     case "${1:-}" in
@@ -5924,7 +5940,7 @@ IPTM_YAML
       rollback) [ "$#" -eq 2 ] && [[ "${2:-}" =~ ^[0-9]{8}-[0-9]{6}-[a-f0-9]{6}$ ]] || exit 2 ;;
       *) exit 2 ;;
     esac
-    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/security_stack.py suricata-install "$@" ;;
+    iptm_exec_driver /usr/local/lib/iptables-manager/web/releases/7.1.13/extensions/security_stack.py suricata-install "$@" ;;
   version) iptm_print_version; exit $? ;;
   *)        echo "uso: iptm-helper <comando> (su-*, cs-*, tool-*, wg-*, ipset-*, lists-*, sqm-*, rollback-*, watch, maintenance, ping, version, ...)" >&2; exit 2 ;;
 esac

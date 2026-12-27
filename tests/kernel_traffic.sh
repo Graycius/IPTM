@@ -44,6 +44,30 @@ ip -n "$ns_q" -6 addr add 2001:db8:20::2/64 dev pq nodad
 ip -n "$ns_q" link set pq up
 ip -n "$ns_q" route add default via 192.168.20.1
 ip -n "$ns_q" -6 route add default via 2001:db8:20::1
+# Real canonicalization and partial-restore regression in this disposable
+# namespace. Use the single-NIC and WireGuard-shaped fixture from the unit tests;
+# no rules on the runner are changed. This does not start systemd or real WireGuard.
+python3 -B - <<'PY_BOOT'
+import subprocess, sys
+sys.path[:0] = ['extensions', 'tests']
+from firewall_boot_health_test import SAVED
+from firewall_recovery import boot_health
+def restore():
+    subprocess.run(['iptables-restore', '--wait', '10', '--test'], input=SAVED, check=True)
+    subprocess.run(['iptables-restore', '--wait', '10'], input=SAVED, check=True)
+def observed():
+    return subprocess.check_output(['iptables-save'])
+restore()
+assert not boot_health(SAVED, observed(), '4'), 'saved syntax must match canonical kernel state'
+subprocess.run(['iptables', '-t', 'nat', '-F'], check=True)
+assert any('nat/' in reason for reason in boot_health(SAVED, observed(), '4')), 'lost NAT hidden by filter'
+restore()
+assert not boot_health(SAVED, observed(), '4'), 'restored NAT must be verified'
+# The following unrelated fixture must not inherit these custom NAT chains.
+subprocess.run(['iptables', '-t', 'nat', '-F'], check=True)
+subprocess.run(['iptables', '-t', 'nat', '-X'], check=True)
+print('PASS: actual kernel NAT loss detected; canonical saved restore verified.')
+PY_BOOT
 # Install generated policies (only here). INPUT is allowed for local NDP.
 iptables-restore < "$work/ipv4.rules"
 ip6tables-restore < "$work/ipv6.rules"

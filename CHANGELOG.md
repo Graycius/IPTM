@@ -1,3 +1,11 @@
+# IPTM 7.1.13 — 27 dicembre 2026
+
+- La guardia di avvio verifica il percorso LAN e WireGuard, i selettori NAT e le catene FORWARD prima del ripristino. Evita di sovrascrivere le regole attive di Docker e CrowdSec.
+- Ridotte le letture IPSet quando tutti i set richiesti sono già disponibili. Gestito il caso di kernel senza IPv6.
+- Il profilo DNS a tre livelli gestisce il conflitto con la zona radice DoT di DietPi quando si riapplica il profilo. Backup privati e ripristino in caso di errore.
+- Diagnostica degli ultimi cinque avvii con test separati UDP e TCP. Il blocco di un dominio da parte di Pi-hole viene distinto da un timeout.
+- Il collaudo di rete fisica resta a carico dell’ambiente di installazione. Vedere la [guida di verifica](docs/BOOT_CONNECTIVITY_RECOVERY.md).
+
 # IPTM 7.1.12 — candidato QA
 
 - Corretto il campo di disattivazione 2FA nella pagina Sicurezza; eliminazione delle chiavi temporanee scadute.
