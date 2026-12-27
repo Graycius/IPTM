@@ -194,7 +194,7 @@ def local_redirects():
 
 def boot_health():
     from command_transport import durable_json, domain_lock
-    from firewall_recovery import inspect_boot_health
+    from firewall_recovery import inspect_boot_health, RuntimeOwnerError
     root = pathlib.Path('/proc/sys')
     report = {'boot': (root/'kernel/random/boot_id').read_text().strip(),
               'utc': datetime.now(timezone.utc).isoformat(timespec='seconds'),
@@ -202,6 +202,8 @@ def boot_health():
     try:
         report['forward'] = (root/'net/ipv4/ip_forward').read_text().strip()
         report['rules4'] = 'partial' if inspect_boot_health('4') else 'ok'
+    except RuntimeOwnerError:
+        report['rules4'] = 'partial-runtime'
     except PROBE_ERRORS:
         report['rules4'] = 'unverified'
     try:
@@ -362,6 +364,9 @@ if __name__=='__main__':
  try:
   if sys.argv[1:] == ['boot-health']:
    boot_health()
+   sys.exit(0)
+  if sys.argv[1:] == ['prepare-backup']:
+   protected_directory(BACKUP, create=True, mode=0o700)
    sys.exit(0)
   if sys.argv[1:] in (['verify-managed'], ['publish-forward']):
    publish_forward(verify_only=sys.argv[1]=='verify-managed')

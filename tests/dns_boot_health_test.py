@@ -168,5 +168,61 @@ class Zone(unittest.TestCase):
         self.assertEqual(self.dot.read_bytes(), DOT)
 
 
+class StackRollback(unittest.TestCase):
+    def test_helper_restores_original_files(self):
+        helper = (Path(__file__).resolve().parents[1]/'runtime/iptm-helper').read_text()
+        body = helper[helper.index('dns_stack_apply() ('):helper.index('tool_conf() {', helper.index('dns_stack_apply() ('))]
+        # All paths and service commands are replaced, including the backup dir.
+        body = body.replace('/etc/', './etc/').replace('/var/lib/iptm-unbound-hardening', './backup')
+        stubs = r'''
+pgrep() { return 1; }
+dig() { echo 192.0.2.9; }
+timeout() { shift; "$@"; }
+dnscrypt_profile_configured() { return 0; }
+dnscrypt_unit_active() { return 0; }
+dnscrypt-proxy() { return 0; }
+dnscrypt_listener_safe() { return 0; }
+unbound_dnssec_ready() { return 0; }
+unbound-checkconf() { return 0; }
+systemctl() { return 0; }
+pihole-FTL() { echo changed > "$p"; }
+pihole() { return 0; }
+backup_rotate_files() { return 0; }
+iptm_run_driver() {
+    case "$2" in
+      prepare-backup) mkdir backup ;;
+      verify-managed) return 0 ;;
+      dietpi-dot)
+        if [ "$3" = park ]; then mv active parked && echo resume
+        else mv parked active && echo park; fi ;;
+      publish-forward) echo changed > "$uf" ;;
+      check-forward|probe) echo "$2" >> trace; [ "$2" != "$fail_at" ] ;;
+      *) return 2 ;;
+    esac
+}
+fail_at=$1
+dns_stack_apply layered
+'''
+        for stage in ('check-forward', 'probe'):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as work:
+                root = Path(work)
+                for name in ('etc/pihole','etc/dnscrypt-proxy','etc/unbound/unbound.conf.d'):
+                    (root/name).mkdir(parents=True)
+                config = root/'etc/unbound/unbound.conf.d'
+                (config/'iptm-local-recursive.conf').write_text('server:\n')
+                files = {root/'active': DOT, config/'iptm-dnscrypt-forward.conf': dns.MANAGED,
+                         root/'etc/pihole/pihole.toml': b'[dns]\n'}
+                for path, data in files.items():
+                    path.write_bytes(data)
+                result = subprocess.run(['bash', '-s', '--', stage], input=body+stubs, cwd=work,
+                                        text=True, capture_output=True, timeout=8)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual((root/'trace').read_text().splitlines()[-1], stage)
+                self.assertNotIn('CRITICO', result.stderr)
+                self.assertFalse((root/'parked').exists())
+                for path, data in files.items():
+                    self.assertEqual(path.read_bytes(), data)
+
+
 if __name__ == '__main__':
     unittest.main()

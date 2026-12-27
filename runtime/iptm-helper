@@ -1942,24 +1942,33 @@ PY_PIHOLE_VALIDATE
     dnssec="env:$dnssec_env"
   fi
   local policy=/usr/local/lib/iptables-manager/web/releases/7.1.12/extensions/dns_policy.py undo_dot=none
-  # Same admission lock as the DNS and upgrade drivers. /run is root-owned.
-  exec 9>>/run/iptm-software-update.lock || return 1
-  flock -n 9 || { echo "Altra modifica IPTM in corso" >&2; return 1; }
   [ ! -L "$uf" ] && { [ ! -e "$uf" ] || [ -f "$uf" ]; } || return 1
-  backup_dir="$(data_dir)/backups/dns"; mkdir -p "$backup_dir" || return 1
+  backup_dir=/var/lib/iptm-unbound-hardening
+  iptm_run_driver "$policy" prepare-backup || return 1
   backup_pihole="$backup_dir/pihole.toml.$(date +%Y%m%d-%H%M%S)-$$"; cp -a "$p" "$backup_pihole" || return 1
   if [ -e "$uf" ]; then
     iptm_run_driver "$policy" verify-managed || return 1
     backup_forward="$backup_dir/iptm-dnscrypt-forward.conf.$(date +%Y%m%d-%H%M%S)-$$"; cp -a "$uf" "$backup_forward" || return 1; had_forward=1
   fi
   dns_stack_rollback() {
+    local failed=0
     if [ "$undo_dot" != none ]; then
-      iptm_run_driver "$policy" dietpi-dot "$undo_dot" >/dev/null || echo "CRITICO: rollback DoT non verificato" >&2
+      iptm_run_driver "$policy" dietpi-dot "$undo_dot" >/dev/null || failed=1
     fi
-    cp -a "$backup_pihole" "$p"
-    if [ "$had_forward" = 1 ]; then cp -a "$backup_forward" "$uf"; else rm -f "$uf"; fi
-    command -v unbound-checkconf >/dev/null 2>&1 && unbound-checkconf >/dev/null 2>&1 && systemctl restart unbound >/dev/null 2>&1 || true
-    systemctl restart pihole-FTL >/dev/null 2>&1 || true
+    cp -a "$backup_pihole" "$p" || failed=1
+    if [ "$had_forward" = 1 ]; then
+      cp -a "$backup_forward" "$uf" || failed=1
+    else
+      rm -f "$uf" || failed=1
+    fi
+    if [ "$had_forward" = 1 ] || [ "$mode" = layered ]; then
+      unbound-checkconf >/dev/null 2>&1 && systemctl restart unbound >/dev/null 2>&1 || failed=1
+    fi
+    systemctl restart pihole-FTL >/dev/null 2>&1 || failed=1
+    if [ "$failed" = 1 ]; then
+      echo "CRITICO: rollback DNS incompleto. Verificare i backup in $backup_dir" >&2
+      return 1
+    fi
   }
   if [ "$mode" = layered ]; then
     command -v unbound-checkconf >/dev/null 2>&1 || { echo "unbound-checkconf non disponibile" >&2; return 1; }
@@ -1967,34 +1976,34 @@ PY_PIHOLE_VALIDATE
     undo_dot=$(iptm_run_driver "$policy" dietpi-dot park) || { echo "$undo_dot" >&2; return 1; }
     iptm_run_driver "$policy" publish-forward || { dns_stack_rollback; return 1; }
     if ! iptm_run_driver "$policy" check-forward || ! systemctl restart unbound >/dev/null 2>&1 || ! systemctl is-active --quiet unbound; then
-      dns_stack_rollback; echo "Unbound non ha accettato il forwarding DNSCrypt: configurazione ripristinata" >&2; return 1
+      dns_stack_rollback || return 1; echo "Unbound non ha accettato il forwarding DNSCrypt: configurazione ripristinata" >&2; return 1
     fi
     if ! unbound_dnssec_ready; then
-      dns_stack_rollback; echo "Unbound non valida DNSSEC dopo il forwarding DNSCrypt: configurazione ripristinata" >&2; return 1
+      dns_stack_rollback || return 1; echo "Unbound non valida DNSSEC dopo il forwarding DNSCrypt: configurazione ripristinata" >&2; return 1
     fi
   elif [ -f "$uf" ]; then
     command -v unbound-checkconf >/dev/null 2>&1 || { echo "Unbound non disponibile per rimuovere il vecchio profilo DNSCrypt" >&2; return 1; }
     undo_dot=$(iptm_run_driver "$policy" dietpi-dot resume) || { echo "$undo_dot" >&2; return 1; }
     rm -f "$uf" || { dns_stack_rollback; return 1; }
     if ! iptm_run_driver "$policy" check-forward || ! systemctl restart unbound >/dev/null 2>&1 || ! systemctl is-active --quiet unbound; then
-      dns_stack_rollback; echo "Impossibile rimuovere il forwarding DNSCrypt senza errori: configurazione ripristinata" >&2; return 1
+      dns_stack_rollback || return 1; echo "Impossibile rimuovere il forwarding DNSCrypt senza errori: configurazione ripristinata" >&2; return 1
     fi
   fi
   case "$dnssec" in
     env:*) : ;; # variabile FTLCONF_* gestita all'esterno: non sovrascrivere
     *) if ! pihole-FTL --config dns.dnssec "$dnssec" >/dev/null 2>&1; then
-         dns_stack_rollback; echo "Pi-hole non ha accettato l'impostazione DNSSEC: rollback eseguito" >&2; return 1
+         dns_stack_rollback || return 1; echo "Pi-hole non ha accettato l'impostazione DNSSEC: rollback eseguito" >&2; return 1
        fi ;;
   esac
   if ! pihole-FTL --config dns.upstreams "[\"$target\"]" >/dev/null 2>&1 || ! pihole reloaddns >/dev/null 2>&1 || ! systemctl is-active --quiet pihole-FTL; then
-    dns_stack_rollback; echo "Pi-hole non ha accettato il nuovo upstream; rollback eseguito" >&2; return 1
+    dns_stack_rollback || return 1; echo "Pi-hole non ha accettato il nuovo upstream; rollback eseguito" >&2; return 1
   fi
   if ! iptm_run_driver "$policy" probe 53; then
-    dns_stack_rollback; echo "Pi-hole FTL non supera il test di risoluzione; rollback eseguito" >&2; return 1
+    dns_stack_rollback || return 1; echo "Pi-hole FTL non supera il test di risoluzione; rollback eseguito" >&2; return 1
   fi
   if [ "$mode" = dnscrypt ]; then
     local flags; flags=$(timeout 8 dig +time=2 +tries=1 +dnssec +adflag @127.0.0.1 cloudflare.com A +noall +comments 2>/dev/null || true)
-    grep -Eqi 'flags:.*(^|[[:space:];])ad([[:space:];]|$)' <<< "$flags" || { dns_stack_rollback; echo "Pi-hole non espone il flag AD: DNSSEC non verificato, rollback eseguito" >&2; return 1; }
+    grep -Eqi 'flags:.*(^|[[:space:];])ad([[:space:];]|$)' <<< "$flags" || { dns_stack_rollback || return 1; echo "Pi-hole non espone il flag AD: DNSSEC non verificato, rollback eseguito" >&2; return 1; }
   fi
   backup_rotate_files "$backup_dir" "pihole.toml." || echo 'AVVISO: rotazione Pi-hole differita' >&2
   [ "$had_forward" = 0 ] || backup_rotate_files "$backup_dir" "iptm-dnscrypt-forward.conf." || true
@@ -3695,7 +3704,8 @@ PY_DNSCRYPT_STATUS
             exit "$rc" ;;
   dns-unbound-profile) tool_conf unbound "" ;;
   dnscrypt-config) dnscrypt_apply "${2:-auto}" ;;
-  dns-stack) dns_stack_apply "${2:-}" ;;
+  dns-stack) iptm_direct_admission || { echo 'IPTM: coordinatore occupato o lock non protetto' >&2; exit 69; }
+    dns_stack_apply "${2:-}" ;;
   dns-service)
             svc="${2:-}"; [[ "$svc" =~ ^(pihole-FTL|unbound|dnscrypt-proxy)$ ]] || exit 2
             if [ "$svc" = dnscrypt-proxy ]; then

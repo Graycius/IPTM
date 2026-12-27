@@ -48,6 +48,10 @@ class RecoveryError(ValueError):
     pass
 
 
+class RuntimeOwnerError(RecoveryError):
+    """Confirmed structural difference while another service owns live rules."""
+
+
 def set_references(parts):
     """Skip comment arguments; reject incomplete or malformed set references."""
     found = []
@@ -267,9 +271,9 @@ def boot_health(saved, live, family):
     runtime_docker = any(chain == 'DOCKER' or (chain.startswith('DOCKER-')
                          and chain != 'DOCKER-USER') for _, chain in live_policies)
     if reasons and runtime_docker:
-        raise RecoveryError('Docker runtime presente; ripristino automatico sospeso: '+ '; '.join(reasons[:6]))
+        raise RuntimeOwnerError('Docker runtime presente; ripristino automatico sospeso: '+ '; '.join(reasons[:6]))
     if reasons and any(chain.startswith('CROWDSEC') for _, chain in live_policies):
-        raise RecoveryError('CrowdSec runtime presente, ripristino automatico sospeso')
+        raise RuntimeOwnerError('CrowdSec runtime presente, ripristino automatico sospeso')
     return reasons
 
 
