@@ -1,6 +1,6 @@
 # Installazione da zero — IPTM e MailGuard
 
-IPTM 7.1.12 e MailGuard 4.4.22 hanno setup separati. È possibile installare soltanto IPTM, soltanto MailGuard o entrambi. Per l'installazione congiunta scegliere Debian 13/DietPi Trixie amd64. IPTM da solo supporta anche Debian 12 amd64; il runtime generativo gestito richiede glibc >= 2.38. Non usare queste procedure su un gateway già configurato: vedere gli aggiornamenti nel [README](../README.md#aggiornamenti-e-ripristino).
+IPTM 7.1.13 e MailGuard 4.4.22 hanno setup separati. È possibile installare soltanto IPTM, soltanto MailGuard o entrambi. Per l'installazione congiunta scegliere Debian 13/DietPi Trixie amd64. IPTM da solo supporta anche Debian 12 amd64; il runtime generativo gestito richiede glibc >= 2.38. Non usare queste procedure su un gateway già configurato: vedere gli aggiornamenti nel [README](../README.md#aggiornamenti-e-ripristino).
 
 ## 1. Preparazione
 Da console amministrativa verificare sistema, rete, spazio, RAM, porte, accesso APT. Predisporre una console di recupero fisica, soprattutto prima di applicare regole firewall. Non modificare la rete di un host remoto alla cieca.
@@ -31,13 +31,13 @@ Gli esempi usano gateway 192.168.1.1 e PC amministrativo 192.168.1.10/32: sostit
 
 Genietto nativo non richiede LLM, account cloud o porte dedicate. Il setup non installa automaticamente Pi-hole, Unbound, CrowdSec, WireGuard, Suricata o ClamAV.
 
-## 2. IPTM — setup 7.1.12
-Scaricare il [setup completo 7.1.12](https://github.com/Graycius/IPTM/releases/download/v7.1.12/IPTM_7.1.12_SETUP_COMPLETO_ATOM_N450.zip) e verificarne la provenienza prima di eseguirlo in una nuova directory.
+## 2. IPTM — setup 7.1.13
+Scaricare il [setup completo 7.1.13](https://github.com/Graycius/IPTM/releases/download/v7.1.13/IPTM_7.1.13_SETUP_COMPLETO_ATOM_N450.zip) e verificarne la provenienza prima di eseguirlo in una nuova directory.
 
 ~~~bash
 mkdir -p "$HOME/iptm-installazione" && cd "$HOME/iptm-installazione"
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.1.12/IPTM_7.1.12_SETUP_COMPLETO_ATOM_N450.zip' -o IPTM_7.1.12_SETUP_COMPLETO_ATOM_N450.zip
-unzip IPTM_7.1.12_SETUP_COMPLETO_ATOM_N450.zip -d setup
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.1.13/IPTM_7.1.13_SETUP_COMPLETO_ATOM_N450.zip' -o IPTM_7.1.13_SETUP_COMPLETO_ATOM_N450.zip
+unzip IPTM_7.1.13_SETUP_COMPLETO_ATOM_N450.zip -d setup
 cd setup
 bash install.sh --verify-only
 ~~~
@@ -57,7 +57,7 @@ curl -fsS 'http://127.0.0.1:8081/iptables-manager.php?iptm_health=1'
 sudo /usr/local/sbin/iptm-helper version
 ~~~
 
-La versione attesa è 7.1.12. Non applicare ancora una nuova policy firewall. Seguire [prima configurazione](../README.md#prima-configurazione-e-collaudo): topologia, DNS, accessi, backup, prova protetta e rollback. Se un'integrazione non è configurata non attivarla.
+La versione attesa è 7.1.13. Non applicare ancora una nuova policy firewall. Seguire [prima configurazione](../README.md#prima-configurazione-e-collaudo): topologia, DNS, accessi, backup, prova protetta e rollback. Se un'integrazione non è configurata non attivarla.
 
 ## 3. MailGuard — setup 4.4.22
 
@@ -97,4 +97,4 @@ Verificare accesso LAN a entrambi i pannelli, SSH di emergenza, DNS, Internet, V
 
 ## Evidenze e limiti
 Evidenze storiche delle release 7.1.4 e 4.4.15 (non riferite ai pacchetti 7.1.5/4.4.16): [IPTM 7.1.4](https://github.com/Graycius/IPTM/actions/runs/50388480914) · [MailGuard 4.4.15](https://github.com/Graycius/IPTM/actions/runs/50462703538) · [Modifiche 7.1.4/4.4.15](https://github.com/Graycius/IPTM/pull/80)
-Per IPTM 7.1.12 e MailGuard 4.4.22 sono disponibili le [verifiche automatiche](audit/PIANO-INTERVENTI.md). Restano da verificare sul posto il gateway fisico, i provider reali e la configurazione combinata. Il server HTTP locale gestito e il pannello IPTM non possono ascoltare sulla medesima porta loopback.
+Per IPTM 7.1.13 e MailGuard 4.4.22 sono disponibili le [verifiche automatiche](https://github.com/Graycius/IPTM/actions/workflows/tests.yml). Restano da verificare sul posto il gateway fisico, i provider reali e la configurazione combinata. Il server HTTP locale gestito e il pannello IPTM non possono ascoltare sulla medesima porta loopback.

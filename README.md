@@ -6,7 +6,7 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 
 | Componente | Versione | Download |
 | --- | --- | --- |
-| IPTM | [**7.1.12**](https://github.com/Graycius/IPTM/releases/tag/v7.1.12) | [Aggiornamento](https://github.com/Graycius/IPTM/releases/download/v7.1.12/IPTM_7.1.12_UPDATE_ATOM_N450.zip) · [Setup completo](https://github.com/Graycius/IPTM/releases/download/v7.1.12/IPTM_7.1.12_SETUP_COMPLETO_ATOM_N450.zip) |
+| IPTM | [**7.1.13**](https://github.com/Graycius/IPTM/releases/tag/v7.1.13) | [Aggiornamento](https://github.com/Graycius/IPTM/releases/download/v7.1.13/IPTM_7.1.13_UPDATE_ATOM_N450.zip) · [Setup completo](https://github.com/Graycius/IPTM/releases/download/v7.1.13/IPTM_7.1.13_SETUP_COMPLETO_ATOM_N450.zip) |
 | MailGuard | [**4.4.22**](https://github.com/Graycius/IPTM/releases/tag/mailguard-v4.4.22) | [Aggiornamento completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.22/MailGuard_Rspamd_4.4.22_AGGIORNAMENTO_COMPLETO.zip) · [Setup completo](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.22/MailGuard_Rspamd_4.4.22_SETUP_COMPLETO.zip) · [Sorgenti](https://github.com/Graycius/IPTM/releases/download/mailguard-v4.4.22/MailGuard_Rspamd_4.4.22_SOURCE.zip) |
 | Genietto | **2.0** | Pianificatore e adattatori condivisi; nucleo di apprendimento 1.1.0 preservato |
 | Suricata Atom3 | 8.0.8 | [Setup Debian 13](https://github.com/Graycius/IPTM/releases/tag/suricata-8.0.8-atom3-setup) |
@@ -16,9 +16,11 @@ IPTM (IPTables Manager) è una console web per amministrare un gateway Linux: fi
 
 [Installazione congiunta da zero](docs/INSTALLATION.md) · [Installazione IPTM](#installazione-iptm-da-zero) · [Primo avvio](#prima-configurazione-e-collaudo) · [Guida IPTM](#guida-operativa-iptm) · [MailGuard](#mailguard) · [Genietto AI](#genietto-ai-core) · [Add-on](#componenti-opzionali) · [Aggiornamenti](#aggiornamenti-e-ripristino) · [Backup esterno e recupero](docs/RECOVERY.md) · [Sviluppo](#sorgenti-build-e-controlli)
 
-## Novità di IPTM 7.1.12 e MailGuard 4.4.22
+## Novità di IPTM 7.1.13 e MailGuard 4.4.22
 
-IPTM corregge la disattivazione della 2FA, elimina le chiavi temporanee scadute e verifica l’esito dell’esportazione DNS prima del download. La copia del database e le compilazioni locali hanno limiti di tempo espliciti.
+IPTM controlla le regole NAT e FORWARD dopo il riavvio e protegge le catene attive di Docker e CrowdSec. La [guida alla diagnosi di avvio](docs/BOOT_CONNECTIVITY_RECOVERY.md) spiega come leggere gli ultimi cinque avvii e verificare la navigazione da LAN e WireGuard.
+
+**DietPi con due zone radice Unbound.** L’aggiornamento conserva il profilo DNS. Se la catena desiderata è Pi-hole → Unbound → DNSCrypt, riapplicare il profilo `layered` dalla pagina DNS con una console di recupero disponibile. IPTM conserva il frammento DoT riconosciuto fuori dagli include attivi e verifica DNSSEC e risoluzione UDP/TCP. Un profilo personalizzato richiede una verifica manuale.
 
 MailGuard corregge il setup e l’avvio dell’aggiornamento completo e allinea l’aggiornamento web a IPTM: si carica lo ZIP completo (massimo 8 MiB) con SHA-256 facoltativo, senza autorizzazione di root.
 
@@ -98,13 +100,13 @@ Verificare che l'architettura sia x86_64 e scegliere un indirizzo IP privato rea
 
 ### 2. Scaricare e verificare il setup
 
-Il setup include già IPTM 7.1.12. Per una base esistente seguire [Aggiornamenti e ripristino](#aggiornamenti-e-ripristino).
+Il setup include già IPTM 7.1.13. Per una base esistente seguire [Aggiornamenti e ripristino](#aggiornamenti-e-ripristino).
 
 ~~~bash
 mkdir -p "$HOME/iptm-installazione"
 cd "$HOME/iptm-installazione"
-curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.1.12/IPTM_7.1.12_SETUP_COMPLETO_ATOM_N450.zip' -o IPTM_7.1.12_SETUP_COMPLETO_ATOM_N450.zip
-unzip IPTM_7.1.12_SETUP_COMPLETO_ATOM_N450.zip -d iptm-setup
+curl -fL --retry 3 'https://github.com/Graycius/IPTM/releases/download/v7.1.13/IPTM_7.1.13_SETUP_COMPLETO_ATOM_N450.zip' -o IPTM_7.1.13_SETUP_COMPLETO_ATOM_N450.zip
+unzip IPTM_7.1.13_SETUP_COMPLETO_ATOM_N450.zip -d iptm-setup
 cd iptm-setup
 bash install.sh --verify-only
 ~~~
@@ -137,7 +139,7 @@ curl -fsS 'http://127.0.0.1:8081/iptables-manager.php?iptm_health=1'
 sudo /usr/local/sbin/iptm-helper version
 ~~~
 
-Il controllo di salute del setup deve restituire la versione 7.1.12. Se la porta è stata personalizzata, adattare anche il comando curl. Il pannello locale non sostituisce una verifica di raggiungibilità dal PC autorizzato.
+Il controllo di salute del setup deve restituire la versione 7.1.13. Se la porta è stata personalizzata, adattare anche il comando curl. Il pannello locale non sostituisce una verifica di raggiungibilità dal PC autorizzato.
 
 ## Prima configurazione e collaudo
 
@@ -271,15 +273,15 @@ Eseguire l'installazione solo dopo esito positivo di tutti i controlli; usare le
 
 ## Aggiornamenti e ripristino
 
-### Aggiornare IPTM alla 7.1.12
+### Aggiornare IPTM alla 7.1.13
 
 1. Salvare una copia della configurazione e predisporre la console di emergenza.
 2. Concludere trial, operazioni Advisor e transazioni pendenti.
-3. Scaricare lo [ZIP nativo 7.1.12](https://github.com/Graycius/IPTM/releases/download/v7.1.12/IPTM_7.1.12_UPDATE_ATOM_N450.zip) e verificarne la provenienza.
+3. Scaricare lo [ZIP nativo 7.1.13](https://github.com/Graycius/IPTM/releases/download/v7.1.13/IPTM_7.1.13_UPDATE_ATOM_N450.zip) e verificarne la provenienza.
 4. Aprire **Sistema → Aggiornamenti**, selezionare lo ZIP nativo e confermare.
 5. Verificare versione, accesso SSH, LAN, DNS, VPN, IoT, QoS e integrazioni. Usare **Versioni e backup** se è necessario il rollback, senza forzare transazioni pendenti.
 
-La build [verifica la lettura del pacchetto](tools/build_iptm_712_qa.py) con gli aggiornatori 7.1.0 e da 7.1.2 a 7.1.11. Lo [script storico da console](tools/aggiorna_iptm_715.py) è specifico per la 7.1.5. Per altre basi consultare le [release storiche](https://github.com/Graycius/IPTM/releases).
+La build [verifica la lettura del pacchetto](tools/build_iptm_712_qa.py) con gli aggiornatori 7.1.0 e da 7.1.2 a 7.1.12. Lo [script storico da console](tools/aggiorna_iptm_715.py) è specifico per la 7.1.5. Per altre basi consultare le [release storiche](https://github.com/Graycius/IPTM/releases).
 
 ### Backup e sicurezza operativa
 
@@ -297,7 +299,7 @@ Conservare copie di configurazione e dati su supporto separato e protetto, contr
 | `mailguard/4.4.20/` | Sorgenti e installer della versione archiviata |
 | `mailguard/sources/` | Sorgenti consolidati e `INDEX.json` per ricostruire MailGuard 4.4.22 |
 | `tools/build_mailguard_4422_qa.py` | Genera i quattro ZIP MailGuard 4.4.22 |
-| `tools/build_iptm_712_qa.py` | Genera setup e aggiornamento nativo IPTM 7.1.12 |
+| `tools/build_iptm_712_qa.py` | Genera setup e aggiornamento nativo IPTM 7.1.13 |
 | `build_output/` | Due ZIP IPTM 7.1.11 e dodici ZIP MailGuard 4.4.20–4.4.22 con inventari SHA-256 |
 | `tests/` | Regressioni recuperate dalla PR #3, incluso kernel in namespace |
 | `discovery/`, `suricata-atom/` | Add-on e test dedicati: IoT Discovery 1.0.1/1.0.2, Suricata Atom3 con rollback Atom2 |

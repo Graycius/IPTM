@@ -15,7 +15,7 @@ if __name__ == "__main__":
     report = verify(
         args.iptm_dir,
         args.mailguard_dir,
-        ip_version="7.1.12",
+        ip_version="7.1.13",
         mg_version=VERSION,
         candidate=sources(ROOT),
     )
