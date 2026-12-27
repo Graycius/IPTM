@@ -95,7 +95,7 @@ upstream results. If the IP also fails, inspect routing and NAT/FORWARD
 counters during a new connection. An inactive successful oneshot is expected.
 A single successful boot cannot establish the cause of an intermittent outage.
 
-## Validation before release
+## Validation before production deployment
 
 The mocked tests cover healthy and partial snapshots, missing NAT/DNS selectors,
 unverified observations, IPv6, Docker ownership and exact-unit migration.
@@ -103,4 +103,7 @@ The existing CI network-namespace lab also exercises actual iptables-save
 canonicalization and simulated NAT loss. Run a separate real Debian/DietPi
 test with cold boots (at least five), real LAN/WireGuard HTTP(S) and UDP/TCP
 DNS, IPv6 where configured, blocked peer/SMTP/DoT/QUIC and IoT/Docker isolation.
-This remains mandatory before changing production or publishing a release.
+These physical tests have not been performed for 7.1.13. A successful CI
+build does not establish that the intermittent failure has been resolved on
+a particular gateway. Keep the prior configuration and an independent
+console available during the field test.
