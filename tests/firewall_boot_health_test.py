@@ -147,6 +147,23 @@ class BootMigration(TestCase):
                       '\nDropInPaths=\nNeedDaemonReload=no\nActiveState=inactive\nJob=0\n')
         self.run = Mock(side_effect=[reply(self.props), reply('')])
 
+    def test_existing_guard_serializes_legacy_qos_even_if_handoff_deferred(self):
+        previous = fr.BOOT_GUARD_CURRENT.replace(
+            b" iptm-qos-policy-restore.service", b""
+        )
+        with (
+            patch.object(fr, "read_regular", return_value=previous),
+            patch.object(fr, "durable_replace") as replace,
+        ):
+            self.assertEqual(fr.reconcile_boot_guard(run=self.run)["state"], "updated")
+        unit = replace.call_args.args[1].split(b"[Service]")[0]
+        self.assertIn(b"After=netfilter-persistent.service ", unit)
+        self.assertIn(b" iptm-qos-policy-restore.service\n", unit)
+        self.assertNotIn(b"Wants=", unit)
+        self.assertEqual(
+            [x.args[0][1] for x in self.run.call_args_list], ["show", "daemon-reload"]
+        )
+
     def test_migrate_existing_without_start_or_enable(self):
         with patch.object(fr,'read_regular', return_value=fr.BOOT_GUARD_LEGACY), \
              patch.object(fr,'durable_replace') as replace:

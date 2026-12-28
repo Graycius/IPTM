@@ -85,6 +85,50 @@ class Migration(unittest.TestCase):
  def gate(self,name):self.calls+=1;return self.reason
  def migrate(self,name):
   opts=dict(self.opts(),only=name,qos_state_check=self.gate);plan=n.guard_migration_plan(p.VERSION,**opts);return n.migrate_guard_units(p.VERSION,plan['sha256'],backup_dir=self.backup,**opts)
+ def test_policy_install_and_exact_legacy_migration(self):
+     name = q.UNIT.name
+     path = self.units / name
+     ordering = b"After=network-online.target netfilter-persistent.service iptm-guard.service\n"
+     legacy = self.template(name, self.old[name]).replace(
+         ordering, b"After=network-online.target\n"
+     )
+     path.write_bytes(legacy)
+     with (
+         patch.object(p, "ROOT", self.root),
+         patch.object(p, "UNIT", self.units / "watchdog.service"),
+         patch.object(p, "call", lambda *args, **kw: self.run_fake(args, **kw)),
+     ):
+         self.assertEqual(p.companion_changes(self.old[name]), {str(path): legacy})
+     result = self.migrate(name)
+     self.assertEqual(result["migrated"], [name], result)
+     expected = path.read_bytes()
+     self.assertIn(ordering, expected)
+     self.assertEqual((pathlib.Path(result["backup"]) / name).read_bytes(), legacy)
+     path.unlink()
+     script = self.base / p.VERSION / "extensions/qos_policy.py"
+     with (
+         patch.object(q, "UNIT", path),
+         patch.object(q, "SCRIPT", str(script)),
+         patch.object(
+             q, "cmd", return_value=types.SimpleNamespace(stdout="enabled")
+         ),
+     ):
+         q.install_boot_service()
+     self.assertEqual(path.read_bytes(), expected)
+
+ def test_legacy_policy_custom_directive_is_preserved(self):
+     name = q.UNIT.name
+     path = self.units / name
+     raw = (
+         path.read_bytes().replace(
+             b" netfilter-persistent.service iptm-guard.service\n", b"\n"
+         )
+         + b"RequiredBy=custom.target\n"
+     )
+     path.write_bytes(raw)
+     self.assertEqual(self.migrate(name)["migrated"], [])
+     self.assertEqual(path.read_bytes(), raw)
+
  def test_default_preserves_state(self):
   plan=n.guard_migration_plan(p.VERSION,**self.opts());self.assertTrue(all(not row['allowed'] for row in plan['rows']));self.assertTrue(all('postinstall' in row['reason'] for row in plan['rows']))
  def test_three_mixed_versions(self):

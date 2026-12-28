@@ -331,7 +331,7 @@ BOOT_GUARD_DOCKER = BOOT_GUARD_LEGACY.replace(
 
 # Queue a separate observation even on guard failure. Never wait for online
 # services while holding the early firewall startup barrier.
-BOOT_GUARD_CURRENT = BOOT_GUARD_DOCKER.replace(
+BOOT_GUARD_HEALTH = BOOT_GUARD_DOCKER.replace(
     b'Before=docker.service\n', b'Before=docker.service crowdsec-firewall-bouncer.service\n'
 ).replace(
     b'[Install]\n',
@@ -340,6 +340,13 @@ BOOT_GUARD_CURRENT = BOOT_GUARD_DOCKER.replace(
     b'unbound.service dnscrypt-proxy.service docker.service crowdsec-firewall-bouncer.service" '
     b'--property=TimeoutStartSec=120s --property=Type=oneshot '
     b'/usr/local/sbin/iptm-helper boot-health-report\n[Install]\n'
+)
+
+# Order even an older policy unit whose migration is suspended while the
+# saved DSCP chain is missing. Before= does not enable or start QoS.
+BOOT_GUARD_CURRENT = BOOT_GUARD_HEALTH.replace(
+    b'Before=docker.service crowdsec-firewall-bouncer.service\n',
+    b'Before=docker.service crowdsec-firewall-bouncer.service iptm-qos-policy-restore.service\n',
 )
 
 
@@ -352,7 +359,7 @@ def reconcile_boot_guard(*, install=False, path=BOOT_GUARD_UNIT, run=capture):
         if not install:
             return {'ok': True, 'state': 'absent'}
         old = None
-    if old not in (None, BOOT_GUARD_LEGACY, BOOT_GUARD_DOCKER, BOOT_GUARD_CURRENT):
+    if old not in (None, BOOT_GUARD_LEGACY, BOOT_GUARD_DOCKER, BOOT_GUARD_HEALTH, BOOT_GUARD_CURRENT):
         return {'ok': False, 'state': 'deferred', 'reason': 'Unità guardia locale non riconosciuta'}
     reply = run(['systemctl', 'show', path.name, '--all', '--no-pager',
                  '--property=LoadState,FragmentPath,DropInPaths,NeedDaemonReload,ActiveState,Job'],
