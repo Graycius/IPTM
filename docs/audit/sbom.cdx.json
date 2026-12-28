@@ -5,7 +5,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dc32abda4a543e62975fd3b81ff98382fe128cb747c39182d1b67d9e826cdda4"
+          "content": "db685780c6023dedc7bb43202862d271807cf45df673fff926a1683d86443653"
         }
       ],
       "name": "CHANGELOG.md",
@@ -355,7 +355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8b04dfed53f1cc9f4286f04fd5675cb8c3ee3bee80ac7a219f3e2a4f25b795bd"
+          "content": "8401961ad07f4292b1bcdf34a9f7b82b5c09decab43ceaba3c8d3e3441e3a321"
         }
       ],
       "name": "extensions/firewall_recovery.py",
@@ -465,7 +465,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5710799c66df143815f437af4091bcca37e47d5973b6c665d4e98f0bd1524024"
+          "content": "f25f686390e26965b74f4e9a7697516ef1d54e925afaf3674d753449b96c996f"
         }
       ],
       "name": "extensions/native_update.py",
@@ -585,7 +585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9d6b3ea2e5d83835f7b65382b4438083c9b9a08a7c0be24cec2c9e59b96a56a1"
+          "content": "43328450d2d50d0114cd42aee5199fd5e0771b09e3ab31f54ce83959041e0d78"
         }
       ],
       "name": "extensions/postinstall.py",
@@ -615,7 +615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1de4cf67e4e4c230808e253f826bc76b24db6686da4c12adef418e584b996367"
+          "content": "85dd2a402add28adff7ca6e58f4ebcbfe8a22c84e9179291cdfbc4e7f6296003"
         }
       ],
       "name": "extensions/qos_policy.py",
