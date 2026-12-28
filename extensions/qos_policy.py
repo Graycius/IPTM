@@ -192,7 +192,7 @@ def install_boot_service():
     unit=("""[Unit]
 Description=IPTM QoS DSCP boot restore
 Wants=network-online.target
-After=network-online.target
+After=network-online.target netfilter-persistent.service iptm-guard.service
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/python3 -B """+SCRIPT+""" restore-boot

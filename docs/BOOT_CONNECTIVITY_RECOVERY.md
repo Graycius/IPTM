@@ -36,6 +36,24 @@ the guard without starting it. Its 15-minute timeout is an upper bound for
 existing bounded IPSet recovery operations; healthy checks normally finish much
 faster. Never use a repeated automatic retry to flush rules under Docker.
 
+## QoS and firewall ordering
+
+When scheduled together, the units run in this order:
+`netfilter-persistent.service` → `iptm-guard.service` → `iptm-qos-policy-restore.service`.
+The policy unit also waits directly for netfilter if the guard is disabled.
+The guard orders older QoS units too, including installations where an absent
+live DSCP chain has deferred the policy migration. Ordering alone does not
+enable another service or guarantee that it succeeded.
+
+This avoids competing for the xtables lock during IPv4 restore and prevents a
+later guard repair from replacing the QoS `mangle` chain. On an affected host,
+exit status 4 is consistent with resource contention; check the journal for
+the actual error. After reboot, compare `ExecMainStartTimestampMonotonic`,
+`ExecMainExitTimestampMonotonic` and `Result` with `systemctl show` for the
+three units. For an active DSCP profile, check its chain and `POSTROUTING`
+reference with `iptables -t mangle -S`. Avoid restarting netfilter on a live
+gateway to test ordering.
+
 ## Startup and DNS
 
 The early DNSCrypt rollback service keeps its original ordering. The firewall

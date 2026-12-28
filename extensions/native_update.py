@@ -1572,7 +1572,7 @@ GUARD_MIGRATIONS={
     'iptm-sqm-reconcile-recover.service': ('sqm_uplink.py','reconcile boot-recover','SQM reconcile recovery','After=local-fs.target\n','[Install]\nWantedBy=multi-user.target\n','iptm-sqm-reconcile/state.json'),
     'iptm-qos-adaptive.service': ('qos_engine.py','adaptive-tick','QoS adaptive RTT controller','After=network-online.target\n','[Install]\nWantedBy=multi-user.target\n','iptm-qos-engine/adaptive.json'),
     'iptm-qos-auto-calibration.service': ('qos_engine.py','auto-tick','QoS hourly independent calibration','After=network-online.target\n','[Install]\nWantedBy=multi-user.target\n','iptm-qos-engine/auto-calibration.json'),
-    'iptm-qos-policy-restore.service': ('qos_policy.py','restore-boot','QoS DSCP boot restore','Wants=network-online.target\nAfter=network-online.target\n','[Install]\nWantedBy=multi-user.target\n','iptm-qos-policy/active.json'),
+    'iptm-qos-policy-restore.service': ('qos_policy.py','restore-boot','QoS DSCP boot restore','Wants=network-online.target\nAfter=network-online.target netfilter-persistent.service iptm-guard.service\n','[Install]\nWantedBy=multi-user.target\n','iptm-qos-policy/active.json'),
 }
 
 QOS_COMPANION_NAMES = frozenset(('iptm-qos-adaptive.service','iptm-qos-auto-calibration.service','iptm-qos-policy-restore.service'))
@@ -1583,6 +1583,18 @@ def guard_unit_bytes(name, script):
     if name in QOS_COMPANION_NAMES:
         install='NoNewPrivileges=true\n'+install
     return GUARD_TEMPLATE.format(description=description,ordering=ordering,script=str(script),operation=operation,install=install).encode()
+
+
+def matches_guard_unit(name, script, raw):
+    expected=guard_unit_bytes(name,script)
+    if raw==expected:return True
+    if name=='iptm-qos-policy-restore.service':
+        # The only accepted older variant predates firewall ordering.
+        return raw==expected.replace(
+            b'After=network-online.target netfilter-persistent.service iptm-guard.service\n',
+            b'After=network-online.target\n',1)
+    return (name=='iptm-dns-boot-recover.service' and
+            dns_unit_signature(raw)==dns_unit_signature(expected))
 
 
 def guard_state_paths(name,state_root):
@@ -1652,10 +1664,8 @@ def guard_migration_plan(current, *, base=RELEASE_BASE, unit_dir=pathlib.Path('/
             old=match[1].decode();row['from']=old
             if old==current:row['reason']='Già migrata';continue
             old_script=str(base/old/'extensions'/module)
-            expected=guard_unit_bytes(name,old_script)
-            if raw!=expected:
-                if name!='iptm-dns-boot-recover.service' or dns_unit_signature(raw)!=dns_unit_signature(expected):
-                    row['reason']='Contenuto unità diverso dal modello IPTM (direttive o ExecStart non riconosciuti)';continue
+            if not matches_guard_unit(name,old_script,raw):
+                row['reason']='Contenuto unità diverso dal modello IPTM (direttive o ExecStart non riconosciuti)';continue
             reason=guard_state_reason(name,state_root,qos_state_check)
             if reason:row['reason']=reason;continue
             if not (base/current/'extensions'/module).is_file():row['reason']='Driver destinazione mancante';continue
@@ -1696,10 +1706,7 @@ def migrate_guard_units(current,expected, *, base=RELEASE_BASE, unit_dir=pathlib
             transport=shared_transport()
             transport.durable_replace(snapshot/name,original,mode=0o600,create_only=True)
             transport.durable_replace(snapshot/(name+'.json'),json.dumps(row,sort_keys=True).encode(),mode=0o600,create_only=True)
-            new=original.replace(f'/web/releases/{row["from"]}/'.encode(),f'/web/releases/{current}/'.encode())
-            if name=='iptm-dns-boot-recover.service':
-                module,operation,description,ordering,install,_state=GUARD_MIGRATIONS[name]
-                new=GUARD_TEMPLATE.format(description=description,ordering=ordering,script=str(base/current/'extensions'/module),operation=operation,install=install).encode()
+            new=guard_unit_bytes(name,base/current/'extensions'/GUARD_MIGRATIONS[name][0])
             published=True
             transport.durable_replace(path,new,mode=row['mode'],group=row['gid'])
             state=GUARD_MIGRATIONS[name][-1]

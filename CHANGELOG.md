@@ -1,3 +1,7 @@
+# Modifiche in attesa di rilascio
+
+- Il ripristino QoS DSCP attende netfilter e la guardia IPTM all’avvio. L’ordine vale anche per le unità QoS precedenti quando la guardia viene aggiornata. La migrazione conserva le unità personalizzate. [Verifica dopo il riavvio](docs/BOOT_CONNECTIVITY_RECOVERY.md#qos-and-firewall-ordering).
+
 # IPTM 7.1.13 — 27 dicembre 2026
 
 - La guardia di avvio verifica il percorso LAN e WireGuard, i selettori NAT e le catene FORWARD prima del ripristino. Evita di sovrascrivere le regole attive di Docker e CrowdSec.

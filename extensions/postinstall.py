@@ -119,12 +119,11 @@ def companion_changes(old):
         if not path.exists():continue
         content=path.read_text()
         if f'/web/releases/{old}/extensions/' not in content:continue
-        from native_update import GUARD_MIGRATIONS, guard_unit_bytes
+        from native_update import GUARD_MIGRATIONS, matches_guard_unit
         from command_transport import read_regular
         module=GUARD_MIGRATIONS[name][0]
-        expected=guard_unit_bytes(name,ROOT/f'web/releases/{old}/extensions/{module}')
         raw=read_regular(path,owner=0,limit=16384)
-        if raw!=expected:
+        if not matches_guard_unit(name,ROOT/f'web/releases/{old}/extensions/{module}',raw):
             raise PostinstallError('Unità accessoria personalizzata o non protetta: '+name)
         shown=call('systemctl','show',name,'--all','--property=FragmentPath,DropInPaths,NeedDaemonReload',timeout=10,check=False)
         props=dict(line.split('=',1) for line in shown.stdout.splitlines() if '=' in line)
@@ -187,11 +186,12 @@ def handoff(previous):
         try:
             transformed=dict(previous,version=VERSION,migrated_from=old,migrated_at=time.time())
             atomic(STATE,json.dumps(transformed,sort_keys=True).encode())
-            for name,blob in units.items():
+            from native_update import GUARD_MIGRATIONS, guard_unit_bytes
+            for name in units:
                 if name==str(UNIT):continue
-                updated=blob.decode().replace(f'/web/releases/{old}/extensions/',
-                                               f'/web/releases/{VERSION}/extensions/')
-                atomic(pathlib.Path(name),updated.encode(),0o644)
+                path=pathlib.Path(name)
+                script=ENGINE.parent/GUARD_MIGRATIONS[path.name][0]
+                atomic(path,guard_unit_bytes(path.name,script),0o644)
             # Replace only a verified IPTM unit; no qdisc/firewall writes.
             unit=(f'[Unit]\nDescription=IPTM QoS independent rollback watchdog\nAfter=network.target\n'
                   f'[Service]\nType=simple\nExecStart=/usr/bin/python3 -B {ENGINE} watchdog\n'
