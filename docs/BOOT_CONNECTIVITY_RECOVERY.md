@@ -121,7 +121,7 @@ The existing CI network-namespace lab also exercises actual iptables-save
 canonicalization and simulated NAT loss. Run a separate real Debian/DietPi
 test with cold boots (at least five), real LAN/WireGuard HTTP(S) and UDP/TCP
 DNS, IPv6 where configured, blocked peer/SMTP/DoT/QUIC and IoT/Docker isolation.
-These physical tests have not been performed for 7.1.13. A successful CI
+These physical tests have not been performed for 7.1.14. A successful CI
 build does not establish that the intermittent failure has been resolved on
 a particular gateway. Keep the prior configuration and an independent
 console available during the field test.

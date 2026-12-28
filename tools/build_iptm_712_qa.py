@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a manifest-verified IPTM 7.1.13 QA setup and its exact native update.
+"""Build a manifest-verified IPTM 7.1.14 QA setup and its exact native update.
 
 Run only in an isolated CI runner or QA environment. No live installation,
 publishing, version mutation, or writes to the checkout.
@@ -20,7 +20,7 @@ sys.path[:0] = [str(ROOT / "installer"), str(ROOT / "extensions")]
 import build_setup_7035 as setup_builder
 from native_update import parse_package, parse_archive, receive_web_archive, UpdateError, WEB_ARCHIVE_LIMIT
 
-VERSION = "7.1.13"
+VERSION = "7.1.14"
 BASELINES = (("7.1.0", "6f674f0c83a1820a8848ee7cf5fac8ee54cbabb9"),
              ("7.1.2", "764dd8d670aeb75583660c5a627127ad41136f30"),
              ("7.1.3", "e179dcb79e005f61a1cb6c0fbfb368c4f67c9627"),
@@ -32,7 +32,8 @@ BASELINES = (("7.1.0", "6f674f0c83a1820a8848ee7cf5fac8ee54cbabb9"),
              ("7.1.9", "5d52f00"),
              ("7.1.10", "a2b9534"),
              ("7.1.11", "ec9e917743fc45eb93c1a985aaa36f39dfba8996"),
-             ("7.1.12", "ceab60ba36ad18d1da0f2fab969a0af7827703cc"))
+             ("7.1.12", "ceab60ba36ad18d1da0f2fab969a0af7827703cc"),
+             ("7.1.13", "1ff4390bcc1db153cc64d0755d7e97582cb141b6"))
 SETUP = f"IPTM_{VERSION}_SETUP_COMPLETO_ATOM_N450.zip"
 UPDATE = f"IPTM_{VERSION}_UPDATE_ATOM_N450.zip"
 
