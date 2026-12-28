@@ -35,7 +35,7 @@ def main():
         boot=app/'modules/00_bootstrap.php'
         boot.write_text(boot.read_text().replace('/etc/iptables-manager.web.json',str(config)))
         script=web/'iptables-manager.php'
-        script.write_text((ROOT/'loader/iptables-manager.php').read_text().replace('/usr/local/lib/iptables-manager/web/releases/7.1.13',str(app)))
+        script.write_text((ROOT/'loader/iptables-manager.php').read_text().replace('/usr/local/lib/iptables-manager/web/releases/7.1.14',str(app)))
         router=root/'transport.php'
         router.write_text("<?php if (isset($_GET['secure_fixture'])) $_SERVER['HTTPS']='on'; return false;")
         with socket.socket() as sock:
@@ -183,12 +183,12 @@ def main():
             notice.write_text("reset=20261223-080000 version=7.1.10\n")
             assert "Origine del reset non verificata" in screen().get_text()
             notice.write_text(
-                "reason=factory_reset reset=20261223-080000 version=7.1.13\n"
+                "reason=factory_reset reset=20261223-080000 version=7.1.14\n"
             )
             assert "Reset da zero eseguito" in screen().get_text()
-            notice.write_text("reason=factory_reset reset=20261223-080000 version=7.1.13 id=20261223-080000-abcdef12\n")
+            notice.write_text("reason=factory_reset reset=20261223-080000 version=7.1.14 id=20261223-080000-abcdef12\n")
             assert "Reset da zero eseguito" in screen().get_text()
-            notice.write_text("reason=factory_reset reset=20261223-080000 version=7.1.13 id=invalid\n")
+            notice.write_text("reason=factory_reset reset=20261223-080000 version=7.1.14 id=invalid\n")
             assert "Origine del reset non verificata" in screen().get_text()
             notice.unlink()
             # Simulate the PHP CGI flag. Real TLS handshakes run in trixie_wave1.py.

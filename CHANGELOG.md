@@ -1,4 +1,4 @@
-# Modifiche in attesa di rilascio
+# IPTM 7.1.14 — 28 dicembre 2026
 
 - Il ripristino QoS DSCP attende netfilter e la guardia IPTM all’avvio. L’ordine vale anche per le unità QoS precedenti quando la guardia viene aggiornata. La migrazione conserva le unità personalizzate. [Verifica dopo il riavvio](docs/BOOT_CONNECTIVITY_RECOVERY.md#qos-and-firewall-ordering).
 

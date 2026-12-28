@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(prefix='iptm-pages-',dir='/tmp') as td:
  for name in ('modules','actions','assets'):shutil.copytree(root/name,release/name)
  def replace(path,old,new):
   s=path.read_text();assert s.count(old)==1,old;path.write_text(s.replace(old,new))
- loader=web/'iptables-manager.php';shutil.copyfile(root/'loader/iptables-manager.php',loader);replace(loader,"define('IPTM_RELEASE_DIR', '/usr/local/lib/iptables-manager/web/releases/7.1.13');",f"define('IPTM_RELEASE_DIR', '{release}');")
+ loader=web/'iptables-manager.php';shutil.copyfile(root/'loader/iptables-manager.php',loader);replace(loader,"define('IPTM_RELEASE_DIR', '/usr/local/lib/iptables-manager/web/releases/7.1.14');",f"define('IPTM_RELEASE_DIR', '{release}');")
  conf=d/'web.json';replace(release/'modules/00_bootstrap.php',"const WEB_CONF = '/etc/iptables-manager.web.json';",f"const WEB_CONF = '{conf}';")
  # Exercise the real run() guard with proc_open disabled by the PHP server below.
  rules=d/'rules.v4';rules.write_text('*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n');before=rules.read_bytes()
@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix='iptm-pages-',dir='/tmp') as td:
    s=requests.Session();s.trust_env=False
    for _ in range(50):
     try:
-     if s.get(base+'?iptm_health=1',timeout=.5).text=='IPTM_HEALTH 7.1.13':break
+     if s.get(base+'?iptm_health=1',timeout=.5).text=='IPTM_HEALTH 7.1.14':break
     except requests.RequestException:time.sleep(.1)
    else:raise RuntimeError('fixture server not ready')
    def form_submit(form,values):
